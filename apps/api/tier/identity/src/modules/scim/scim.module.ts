@@ -3,6 +3,7 @@ import { AuthModule } from '@deployer/shared/core/modules/auth/auth.module'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { AuditDomainModule } from '@identity/modules/audit/audit.module'
+import { RoleDomainModule } from '@identity/modules/role/role.module'
 
 import { ScimTokenRepository } from './scim-token.repository'
 import { ScimTokenService } from './scim-token.service'
@@ -20,7 +21,7 @@ import { ScimService } from './scim.service'
 export class ScimDomainModule extends createModuleContext(
     {
         controllers: [ScimController],
-        imports: [AuthModule, AuditDomainModule],
+        imports: [AuthModule, AuditDomainModule, RoleDomainModule],
         exports: [
             ScimService,
             ScimRepository,

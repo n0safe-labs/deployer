@@ -4,6 +4,7 @@ import { useState } from 'react'
 
 import type {
     IngressChain,
+    IngressEnvKind,
     IngressRoute,
     IngressRouteMatcher,
 } from '@deployer/bff-contracts'
@@ -38,8 +39,10 @@ import {
 import {
     headersText,
     hostsText,
+    INGRESS_ENV_KIND_OPTIONS,
     parseHeaders,
     parseHosts,
+    parseIngressEnvKind,
     publishedRouterNames,
     ROUTE_METHODS,
     routeNameIsValid,
@@ -67,13 +70,6 @@ const VISIBILITY = [
     { value: 'private', label: 'Private' },
 ]
 
-const PUBLISH_ENVIRONMENTS = [
-    { value: 'production', label: 'Production' },
-    { value: 'staging', label: 'Staging' },
-    { value: 'development', label: 'Development' },
-    { value: 'custom', label: 'Custom' },
-]
-
 const LIST = { sel: param.string() }
 
 const EMPTY_SPLIT: SplitBackend[] = [
@@ -93,7 +89,7 @@ export default function RoutesPage() {
     const { state: view, set: setView } = useUrlState(LIST)
 
     const [publishOpen, setPublishOpen] = useState(false)
-    const [envKind, setEnvKind] = useState('production')
+    const [envKind, setEnvKind] = useState<IngressEnvKind>('production')
     const [reason, setReason] = useState('Publish from the routes page')
     const compiled = useIngressCompiled(envKind)
     const snapshots = useIngressSnapshots(envKind)
@@ -294,8 +290,11 @@ export default function RoutesPage() {
                     >
                         <Select
                             value={envKind}
-                            onValueChange={setEnvKind}
-                            options={PUBLISH_ENVIRONMENTS}
+                            onValueChange={(next) => {
+                                const parsed = parseIngressEnvKind(next)
+                                if (parsed !== null) setEnvKind(parsed)
+                            }}
+                            options={INGRESS_ENV_KIND_OPTIONS}
                         />
                     </Field>
                     <Field

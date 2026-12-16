@@ -2,7 +2,10 @@
 
 import { keepPreviousData } from '@tanstack/react-query'
 
-import type { SearchResponse } from '@deployer/bff-contracts/modules/search'
+import type {
+    SearchKind,
+    SearchResponse,
+} from '@deployer/bff-contracts/modules/search'
 
 import { useQuery } from '@/lib/query/tanstack'
 
@@ -44,7 +47,14 @@ export async function searchResources(
  */
 export function useResourceSearch(
     q: string,
-    options: { limitPerKind?: number; enabled?: boolean } = {}
+    options: {
+        limitPerKind?: number
+        kind?: SearchKind
+        projectId?: string
+        offset?: number
+        limit?: number
+        enabled?: boolean
+    } = {}
 ) {
     const query = q.trim()
     return useQuery({
@@ -55,6 +65,19 @@ export function useResourceSearch(
                     ...(options.limitPerKind === undefined
                         ? {}
                         : { limitPerKind: options.limitPerKind }),
+                    ...(options.kind === undefined
+                        ? {}
+                        : { kind: options.kind }),
+                    ...(options.projectId === undefined ||
+                    options.projectId === ''
+                        ? {}
+                        : { projectId: options.projectId }),
+                    ...(options.offset === undefined
+                        ? {}
+                        : { offset: options.offset }),
+                    ...(options.limit === undefined
+                        ? {}
+                        : { limit: options.limit }),
                 },
             },
         }),

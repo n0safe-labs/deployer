@@ -17,6 +17,7 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { PasswordInput } from '@/components/forms/password-input'
+import { RECOVERY_COPY } from '@/domains/identity-security/recovery-copy'
 import { codesText } from '@/domains/settings/format'
 import { useTwoFactor } from '@/domains/settings/hooks'
 import { useSession } from '@/lib/auth'
@@ -54,6 +55,13 @@ export function TwoFactorPanel({ readOnly = false }: { readOnly?: boolean }) {
     const [setupOpen, setSetupOpen] = useState(false)
     const [offOpen, setOffOpen] = useState(false)
     const [newCodesOpen, setNewCodesOpen] = useState(false)
+    const actionForm = useFormState({
+        initial: { password: '' },
+        validate: (values) =>
+            values.password === ''
+                ? { password: RECOVERY_COPY.enterPassword }
+                : {},
+    })
     const form = useFormState({
         initial: { password: '', code: '' },
         validate: (values) =>
@@ -94,6 +102,7 @@ export function TwoFactorPanel({ readOnly = false }: { readOnly?: boolean }) {
                                 size="sm"
                                 disabled={readOnly || tf.busy}
                                 onClick={() => {
+                                    actionForm.reset()
                                     setNewCodesOpen(true)
                                 }}
                             >
@@ -104,6 +113,7 @@ export function TwoFactorPanel({ readOnly = false }: { readOnly?: boolean }) {
                                 variant="danger"
                                 disabled={readOnly || tf.busy}
                                 onClick={() => {
+                                    actionForm.reset()
                                     setOffOpen(true)
                                 }}
                             >
@@ -225,31 +235,83 @@ export function TwoFactorPanel({ readOnly = false }: { readOnly?: boolean }) {
 
             <ConfirmDialog
                 open={offOpen}
-                onOpenChange={setOffOpen}
+                onOpenChange={(next) => {
+                    if (!next) actionForm.reset()
+                    setOffOpen(next)
+                }}
                 title="Turn off two-factor authentication?"
                 consequence="The authenticator app is removed and every backup code stops working. Sign-in asks for your password only until you turn it on again."
                 confirmLabel="Turn off two-factor"
                 pending={tf.busy}
                 onConfirm={async () => {
-                    const ok = await tf.turnOff()
+                    const ok = await tf.turnOff(actionForm.values.password)
                     if (!ok) throw new Error('Two-factor was not turned off')
                     setLocal(false)
+                    actionForm.reset()
                 }}
-            />
+            >
+                <Field
+                    label={RECOVERY_COPY.twoFactorPasswordLabel}
+                    hint={RECOVERY_COPY.twoFactorPasswordHint}
+                    error={actionForm.error('password')}
+                    required
+                >
+                    <PasswordInput
+                        {...actionForm.bind('password')}
+                        autoComplete="current-password"
+                    />
+                </Field>
+                <p className="text-sm">{RECOVERY_COPY.twoFactorStepUpHint}</p>
+                {tf.error === null ? null : (
+                    <InlineAlert
+                        tone="danger"
+                        title="Two-factor request failed"
+                    >
+                        {tf.error}
+                    </InlineAlert>
+                )}
+            </ConfirmDialog>
 
             <ConfirmDialog
                 open={newCodesOpen}
-                onOpenChange={setNewCodesOpen}
+                onOpenChange={(next) => {
+                    if (!next) actionForm.reset()
+                    setNewCodesOpen(next)
+                }}
                 title="Get new backup codes?"
                 consequence="The codes you have now stop working. The new ones are shown once."
                 confirmLabel="Get new backup codes"
                 destructive={false}
                 pending={tf.busy}
                 onConfirm={async () => {
-                    const ok = await tf.newBackupCodes()
+                    const ok = await tf.newBackupCodes(
+                        actionForm.values.password
+                    )
                     if (!ok) throw new Error('No new codes were issued')
+                    actionForm.reset()
                 }}
-            />
+            >
+                <Field
+                    label={RECOVERY_COPY.twoFactorPasswordLabel}
+                    hint={RECOVERY_COPY.twoFactorPasswordHint}
+                    error={actionForm.error('password')}
+                    required
+                >
+                    <PasswordInput
+                        {...actionForm.bind('password')}
+                        autoComplete="current-password"
+                    />
+                </Field>
+                <p className="text-sm">{RECOVERY_COPY.twoFactorStepUpHint}</p>
+                {tf.error === null ? null : (
+                    <InlineAlert
+                        tone="danger"
+                        title="Two-factor request failed"
+                    >
+                        {tf.error}
+                    </InlineAlert>
+                )}
+            </ConfirmDialog>
 
             <Dialog
                 open={tf.backupCodes.length > 0 && !setupOpen && !newCodesOpen}

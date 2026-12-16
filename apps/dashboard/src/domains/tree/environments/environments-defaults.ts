@@ -1,10 +1,17 @@
 import { instancesOf, visibleEnvironments } from './environments'
+import { keysOf } from '../core/catalog'
 import { groupById, servicesBelow } from '../core/path'
-import { declareEnvironment, setServiceEnvironments } from '../core/state'
+import {
+    declareEnvironment,
+    setServiceEnvironments,
+    treeId,
+} from '../core/state'
 import {
     tierOf,
     type EnvKind,
     type EnvTier,
+    type SettingEntry,
+    type SettingValue,
     type TreeState,
 } from '../core/types'
 
@@ -81,14 +88,93 @@ export interface NewEnvironment {
     /** The "Is this production?" answer. */
     production: boolean
     enforced?: boolean
+    /** Copy production-scoped placement and domain settings into the new environment. */
+    copyFromProduction?: boolean
     /** Which services run there: none by default, every service below, or the listed service ids. */
     runIn?: RunIn
 }
 
 /**
+ * The group settings "Start from production" copies: the placement and domain
+ * catalog sections, plus the runtime placement constraints/strategy keys the
+ * service registry stores under placement. Nothing from variables/secrets,
+ * access, data or instances is ever in this list.
+ */
+export const PRODUCTION_COPY_KEYS: readonly string[] = [
+    ...keysOf('placement').map((entry) => entry.key),
+    ...keysOf('domains').map((entry) => entry.key),
+    'runtime.placement.constraints',
+    'runtime.placement.strategy',
+]
+
+const PRODUCTION_COPY_KEY_SET = new Set(PRODUCTION_COPY_KEYS)
+
+function cloneSettingValue(value: SettingValue): SettingValue {
+    if (Array.isArray(value)) return [...value]
+    if (typeof value === 'object' && value !== null) return { ...value }
+    return value
+}
+
+/**
+ * Copy production-scoped placement/domain rows on `nodeId` into the target
+ * environment scope. An existing row for the same (nodeId, key, envKind) wins
+ * and is never duplicated. The source scope is always production; the target
+ * scope is the new declaration's stored kind, so the copied rows persist
+ * through the same tree apply as every other setting.
+ */
+export function copyProductionSettings(
+    state: TreeState,
+    nodeId: string,
+    targetEnvKind: EnvKind
+): TreeState {
+    if (targetEnvKind === 'production') return state
+    const taken = new Set(
+        state.settings
+            .filter(
+                (entry) =>
+                    entry.nodeId === nodeId && entry.envKind === targetEnvKind
+            )
+            .map((entry) => entry.key)
+    )
+    const copied: SettingEntry[] = []
+    for (const entry of state.settings) {
+        if (
+            entry.nodeId !== nodeId ||
+            entry.envKind !== 'production' ||
+            !PRODUCTION_COPY_KEY_SET.has(entry.key) ||
+            taken.has(entry.key)
+        )
+            continue
+        taken.add(entry.key)
+        copied.push({
+            id: treeId('set'),
+            nodeId,
+            key: entry.key,
+            value: cloneSettingValue(entry.value),
+            enforced: entry.enforced,
+            envKind: targetEnvKind,
+            ...(entry.allow === undefined || entry.allow === null
+                ? {}
+                : {
+                      allow:
+                          entry.allow.kind === 'values'
+                              ? {
+                                    kind: 'values' as const,
+                                    values: [...entry.allow.values],
+                                }
+                              : { ...entry.allow },
+                  }),
+        })
+    }
+    if (copied.length === 0) return state
+    return { ...state, settings: [...state.settings, ...copied] }
+}
+
+/**
  * Declare an environment from the add form. A non-production environment is placed before the
  * production ones declared on the same group. Existing instances stay as they are; only the
- * services asked for opt in. "Start from production" copies nothing in v1.
+ * services asked for opt in. "Start from production" copies production-scoped
+ * placement and domain settings onto the new environment scope.
  */
 export function addEnvironment(
     state: TreeState,
@@ -131,6 +217,10 @@ export function addEnvironment(
                 ),
             }
         }
+    }
+
+    if (draft.copyFromProduction === true) {
+        next = copyProductionSettings(next, nodeId, made.kind)
     }
 
     const runIn = draft.runIn ?? 'none'

@@ -26,6 +26,8 @@ import {
     shortChecksum,
     sortBackupsNewestFirst,
     sourceDestinationLabel,
+    volumeScheduleNextRun,
+    volumeScheduleStatusMark,
 } from './model'
 
 const SHA = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
@@ -71,6 +73,32 @@ const backup = (
     remote: remoteState(),
     secondary: remoteState(),
     ...overrides,
+})
+
+describe('service-volume backup schedule model', () => {
+    it('maps schedule run states and next run honestly', () => {
+        expect(volumeScheduleStatusMark('succeeded')).toEqual({
+            tone: 'live',
+            word: 'Succeeded',
+        })
+        expect(volumeScheduleStatusMark('failed').tone).toBe('fault')
+        expect(volumeScheduleStatusMark(null).word).toBe('Never run')
+        expect(
+            volumeScheduleNextRun({
+                enabled: false,
+                nextRunAt: new Date('2026-12-16T03:00:00.000Z'),
+            })
+        ).toBe('Disabled')
+        expect(volumeScheduleNextRun({ enabled: true, nextRunAt: null })).toBe(
+            'Not scheduled'
+        )
+        expect(
+            volumeScheduleNextRun({
+                enabled: true,
+                nextRunAt: new Date('2026-12-16T03:00:00.000Z'),
+            })
+        ).toBe('2026-12-16T03:00:00.000Z')
+    })
 })
 
 describe('the backups screen model', () => {

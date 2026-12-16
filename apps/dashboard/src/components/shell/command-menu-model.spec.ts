@@ -44,7 +44,7 @@ describe('matchesPaletteQuery', () => {
 describe('paletteEmptyLabel', () => {
     it('search no-match says exactly what is searchable', () => {
         expect(paletteEmptyLabel('search')).toBe(
-            'No results — search covers projects, services, releases, databases, domains, and incidents.'
+            'No results — search covers projects, services, releases, databases, domains, incidents, schedules, previews, runbooks, and templates.'
         )
         expect(SEARCH_EMPTY_COPY).toBe(paletteEmptyLabel('search'))
     })

@@ -6,6 +6,7 @@ import type {
     LogsExplorerQuery,
     LogsExplorerService,
 } from '@deployer/bff-contracts/modules/logs'
+import { clusterContract } from '@deployer/fleet-contracts'
 import {
     logsContract,
     type LogsExplorerPage,
@@ -26,6 +27,43 @@ function now(): string {
 
 function reasonOf(error: unknown): string {
     return error instanceof Error ? error.message : String(error)
+}
+
+function fleetNodeNames(clients: {
+    effectFor: (
+        service: 'fleet',
+        contract: typeof clusterContract
+    ) => {
+        listNodes: (input: { includeDown: boolean }) => Effect.Effect<
+            readonly {
+                nodeId: string
+                hostname?: string | null
+            }[],
+            unknown
+        >
+    }
+}): Effect.Effect<ReadonlyMap<string, string>> {
+    return Effect.suspend(() => {
+        try {
+            const client = clients.effectFor('fleet', clusterContract)
+            return client.listNodes({ includeDown: true }).pipe(
+                Effect.map(
+                    (nodes) =>
+                        new Map(
+                            nodes.map((node) => [
+                                node.nodeId,
+                                node.hostname != null && node.hostname !== ''
+                                    ? node.hostname
+                                    : node.nodeId.slice(0, 8),
+                            ])
+                        )
+                ),
+                Effect.catch(() => Effect.succeed(new Map<string, string>()))
+            )
+        } catch {
+            return Effect.succeed(new Map<string, string>())
+        }
+    })
 }
 
 /**
@@ -181,6 +219,9 @@ class LogsServiceImpl {
                         ...(input.projectId === undefined
                             ? {}
                             : { projectId: input.projectId }),
+                        ...(input.nodeId === undefined
+                            ? {}
+                            : { nodeId: input.nodeId }),
                         ...(input.deploymentId === undefined
                             ? {}
                             : { deploymentId: input.deploymentId }),
@@ -213,13 +254,19 @@ class LogsServiceImpl {
             const names = new Map(
                 facetServices.map((service) => [service.id, service.name])
             )
+            const nodeNames = yield* fleetNodeNames(clients)
             return {
                 lines: (page?.lines ?? []).map((line) => ({
                     ...line,
+                    nodeId: line.nodeId ?? null,
                     serviceName:
                         line.serviceId === null
                             ? null
                             : (names.get(line.serviceId) ?? null),
+                    nodeName:
+                        line.nodeId === null
+                            ? null
+                            : (nodeNames.get(line.nodeId) ?? null),
                 })),
                 nextCursor: page?.nextCursor ?? null,
                 truncated: page?.truncated ?? false,

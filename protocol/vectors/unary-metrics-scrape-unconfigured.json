@@ -1,0 +1,22 @@
+{
+    "name": "unary-metrics-scrape-unconfigured",
+    "category": "unary",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/metrics/scrape",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "x-deployer-test-case": "unscrapeable"
+        }
+    },
+    "expect": {
+        "status": 412,
+        "errorCode": "FAILED_PRECONDITION",
+        "json": {
+            "code": "FAILED_PRECONDITION",
+            "reason": "scrape_unconfigured"
+        }
+    },
+    "requires": "fake-agent"
+}

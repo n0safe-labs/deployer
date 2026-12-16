@@ -3,7 +3,9 @@
 import { useMemo, useState } from 'react'
 
 import type {
+    IntegrationBitbucketAccount,
     IntegrationChannel,
+    IntegrationGiteaAccount,
     IntegrationGithubApp,
     IntegrationGithubRepo,
     IntegrationGitlabAccount,
@@ -36,7 +38,9 @@ import {
 } from '@/routes'
 
 import {
+    bitbucketCapabilities,
     channelCapabilities,
+    giteaCapabilities,
     gitlabCapabilities,
     githubCapabilities,
     registryCapabilities,
@@ -613,6 +617,155 @@ function GitlabAccountOverview({
     )
 }
 
+function GiteaAccountOverview({
+    account,
+}: {
+    account: IntegrationGiteaAccount
+}) {
+    const identity: KeyValueItem[] = [
+        { label: 'Type', value: 'Gitea account' },
+        { label: 'Address', value: account.url, mono: true },
+        {
+            label: 'User',
+            value: account.username ?? 'Not reported',
+            mono: account.username !== null,
+        },
+        { label: 'Status', value: account.isActive ? 'Active' : 'Inactive' },
+        {
+            label: 'Webhook URL',
+            value: account.webhookUrl ?? 'No public address configured',
+            mono: account.webhookUrl !== null,
+        },
+        {
+            label: 'Webhook secret',
+            value: account.webhookConfigured ? 'Configured' : 'Not configured',
+        },
+        {
+            label: 'Last delivery',
+            value:
+                account.lastDelivery === null ? (
+                    'None yet'
+                ) : (
+                    <span>
+                        {account.lastDelivery.event} ·{' '}
+                        <Time value={account.lastDelivery.receivedAt} />
+                    </span>
+                ),
+        },
+        {
+            label: 'Last preview',
+            value:
+                account.lastPreviewUrl === null ? (
+                    'None yet'
+                ) : (
+                    <AppLink href={account.lastPreviewUrl} target="_blank">
+                        {account.lastPreviewUrl}
+                    </AppLink>
+                ),
+        },
+        { label: 'Added', value: <Time value={account.createdAt} /> },
+        { label: 'Last changed', value: <Time value={account.updatedAt} /> },
+    ]
+    return (
+        <Stack gap={6}>
+            <Panel title="Integration" meta={<Badge>Gitea</Badge>} padded>
+                <KeyValueList items={identity} />
+            </Panel>
+            <CapabilitiesBlock
+                what="What this account does for the platform."
+                capabilities={giteaCapabilities({
+                    url: account.url,
+                    active: account.isActive,
+                    webhookConfigured: account.webhookConfigured,
+                    lastDelivery: account.lastDelivery !== null,
+                })}
+            />
+        </Stack>
+    )
+}
+
+function BitbucketAccountOverview({
+    account,
+}: {
+    account: IntegrationBitbucketAccount
+}) {
+    const identity: KeyValueItem[] = [
+        { label: 'Type', value: 'Bitbucket Cloud account' },
+        { label: 'Workspace', value: account.workspace, mono: true },
+        {
+            label: 'Auth type',
+            value:
+                account.authType === 'app_password'
+                    ? 'Username and app password'
+                    : 'Access token',
+        },
+        {
+            label: 'User',
+            value: account.username ?? 'Not reported',
+            mono: account.username !== null,
+        },
+        {
+            label: 'Status',
+            value:
+                account.status === 'ready'
+                    ? 'Ready'
+                    : account.status === 'webhook_missing'
+                      ? 'Ready, webhook secret missing'
+                      : 'Disabled',
+        },
+        {
+            label: 'Webhook URL',
+            value: account.webhookUrl ?? 'No public address configured',
+            mono: account.webhookUrl !== null,
+        },
+        {
+            label: 'Webhook secret',
+            value: account.webhookConfigured ? 'Configured' : 'Not configured',
+        },
+        {
+            label: 'Last delivery',
+            value:
+                account.lastDelivery === null ? (
+                    'None yet'
+                ) : (
+                    <span>
+                        {account.lastDelivery.event} ·{' '}
+                        <Time value={account.lastDelivery.receivedAt} />
+                    </span>
+                ),
+        },
+        {
+            label: 'Last preview',
+            value:
+                account.lastPreviewUrl === null ? (
+                    'None yet'
+                ) : (
+                    <AppLink href={account.lastPreviewUrl} target="_blank">
+                        {account.lastPreviewUrl}
+                    </AppLink>
+                ),
+        },
+        { label: 'Added', value: <Time value={account.createdAt} /> },
+        { label: 'Last changed', value: <Time value={account.updatedAt} /> },
+    ]
+    return (
+        <Stack gap={6}>
+            <Panel title="Integration" meta={<Badge>Bitbucket</Badge>} padded>
+                <KeyValueList items={identity} />
+            </Panel>
+            <CapabilitiesBlock
+                what="What this account does for the platform."
+                capabilities={bitbucketCapabilities({
+                    url: `https://bitbucket.org/${account.workspace}`,
+                    active: account.isActive,
+                    webhookConfigured: account.webhookConfigured,
+                    lastDelivery: account.lastDelivery !== null,
+                })}
+            />
+        </Stack>
+    )
+}
+
 function ChannelOverview({ channel }: { channel: IntegrationChannel }) {
     const identity: KeyValueItem[] = [
         { label: 'Type', value: channel.kind },
@@ -666,6 +819,22 @@ export function GitlabIntegration({
     account: IntegrationGitlabAccount
 }) {
     return <GitlabAccountOverview account={account} />
+}
+
+export function GiteaIntegration({
+    account,
+}: {
+    account: IntegrationGiteaAccount
+}) {
+    return <GiteaAccountOverview account={account} />
+}
+
+export function BitbucketIntegration({
+    account,
+}: {
+    account: IntegrationBitbucketAccount
+}) {
+    return <BitbucketAccountOverview account={account} />
 }
 
 export function ChannelIntegration({

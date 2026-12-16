@@ -11,11 +11,13 @@ import { ApprovalController } from './modules/approval/controllers/approval.cont
 import { AuditController } from './modules/audit/controllers/audit.controller'
 import { OrganizationInvitationController } from './modules/organization/controllers/organization-invitation.controller'
 import { OrganizationMemberController } from './modules/organization/controllers/organization-member.controller'
+import { OrganizationRoleBindingController } from './modules/organization/controllers/organization-role-binding.controller'
 import { OrganizationController } from './modules/organization/controllers/organization.controller'
 import { PushController } from './modules/push/controllers/push.controller'
 import { RoleController } from './modules/role/controllers/role.controller'
 import { InvitationController } from './modules/role/invitations/controllers/invitation.controller'
 import { StepUpController } from './modules/step-up/controllers/step-up.controller'
+import { RecoveryController } from './modules/user/controllers/recovery.controller'
 import { UserController } from './modules/user/controllers/user.controller'
 
 /**
@@ -32,6 +34,7 @@ import { UserController } from './modules/user/controllers/user.controller'
 const userAudit = auditController(new UserController(), 'user')
 const converted: AccessAudit[] = [
     userAudit,
+    auditController(new RecoveryController(), 'security'),
     auditController(new ApiKeyController(), 'apiKey'),
     auditController(new SecurityPolicyController(), 'security'),
     auditController(new AuditController(), 'audit'),
@@ -42,6 +45,10 @@ const converted: AccessAudit[] = [
     auditController(
         new OrganizationInvitationController(),
         'organization.invitations'
+    ),
+    auditController(
+        new OrganizationRoleBindingController(),
+        'organization.roleBindings'
     ),
     auditController(new RoleController(), 'role'),
     auditController(new AnalyticsController(), 'analytics'),

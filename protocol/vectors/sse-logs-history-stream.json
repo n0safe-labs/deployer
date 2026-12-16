@@ -1,0 +1,49 @@
+{
+    "name": "sse-logs-history-stream",
+    "category": "sse",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/logs/history/stream?after=hist_1",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "accept": "text/event-stream"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "text/event-stream"
+        },
+        "sse": {
+            "frames": [
+                {
+                    "event": "message",
+                    "id": "hist_2",
+                    "data": {
+                        "id": "hist_2",
+                        "level": "warn",
+                        "stream": "stderr",
+                        "message": "checkout slow",
+                        "source": "store"
+                    }
+                },
+                {
+                    "event": "message",
+                    "id": "hist_3",
+                    "data": {
+                        "id": "hist_3",
+                        "level": "info",
+                        "stream": "stdout",
+                        "message": "checkout completed",
+                        "source": "store"
+                    }
+                },
+                {
+                    "event": "close"
+                }
+            ]
+        }
+    },
+    "requires": "fake-agent"
+}

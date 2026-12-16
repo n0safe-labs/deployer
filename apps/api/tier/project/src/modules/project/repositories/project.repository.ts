@@ -2233,7 +2233,10 @@ export class ProjectStoreImpl {
                             status: 'pending',
                             isActive: true,
                             domainConfig: data.domainConfig ?? null,
+                            networkConfig: data.networkConfig ?? null,
                             deploymentConfig: data.deploymentConfig ?? null,
+                            resourceLimits: data.resourceLimits ?? null,
+                            previewSettings: data.previewSettings ?? null,
                             // No column for the approval gate: it lives beside
                             // the rest of the environment's metadata.
                             metadata: {
@@ -2301,8 +2304,14 @@ export class ProjectStoreImpl {
                 else if (data.isActive === true) updates.pausedStatus = null
                 if (data.domainConfig !== undefined)
                     updates.domainConfig = data.domainConfig
+                if (data.networkConfig !== undefined)
+                    updates.networkConfig = data.networkConfig
                 if (data.deploymentConfig !== undefined)
                     updates.deploymentConfig = data.deploymentConfig
+                if (data.resourceLimits !== undefined)
+                    updates.resourceLimits = data.resourceLimits
+                if (data.previewSettings !== undefined)
+                    updates.previewSettings = data.previewSettings
                 if (
                     data.requireApproval !== undefined &&
                     data.metadata === undefined

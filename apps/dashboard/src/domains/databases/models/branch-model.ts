@@ -274,6 +274,15 @@ export function branchIsPreview(
  * Why the create dialog must keep a mode closed, or null when it may open.
  * These mirror the runtime's own refusals; the server still decides.
  */
+export function branchEngineSupported(engine: ManagedDatabaseEngine): boolean {
+    return (
+        engine === 'postgres' ||
+        engine === 'mysql' ||
+        engine === 'mariadb' ||
+        engine === 'mongodb'
+    )
+}
+
 export function branchCreateDisabledReason(input: {
     engine: ManagedDatabaseEngine
     sourceStatus: string
@@ -281,8 +290,8 @@ export function branchCreateDisabledReason(input: {
     backupCount: number
     pitrEnabled: boolean
 }): string | null {
-    if (input.engine !== 'postgres') {
-        return `Branching is implemented for Postgres databases only, not '${input.engine}'`
+    if (!branchEngineSupported(input.engine)) {
+        return `engine_unsupported: database branching is not supported for '${input.engine}' databases on this platform`
     }
     if (input.sourceStatus !== 'running') {
         return 'The source database must be running; branching dumps or restores inside its container'
@@ -291,10 +300,13 @@ export function branchCreateDisabledReason(input: {
         return 'This database has no completed backup artifact to restore yet'
     }
     if (input.mode === 'pitr') {
+        if (input.engine !== 'postgres') {
+            return `branch_source_unsupported: point-in-time branch (source '${input.engine}', mode 'pitr') is not supported because point-in-time recovery is only available for Postgres`
+        }
         if (!input.pitrEnabled) {
             return 'Point-in-time recovery is not enabled, so there is no recoverable window'
         }
-        return 'The shipped PITR restore recovers a whole-instance volume and cannot target a logical branch; use a live or backup branch'
+        return 'branch_source_unsupported: the shipped PITR restore recovers a whole-instance volume and cannot target a logical branch; use a live or backup branch'
     }
     return null
 }

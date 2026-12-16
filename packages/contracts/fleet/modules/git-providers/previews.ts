@@ -27,6 +27,7 @@ import {
     previewOperatorActionsQuerySchema,
     previewOperatorOutcomeSchema,
     previewRemoveBindingOutputSchema,
+    previewSecretBindingClassificationSchema,
     previewSecretBindingSchema,
     previewSecretBindingsOutputSchema,
     previewSecretSourceSchema,
@@ -94,6 +95,8 @@ export const upsertPreviewSecretBindingInputSchema = z.object({
     value: z.string().min(1).max(20_000).optional(),
     secretRef: z.string().min(1).max(500).optional(),
     required: z.boolean().optional(),
+    classification: previewSecretBindingClassificationSchema.optional(),
+    inheritFromBaseline: z.boolean().optional(),
 })
 export type UpsertPreviewSecretBindingInput = z.output<
     typeof upsertPreviewSecretBindingInputSchema

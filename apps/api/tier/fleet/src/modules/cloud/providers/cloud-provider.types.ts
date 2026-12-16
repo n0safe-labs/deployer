@@ -41,6 +41,10 @@ export type CloudProviderServer = {
     readonly ipv6: string | null
     /** Provider labels/tags, whichever the provider calls them. Ownership is checked here. */
     readonly ownership: Readonly<Record<string, string>>
+    /** Provider region/size/image labels when the listing reports them; null otherwise. */
+    readonly region?: string | null
+    readonly size?: string | null
+    readonly image?: string | null
     readonly createdAt: string | null
 }
 

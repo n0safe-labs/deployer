@@ -1,0 +1,38 @@
+{
+    "name": "unary-jobs-create",
+    "category": "unary",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/jobs",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json",
+            "idempotency-key": "idem-vector-job-create"
+        },
+        "body": "{\"name\":\"send-email\",\"payload\":{\"to\":\"a@b.test\"},\"maxAttempts\":2,\"ttlSeconds\":300}"
+    },
+    "expect": {
+        "status": 200,
+        "json": {
+            "serviceId": "svc_conformance",
+            "name": "send-email",
+            "status": "queued",
+            "payload": {
+                "to": "a@b.test"
+            },
+            "attempts": 0,
+            "maxAttempts": 2,
+            "timeoutMs": 30000,
+            "ttlSeconds": 300,
+            "leaseOwner": null,
+            "result": null,
+            "error": null,
+            "completedAt": null,
+            "cancelledAt": null,
+            "createdAt": "2026-01-02T00:00:00.000Z",
+            "updatedAt": "2026-01-02T00:00:00.000Z"
+        }
+    },
+    "requires": "fake-agent"
+}

@@ -62,13 +62,32 @@ export type InvitationEmailInput = {
     readonly invitedBy: string | null
     readonly expiresAt: Date
     readonly token: string
+    /** Replace the outbox row for this invitation (resend rotates the link). */
+    readonly refresh?: boolean
 }
 
 export type InvitationEmailResult = {
     readonly outboxId: string | null
-    /** True only when the SMTP server accepted the message during this request. */
+    /** True only when the mail transport accepted the message during this request. */
     readonly delivered: boolean
     /** Why it was not delivered, safe to log and to show an operator. */
+    readonly reason: string | null
+}
+
+export type OutboxMessageInput = {
+    readonly kind: string
+    readonly template: string
+    readonly recipient: string
+    readonly subject: string
+    readonly bodyText: string
+    readonly bodyHtml: string
+    readonly payload?: Readonly<Record<string, unknown>>
+    readonly dedupeKey: string
+}
+
+export type OutboxMessageResult = {
+    readonly outboxId: string
+    readonly delivered: boolean
     readonly reason: string | null
 }
 
@@ -76,6 +95,15 @@ export type EmailOutboxServiceShape = {
     readonly queueInvitation: (
         input: InvitationEmailInput
     ) => Effect.Effect<InvitationEmailResult, EmailOutboxFailure, DatabasePort>
+    /**
+     * Queue an arbitrary rendered transactional message (password reset). The
+     * message is persisted first; delivery is attempted immediately and its
+     * result is recorded honestly. A missing transport names the dependency in
+     * `reason` and never claims `delivered: true`.
+     */
+    readonly queueMessage: (
+        input: OutboxMessageInput
+    ) => Effect.Effect<OutboxMessageResult, EmailOutboxFailure, DatabasePort>
     readonly flush: (
         limit: number
     ) => Effect.Effect<
@@ -138,6 +166,7 @@ export class EmailOutboxService extends Context.Service<
                         role: input.role,
                     },
                     dedupeKey: `invite:${input.invitationId}:${input.email}`,
+                    ...(input.refresh === true ? { refresh: true } : {}),
                 })
 
                 const resolved = transport.resolveConfig()
@@ -188,6 +217,124 @@ export class EmailOutboxService extends Context.Service<
                     status: 'failed',
                     error: reason,
                 })
+                return { outboxId: queued.id, delivered: false, reason }
+            })
+        }
+
+        queueMessage(
+            input: OutboxMessageInput
+        ): ReturnType<EmailOutboxServiceShape['queueMessage']> {
+            const repository = this.repository
+            const transport = this.transport
+            return Effect.gen(function* () {
+                const queued = yield* repository.enqueue({
+                    kind: input.kind,
+                    template: input.template,
+                    recipient: input.recipient,
+                    subject: input.subject,
+                    bodyText: input.bodyText,
+                    bodyHtml: input.bodyHtml,
+                    ...(input.payload === undefined
+                        ? {}
+                        : { payload: input.payload }),
+                    dedupeKey: input.dedupeKey,
+                })
+                const markFailed = (reason: string) =>
+                    Effect.gen(function* () {
+                        yield* repository.markFailed(queued.id, {
+                            error: reason,
+                            nextAttemptAt: backoffFor(1),
+                            retry: true,
+                        })
+                        yield* repository.recordDelivery({
+                            outboxId: queued.id,
+                            status: 'failed',
+                            error: reason,
+                        })
+                    })
+
+                const resolved = transport.resolveConfig()
+                if (resolved.status === 'configured') {
+                    yield* repository.markSending(queued.id)
+                    const sent = yield* Effect.promise(() =>
+                        transport.send(resolved.config, {
+                            to: [input.recipient],
+                            subject: input.subject,
+                            text: input.bodyText,
+                            html: input.bodyHtml,
+                        })
+                    )
+                    if (sent.delivered) {
+                        yield* repository.markSent(queued.id)
+                        yield* repository.recordDelivery({
+                            outboxId: queued.id,
+                            status: 'sent',
+                        })
+                        return {
+                            outboxId: queued.id,
+                            delivered: true,
+                            reason: null,
+                        }
+                    }
+                    const reason = failureText(sent)
+                    yield* markFailed(reason)
+                    return {
+                        outboxId: queued.id,
+                        delivered: false,
+                        reason,
+                    }
+                }
+
+                const webhookUrl = process.env.MAIL_WEBHOOK_URL?.trim()
+                if (webhookUrl !== undefined && webhookUrl.length > 0) {
+                    yield* repository.markSending(queued.id)
+                    const outcome = yield* Effect.promise(async () => {
+                        try {
+                            const response = await fetch(webhookUrl, {
+                                method: 'POST',
+                                headers: { 'content-type': 'application/json' },
+                                body: JSON.stringify({
+                                    to: input.recipient,
+                                    subject: input.subject,
+                                    text: input.bodyText,
+                                    kind: input.kind,
+                                }),
+                            })
+                            return response.ok
+                                ? ({ delivered: true } as const)
+                                : ({
+                                      delivered: false,
+                                      reason: `mail_webhook_failed: relay answered ${String(response.status)}`,
+                                  } as const)
+                        } catch (error) {
+                            return {
+                                delivered: false,
+                                reason: `mail_webhook_failed: ${error instanceof Error ? error.message : 'request failed'}`,
+                            } as const
+                        }
+                    })
+                    if (outcome.delivered) {
+                        yield* repository.markSent(queued.id)
+                        yield* repository.recordDelivery({
+                            outboxId: queued.id,
+                            status: 'sent',
+                        })
+                        return {
+                            outboxId: queued.id,
+                            delivered: true,
+                            reason: null,
+                        }
+                    }
+                    yield* markFailed(outcome.reason)
+                    return {
+                        outboxId: queued.id,
+                        delivered: false,
+                        reason: outcome.reason,
+                    }
+                }
+
+                const reason = `mail_transport_missing: ${resolved.reason}`
+                yield* markFailed(reason)
                 return { outboxId: queued.id, delivered: false, reason }
             })
         }

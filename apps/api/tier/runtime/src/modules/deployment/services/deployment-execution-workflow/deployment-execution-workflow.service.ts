@@ -1,3 +1,5 @@
+import { join } from 'node:path'
+
 import { Context, Effect } from 'effect'
 
 import { isRecord } from '@n0safe-labs/type-guards'
@@ -22,6 +24,10 @@ import type { OperatorWebhookNotifierShape } from '@deployer/shared/core/modules
 
 import { DatabasePreDeploySnapshotService } from '@/modules/database/services/database-pre-deploy-snapshot.service'
 import type { PreDeployDatabaseSnapshot } from '@/modules/database/services/database-pre-deploy-snapshot.service'
+import {
+    DEFAULT_WORKLOAD_GID,
+    DEFAULT_WORKLOAD_UID,
+} from '@/modules/runners/base/workload-hardening'
 import { NODE_AGENT_RUNTIME_SOCKET } from '@/modules/runners/node-agent-runtime.consts'
 import type { RuntimeRunnerRegistryShape } from '@/modules/runners/runtime-runner-registry.service'
 import type {
@@ -62,9 +68,21 @@ import {
     skippedSecurityScan,
 } from '../deployment-security-scan/deployment-security-scan.policy'
 import {
-    createDeploymentWorkloadTokenService,
-    type WorkloadTokenServiceShape,
-} from '../workload-token/workload-token.service'
+    createDeploymentWorkloadCredentialLifecycleService,
+    type IssueLifecycleWorkloadCredentialInput,
+    type WorkloadCredentialLifecycleServiceShape,
+} from '../workload-token/workload-credential-lifecycle.service'
+import {
+    planWorkloadTokenFileDelivery,
+    WorkloadTokenFileService,
+    workloadTokenHostDirectory,
+} from '../workload-token/workload-token-file.service'
+import {
+    WorkloadCredentialTargetError,
+    WorkloadTokenFileError,
+} from '../workload-token/workload-credential-lifecycle.errors'
+import { WorkloadCredentialSyncError } from '../workload-token/workload-token.errors'
+import type { WorkloadTokenServiceShape } from '../workload-token/workload-token.service'
 
 import type {
     DeploymentImageScanPortShape,
@@ -86,6 +104,61 @@ type RuntimeConvergenceConfigResolution = {
 type DeployPhaseRetryPolicy = {
     maxRetries: number
     retryIntervalMs: number
+}
+
+/** Workflow options for workload credential delivery (tests inject a temp host dir and current uid/gid). */
+export type DeploymentExecutionWorkflowOptions = {
+    readonly tokenFileBaseDir?: () => string
+    readonly tokenFileUid?: number | null
+    readonly tokenFileGid?: number | null
+    readonly resolveCredentialPlacement?: (
+        deploymentId: string
+    ) => Promise<readonly string[]>
+}
+
+type WorkloadCredentialIssuer = {
+    issueForDeployment(input: IssueLifecycleWorkloadCredentialInput): Promise<{
+        readonly token: string
+        readonly credential: { readonly generation: number }
+    }>
+}
+
+function defaultWorkloadTokenBaseDir(): string {
+    // eslint-disable-next-line turbo/no-undeclared-env-vars -- runtime token host mount, not a build input
+    const configured = process.env.DEPLOYER_RUNTIME_TOKEN_DIR?.trim()
+    if (configured !== undefined && configured.length > 0) return configured
+    // eslint-disable-next-line turbo/no-undeclared-env-vars -- workspace mount fallback, not a build input
+    const workspace = process.env.WORKSPACE_DIR?.trim()
+    return workspace !== undefined && workspace.length > 0
+        ? join(workspace, 'runtime-tokens')
+        : '/var/lib/deployer/runtime-tokens'
+}
+
+function parseTokenFileOwner(
+    value: number | null | undefined,
+    envName: string,
+    fallback: number
+): number {
+    if (value !== undefined) {
+        if (value === null) return fallback
+        if (!Number.isInteger(value) || value < 0) {
+            throw new WorkloadTokenFileError({
+                operation: 'configure',
+                reason: `${envName} must be a non-negative integer`,
+            })
+        }
+        return value
+    }
+    // eslint-disable-next-line turbo/no-undeclared-env-vars -- runtime token ownership, not a build input
+    const raw = process.env[envName]?.trim()
+    if (raw === undefined || raw.length === 0) return fallback
+    if (!/^\d+$/.test(raw)) {
+        throw new WorkloadTokenFileError({
+            operation: 'configure',
+            reason: `${envName}=${raw} must be a non-negative integer`,
+        })
+    }
+    return Number(raw)
 }
 
 /** DEPLOY-054: the release phase resolved for one attempt; `null` commands are not configured. */
@@ -164,19 +237,30 @@ export class DeploymentExecutionWorkflowImpl {
         >,
         private readonly imageScan: DeploymentImageScanPortShape,
         private readonly operatorNotifier: OperatorWebhookNotifierShape | null = null,
-        workloadTokenService?: WorkloadTokenServiceShape
+        workloadTokenService?:
+            WorkloadTokenServiceShape | WorkloadCredentialLifecycleServiceShape,
+        private readonly workloadCredentialOptions: DeploymentExecutionWorkflowOptions = {}
     ) {
         this.workloadTokenService =
             workloadTokenService ??
-            createDeploymentWorkloadTokenService(this.host)
+            createDeploymentWorkloadCredentialLifecycleService(this.host, {
+                ...(workloadCredentialOptions.resolveCredentialPlacement ===
+                undefined
+                    ? {}
+                    : {
+                          resolvePlacement:
+                              workloadCredentialOptions.resolveCredentialPlacement,
+                      }),
+            })
     }
 
     /**
-     * F01: workload credential lifecycle port. Production default mints,
-     * persists transactionally in Postgres and syncs the hash-only projection
-     * to the local node agent over its admin socket; specs inject a fake.
+     * G05 F1: workload credential lifecycle port. Production default mints
+     * multi-node tokens, persists transactionally in Postgres, pushes one
+     * node-local projection snapshot per target node over its admin socket and
+     * supports renewal/revocation; specs may inject a legacy fake.
      */
-    private readonly workloadTokenService: WorkloadTokenServiceShape
+    private readonly workloadTokenService: WorkloadCredentialIssuer
     /**
      * Best-effort operator chat notice for a TERMINAL transition.
      *
@@ -1956,6 +2040,20 @@ export class DeploymentExecutionWorkflowImpl {
                 },
             })
 
+            const resolvedExecutor = await this.resolveExecutorOptions(
+                runtimeRunnerOptions,
+                customRunCommand,
+                runtimeEnvironmentVariables,
+                this.resolveSwarmSecretRefs(deployment.releaseManifest),
+                {
+                    deploymentId,
+                    serviceId: deployment.serviceId,
+                    projectId,
+                    environment: deployment.environment,
+                    environmentId: deployment.environmentId ?? null,
+                },
+                result
+            )
             const runtimeExecutionInput = {
                 deployment: {
                     deploymentId,
@@ -2016,9 +2114,17 @@ export class DeploymentExecutionWorkflowImpl {
                     updateMonitorMs: runtimeRunnerOptions?.updateMonitorMs,
                     updateMaxFailureRatio:
                         runtimeRunnerOptions?.updateMaxFailureRatio,
-                    ...(runtimeRunnerOptions?.mounts === undefined
+                    ...(runtimeRunnerOptions?.mounts === undefined &&
+                    resolvedExecutor.tokenFileMount === null
                         ? {}
-                        : { mounts: runtimeRunnerOptions.mounts }),
+                        : {
+                              mounts: [
+                                  ...(runtimeRunnerOptions?.mounts ?? []),
+                                  ...(resolvedExecutor.tokenFileMount === null
+                                      ? []
+                                      : [resolvedExecutor.tokenFileMount]),
+                              ],
+                          }),
                     ...(runtimeRunnerOptions?.portMappings === undefined
                         ? {}
                         : { portMappings: runtimeRunnerOptions.portMappings }),
@@ -2035,18 +2141,7 @@ export class DeploymentExecutionWorkflowImpl {
                 ),
                 convergenceConfig: convergenceResolution.config,
                 runtimeRunnerOptions: runtimeRunnerOptions ?? undefined,
-                executorOptions: await this.resolveExecutorOptions(
-                    runtimeRunnerOptions,
-                    customRunCommand,
-                    runtimeEnvironmentVariables,
-                    this.resolveSwarmSecretRefs(deployment.releaseManifest),
-                    {
-                        deploymentId,
-                        serviceId: deployment.serviceId,
-                        projectId,
-                        environment: deployment.environment,
-                    }
-                ),
+                executorOptions: resolvedExecutor.executorOptions,
                 storageBinding,
                 observability,
             }
@@ -2634,6 +2729,17 @@ export class DeploymentExecutionWorkflowImpl {
                 )
             }
 
+            // Workload credential issuance/sync/token-file failures keep their
+            // typed error (after the failed row/log are persisted) so callers
+            // can distinguish target/sync/file refusals from generic runtime
+            // invalid input.
+            if (
+                error instanceof WorkloadCredentialTargetError ||
+                error instanceof WorkloadCredentialSyncError ||
+                error instanceof WorkloadTokenFileError
+            ) {
+                throw error
+            }
             throw new RuntimeInvalid({
                 reason: `Container lifecycle failed: ${message}`,
             })
@@ -3178,6 +3284,30 @@ export class DeploymentExecutionWorkflowImpl {
         return names.length > 0 ? names : null
     }
 
+    private resolveCredentialTargetNodeIds(
+        result: Record<string, unknown> | undefined
+    ): {
+        targetNodeIds?: readonly string[]
+        placementNodeIds?: readonly string[]
+    } {
+        const readIds = (key: string): readonly string[] | undefined => {
+            const raw = result?.[key]
+            if (!Array.isArray(raw)) return undefined
+            return raw
+                .filter(
+                    (entry): entry is string =>
+                        typeof entry === 'string' && entry.trim().length > 0
+                )
+                .map((entry) => entry.trim())
+        }
+        const targetNodeIds = readIds('targetNodeIds')
+        const placementNodeIds = readIds('placementNodeIds')
+        return {
+            ...(targetNodeIds === undefined ? {} : { targetNodeIds }),
+            ...(placementNodeIds === undefined ? {} : { placementNodeIds }),
+        }
+    }
+
     private async resolveExecutorOptions(
         runtimeRunnerOptions: RuntimeRunnerExecutionOptions | null,
         customRunCommand: string | null,
@@ -3188,7 +3318,9 @@ export class DeploymentExecutionWorkflowImpl {
             serviceId: string
             projectId: string | null
             environment: string | null
-        }
+            environmentId: string | null
+        },
+        result: Record<string, unknown> | undefined = undefined
     ) {
         const startupCommand =
             customRunCommand ?? runtimeRunnerOptions?.startupCommand
@@ -3198,18 +3330,63 @@ export class DeploymentExecutionWorkflowImpl {
         // executorOptions copy only — the runner-only path. Issuance mints the
         // workload token, rotates any prior active credential for this workload
         // (retiring overlap <= 72h), persists the hash + claims projection
-        // transactionally in Postgres and syncs it to the local node agent over
-        // its ADMIN socket. Missing secret, unavailable DB or unavailable sync
-        // all throw typed errors here: this attempt is inside the lifecycle try,
-        // so it fails loudly instead of launching a workload with no scoped
-        // runtime identity.
+        // transactionally in Postgres and pushes one node-local projection
+        // snapshot per resolved target node over its ADMIN socket. Missing
+        // secret, unavailable DB, empty/unresolved target nodes or unavailable
+        // sync all throw typed errors here: this attempt is inside the
+        // lifecycle try, so it fails loudly instead of launching a workload
+        // with no scoped runtime identity.
+        const targetNodes = this.resolveCredentialTargetNodeIds(result)
         const issued = await this.workloadTokenService.issueForDeployment({
             serviceId: identity.serviceId,
             deploymentId: identity.deploymentId,
             projectId: identity.projectId,
             environment: identity.environment ?? '',
+            environmentId: identity.environmentId,
+            ...targetNodes,
         })
         const token = issued.token
+
+        // Token-file delivery: write the 0400 per-deployment token file into a
+        // host directory mounted read-only at /run/deployer-runtime, preserving
+        // the previous token for rotation overlap. A write failure is a typed
+        // WorkloadTokenFileError and fails the deployment loudly (never
+        // swallowed). The legacy DEPLOYER_RUNTIME_TOKEN env is kept for
+        // backwards compatibility alongside the token-file env/mount.
+        const baseDir = (
+            this.workloadCredentialOptions.tokenFileBaseDir ??
+            defaultWorkloadTokenBaseDir
+        )()
+        const tokenDir = workloadTokenHostDirectory({
+            baseDir,
+            deploymentId: identity.deploymentId,
+            serviceId: identity.serviceId,
+        })
+        const uid = parseTokenFileOwner(
+            this.workloadCredentialOptions.tokenFileUid,
+            'NODE_AGENT_SOCKET_UID',
+            DEFAULT_WORKLOAD_UID
+        )
+        const gid = parseTokenFileOwner(
+            this.workloadCredentialOptions.tokenFileGid,
+            'NODE_AGENT_SOCKET_GID',
+            DEFAULT_WORKLOAD_GID
+        )
+        const tokenFile = new WorkloadTokenFileService({
+            path: join(tokenDir, 'token'),
+        })
+        await tokenFile.write({
+            token,
+            generation: issued.credential.generation,
+            rotatePrevious: true,
+            uid,
+            gid,
+        })
+        const delivery = planWorkloadTokenFileDelivery({
+            sourceDir: tokenDir,
+            uid,
+            gid,
+        })
 
         // ALWAYS mint, even when the workload configured no env/command/secret
         // refs of its own: the node-agent door is disabled by default, so an
@@ -3226,6 +3403,7 @@ export class DeploymentExecutionWorkflowImpl {
         const environmentVariables: Record<string, string> = {
             ...(runtimeEnvironmentVariables ?? {}),
             DEPLOYER_RUNTIME_TOKEN: token,
+            ...delivery.env,
             DEPLOYER_RUNTIME_SOCKET: NODE_AGENT_RUNTIME_SOCKET,
             DEPLOYER_PLATFORM: 'deployer',
             DEPLOYER_RUNTIME_PROTOCOL: '1',
@@ -3235,9 +3413,12 @@ export class DeploymentExecutionWorkflowImpl {
         }
 
         return {
-            ...(startupCommand ? { startupCommand } : {}),
-            environmentVariables,
-            ...(hasSecretRefs ? { secretRefs: [...secretRefs] } : {}),
+            executorOptions: {
+                ...(startupCommand ? { startupCommand } : {}),
+                environmentVariables,
+                ...(hasSecretRefs ? { secretRefs: [...secretRefs] } : {}),
+            },
+            tokenFileMount: delivery.mount,
         }
     }
 

@@ -23,6 +23,8 @@ export const usageEndpoints = {
     scheduleCreate: orpc.usage.scheduleCreate,
     scheduleUpdate: orpc.usage.scheduleUpdate,
     scheduleDelete: orpc.usage.scheduleDelete,
+    // ── runtime-app usage ───────────────────────────────────────────────────
+    runtimeUsageGet: orpc.runtimeApp.usage.get,
     // ── billing (nested utils, flattened) ───────────────────────────────────
     billingMetaGet: billing.meta.get,
     billingPriceSheetsList: billing.priceSheets.list,

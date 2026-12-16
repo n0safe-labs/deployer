@@ -535,6 +535,26 @@ export const BUNDLED_SCHEMA: SettingsSchema = {
         // The two JSON documents are edited beside the policy on the group Previews tab, not on
         // a settings page. The control exists so every catalog key has a spec; the custom editor
         // owns the document shape and the JSON validation.
+        spec('previews.secretInheritance', {
+            control: {
+                type: 'text',
+                format: 'text',
+                placeholder: '{"mode":"allow-list","allowKeys":["API_KEY"]}',
+            },
+            narrowable: false,
+            requires: previewsOn,
+            requiresReason: 'Turn previews on first.',
+        }),
+        spec('previews.secretClassification', {
+            control: {
+                type: 'text',
+                format: 'text',
+                placeholder: '{"API_KEY":"secret"}',
+            },
+            narrowable: false,
+            requires: previewsOn,
+            requiresReason: 'Turn previews on first.',
+        }),
         spec('previews.triggers', {
             control: { type: 'select', source: { kind: 'preview-baselines' } },
             narrowable: false,

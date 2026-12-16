@@ -246,6 +246,9 @@ export const SERVICE_CONFIG_PARITY: Readonly<
     'builderConfig.buildArgs': deployOther(
         'build inputs (DEPLOY-048), never the plan'
     ),
+    'builderConfig.buildResources': plan(
+        'effectiveConfig.buildResources -> artifact builder timeout/CPU/memory limits'
+    ),
     'builderConfig.buildSecrets': deployOther(
         'BuildKit secrets resolved per environment (DEPLOY-048)'
     ),

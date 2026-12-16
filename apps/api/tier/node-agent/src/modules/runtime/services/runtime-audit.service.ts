@@ -8,13 +8,19 @@ import {
 
 import {
     runtimeAuditEventInput,
+    runtimeAuditEventsToExport,
     runtimeAuditEventsToJsonl,
     type RuntimeAuditCheckpoint,
     type RuntimeAuditEvent,
+    type RuntimeAuditExportDocument,
+    type RuntimeAuditRetentionApplyResult,
+    type RuntimeAuditRetentionRequest,
+    type RuntimeAuditRetentionStats,
     type RuntimeAuditVerification,
 } from '../rules/runtime-audit/runtime-audit'
 
 import type { RuntimeGovernanceStoreShape } from '../../../local/runtime-audit-store/runtime-audit-store'
+import type { RuntimeTraceRegistryShape } from '../../../observability/runtime-trace'
 
 const unavailable = () => new AuditUnavailableError()
 
@@ -37,10 +43,27 @@ export type RuntimeAuditServiceShape = UnixAuditSinkShape & {
         AuditUnavailableError
     >
     readonly exportJsonl: () => Effect.Effect<string, AuditUnavailableError>
+    readonly exportDocument: () => Effect.Effect<
+        RuntimeAuditExportDocument,
+        AuditUnavailableError
+    >
+    readonly checkpoints: () => Effect.Effect<
+        readonly RuntimeAuditCheckpoint[],
+        AuditUnavailableError
+    >
     readonly events: () => Effect.Effect<
         readonly RuntimeAuditEvent[],
         AuditUnavailableError
     >
+    readonly retentionStats: () => Effect.Effect<
+        RuntimeAuditRetentionStats,
+        AuditUnavailableError
+    >
+    readonly applyRetention: (
+        input: Omit<RuntimeAuditRetentionRequest, 'now'> & {
+            readonly now?: number
+        }
+    ) => Effect.Effect<RuntimeAuditRetentionApplyResult, AuditUnavailableError>
 }
 
 export class RuntimeAuditServiceImpl implements RuntimeAuditServiceShape {
@@ -49,14 +72,19 @@ export class RuntimeAuditServiceImpl implements RuntimeAuditServiceShape {
             RuntimeGovernanceStoreShape,
             | 'appendAuditEvent'
             | 'auditEvents'
+            | 'auditCheckpoints'
             | 'appendAuditCheckpoint'
             | 'verifyAudit'
-        >
+            | 'auditRetentionStats'
+            | 'applyAuditRetention'
+        >,
+        private readonly traces?: Pick<RuntimeTraceRegistryShape, 'get'>
     ) {}
 
     record(entry: UnixAuditEntry): Effect.Effect<void, AuditUnavailableError> {
+        const traceparent = this.traces?.get(entry.requestId) ?? null
         return this.store
-            .appendAuditEvent(runtimeAuditEventInput(entry))
+            .appendAuditEvent(runtimeAuditEventInput(entry, traceparent))
             .pipe(Effect.asVoid, Effect.mapError(unavailable))
     }
 
@@ -80,6 +108,41 @@ export class RuntimeAuditServiceImpl implements RuntimeAuditServiceShape {
 
     exportJsonl(): Effect.Effect<string, AuditUnavailableError> {
         return this.events().pipe(Effect.map(runtimeAuditEventsToJsonl))
+    }
+
+    exportDocument(): Effect.Effect<
+        RuntimeAuditExportDocument,
+        AuditUnavailableError
+    > {
+        return this.events().pipe(Effect.map(runtimeAuditEventsToExport))
+    }
+
+    checkpoints(): Effect.Effect<
+        readonly RuntimeAuditCheckpoint[],
+        AuditUnavailableError
+    > {
+        return this.store.auditCheckpoints().pipe(Effect.mapError(unavailable))
+    }
+
+    retentionStats(): Effect.Effect<
+        RuntimeAuditRetentionStats,
+        AuditUnavailableError
+    > {
+        return this.store
+            .auditRetentionStats()
+            .pipe(Effect.mapError(unavailable))
+    }
+
+    applyRetention(
+        input: Omit<RuntimeAuditRetentionRequest, 'now'> & {
+            readonly now?: number
+        }
+    ): Effect.Effect<RuntimeAuditRetentionApplyResult, AuditUnavailableError> {
+        const store = this.store
+        return Effect.gen(function* () {
+            const now = input.now ?? (yield* Clock.currentTimeMillis)
+            return yield* store.applyAuditRetention({ ...input, now })
+        }).pipe(Effect.mapError(unavailable))
     }
 }
 

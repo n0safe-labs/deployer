@@ -14,6 +14,10 @@ import {
     PlatformAuditRepository,
     type PlatformAuditRepositoryShape,
 } from '../repositories/platform-audit.repository'
+import {
+    normalizeAuditCorrelationValue,
+    normalizeAuditTraceparent,
+} from '../services/platform-audit.correlation'
 import { requestAuditMetadata } from '../services/platform-audit.metadata'
 
 import type { PlatformAuditServiceShape } from '../services/platform-audit.service'
@@ -116,11 +120,13 @@ export class PlatformAuditInterceptor extends Context.Service<
                 const draft = mapAuditRequest(facts)
                 if (draft === null) return
                 const actor = await this.actorFor(headers)
+                const correlation = extractAuditCorrelationHeaders(headers)
                 await Effect.runPromise(
                     this.audit
                         .recordQuietly({
                             ...draft,
                             ...actor,
+                            ...correlation,
                             // Setup runs before any account exists: the event is still a
                             // platform change, and naming it "Setup" is truer than "Anonymous".
                             ...(actor.actorUserId === null &&
@@ -219,6 +225,52 @@ function headerOf(
     if (typeof value === 'string') return value.slice(0, 1000)
     const first = value[0]
     return typeof first === 'string' ? first.slice(0, 1000) : null
+}
+
+export type AuditCorrelationHeaders = {
+    readonly correlationId: string | null
+    readonly requestId: string | null
+    readonly traceparent: string | null
+}
+
+function correlationHeader(
+    requestHeaders: Readonly<
+        Record<string, string | readonly string[] | undefined>
+    >,
+    name: string
+): string | null {
+    const lower = name.toLowerCase()
+    const entry =
+        Object.entries(requestHeaders).find(
+            ([key]) => key.toLowerCase() === lower
+        )?.[1] ?? requestHeaders[name]
+    if (entry === undefined) return null
+    const first = typeof entry === 'string' ? entry : entry[0]
+    if (typeof first !== 'string') return null
+    const trimmed = first.trim()
+    return trimmed === '' ? null : trimmed
+}
+
+/**
+ * Pull safe correlation facts from request headers. The first value wins when
+ * a header was repeated; an invalid traceparent is dropped rather than stored.
+ */
+export function extractAuditCorrelationHeaders(
+    requestHeaders: Readonly<
+        Record<string, string | readonly string[] | undefined>
+    >
+): AuditCorrelationHeaders {
+    const requestId = normalizeAuditCorrelationValue(
+        correlationHeader(requestHeaders, 'x-request-id')
+    )
+    const correlationId = normalizeAuditCorrelationValue(
+        correlationHeader(requestHeaders, 'x-correlation-id') ??
+            correlationHeader(requestHeaders, 'x-request-id')
+    )
+    const traceparent = normalizeAuditTraceparent(
+        correlationHeader(requestHeaders, 'traceparent')
+    )
+    return { correlationId, requestId, traceparent }
 }
 
 /** The status the caller actually saw, for a request that failed before a response was encoded. */

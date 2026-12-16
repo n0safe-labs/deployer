@@ -15,10 +15,12 @@ import type {
     DatabaseHaFailoverResult,
     DatabaseHaMember,
     DatabaseHaStatusResponse,
+    DatabaseHaUpdateInput,
 } from '@deployer/runtime-contracts'
 
 import {
     RuntimeConflict,
+    RuntimeInvalid,
     RuntimeNotFound,
 } from '../../../../core/runtime.errors'
 import { RuntimeHaRefused } from '../../ha-refused.error'
@@ -231,7 +233,7 @@ export class HaServiceImpl {
                     return yield* Effect.fail(
                         new RuntimeHaUnsupported({
                             code: 'invalid_engine',
-                            reason: `Streaming replication is only available for Postgres databases, not '${database.engine}'`,
+                            reason: `engine_unsupported: streaming replication is only available for Postgres databases, not '${database.engine}'`,
                         })
                     )
                 }
@@ -405,6 +407,155 @@ export class HaServiceImpl {
                     outcome: 'succeeded',
                     epoch: set.leaseEpoch,
                     message: `Replica set enabled with ${String(standbyCount)} standby${standbyCount === 1 ? '' : 's'}`,
+                })
+                return yield* this.status(databaseId)
+            })
+        )
+    }
+
+    /**
+     * Update the persisted HA policy/topology without disable + re-enable:
+     * flip `autoFailover` and/or resize `standbyCount` with a real reconcile.
+     */
+    update(
+        databaseId: string,
+        input: DatabaseHaUpdateInput,
+        actor: string | null = null
+    ) {
+        return this.exclusive(
+            databaseId,
+            'update high availability',
+            Effect.gen({ self: this }, function* () {
+                if (
+                    input.standbyCount === undefined &&
+                    input.autoFailover === undefined
+                ) {
+                    return yield* Effect.fail(
+                        new RuntimeInvalid({
+                            reason: 'No HA fields were provided to update: pass standbyCount and/or autoFailover',
+                        })
+                    )
+                }
+                const database = yield* this.loadDatabase(databaseId)
+                if (database.engine !== 'postgres') {
+                    return yield* Effect.fail(
+                        new RuntimeHaUnsupported({
+                            code: 'engine_unsupported',
+                            reason: `engine_unsupported: streaming-replication high availability is not supported for '${database.engine}' databases`,
+                        })
+                    )
+                }
+                if (database.status === 'stopped') {
+                    return yield* Effect.fail(
+                        new RuntimeHaUnsupported({
+                            code: 'not_running',
+                            reason: 'Start the database before changing high availability',
+                        })
+                    )
+                }
+                const store = yield* HaStore
+                const bundle = yield* store.findReplicaSet(databaseId)
+                if (
+                    bundle === null ||
+                    bundle.set.topology !== 'replica-set' ||
+                    bundle.set.status === 'disabled' ||
+                    bundle.set.status === 'single-node'
+                ) {
+                    return yield* Effect.fail(
+                        new RuntimeHaUnsupported({
+                            code: 'invalid_topology',
+                            reason: 'High availability is not enabled for this database; enable it before updating the policy or topology',
+                        })
+                    )
+                }
+                const nextStandbyCount =
+                    input.standbyCount ?? bundle.set.standbyCount
+                const nextAutoFailover =
+                    input.autoFailover ?? bundle.set.autoFailover
+                const resizing = nextStandbyCount !== bundle.set.standbyCount
+                let plannedNodeIds: readonly string[] = []
+                const docker = yield* DockerEngine
+                if (resizing) {
+                    const nodes: DockerodeNodeSummary[] =
+                        yield* docker.swarmNodes
+                            .list()
+                            .pipe(Effect.catch(() => Effect.succeed([])))
+                    const primaryMember =
+                        bundle.members.find(
+                            (member) => member.id === bundle.set.primaryMemberId
+                        ) ??
+                        bundle.members.find(
+                            (member) => member.role === 'primary'
+                        )
+                    const preferredNodeId =
+                        primaryMember?.nodeId ??
+                        (yield* this.primaryNodeId(docker, database))
+                    const planned = planHaTopology({
+                        engine: database.engine,
+                        standbyCount: nextStandbyCount,
+                        nodes: nodes.map((node) => ({
+                            id: node.ID,
+                            ready: node.Status.State === 'ready',
+                            availability: node.Spec.Availability,
+                        })),
+                        preferredNodeId,
+                    })
+                    if (!planned.ok) {
+                        return yield* Effect.fail(
+                            new RuntimeHaUnsupported({
+                                code: planned.code,
+                                reason: planned.reason,
+                            })
+                        )
+                    }
+                    plannedNodeIds = planned.nodeIds
+                }
+                const updated = yield* store.updateReplicaSet(bundle.set.id, {
+                    standbyCount: nextStandbyCount,
+                    autoFailover: nextAutoFailover,
+                    lastError: null,
+                })
+                if (resizing) {
+                    const converged = yield* this.converge(
+                        docker,
+                        database,
+                        { set: updated, members: bundle.members },
+                        nextStandbyCount,
+                        plannedNodeIds
+                    ).pipe(Effect.result)
+                    if (Result.isFailure(converged)) {
+                        const reason = safeHaError(
+                            reasonOf(converged.failure),
+                            database.password
+                        )
+                        yield* store.updateReplicaSet(updated.id, {
+                            status: 'degraded',
+                            lastError: reason,
+                        })
+                        yield* this.recordEventBestEffort({
+                            replicaSetId: updated.id,
+                            databaseId,
+                            kind: 'update',
+                            outcome: 'failed',
+                            actor,
+                            epoch: updated.leaseEpoch,
+                            message: `HA update could not resize to ${String(nextStandbyCount)} standby${nextStandbyCount === 1 ? '' : 's'}: ${reason}`,
+                        })
+                        return yield* Effect.fail(
+                            new RuntimeConflict({
+                                reason: `High availability could not be updated: ${reason}`,
+                            })
+                        )
+                    }
+                }
+                yield* this.recordEventBestEffort({
+                    replicaSetId: updated.id,
+                    databaseId,
+                    kind: 'update',
+                    outcome: 'succeeded',
+                    actor,
+                    epoch: updated.leaseEpoch,
+                    message: `HA policy updated: ${String(nextStandbyCount)} standby${nextStandbyCount === 1 ? '' : 's'}, auto-failover ${nextAutoFailover ? 'on' : 'off'}`,
                 })
                 return yield* this.status(databaseId)
             })
@@ -606,7 +757,7 @@ export class HaServiceImpl {
                     return yield* Effect.fail(
                         new RuntimeHaUnsupported({
                             code: 'invalid_engine',
-                            reason: 'A manual failover is only available for Postgres databases',
+                            reason: `engine_unsupported: a manual failover is only available for Postgres databases, not '${database.engine}'`,
                         })
                     )
                 }

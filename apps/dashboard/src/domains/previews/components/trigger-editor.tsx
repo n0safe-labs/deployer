@@ -65,7 +65,9 @@ export function TriggerEditor({
         >
             <Hint>
                 The first rule that matches the event and its condition decides
-                what happens. Rules are evaluated from the top down.
+                what happens. Rules are evaluated from the top down. Conditions
+                can match the title, author, author team, labels, changed file
+                paths and comments in addition to the branch and PR flags.
             </Hint>
             {rules.length === 0 ? (
                 <Hint>No trigger yet: nothing will start a preview.</Hint>

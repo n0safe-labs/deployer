@@ -1040,6 +1040,91 @@ describe('SwarmRuntimeRunner', () => {
         )
     })
 
+    it('delivers the trusted token-directory mount beside the runtime volume and drops untrusted runtime mounts', async () => {
+        runnerEnv = {
+            NODE_AGENT_RUNTIME_ENABLED: 'true',
+            NODE_AGENT_RUNTIME_SOCKET: '/run/deployer-runtime/runtime.sock',
+            DEPLOYER_RUNTIME_TOKEN_DIR: '/var/lib/deployer/runtime-tokens',
+        }
+        const tokenSource =
+            '/var/lib/deployer/runtime-tokens/deployment-1/service-1'
+        await run(
+            service.executeRuntime({
+                ...baseInput,
+                deployment: {
+                    ...baseInput.deployment,
+                    mounts: [
+                        {
+                            type: 'bind',
+                            source: tokenSource,
+                            target: '/run/deployer-runtime-token',
+                            readOnly: true,
+                        },
+                        {
+                            type: 'bind',
+                            source: '/srv/evil',
+                            target: '/run/deployer-runtime-token',
+                            readOnly: true,
+                        },
+                        {
+                            type: 'bind',
+                            source: '/srv/user',
+                            target: '/run/deployer-runtime',
+                            readOnly: true,
+                        },
+                    ],
+                },
+                executorOptions: {
+                    environmentVariables: {
+                        DEPLOYER_RUNTIME_TOKEN_FILE:
+                            '/run/deployer-runtime-token/token',
+                        DEPLOYER_RUNTIME_TOKEN_FILE_PREVIOUS:
+                            '/run/deployer-runtime-token/token.previous',
+                        DEPLOYER_RUNTIME_SOCKET:
+                            '/run/deployer-runtime/runtime.sock',
+                    },
+                },
+            })
+        )
+        const spec = swarmServices.create.mock.calls[0]?.[0] as {
+            TaskTemplate: {
+                ContainerSpec: {
+                    Mounts: {
+                        Type: string
+                        Source: string
+                        Target: string
+                        ReadOnly?: boolean
+                    }[]
+                    Env: string[]
+                }
+            }
+        }
+        const mounts = spec.TaskTemplate.ContainerSpec.Mounts
+        expect(mounts).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({
+                    Type: 'volume',
+                    Source: 'deployer-node-runtime',
+                    Target: '/run/deployer-runtime',
+                }),
+                expect.objectContaining({
+                    Type: 'bind',
+                    Source: tokenSource,
+                    Target: '/run/deployer-runtime-token',
+                    ReadOnly: true,
+                }),
+            ])
+        )
+        expect(mounts.some((mount) => mount.Source === '/srv/evil')).toBe(false)
+        expect(mounts.some((mount) => mount.Source === '/srv/user')).toBe(false)
+        expect(spec.TaskTemplate.ContainerSpec.Env).toEqual(
+            expect.arrayContaining([
+                'DEPLOYER_RUNTIME_TOKEN_FILE=/run/deployer-runtime-token/token',
+                'DEPLOYER_RUNTIME_TOKEN_FILE_PREVIOUS=/run/deployer-runtime-token/token.previous',
+            ])
+        )
+    })
+
     it.each([
         {
             NODE_AGENT_RUNTIME_ENABLED: 'true',

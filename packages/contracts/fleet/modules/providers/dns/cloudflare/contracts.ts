@@ -34,8 +34,43 @@ const cloudflareTunnelListOutputSchema = z.object({
     error: z.string().nullable().optional(),
 })
 
+export const cloudflareTunnelRouteSchema = z.object({
+    hostname: z.string().nullable(),
+    path: z.string().nullable(),
+    service: z.string(),
+})
+export type CloudflareTunnelRoute = z.output<typeof cloudflareTunnelRouteSchema>
+
+export const cloudflareTunnelHealthSchema = z.object({
+    status: z.enum(['inactive', 'degraded', 'healthy', 'down', 'unknown']),
+    checkedAt: z.string(),
+    connections: z.number().int().nonnegative(),
+    error: z.string().nullable(),
+})
+export type CloudflareTunnelHealth = z.output<
+    typeof cloudflareTunnelHealthSchema
+>
+
+/**
+ * Cloudflare's tunnel API exposes connection health and not traffic byte counters. Kept as an
+ * explicit block so the console can say "not reported" instead of inventing zeros.
+ */
+export const cloudflareTunnelTrafficSchema = z.object({
+    available: z.literal(false),
+    detail: z.string(),
+})
+export type CloudflareTunnelTraffic = z.output<
+    typeof cloudflareTunnelTrafficSchema
+>
+
 const cloudflareTunnelDetailOutputSchema = z.object({
     tunnel: cloudflareTunnelSchema.nullable(),
+    routes: z.array(cloudflareTunnelRouteSchema),
+    routesError: z.string().nullable(),
+    health: cloudflareTunnelHealthSchema,
+    traffic: cloudflareTunnelTrafficSchema,
+    /** Sources that could not be read: their blocks are empty, never zero. */
+    notChecked: z.array(z.enum(['routes', 'connections', 'traffic'])),
     error: z.string().nullable().optional(),
 })
 

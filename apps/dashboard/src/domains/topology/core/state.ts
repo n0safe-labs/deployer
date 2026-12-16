@@ -750,7 +750,7 @@ function sourceOfPlanned(
                 ? { ...emptySource('github'), rootDirectory }
                 : {
                       ...emptySource('github'),
-                      connectionId: compose.appId,
+                      connectionId: compose.connectionId ?? compose.appId,
                       location: `${compose.owner}/${compose.repo}`,
                       refType: 'branch',
                       ref:

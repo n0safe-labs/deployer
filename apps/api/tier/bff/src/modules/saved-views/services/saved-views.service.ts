@@ -15,6 +15,7 @@ import type {
     UpdateSavedViewRequest,
 } from '@deployer/bff-contracts/modules/saved-views'
 import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 
 import { ResourceShortcutsRepository } from '../repositories/resource-shortcuts.repository'
 import { SavedViewsRepository } from '../repositories/saved-views.repository'
@@ -25,6 +26,7 @@ import {
     SavedViewInvalidError,
     SavedViewNameTakenError,
     SavedViewNotFoundError,
+    SavedViewOrganizationForbiddenError,
     SavedViewProjectNotFoundError,
 } from '../saved-views.errors'
 import {
@@ -43,12 +45,13 @@ import {
  *
  * ── WHY VISIBILITY IS DECIDED HERE, NOT IN SQL ──────────────────────────────
  * A user view answers to its owner; a project view answers to anyone who can
- * still read the project. The second half needs the project predicate
- * (owner-or-collaborator), which the repository answers as a boolean, so the
- * service composes: fetch the row, then ask. Every refusal for a row the
- * caller may not see is the same `SavedViewNotFoundError` a missing id gets
- * — the list, the patch and the delete cannot be used to enumerate other
- * people's views.
+ * still read the project in the active tenant; an organization view answers to
+ * members of the active tenant and never crosses into another organization.
+ * The project/organization predicates are answered by the repository as
+ * booleans, so the service composes: fetch the row, then ask. Every refusal
+ * for a row the caller may not see is the same `SavedViewNotFoundError` a
+ * missing id gets — the list, the patch and the delete cannot be used to
+ * enumerate other people's views.
  *
  * ── WHY CREATE IS AN UPSERT BUT RENAME IS A CONFLICT ────────────────────────
  * "Save view" under a name the caller already used is the services screen's
@@ -127,21 +130,40 @@ export type SavedViewsServiceShape = {
 }
 
 /**
- * The row when this caller may see it: their own user view, or a project
- * view whose project they can still read. Anything else is `null`, which
- * every caller turns into the same not-found — never a leak of which half
- * of the predicate failed.
+ * The row when this caller may see it: their own user view, a project view
+ * whose project they can still read in the active tenant, or an organization
+ * view of the active tenant when they are a member. Anything else is `null`,
+ * which every caller turns into the same not-found — never a leak of which
+ * half of the predicate failed.
  */
 function visibleSavedView(userId: string, id: string) {
     return Effect.gen(function* () {
         const views = yield* SavedViewsRepository
+        const organizationId = currentOrganizationId()
         const record = yield* views.findById(id)
         if (record === null) return null
         if (record.scope === 'user') {
             return record.ownerId === userId ? record : null
         }
+        if (record.scope === 'organization') {
+            if (
+                record.organizationId === null ||
+                record.organizationId !== organizationId
+            ) {
+                return null
+            }
+            const member = yield* views.isOrganizationMember(
+                organizationId,
+                userId
+            )
+            return member ? record : null
+        }
         if (record.projectId === null) return null
-        const readable = yield* views.canReadProject(record.projectId, userId)
+        const readable = yield* views.canReadProject(
+            record.projectId,
+            userId,
+            organizationId
+        )
         return readable ? record : null
     })
 }
@@ -153,15 +175,25 @@ class SavedViewsServiceImpl implements SavedViewsServiceShape {
     ): ReturnType<SavedViewsServiceShape['listViews']> {
         return Effect.gen(function* () {
             const views = yield* SavedViewsRepository
+            const organizationId = currentOrganizationId()
+            const member = yield* views.isOrganizationMember(
+                organizationId,
+                userId
+            )
             const projectIds =
                 query.projectId === undefined
-                    ? yield* views.readableProjectIds(userId)
-                    : (yield* views.canReadProject(query.projectId, userId))
+                    ? yield* views.readableProjectIds(userId, organizationId)
+                    : (yield* views.canReadProject(
+                            query.projectId,
+                            userId,
+                            organizationId
+                        ))
                       ? [query.projectId]
                       : []
             const records = yield* views.listVisible({
                 ownerId: userId,
                 projectIds,
+                organizationId: member ? organizationId : null,
                 ...(query.screen === undefined ? {} : { screen: query.screen }),
             })
             return { items: records.map(toSavedView) }
@@ -174,11 +206,38 @@ class SavedViewsServiceImpl implements SavedViewsServiceShape {
     ): ReturnType<SavedViewsServiceShape['createView']> {
         return Effect.gen(function* () {
             const views = yield* SavedViewsRepository
+            const organizationId = currentOrganizationId()
             const name = normalizeSavedViewName(input.name)
             if (name === null) {
                 return yield* new SavedViewInvalidError({
                     reason: 'A view name needs 1–120 characters after trimming.',
                 })
+            }
+            if (input.scope === 'organization') {
+                if (input.projectId != null) {
+                    return yield* new SavedViewInvalidError({
+                        reason: 'An organization view has no project; omit projectId.',
+                    })
+                }
+                const member = yield* views.isOrganizationMember(
+                    organizationId,
+                    userId
+                )
+                if (!member) {
+                    return yield* new SavedViewOrganizationForbiddenError({
+                        organizationId,
+                    })
+                }
+                const record = yield* views.upsertView({
+                    ownerId: userId,
+                    projectId: null,
+                    organizationId,
+                    scope: 'organization',
+                    screen: input.screen,
+                    name,
+                    filters: input.filters,
+                })
+                return toSavedView(record)
             }
             if (input.scope === 'user') {
                 if (input.projectId != null) {
@@ -189,6 +248,7 @@ class SavedViewsServiceImpl implements SavedViewsServiceShape {
                 const record = yield* views.upsertView({
                     ownerId: userId,
                     projectId: null,
+                    organizationId: null,
                     scope: 'user',
                     screen: input.screen,
                     name,
@@ -202,13 +262,18 @@ class SavedViewsServiceImpl implements SavedViewsServiceShape {
                     reason: 'A project view needs a projectId.',
                 })
             }
-            const readable = yield* views.canReadProject(projectId, userId)
+            const readable = yield* views.canReadProject(
+                projectId,
+                userId,
+                organizationId
+            )
             if (!readable) {
                 return yield* new SavedViewProjectNotFoundError({ projectId })
             }
             const record = yield* views.upsertView({
                 ownerId: userId,
                 projectId,
+                organizationId: null,
                 scope: 'project',
                 screen: input.screen,
                 name,
@@ -246,12 +311,14 @@ class SavedViewsServiceImpl implements SavedViewsServiceShape {
                         scope: current.scope,
                         ownerId: current.ownerId,
                         projectId: current.projectId,
+                        organizationId: current.organizationId,
                         screen: current.screen,
                     })
                     const collision = savedViewNameCollision(siblings, {
                         scope: current.scope,
                         ownerId: current.ownerId,
                         projectId: current.projectId,
+                        organizationId: current.organizationId,
                         screen: current.screen,
                         name,
                         excludeId: current.id,

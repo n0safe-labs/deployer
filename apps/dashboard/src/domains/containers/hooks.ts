@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import type {
     ContainerMetricSample,
+    ContainerProcessSignal,
     ContainerTerminalSession,
 } from '@deployer/bff-contracts'
 
@@ -15,6 +16,7 @@ import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { containersEndpoints } from './endpoints'
 import { containersInvalidations } from './invalidations'
+import { prepareContainerUpload } from './models'
 
 /**
  * Data hooks for the container detail page. Every read and write is real: the BFF composes the
@@ -24,7 +26,6 @@ import { containersInvalidations } from './invalidations'
 
 const MAX_METRIC_SAMPLES = 180
 const MAX_TERMINAL_LINES = 500
-const TEXT_LIMIT = 200_000
 
 function messageOf(error: unknown): string {
     return error instanceof Error ? error.message : String(error)
@@ -63,8 +64,8 @@ export interface ContainerMetrics {
 }
 
 /**
- * The engine's live container-stats stream, accumulated in the tab. There is no history store on
- * the runtime, so the window starts when the tab subscribes; nothing is invented before that.
+ * The engine's live container-stats stream, accumulated in the tab. Persisted history is read
+ * separately by `useContainerMetricHistory`; nothing is invented before a stream starts.
  */
 export function useContainerMetrics(
     containerId: string,
@@ -118,6 +119,16 @@ export function useContainerMetrics(
     return { samples, error }
 }
 
+export function useContainerMetricHistory(containerId: string, enabled = true) {
+    return useQuery({
+        ...containersEndpoints.metricHistory.queryOptions({
+            input: { query: { containerId } },
+        }),
+        enabled,
+        placeholderData: keepPreviousData,
+    })
+}
+
 // ─── Processes ──────────────────────────────────────────────────────────────
 
 export function useContainerProcesses(containerId: string, enabled: boolean) {
@@ -127,6 +138,33 @@ export function useContainerProcesses(containerId: string, enabled: boolean) {
         }),
         enabled,
         placeholderData: keepPreviousData,
+    })
+}
+
+export function useContainerProcessSignal(containerId: string) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        containersEndpoints,
+        containersInvalidations,
+        qc
+    )
+    return useMutationToast<
+        { ok: boolean },
+        Error,
+        { pid: number; signal: ContainerProcessSignal }
+    >({
+        label: 'Send process signal',
+        success: (_data, variables) =>
+            `${variables.signal} sent to process ${String(variables.pid)}`,
+        mutationFn: (input) =>
+            containersEndpoints.processSignal.call({
+                containerId,
+                pid: input.pid,
+                signal: input.signal,
+            }),
+        onSuccess: enhanced.processSignal.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
     })
 }
 
@@ -171,7 +209,12 @@ export function useContainerFileWrite(containerId: string) {
     return useMutationToast<
         { ok: boolean },
         Error,
-        { path: string; content: string; createParents?: boolean }
+        {
+            path: string
+            content: string
+            createParents?: boolean
+            encoding?: 'utf8' | 'base64'
+        }
     >({
         label: 'Write file',
         success: 'File written',
@@ -224,24 +267,10 @@ export function useCreateContainerFolder(containerId: string) {
     })
 }
 
-async function readTextFile(file: File): Promise<string | undefined> {
-    if (file.size > TEXT_LIMIT) return undefined
-    const looksText =
-        file.type.startsWith('text/') ||
-        /\.(txt|md|json|ya?ml|toml|env|conf|cfg|ini|log|js|mjs|ts|tsx|css|html|sh|sql|csv|xml)$/i.test(
-            file.name
-        )
-    if (!looksText) return undefined
-    try {
-        return await file.text()
-    } catch {
-        return undefined
-    }
-}
-
 /**
- * Uploads text files by writing them through the runtime's file-write procedure. The runtime has
- * no upload endpoint, so a binary file is refused rather than guessed at.
+ * Uploads text (utf8) or binary (base64) files through the runtime's binary-safe file-write
+ * procedure. Size/name guards are checked before any byte reaches the container; failures name
+ * the file and reason.
  */
 export function useUploadContainerFiles(containerId: string) {
     const qc = useQueryClient()
@@ -257,19 +286,15 @@ export function useUploadContainerFiles(containerId: string) {
         mutationFn: async ({ dir, files }) => {
             let written = 0
             for (const file of files) {
-                const content = await readTextFile(file)
-                if (content === undefined) {
-                    throw new Error(
-                        `${file.name} is not a text file. Only text files can be uploaded.`
-                    )
-                }
+                const upload = await prepareContainerUpload(file)
                 const path = dir.endsWith('/')
                     ? `${dir}${file.name}`
                     : `${dir}/${file.name}`
                 await containersEndpoints.fileWrite.call({
                     containerId,
                     path,
-                    content,
+                    content: upload.content,
+                    encoding: upload.encoding,
                     createParents: true,
                 })
                 written += 1
@@ -297,8 +322,10 @@ export interface TerminalState {
     lines: readonly TerminalLine[]
     history: readonly string[]
     error: string | null
+    resizeError: string | null
     opening: boolean
     sendLine: (line: string) => void
+    resize: (cols: number, rows: number) => void
     clear: () => void
 }
 
@@ -312,6 +339,7 @@ export function useTerminal(
     const [lines, setLines] = useState<readonly TerminalLine[]>([])
     const [history, setHistory] = useState<readonly string[]>([])
     const [error, setError] = useState<string | null>(null)
+    const [resizeError, setResizeError] = useState<string | null>(null)
     const [opening, setOpening] = useState(false)
     const nextId = useRef(0)
 
@@ -329,6 +357,7 @@ export function useTerminal(
             setSession(null)
             setLines([])
             setError(null)
+            setResizeError(null)
             setOpening(false)
             return
         }
@@ -338,6 +367,7 @@ export function useTerminal(
         setSession(null)
         setLines([])
         setError(null)
+        setResizeError(null)
         setOpening(true)
 
         void (async () => {
@@ -416,5 +446,50 @@ export function useTerminal(
             })
     }
 
-    return { session, lines, history, error, opening, sendLine, clear }
+    function resize(cols: number, rows: number) {
+        if (session === null) return
+        setResizeError(null)
+        void orpcClient.containers
+            .terminalResize({ sessionId: session.sessionId, cols, rows })
+            .catch((cause: unknown) => {
+                const message = messageOf(cause)
+                setResizeError(message)
+                append({ kind: 'error', text: message })
+            })
+    }
+
+    return {
+        session,
+        lines,
+        history,
+        error,
+        resizeError,
+        opening,
+        sendLine,
+        resize,
+        clear,
+    }
+}
+
+export function useContainerTerminalSessions(
+    containerId: string,
+    enabled = true
+) {
+    return useQuery({
+        ...containersEndpoints.terminalSessions.queryOptions({
+            input: { query: { containerId } },
+        }),
+        enabled,
+        placeholderData: keepPreviousData,
+    })
+}
+
+export function useContainerTerminalHistory(sessionId: string, enabled = true) {
+    return useQuery({
+        ...containersEndpoints.terminalHistory.queryOptions({
+            input: { query: { sessionId } },
+        }),
+        enabled: enabled && sessionId !== '',
+        placeholderData: keepPreviousData,
+    })
 }

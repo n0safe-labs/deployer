@@ -24,6 +24,7 @@ describe('RuntimeLogsRepository.explore structured search', () => {
         await repository.explore({
             serviceIds: [SERVICE],
             projectId: PROJECT,
+            nodeId: 'node-a',
             deploymentId: DEPLOYMENT,
             environment: 'production',
             streams: ['stderr'],
@@ -40,6 +41,7 @@ describe('RuntimeLogsRepository.explore structured search', () => {
         )
         expect(compiled.sql).toContain('"runtime_logs"."service_id" in')
         expect(compiled.sql).toContain('"runtime_logs"."project_id" =')
+        expect(compiled.sql).toContain('"runtime_logs"."node_id" =')
         expect(compiled.sql).toContain('"runtime_logs"."deployment_id" =')
         expect(compiled.sql).toContain('"runtime_logs"."environment" =')
         expect(compiled.sql).toContain('"runtime_logs"."stream" in')
@@ -84,5 +86,42 @@ describe('RuntimeLogsRepository.explore structured search', () => {
         expect(compiled.sql).toMatch(/"runtime_logs"\."message"\s+ilike/i)
         expect(compiled.sql).not.toContain('"runtime_logs"."level" =')
         expect(compiled.params).toContain('%level:error%')
+    })
+})
+
+describe('RuntimeLogsRepository.streamPage', () => {
+    it('applies the node filter and exclusive after/afterId keyset cursor in ascending order', async () => {
+        const orderBy = vi.fn(() => ({
+            limit: vi.fn(() => Promise.resolve([])),
+        }))
+        const where = vi.fn(() => ({ orderBy }))
+        const select = vi.fn(() => ({
+            from: vi.fn(() => ({ where })),
+        }))
+        const repository = new RuntimeLogsRepository({
+            db: { select },
+        } as never)
+
+        await repository.streamPage({
+            serviceIds: [SERVICE],
+            nodeId: 'node-a',
+            deploymentId: DEPLOYMENT,
+            levels: ['error'],
+            follow: false,
+            after: new Date('2026-12-15T10:00:00.000Z'),
+            afterId: '00000000-0000-4000-8000-000000000002',
+            limit: 100,
+        })
+
+        const compiled = new PgDialect().sqlToQuery(
+            (where.mock.calls[0] as unknown[] | undefined)?.[0] as never
+        )
+        expect(compiled.sql).toContain('"runtime_logs"."node_id" =')
+        expect(compiled.sql).toContain('"runtime_logs"."deployment_id" =')
+        expect(compiled.sql).toContain('"runtime_logs"."level" in')
+        expect(compiled.sql).toContain('"runtime_logs"."occurred_at" >')
+        expect(compiled.sql).toContain('"runtime_logs"."id" >')
+        expect(compiled.params).toContain('node-a')
+        expect(orderBy).toHaveBeenCalledTimes(1)
     })
 })

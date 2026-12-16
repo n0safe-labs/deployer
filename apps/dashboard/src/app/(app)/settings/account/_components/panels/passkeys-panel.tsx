@@ -11,6 +11,7 @@ import {
     EmptyState,
     Field,
     FormSheet,
+    InlineAlert,
     Panel,
     ReadError,
     Time,
@@ -19,10 +20,13 @@ import {
     useFormState,
 } from '@deployer/ui/dashboard'
 
+import { credentialErrorMessage } from '@/domains/identity-security/credential-errors'
+import { RECOVERY_COPY } from '@/domains/identity-security/recovery-copy'
 import {
     useAddPasskey,
     useDeletePasskey,
     usePasskeys,
+    useVerifyWithPasskey,
     type PasskeyRow,
 } from '@/domains/settings/hooks'
 
@@ -76,9 +80,12 @@ function AddPasskeySheet({
 export function PasskeysPanel({ readOnly = false }: { readOnly?: boolean }) {
     const query = usePasskeys()
     const remove = useDeletePasskey()
+    const verify = useVerifyWithPasskey()
     const [adding, setAdding] = useState(false)
     const [target, setTarget] = useState<PasskeyRow | null>(null)
+    const [refusal, setRefusal] = useState<string | null>(null)
     const rows = query.data ?? []
+    const isLast = query.data !== undefined && rows.length <= 1
 
     return (
         <Panel
@@ -99,6 +106,16 @@ export function PasskeysPanel({ readOnly = false }: { readOnly?: boolean }) {
                 </Button>
             }
         >
+            {isLast ? (
+                <div className="px-4 pt-4">
+                    <InlineAlert
+                        tone="warn"
+                        title={RECOVERY_COPY.passkeyLastTitle}
+                    >
+                        {RECOVERY_COPY.passkeyLastBody}
+                    </InlineAlert>
+                </div>
+            ) : null}
             <DataTable
                 caption="Passkeys on this account"
                 rows={rows}
@@ -167,7 +184,9 @@ export function PasskeysPanel({ readOnly = false }: { readOnly?: boolean }) {
                               {
                                   label: 'Remove passkey',
                                   tone: 'danger',
+                                  disabled: isLast,
                                   onSelect: () => {
+                                      setRefusal(null)
                                       setTarget(row)
                                   },
                               },
@@ -189,11 +208,25 @@ export function PasskeysPanel({ readOnly = false }: { readOnly?: boolean }) {
                 title={`Remove passkey ${target?.name ?? 'Unnamed passkey'}?`}
                 consequence="This device can no longer sign in or unlock critical actions for your account. If it is your last passkey, you cannot unlock critical actions until you add another."
                 confirmLabel="Remove passkey"
-                pending={remove.pending}
-                onConfirm={() =>
-                    target ? remove.mutateAsync(target.id) : undefined
-                }
-            />
+                pending={remove.pending || verify.pending}
+                onConfirm={async () => {
+                    if (!target) return
+                    setRefusal(null)
+                    try {
+                        await verify.mutateAsync()
+                        await remove.mutateAsync(target.id)
+                        setTarget(null)
+                    } catch (caught) {
+                        setRefusal(credentialErrorMessage(caught))
+                        throw caught
+                    }
+                }}
+            >
+                <p className="text-sm">{RECOVERY_COPY.passkeyReauthBody}</p>
+                {refusal === null ? null : (
+                    <InlineAlert tone="danger" title={refusal} />
+                )}
+            </ConfirmDialog>
         </Panel>
     )
 }

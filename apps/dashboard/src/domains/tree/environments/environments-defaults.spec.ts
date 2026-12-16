@@ -13,6 +13,7 @@ import {
     suggestedEnvironmentNames,
 } from './environments-defaults'
 import { seedNewTree, seedProduction } from '../core/seed'
+import { toApply } from '../core/wire'
 import { declareEnvironment } from '../core/state'
 import { ROOT_ID, type TreeState } from '../core/types'
 
@@ -244,5 +245,184 @@ describe('removing an environment', () => {
                 )
             ).toBeNull()
         }
+    })
+})
+
+describe('starting an environment from production', () => {
+    function withProductionSettings(): TreeState {
+        let s = ensureProduction(fixture(), ROOT_ID)
+        s = {
+            ...s,
+            settings: [
+                {
+                    id: 'p-domain',
+                    nodeId: ROOT_ID,
+                    key: 'domains.domain',
+                    value: 'example.com',
+                    enforced: false,
+                    envKind: 'production',
+                },
+                {
+                    id: 'p-dns',
+                    nodeId: ROOT_ID,
+                    key: 'domains.dnsProvider',
+                    value: 'cloudflare',
+                    enforced: true,
+                    envKind: 'production',
+                },
+                {
+                    id: 'p-regions',
+                    nodeId: ROOT_ID,
+                    key: 'placement.regions',
+                    value: ['eu-west'],
+                    enforced: false,
+                    envKind: 'production',
+                },
+                {
+                    id: 'p-constraints',
+                    nodeId: ROOT_ID,
+                    key: 'runtime.placement.constraints',
+                    value: 'node.role==worker',
+                    enforced: false,
+                    envKind: 'production',
+                },
+                {
+                    id: 'p-vars',
+                    nodeId: ROOT_ID,
+                    key: 'variables.vars',
+                    value: { SECRET: 'not-copied' },
+                    enforced: false,
+                    envKind: 'production',
+                },
+                {
+                    id: 'p-releases',
+                    nodeId: ROOT_ID,
+                    key: 'releases.rollout',
+                    value: 'canary',
+                    enforced: false,
+                    envKind: 'production',
+                },
+                {
+                    id: 'p-unscoped',
+                    nodeId: ROOT_ID,
+                    key: 'domains.issuer',
+                    value: 'bring-your-own',
+                    enforced: false,
+                    envKind: null,
+                },
+                {
+                    id: 'p-descendant',
+                    nodeId: 'sf',
+                    key: 'domains.domain',
+                    value: 'shop.example.com',
+                    enforced: false,
+                    envKind: 'production',
+                },
+                {
+                    id: 'existing-domain',
+                    nodeId: ROOT_ID,
+                    key: 'domains.domain',
+                    value: 'existing.example.com',
+                    enforced: false,
+                    envKind: 'custom',
+                },
+            ],
+        }
+        return s
+    }
+
+    it('copies only production-scoped placement and domain settings into the new environment scope', () => {
+        const before = withProductionSettings()
+        const after = addEnvironment(before, ROOT_ID, {
+            name: 'staging',
+            production: false,
+            copyFromProduction: true,
+        })
+        const target = after.environments.find(
+            (entry) => entry.name === 'staging'
+        )
+        expect(target?.kind).toBe('custom')
+        const copied = after.settings.filter(
+            (entry) => entry.nodeId === ROOT_ID && entry.envKind === 'custom'
+        )
+        const byKey = new Map(copied.map((entry) => [entry.key, entry]))
+        // Existing target row wins; each key is copied once.
+        expect(
+            copied.filter((entry) => entry.key === 'domains.domain')
+        ).toHaveLength(1)
+        expect(byKey.get('domains.domain')?.value).toBe('existing.example.com')
+        expect(byKey.get('domains.dnsProvider')).toMatchObject({
+            value: 'cloudflare',
+            enforced: true,
+        })
+        expect(byKey.get('placement.regions')?.value).toEqual(['eu-west'])
+        expect(byKey.get('runtime.placement.constraints')?.value).toBe(
+            'node.role==worker'
+        )
+        // Never copied: variables/secrets, other sections, unscoped rows, descendants.
+        expect(byKey.has('variables.vars')).toBe(false)
+        expect(byKey.has('releases.rollout')).toBe(false)
+        expect(byKey.has('domains.issuer')).toBe(false)
+        expect(
+            after.settings.some(
+                (entry) => entry.nodeId === 'sf' && entry.envKind === 'custom'
+            )
+        ).toBe(false)
+        // The copy is a fresh array, not a shared reference.
+        expect(byKey.get('placement.regions')?.value).not.toBe(
+            before.settings.find((entry) => entry.id === 'p-regions')?.value
+        )
+        // Instances only change for services explicitly opted in (none here).
+        expect(instancesOf(after, 'shop').map((i) => i.environment)).toEqual([
+            'production',
+        ])
+    })
+
+    it('copies nothing when the option is off or the target is production-scoped', () => {
+        const before = withProductionSettings()
+        const off = addEnvironment(before, ROOT_ID, {
+            name: 'staging',
+            production: false,
+        })
+        expect(
+            off.settings
+                .filter(
+                    (entry) =>
+                        entry.nodeId === ROOT_ID && entry.envKind === 'custom'
+                )
+                .map((entry) => entry.key)
+        ).toEqual(['domains.domain'])
+
+        const prod = addEnvironment(before, ROOT_ID, {
+            name: 'prod-eu',
+            production: true,
+            copyFromProduction: true,
+        })
+        const scoped = prod.settings
+            .filter((entry) => entry.nodeId === ROOT_ID)
+            .map((entry) => `${entry.key}|${entry.envKind ?? '*'}`)
+        expect(new Set(scoped).size).toBe(scoped.length)
+    })
+
+    it('persists copied rows through the tree apply wire shape', () => {
+        const after = addEnvironment(withProductionSettings(), ROOT_ID, {
+            name: 'staging',
+            production: false,
+            copyFromProduction: true,
+        })
+        const wire = toApply(after)
+        expect(wire.expectedVersion).toBe(1)
+        expect(
+            wire.settings.find(
+                (entry) =>
+                    entry.groupId === ROOT_ID &&
+                    entry.key === 'domains.dnsProvider' &&
+                    entry.envKind === 'custom'
+            )
+        ).toMatchObject({ value: 'cloudflare', enforced: true })
+        const scopes = wire.settings.map(
+            (entry) => `${entry.groupId}|${entry.key}|${entry.envKind ?? '*'}`
+        )
+        expect(new Set(scopes).size).toBe(scopes.length)
     })
 })

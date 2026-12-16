@@ -17,6 +17,7 @@ import {
     cloneFormErrors,
     copyPreviewSummary,
     declarativeErrorKind,
+    declarativeErrorMessage,
     defaultCloneForm,
     defaultSecretBindingForm,
     driftSummary,
@@ -25,12 +26,19 @@ import {
     historyEntrySummary,
     isEnvironmentPausedError,
     isStaleHashError,
+    isStalePlanHashError,
     maskedCellDisplay,
     matrixKeyProblem,
     newRowProblem,
     parseAllowedValues,
+    parseDeclarativeSource,
     pauseConsequence,
     pauseInput,
+    planApplyBlockedReason,
+    planFingerprint,
+    planReport,
+    planRequestBody,
+    applyRequestBody,
     planSecretRefs,
     previewSummary,
     promoteAwaitingApproval,
@@ -578,5 +586,191 @@ describe('typed refusals', () => {
             'stale_hash'
         )
         expect(declarativeErrorKind(new Error('boom'))).toBe('unknown')
+    })
+})
+
+function declarativePlan(
+    overrides: Partial<DeclarativePlan> = {}
+): DeclarativePlan {
+    return {
+        projectId: '22222222-2222-4222-8222-222222222222',
+        manifestHash: 'manifest-hash-0123456789',
+        planHash: 'plan-hash-0123456789',
+        noop: false,
+        summary: {
+            create: 1,
+            update: 1,
+            unchanged: 2,
+            remove: 0,
+            manual: 0,
+            errors: 0,
+        },
+        changes: [
+            {
+                entity: 'service',
+                name: 'api',
+                action: 'update',
+                fields: [
+                    {
+                        field: 'env.DATABASE_URL',
+                        from: 'postgres://from-secret-literal',
+                        to: 'postgres://to-secret-literal',
+                    },
+                ],
+            },
+        ],
+        issues: [],
+        resolvedConfig: {
+            project: { 'domains.domain': 'internal-secret.example' },
+            services: { api: { TOKEN: 'resolved-secret-value' } },
+        },
+        dynamicEnvironment: [],
+        preview: null,
+        diagnostics: [],
+        secretReferences: [
+            {
+                name: 'api-token',
+                ref: 'secret://api-token',
+                hash: 'abcdef0123456789',
+                present: true,
+                usedBy: ['api'],
+            },
+        ],
+        plannedAt: '2026-12-15T00:00:00.000Z',
+        ...overrides,
+    }
+}
+
+describe('declarative plan helpers', () => {
+    it('reports counts, field names and secret refs without values', () => {
+        const report = planReport(declarativePlan())
+        expect(report.summaryText).toBe('1 create · 1 update · 2 unchanged')
+        expect(report.changeLines).toEqual([
+            'service api — update (env.DATABASE_URL)',
+        ])
+        expect(report.secretRefs).toEqual([
+            {
+                name: 'api-token',
+                ref: 'secret://api-token',
+                shortHash: 'abcdef01…',
+                present: true,
+            },
+        ])
+        const serialized = JSON.stringify(report)
+        expect(serialized).not.toContain('from-secret-literal')
+        expect(serialized).not.toContain('to-secret-literal')
+        expect(serialized).not.toContain('resolved-secret-value')
+        expect(serialized).not.toContain('internal-secret.example')
+        expect(report.planHash).toBe('plan-hash-0123456789')
+    })
+
+    it('blocks apply for diagnostics errors, issues and noop', () => {
+        expect(planApplyBlockedReason(declarativePlan())).toBeNull()
+        expect(
+            planApplyBlockedReason(declarativePlan({ noop: true }))
+        ).toContain('no-op')
+        expect(
+            planApplyBlockedReason(
+                declarativePlan({
+                    issues: [
+                        {
+                            path: 'environments.qa',
+                            message: 'Removal never deletes',
+                            severity: 'info',
+                        },
+                    ],
+                })
+            )
+        ).toContain('issues')
+        expect(
+            planApplyBlockedReason(
+                declarativePlan({
+                    diagnostics: [
+                        {
+                            path: 'services.api',
+                            code: 'duplicate',
+                            message: 'Duplicate service',
+                            severity: 'error',
+                        },
+                    ],
+                })
+            )
+        ).toContain('diagnostics')
+    })
+
+    it('fingerprints editor text and environment for stale-plan detection', () => {
+        const caught = planFingerprint('kind: Project', 'production')
+        expect(planFingerprint('kind: Project', 'staging')).not.toBe(caught)
+        expect(planFingerprint('kind: Project\n', 'production')).not.toBe(
+            caught
+        )
+        expect(planFingerprint('kind: Project', 'production')).toBe(caught)
+    })
+
+    it('builds plan/apply bodies with an optional environment', () => {
+        expect(planRequestBody({ a: 1 })).toEqual({ document: { a: 1 } })
+        expect(planRequestBody({ a: 1 }, ' staging ')).toEqual({
+            document: { a: 1 },
+            environment: 'staging',
+        })
+        expect(applyRequestBody({ a: 1 }, 'hash', 'production')).toEqual({
+            document: { a: 1 },
+            environment: 'production',
+            expectedPlanHash: 'hash',
+        })
+    })
+
+    it('recognises a stale plan hash refusal specifically', () => {
+        expect(
+            isStalePlanHashError(
+                new Error(
+                    'The plan changed since it was approved; re-run plan and approve the new diff.'
+                )
+            )
+        ).toBe(true)
+        expect(isStalePlanHashError({ code: 'PLAN_HASH_MISMATCH' })).toBe(true)
+        expect(isStalePlanHashError(new Error('environment_paused'))).toBe(
+            false
+        )
+        expect(isStalePlanHashError(new Error('boom'))).toBe(false)
+    })
+
+    it('extracts a refusal message without inventing success', () => {
+        expect(declarativeErrorMessage(new Error('refused'), 'fallback')).toBe(
+            'refused'
+        )
+        expect(
+            declarativeErrorMessage({ data: { reason: 'why' } }, 'fallback')
+        ).toBe('fallback')
+        expect(declarativeErrorMessage(null, 'fallback')).toBe('fallback')
+    })
+})
+
+describe('parseDeclarativeSource', () => {
+    it('parses YAML and JSON documents with no diagnostics', () => {
+        expect(
+            parseDeclarativeSource(
+                'apiVersion: deployer/v1\nproject:\n  name: shop\n'
+            )
+        ).toMatchObject({
+            diagnostics: [],
+            value: { apiVersion: 'deployer/v1', project: { name: 'shop' } },
+        })
+        expect(
+            parseDeclarativeSource('{"apiVersion":"deployer/v1"}').diagnostics
+        ).toEqual([])
+    })
+
+    it('reports syntax errors and empty documents without throwing', () => {
+        expect(parseDeclarativeSource('apiVersion: [\n')).toMatchObject({
+            value: null,
+            diagnostics: [
+                { path: '$', code: 'yaml_syntax', severity: 'error' },
+            ],
+        })
+        expect(parseDeclarativeSource('# only a comment\n')).toMatchObject({
+            value: null,
+            diagnostics: [{ code: 'empty_document', severity: 'error' }],
+        })
     })
 })

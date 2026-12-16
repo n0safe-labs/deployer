@@ -15,6 +15,9 @@ import {
     Time,
 } from '@deployer/ui/dashboard'
 
+import { savedViewAllowedFilterKeys } from '@deployer/bff-contracts/modules/saved-views'
+import { SavedViewControls } from '@/domains/saved-views/components/saved-view-controls'
+import { serialiseFilters } from '@/domains/saved-views/models'
 import { ScheduleRunsPanel } from '@/domains/schedules/components/schedule-runs-panel'
 import {
     usePauseServiceSchedule,
@@ -30,6 +33,10 @@ import { useUrlState } from '@/lib/url-state/use-search-param'
 const OVERVIEW = {
     service: param.string(),
     schedule: param.string(),
+}
+
+function savedString(value: unknown): string {
+    return typeof value === 'string' ? value : ''
 }
 
 function lastRunTone(
@@ -79,16 +86,40 @@ export function SchedulesOverview() {
             />
 
             <div className="space-y-4">
-                <Field label="Service">
-                    <Select
-                        value={serviceId}
-                        onValueChange={(next) => {
-                            set({ service: next, schedule: '' })
+                <div className="flex flex-wrap items-end gap-2">
+                    <div className="min-w-64 flex-1">
+                        <Field label="Service">
+                            <Select
+                                value={serviceId}
+                                onValueChange={(next) => {
+                                    set({ service: next, schedule: '' })
+                                }}
+                                options={serviceOptions}
+                                placeholder="Choose a service"
+                            />
+                        </Field>
+                    </div>
+                    <SavedViewControls
+                        screen="schedules"
+                        currentFilters={serialiseFilters(
+                            savedViewAllowedFilterKeys.schedules,
+                            {
+                                service: state.service,
+                                schedule: state.schedule,
+                            }
+                        )}
+                        filtersActive={
+                            state.service !== '' || state.schedule !== ''
+                        }
+                        onApply={(view) => {
+                            const filters = view.filters
+                            set({
+                                service: savedString(filters.service),
+                                schedule: savedString(filters.schedule),
+                            })
                         }}
-                        options={serviceOptions}
-                        placeholder="Choose a service"
                     />
-                </Field>
+                </div>
 
                 {services.isError ? (
                     <ReadError

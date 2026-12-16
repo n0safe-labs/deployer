@@ -26,6 +26,9 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { isForbiddenError } from '@/lib/errors/http-errors'
+import { savedViewAllowedFilterKeys } from '@deployer/bff-contracts/modules/saved-views'
+import { SavedViewControls } from '@/domains/saved-views/components/saved-view-controls'
+import { serialiseFilters } from '@/domains/saved-views/models'
 import {
     useDeleteStorageBucket,
     useStorageBuckets,
@@ -63,6 +66,10 @@ const STATUS_LABEL = new Map<string, string>([
     ['failed', 'Failed'],
     ['deleting', 'Deleting'],
 ])
+
+function savedString(value: unknown): string {
+    return typeof value === 'string' ? value : ''
+}
 
 function projectLabel(
     projects: readonly { value: string; label: string }[],
@@ -225,6 +232,33 @@ export default function StoragePage() {
                             : project.label,
                     })),
                 ]}
+            />
+            <SavedViewControls
+                screen="storage"
+                projectId={state.project === '' ? undefined : state.project}
+                currentFilters={serialiseFilters(
+                    savedViewAllowedFilterKeys.storage,
+                    {
+                        q: state.q,
+                        status: state.status,
+                        project: state.project,
+                    }
+                )}
+                filtersActive={filtersActive}
+                onApply={(view) => {
+                    const filters = view.filters
+                    const status = savedString(filters.status)
+                    set({
+                        q: savedString(filters.q),
+                        status: (
+                            STORAGE_STATUS_FILTERS as readonly string[]
+                        ).includes(status)
+                            ? (status as (typeof STORAGE_STATUS_FILTERS)[number])
+                            : 'all',
+                        project: savedString(filters.project),
+                        offset: 0,
+                    })
+                }}
             />
             <Button
                 variant="quiet"

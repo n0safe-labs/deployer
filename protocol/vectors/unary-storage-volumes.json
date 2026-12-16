@@ -1,0 +1,58 @@
+{
+    "name": "unary-storage-volumes",
+    "category": "unary",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/storage/volumes",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "application/json"
+        },
+        "json": {
+            "serviceId": "svc_conformance",
+            "deploymentId": "dep_conformance",
+            "environment": "test",
+            "storageType": "s3",
+            "volumes": [
+                {
+                    "name": "data",
+                    "storageType": "volume",
+                    "mountPath": "/var/lib/app",
+                    "readOnly": false,
+                    "freeSpace": {
+                        "status": "known",
+                        "bytes": 1073741824,
+                        "reason": null
+                    }
+                },
+                {
+                    "name": "cache",
+                    "storageType": "local",
+                    "mountPath": "/tmp/cache",
+                    "readOnly": false,
+                    "freeSpace": {
+                        "status": "unknown",
+                        "bytes": null,
+                        "reason": "statvfs_unavailable"
+                    }
+                }
+            ],
+            "objectStore": {
+                "bucketId": "bkt_conformance",
+                "bucketName": "conformance-bucket",
+                "endpoint": "https://s3.example.test",
+                "region": "us-east-1",
+                "prefix": "apps/svc_conformance",
+                "forcePathStyle": true
+            },
+            "generatedAt": "2026-01-02T00:00:00.000Z"
+        }
+    },
+    "requires": "fake-agent"
+}

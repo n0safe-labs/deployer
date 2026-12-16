@@ -20,6 +20,17 @@ import { attempt } from '@deployer/shared/core/utils/effects'
 import { RuntimeInvalid, RuntimeNotFound } from '../../core/runtime.errors'
 
 import { WebhookNotFoundError, WebhookValidationError } from './webhooks.errors'
+
+/** Default grace window for a rotated webhook secret (24 hours). */
+export const DEFAULT_WEBHOOK_SECRET_GRACE_SECONDS = 86_400
+
+const environmentScopeProblem = (input: {
+    readonly projectId: string | null
+    readonly environmentId: string | null
+}): string | null =>
+    input.environmentId !== null && input.projectId === null
+        ? 'environmentId requires projectId; a webhook cannot be environment-scoped without a project'
+        : null
 import {
     decodeWebhookDeliveryCursor,
     encodeWebhookDeliveryCursor,
@@ -46,6 +57,8 @@ export type WebhookServiceStore = {
         readonly name: string
         readonly url: string
         readonly eventTypes: readonly string[]
+        readonly projectId: string | null
+        readonly environmentId: string | null
         readonly enabled: boolean
         readonly active: boolean
         readonly headers: Readonly<Record<string, string>> | null
@@ -59,11 +72,15 @@ export type WebhookServiceStore = {
             readonly name?: string | undefined
             readonly url?: string | undefined
             readonly eventTypes?: readonly string[] | undefined
+            readonly projectId?: string | null | undefined
+            readonly environmentId?: string | null | undefined
             readonly enabled?: boolean | undefined
             readonly active?: boolean | undefined
             readonly headers?:
                 Readonly<Record<string, string>> | null | undefined
             readonly secret?: string | undefined
+            readonly previousSecret?: string | null | undefined
+            readonly previousSecretExpiresAt?: Date | null | undefined
             readonly secretRotatedAt?: Date | undefined
             readonly timeoutMs?: number | undefined
             readonly retry?: WebhookSubscription['retry'] | undefined
@@ -161,11 +178,15 @@ const toView = (
     name: subscription.name,
     url: subscription.url,
     eventTypes: subscription.eventTypes as Webhook['eventTypes'],
+    projectId: subscription.projectId,
+    environmentId: subscription.environmentId,
     enabled: subscription.enabled,
     active: subscription.active,
     headerNames: Object.keys(subscription.headers ?? {}),
     secretConfigured: subscription.secret.length > 0,
     secretRotatedAt: subscription.secretRotatedAt?.toISOString() ?? null,
+    previousSecretExpiresAt:
+        subscription.previousSecretExpiresAt?.toISOString() ?? null,
     timeoutMs: subscription.timeoutMs,
     retry: subscription.retry,
     createdAt: subscription.createdAt.toISOString(),
@@ -245,11 +266,22 @@ export class WebhookService extends Context.Service<
                         return asInvalid(error)
                     }
                 })
+                const projectId = input.projectId ?? null
+                const environmentId = input.environmentId ?? null
+                const scopeProblem = environmentScopeProblem({
+                    projectId,
+                    environmentId,
+                })
+                if (scopeProblem !== null) {
+                    return yield* new RuntimeInvalid({ reason: scopeProblem })
+                }
                 const subscription = yield* attempt(() =>
                     this.store.create({
                         name: input.name,
                         url: validated.url,
                         eventTypes: validated.eventTypes,
+                        projectId,
+                        environmentId,
                         enabled: input.enabled,
                         active: input.active,
                         headers: validated.headers,
@@ -319,12 +351,34 @@ export class WebhookService extends Context.Service<
                     }
                 })
 
+                const nextProjectId =
+                    input.projectId === undefined
+                        ? current.projectId
+                        : input.projectId
+                const nextEnvironmentId =
+                    input.environmentId === undefined
+                        ? current.environmentId
+                        : input.environmentId
+                const scopeProblem = environmentScopeProblem({
+                    projectId: nextProjectId,
+                    environmentId: nextEnvironmentId,
+                })
+                if (scopeProblem !== null) {
+                    return yield* new RuntimeInvalid({ reason: scopeProblem })
+                }
+                const now = new Date()
                 const secretRotated =
                     input.secret === undefined
                         ? {}
                         : {
                               secret: resolveWebhookSecret(input.secret),
-                              secretRotatedAt: new Date(),
+                              secretRotatedAt: now,
+                              previousSecret: current.secret,
+                              previousSecretExpiresAt: new Date(
+                                  now.getTime() +
+                                      DEFAULT_WEBHOOK_SECRET_GRACE_SECONDS *
+                                          1000
+                              ),
                           }
                 const updated = yield* attempt(() =>
                     this.store.update(id, {
@@ -333,6 +387,12 @@ export class WebhookService extends Context.Service<
                             : { name: input.name }),
                         url: validated.url,
                         eventTypes: validated.eventTypes,
+                        ...(input.projectId === undefined
+                            ? {}
+                            : { projectId: input.projectId }),
+                        ...(input.environmentId === undefined
+                            ? {}
+                            : { environmentId: input.environmentId }),
                         ...(input.enabled === undefined
                             ? {}
                             : { enabled: input.enabled }),
@@ -407,10 +467,18 @@ export class WebhookService extends Context.Service<
                         )
                     )
                 )
+                const graceSeconds =
+                    input.graceSeconds ?? DEFAULT_WEBHOOK_SECRET_GRACE_SECONDS
+                const now = new Date()
+                const graceActive = graceSeconds > 0
                 const updated = yield* attempt(() =>
                     this.store.update(id, {
                         secret,
-                        secretRotatedAt: new Date(),
+                        secretRotatedAt: now,
+                        previousSecret: graceActive ? current.secret : null,
+                        previousSecretExpiresAt: graceActive
+                            ? new Date(now.getTime() + graceSeconds * 1000)
+                            : null,
                     })
                 )
                 if (updated === null)

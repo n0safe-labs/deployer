@@ -214,6 +214,27 @@ describe('RuntimeQuotaService', () => {
         await run(harness.store.close())
     })
 
+    it('releases a lease when release is extracted unbound', async () => {
+        const harness = await start({
+            config: { maxConcurrency: 1, requestMax: 100 },
+        })
+        const first = await run(harness.service.check(input()))
+        expect(first).toMatchObject({ allowed: true })
+        if (!first.allowed) throw new Error('expected a granted lease')
+        expect(await run(harness.service.check(input()))).toMatchObject({
+            allowed: false,
+            code: 'QUOTA_EXCEEDED',
+        })
+
+        const release = harness.service.release
+        await run(release({ ...input(), leaseId: first.leaseId }))
+
+        expect(await run(harness.service.check(input()))).toMatchObject({
+            allowed: true,
+        })
+        await run(harness.store.close())
+    })
+
     it('enforces the stream quota separately and releases it', async () => {
         const harness = await start({
             config: {

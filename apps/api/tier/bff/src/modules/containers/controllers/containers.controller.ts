@@ -46,6 +46,47 @@ export class ContainerController {
             })
     }
 
+    @Implement(bffContract.containers.metricHistory)
+    metricHistory() {
+        return procedure(bffContract.containers.metricHistory)
+            .use(requireAuth())
+            .use(
+                accessDelegated(
+                    'the runtime service decides what this caller may read on the container; the BFF forwards the credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const containers = yield* ContainersService
+                return yield* containers.metricHistory(
+                    input.query.containerId,
+                    {
+                        since: input.query.since,
+                        until: input.query.until,
+                        limit: input.query.limit,
+                    }
+                )
+            })
+    }
+
+    @Implement(bffContract.containers.processSignal)
+    processSignal() {
+        return procedure(bffContract.containers.processSignal)
+            .use(requireAuth())
+            .use(
+                accessDelegated(
+                    'the runtime service decides whether this caller may signal a process; the BFF forwards the credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const containers = yield* ContainersService
+                return yield* containers.processSignal({
+                    containerId: input.containerId,
+                    pid: input.pid,
+                    signal: input.signal,
+                })
+            })
+    }
+
     @Implement(bffContract.containers.processes)
     processes() {
         return procedure(bffContract.containers.processes)
@@ -209,6 +250,64 @@ export class ContainerController {
             .effect(function* ({ input }) {
                 const containers = yield* ContainersService
                 return yield* containers.terminalClose(input.sessionId)
+            })
+    }
+
+    @Implement(bffContract.containers.terminalResize)
+    terminalResize() {
+        return procedure(bffContract.containers.terminalResize)
+            .use(requireAuth())
+            .use(
+                accessDelegated(
+                    'the runtime service decides whether this caller may resize the session; the BFF forwards the credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const containers = yield* ContainersService
+                return yield* containers.terminalResize({
+                    sessionId: input.sessionId,
+                    cols: input.cols,
+                    rows: input.rows,
+                })
+            })
+    }
+
+    @Implement(bffContract.containers.terminalSessions)
+    terminalSessions() {
+        return procedure(bffContract.containers.terminalSessions)
+            .use(requireAuth())
+            .use(
+                accessDelegated(
+                    'the runtime service decides whether this caller may read terminal history; the BFF forwards the credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const containers = yield* ContainersService
+                return yield* containers.terminalSessions(
+                    input.query.containerId,
+                    input.query.limit
+                )
+            })
+    }
+
+    @Implement(bffContract.containers.terminalHistory)
+    terminalHistory() {
+        return procedure(bffContract.containers.terminalHistory)
+            .use(requireAuth())
+            .use(
+                accessDelegated(
+                    'the runtime service decides whether this caller may read terminal history; the BFF forwards the credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const containers = yield* ContainersService
+                return yield* containers.terminalHistory(
+                    input.query.sessionId,
+                    {
+                        afterSequence: input.query.afterSequence,
+                        limit: input.query.limit,
+                    }
+                )
             })
     }
 }

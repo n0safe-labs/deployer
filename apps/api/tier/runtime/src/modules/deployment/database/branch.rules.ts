@@ -275,15 +275,26 @@ export function assertBranchQuota(
 
 // ─── Engines and sources ────────────────────────────────────────────────────
 
-/** Only Postgres has a shipped dump/restore path that can create a logical branch. */
+const BRANCH_ENGINES: readonly ManagedDatabaseEngine[] = [
+    'postgres',
+    'mysql',
+    'mariadb',
+    'mongodb',
+]
+
+/**
+ * Engines with a real logical dump/restore adapter. Redis stores a whole-server
+ * RDB with no logical database create/drop path, so it is refused explicitly
+ * with the engine named.
+ */
 export function assertBranchEngine(
     engine: ManagedDatabaseEngine
 ): BranchDecision<null> {
-    return engine === 'postgres'
+    return BRANCH_ENGINES.includes(engine)
         ? branchOk(null)
         : branchIssue(
               'engine_unsupported',
-              `Branching is implemented for Postgres databases only; '${engine}' needs engine-specific dump/restore tools`
+              `engine_unsupported: database branching is not supported for '${engine}' databases on this platform`
           )
 }
 
@@ -357,6 +368,12 @@ export function planBranchSource(
             'A PITR branch names a target time only; it accepts no backupExecutionId or cloneOfBranchId'
         )
     }
+    if (input.engine !== 'postgres') {
+        return branchIssue(
+            'branch_source_unsupported',
+            `branch_source_unsupported: point-in-time branch (source '${input.engine}', mode 'pitr') is not supported because point-in-time recovery is only available for Postgres`
+        )
+    }
     const target = input.pitrTargetAt
     if (target === undefined) {
         return branchIssue(
@@ -389,7 +406,7 @@ export function planBranchSource(
     }
     return branchIssue(
         'branch_source_unsupported',
-        'The shipped PITR restore recovers a whole-instance volume and cannot target a logical branch database. Use mode "live" or "backup" for a branch; use PITR restore for the instance itself.'
+        `branch_source_unsupported: point-in-time branch (source '${input.engine}', mode 'pitr') is not supported because the shipped PITR restore recovers a whole-instance volume and cannot target a logical branch database. Use mode "live" or "backup" for a branch; use PITR restore for the instance itself.`
     )
 }
 
@@ -518,6 +535,8 @@ export type DatabaseBranchPlanInput = {
 export type DatabaseBranchPlan = {
     readonly name: string
     readonly databaseName: string
+    readonly engine: ManagedDatabaseEngine
+    readonly sourceDatabaseName: string
     readonly mode: DatabaseBranchMode
     readonly expiresAt: Date | null
     /** `live` dumps the source now, `backup` restores an artifact, `clone` dumps a branch. */
@@ -588,6 +607,8 @@ export function planDatabaseBranch(
         return branchOk({
             name: name.value,
             databaseName: databaseName.value,
+            engine: input.engine,
+            sourceDatabaseName: input.sourceDatabaseName,
             mode: input.mode,
             expiresAt: expiry.value.expiresAt,
             sourceKind: 'backup',
@@ -604,6 +625,8 @@ export function planDatabaseBranch(
         return branchOk({
             name: name.value,
             databaseName: databaseName.value,
+            engine: input.engine,
+            sourceDatabaseName: clone.value.databaseName,
             mode: 'live',
             expiresAt: expiry.value.expiresAt,
             sourceKind: 'clone',
@@ -617,6 +640,8 @@ export function planDatabaseBranch(
     return branchOk({
         name: name.value,
         databaseName: databaseName.value,
+        engine: input.engine,
+        sourceDatabaseName: input.sourceDatabaseName,
         mode: input.mode,
         expiresAt: expiry.value.expiresAt,
         sourceKind: 'live',
@@ -640,8 +665,57 @@ const PSQL_MAINTENANCE: readonly string[] = [
     'exec psql -U "$POSTGRES_USER" -d postgres -v ON_ERROR_STOP=1',
 ]
 
-/** `CREATE DATABASE <target> TEMPLATE template0`; the copy happens afterwards. */
-export function branchCreateCommand(databaseName: string): BranchCommand {
+function mysqlRootEnv(engine: 'mysql' | 'mariadb'): string {
+    return engine === 'mysql' ? 'MYSQL_ROOT_PASSWORD' : 'MARIADB_ROOT_PASSWORD'
+}
+
+function mysqlClient(engine: 'mysql' | 'mariadb'): string {
+    return engine === 'mysql' ? 'mysql' : 'mariadb'
+}
+
+function mongoAuth(): string {
+    return '--username "$MONGO_INITDB_ROOT_USERNAME" --password "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin'
+}
+
+function safeMongoName(databaseName: string): string {
+    if (!isSafeBranchDatabaseName(databaseName)) {
+        throw new Error(
+            `"${databaseName}" is not a safe branch database name (lowercase a-z, 0-9 and _, at most 63 characters)`
+        )
+    }
+    return databaseName
+}
+
+/**
+ * Create the target logical database on the source engine. MongoDB has no
+ * separate database-create DDL (the first restore creates it), so its adapter
+ * confirms the target namespace is reachable instead of inventing DDL.
+ */
+export function branchCreateCommand(
+    databaseName: string,
+    engine: ManagedDatabaseEngine = 'postgres'
+): BranchCommand {
+    if (engine === 'mongodb') {
+        const name = safeMongoName(databaseName)
+        return {
+            cmd: [
+                'sh',
+                '-c',
+                `mongosh --quiet ${mongoAuth()} --eval 'db.getSiblingDB("${name}").runCommand({ping:1}).ok'`,
+            ],
+        }
+    }
+    if (engine === 'mysql' || engine === 'mariadb') {
+        const name = safeMongoName(databaseName)
+        const root = mysqlRootEnv(engine)
+        return {
+            cmd: [
+                'sh',
+                '-c',
+                `set -e; ${mysqlClient(engine)} -u root -p"$${root}" -e "CREATE DATABASE IF NOT EXISTS ${name}"`,
+            ],
+        }
+    }
     return {
         cmd: PSQL_MAINTENANCE,
         input: `CREATE DATABASE ${quoteBranchDatabaseName(databaseName)} TEMPLATE template0;`,
@@ -649,7 +723,31 @@ export function branchCreateCommand(databaseName: string): BranchCommand {
 }
 
 /** Terminate this branch's connections, then drop only the name this row owns. */
-export function branchDropCommand(databaseName: string): BranchCommand {
+export function branchDropCommand(
+    databaseName: string,
+    engine: ManagedDatabaseEngine = 'postgres'
+): BranchCommand {
+    if (engine === 'mongodb') {
+        const name = safeMongoName(databaseName)
+        return {
+            cmd: [
+                'sh',
+                '-c',
+                `mongosh --quiet ${mongoAuth()} --eval 'db.getSiblingDB("${name}").dropDatabase()'`,
+            ],
+        }
+    }
+    if (engine === 'mysql' || engine === 'mariadb') {
+        const name = safeMongoName(databaseName)
+        const root = mysqlRootEnv(engine)
+        return {
+            cmd: [
+                'sh',
+                '-c',
+                `set -e; ${mysqlClient(engine)} -u root -p"$${root}" -e "DROP DATABASE IF EXISTS ${name}"`,
+            ],
+        }
+    }
     const quoted = quoteBranchDatabaseName(databaseName)
     const literal = databaseName
     return {
@@ -668,19 +766,51 @@ export function branchDropCommand(databaseName: string): BranchCommand {
  */
 export function branchLiveCopyCommand(
     source: 'container-default' | { readonly databaseName: string },
-    targetDatabaseName: string
+    targetDatabaseName: string,
+    options: {
+        readonly engine?: ManagedDatabaseEngine
+        readonly sourceDatabaseName?: string
+    } = {}
 ): string[] {
-    const target = quoteBranchDatabaseName(targetDatabaseName)
-    const sourceExpression =
-        source === 'container-default'
-            ? '"$POSTGRES_DB"'
-            : quoteBranchDatabaseName(source.databaseName)
+    const engine = options.engine ?? 'postgres'
+    const targetName = safeMongoName(targetDatabaseName)
     /**
      * Per-branch dump path: two concurrent branch creations on the SAME source
      * container must not share (and trap-delete) one temporary file. The target
      * name is validated to `[a-z_][a-z0-9_]*`, so it is safe in the path.
      */
-    const dumpPath = `/tmp/deployer-branch-${targetDatabaseName}.dump`
+    const dumpPath = `/tmp/deployer-branch-${targetName}.dump`
+    if (engine === 'mysql' || engine === 'mariadb') {
+        const client = mysqlClient(engine)
+        const dumpTool = engine === 'mysql' ? 'mysqldump' : 'mariadb-dump'
+        const root = mysqlRootEnv(engine)
+        const sourceName =
+            source === 'container-default'
+                ? `"$${engine === 'mysql' ? 'MYSQL_DATABASE' : 'MARIADB_DATABASE'}"`
+                : `"${safeMongoName(source.databaseName)}"`
+        const target = targetName
+        return [
+            'sh',
+            '-c',
+            `set -e; dump=${dumpPath}; trap 'rm -f "$dump"' EXIT; ${dumpTool} --single-transaction -u root -p"$${root}" ${sourceName} > "$dump"; ${client} -u root -p"$${root}" ${target} < "$dump"`,
+        ]
+    }
+    if (engine === 'mongodb') {
+        const sourceName =
+            source === 'container-default'
+                ? `"$MONGO_INITDB_DATABASE"`
+                : `"${safeMongoName(source.databaseName)}"`
+        const script =
+            `set -e; dump=${dumpPath}; trap 'rm -f "$dump"' EXIT; src=${sourceName}; ` +
+            `mongodump ${mongoAuth()} --db "$src" --archive="$dump"; ` +
+            `mongorestore ${mongoAuth()} --archive="$dump" --drop --nsInclude="$src.*" --nsFrom="$src.*" --nsTo="${targetName}.*"`
+        return ['sh', '-c', script]
+    }
+    const target = quoteBranchDatabaseName(targetDatabaseName)
+    const sourceExpression =
+        source === 'container-default'
+            ? '"$POSTGRES_DB"'
+            : quoteBranchDatabaseName(source.databaseName)
     return [
         'sh',
         '-c',
@@ -689,11 +819,36 @@ export function branchLiveCopyCommand(
 }
 
 /**
- * Restore a completed custom-format artifact from base64 stdin. `--exit-on-error`
- * makes a partially restorable artifact fail the branch instead of recording a
- * misleading `ready` row.
+ * Restore a completed artifact from base64 stdin into the branch database.
+ * `--exit-on-error` / `--stopOnError` make a partially restorable artifact
+ * fail the branch instead of recording a misleading `ready` row.
  */
-export function branchBackupRestoreCommand(databaseName: string): string[] {
+export function branchBackupRestoreCommand(
+    databaseName: string,
+    options: {
+        readonly engine?: ManagedDatabaseEngine
+        readonly sourceDatabaseName?: string
+    } = {}
+): string[] {
+    const engine = options.engine ?? 'postgres'
+    const targetName = safeMongoName(databaseName)
+    if (engine === 'mysql' || engine === 'mariadb') {
+        const client = mysqlClient(engine)
+        const root = mysqlRootEnv(engine)
+        return [
+            'sh',
+            '-c',
+            `set -e; base64 -d | ${client} -u root -p"$${root}" "${targetName}"`,
+        ]
+    }
+    if (engine === 'mongodb') {
+        const sourceName = safeMongoName(options.sourceDatabaseName ?? '')
+        return [
+            'sh',
+            '-c',
+            `set -e; f=/tmp/deployer-branch-restore-${targetName}.archive; trap 'rm -f "$f"' EXIT; base64 -d > "$f"; mongorestore ${mongoAuth()} --archive="$f" --drop --stopOnError --nsInclude="${sourceName}.*" --nsFrom="${sourceName}.*" --nsTo="${targetName}.*"`,
+        ]
+    }
     return [
         'sh',
         '-c',
@@ -703,11 +858,32 @@ export function branchBackupRestoreCommand(databaseName: string): string[] {
 
 /**
  * Confirm the database exists and accepts a query, then print its size. A
- * non-zero exit is the only path out; the last line is `pg_database_size`.
+ * non-zero exit is the only path out; the last line is the numeric size.
  */
-export function branchVerifyCommand(databaseName: string): string[] {
-    const quoted = quoteBranchDatabaseName(databaseName)
+export function branchVerifyCommand(
+    databaseName: string,
+    engine: ManagedDatabaseEngine = 'postgres'
+): string[] {
     const literal = databaseName
+    if (engine === 'mysql' || engine === 'mariadb') {
+        const name = safeMongoName(databaseName)
+        const client = mysqlClient(engine)
+        const root = mysqlRootEnv(engine)
+        return [
+            'sh',
+            '-c',
+            `set -e; c=$(${client} -u root -p"$${root}" -N -B -e "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name='${name}'"); test "$c" = "1"; ${client} -u root -p"$${root}" -N -B -e "SELECT COALESCE(SUM(data_length+index_length),0) FROM information_schema.tables WHERE table_schema='${name}'"`,
+        ]
+    }
+    if (engine === 'mongodb') {
+        const name = safeMongoName(databaseName)
+        return [
+            'sh',
+            '-c',
+            `mongosh --quiet ${mongoAuth()} --eval 'const d=db.getSiblingDB("${name}"); print(d.stats().dataSize)'`,
+        ]
+    }
+    const quoted = quoteBranchDatabaseName(databaseName)
     return [
         'sh',
         '-c',
@@ -732,7 +908,12 @@ export function safeBranchError(reason: unknown): string {
     const text = reason instanceof Error ? reason.message : String(reason)
     const redacted = text
         .replace(/postgres(?:ql)?:\/\/[^\s]+/gi, 'postgresql://<redacted>')
+        .replace(/mongodb(?:\+srv)?:\/\/[^\s]+/gi, 'mongodb://<redacted>')
         .replace(/(password|secret|token|key)\s*=\s*[^\s;]+/gi, '$1=<redacted>')
+        .replace(
+            /--(?:password|username)\s+\S+/gi,
+            (match) => `${match.split(/\s/)[0]} <redacted>`
+        )
     return redacted.slice(0, MAX_ERROR_LENGTH)
 }
 

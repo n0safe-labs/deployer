@@ -2,6 +2,8 @@ import { oc } from '@orpc/contract'
 import z from 'zod/v4'
 
 import {
+    deploymentRetryPolicySchema,
+    deploymentRetryPolicyUpdateSchema,
     securityScanSeverityCountsSchema,
     securityScanSeveritySchema,
     securityScanStatusSchema,
@@ -163,8 +165,14 @@ export const releaseApprovalSchema = z.object({
     status: z.enum(['pending', 'approved', 'rejected', 'expired']),
     requestedBy: z.string().nullable(),
     requestedByName: z.string().nullable(),
-    /** True when the caller asked for this release: the runtime will not let them approve it. */
+    /** True when the caller asked for this release. Approval still depends on `canApprove`. */
     requestedByYou: z.boolean(),
+    /**
+     * The runtime's caller-specific answer: whether THIS caller may approve the
+     * request now (role, allow-list, delegation, sole-member self-approval and
+     * no recorded vote). Never re-derived by the BFF or the screen.
+     */
+    canApprove: z.boolean(),
     requiredRole: z.string(),
     /** How many distinct eligible people must approve before the release starts. */
     requiredApprovals: z.number().int().min(1).max(10),
@@ -1389,6 +1397,8 @@ export const releasePendingApprovalSchema = z.object({
     environment: z.string(),
     requestedByName: z.string().nullable(),
     requestedByYou: z.boolean(),
+    /** The runtime's caller-specific answer: whether this caller may approve it. */
+    canApprove: z.boolean(),
     requiredRole: z.string(),
     /** How many distinct eligible people must approve before the release starts. */
     requiredApprovals: z.number().int().min(1).max(10),
@@ -1771,6 +1781,8 @@ export const releaseQueueProjectSchema = z.object({
     running: z.number().int(),
     waiting: z.number().int(),
     blocked: z.number().int(),
+    /** The project's saved concurrency limit, when the runtime reported the project. */
+    limit: z.number().int().positive().nullable().optional(),
 })
 export type ReleaseQueueProject = z.output<typeof releaseQueueProjectSchema>
 
@@ -1778,15 +1790,52 @@ export const releaseQueuePolicySchema = z.object({
     id: z.string(),
     label: z.string(),
     jobType: releaseQueueJobTypeSchema.nullable(),
+    nodeType: z.string().nullable().optional(),
+    taskType: z.string().nullable().optional(),
     maxAttempts: z.number().int(),
     strategy: z.enum(['fixed', 'linear', 'exponential', 'exponential_jitter']),
     initialBackoffMs: z.number().int(),
     maxBackoffMs: z.number().int(),
     multiplier: z.number(),
     jitterRatio: z.number(),
+    retryableErrorCodes: z.array(z.string()).optional(),
+    nonRetryableErrorCodes: z.array(z.string()).optional(),
     enabled: z.boolean(),
+    metadata: z.record(z.string(), z.unknown()).nullable().optional(),
+    /** The persisted policy's optimistic-concurrency token; null on legacy/fallback rows. */
+    revision: z.number().int().min(1).nullable(),
 })
 export type ReleaseQueuePolicy = z.output<typeof releaseQueuePolicySchema>
+
+export const releaseQueuePolicyWriteInputSchema =
+    deploymentRetryPolicyUpdateSchema
+export type ReleaseQueuePolicyWriteInput = z.input<
+    typeof releaseQueuePolicyWriteInputSchema
+>
+
+export const releaseQueuePolicyWriteResultSchema = deploymentRetryPolicySchema
+export type ReleaseQueuePolicyWriteResult = z.output<
+    typeof releaseQueuePolicyWriteResultSchema
+>
+
+const releaseQueueUpdatePolicyOps = standard.zod(
+    deploymentRetryPolicySchema,
+    'releaseQueuePolicy'
+)
+
+export const releaseQueueUpdatePolicyContract = releaseQueueUpdatePolicyOps
+    .update({ idFieldName: 'policyId', idSchema: z.string().min(1) })
+    .input((b) =>
+        b
+            .params(
+                (p) =>
+                    p`/releases/queue/retry-policies/${p('policyId', z.string().min(1))}`
+            )
+            .body(releaseQueuePolicyWriteInputSchema)
+    )
+    .output(releaseQueuePolicySchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
 
 export const releaseQueueSlotsSchema = z.object({
     /** `null` when the concurrency read did not answer. Never 0. */
@@ -2273,6 +2322,7 @@ export const releasesContract = oc.router({
     insights: releaseInsightsContract,
     insightsCsv: releaseInsightsCsvContract,
     queueSnapshot: releaseQueueSnapshotContract,
+    queueUpdateRetryPolicy: releaseQueueUpdatePolicyContract,
     queueDeadLetters: releaseQueueDeadLettersContract,
     queueReplayDeadLetter: releaseQueueReplayDeadLetterContract,
     createSet: releaseSetCreateContract,

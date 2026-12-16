@@ -54,6 +54,7 @@ const assignmentRow = (
     roleId: 'role-project',
     roleName: 'release-manager',
     roleLabel: 'Release manager',
+    roleRank: 0,
     roleScope: 'project',
     resourceId: 'project-1',
     rolePermissions: ['service:deploy'],
@@ -124,6 +125,11 @@ describe('RoleService', () => {
         assign: vi.fn(),
         unassign: vi.fn(),
         revokeExternalGrant: vi.fn(),
+        findExternalGrant: vi.fn(),
+        projectRankContext: vi.fn(),
+        serviceProjectId: vi.fn(),
+        groupRankChain: vi.fn(),
+        actorGroupGrants: vi.fn(),
         groupChain: vi.fn(),
         projectRootGroupId: vi.fn(),
         userRole: vi.fn(),
@@ -184,6 +190,27 @@ describe('RoleService', () => {
         repo.assign.mockImplementation(() => Effect.succeed(assignmentRow()))
         repo.unassign.mockImplementation(() => Effect.succeed('revoked'))
         repo.revokeExternalGrant.mockImplementation(() => Effect.succeed(null))
+        repo.findExternalGrant.mockImplementation(() => Effect.succeed(null))
+        repo.projectRankContext.mockImplementation(() =>
+            Effect.succeed({ ownerId: 'a1', actorRole: null })
+        )
+        repo.serviceProjectId.mockImplementation(() =>
+            Effect.succeed('project-1')
+        )
+        repo.groupRankChain.mockImplementation(() =>
+            Effect.succeed({
+                ok: true as const,
+                nodes: [
+                    {
+                        id: 'root-group',
+                        parentId: null,
+                        ownerId: 'u-owner',
+                        projectId: 'project-1',
+                    },
+                ],
+            })
+        )
+        repo.actorGroupGrants.mockImplementation(() => Effect.succeed([]))
         repo.groupChain.mockImplementation(() => Effect.succeed([]))
         repo.projectRootGroupId.mockImplementation(() => Effect.succeed(null))
         repo.userRole.mockImplementation(() => Effect.succeed('user'))
@@ -695,6 +722,15 @@ describe('RoleService', () => {
             repo.findAssignmentById.mockImplementation(() =>
                 Effect.succeed(null)
             )
+            repo.findExternalGrant.mockImplementation(() =>
+                Effect.succeed({
+                    grantKind: 'project_collaborator' as const,
+                    id: 'collab-1',
+                    userId: 'u-collab',
+                    role: 'deployer',
+                    projectId: 'project-1',
+                })
+            )
             repo.revokeExternalGrant.mockImplementation(() =>
                 Effect.succeed({
                     grantKind: 'project_collaborator' as const,
@@ -731,6 +767,17 @@ describe('RoleService', () => {
             repo.findAssignmentById.mockImplementation(() =>
                 Effect.succeed(null)
             )
+            repo.findExternalGrant.mockImplementation(() =>
+                Effect.succeed({
+                    grantKind: 'group_grant' as const,
+                    id: 'gg-1',
+                    groupId: 'root-group',
+                    projectId: 'project-1',
+                    subjectType: 'user' as const,
+                    subjectId: 'u-collab',
+                    role: 'maintainer',
+                })
+            )
             repo.revokeExternalGrant.mockImplementation(() =>
                 Effect.succeed({
                     grantKind: 'group_grant' as const,
@@ -766,6 +813,9 @@ describe('RoleService', () => {
             repo.findAssignmentById.mockImplementation(() =>
                 Effect.succeed(null)
             )
+            repo.findExternalGrant.mockImplementation(() =>
+                Effect.succeed(null)
+            )
             repo.revokeExternalGrant.mockImplementation(() =>
                 Effect.succeed(null)
             )
@@ -778,6 +828,643 @@ describe('RoleService', () => {
 
             expect(outcome).toBeInstanceOf(RoleNotFound)
             expect(auditRecord).not.toHaveBeenCalled()
+        })
+    })
+
+    describe('unassign rank checks', () => {
+        const collaboratorGrant = (role: string, projectId = 'project-1') => ({
+            grantKind: 'project_collaborator' as const,
+            id: 'collab-1',
+            userId: 'u-collab',
+            projectId,
+            role,
+        })
+
+        const groupGrant = (role: string, groupId = 'root-group') => ({
+            grantKind: 'group_grant' as const,
+            id: 'gg-1',
+            groupId,
+            projectId: 'project-1',
+            subjectType: 'user' as const,
+            subjectId: 'u-collab',
+            role,
+        })
+
+        const expectForbidden = async (
+            actor: Actor,
+            id: string
+        ): Promise<{
+            readonly outcome: unknown
+            readonly revoked: boolean
+        }> => {
+            const outcome = await Effect.runPromise(
+                Effect.flip(run(actor, (r) => r.unassign(id)))
+            )
+            return {
+                outcome,
+                revoked: repo.unassign.mock.calls.length > 0,
+            }
+        }
+
+        const mockExternal = (
+            info: unknown,
+            revoked: {
+                readonly grantKind: 'project_collaborator' | 'group_grant'
+                readonly subjectId: string
+                readonly role: string
+                readonly projectId: string | null
+                readonly scopeId: string | null
+            }
+        ) => {
+            repo.findAssignmentById.mockImplementation(() =>
+                Effect.succeed(null)
+            )
+            repo.findExternalGrant.mockImplementation(() =>
+                Effect.succeed(info)
+            )
+            repo.revokeExternalGrant.mockImplementation(() =>
+                Effect.succeed(revoked)
+            )
+        }
+
+        describe('platform scope', () => {
+            it('allows an admin to revoke a platform role strictly below its rank', async () => {
+                repo.findAssignmentById.mockImplementation(() =>
+                    Effect.succeed(
+                        assignmentRow({
+                            scope: 'platform',
+                            scopeId: null,
+                            roleScope: 'platform',
+                            roleRank: 1,
+                        })
+                    )
+                )
+
+                await Effect.runPromise(
+                    run(Actor.user('a1', 'admin'), (r) =>
+                        r.unassign('assignment-1')
+                    )
+                )
+
+                expect(repo.unassign).toHaveBeenCalledWith('assignment-1')
+            })
+
+            it('refuses equal or higher platform roles, including for superAdmin', async () => {
+                repo.findAssignmentById.mockImplementation(() =>
+                    Effect.succeed(
+                        assignmentRow({
+                            scope: 'platform',
+                            scopeId: null,
+                            roleScope: 'platform',
+                            roleRank: 2,
+                        })
+                    )
+                )
+                const equal = await expectForbidden(
+                    Actor.user('a1', 'admin'),
+                    'assignment-1'
+                )
+                expect(equal.outcome).toBeInstanceOf(RoleForbidden)
+                expect(equal.revoked).toBe(false)
+                expect(repo.unassign).not.toHaveBeenCalled()
+
+                repo.findAssignmentById.mockImplementation(() =>
+                    Effect.succeed(
+                        assignmentRow({
+                            scope: 'platform',
+                            scopeId: null,
+                            roleScope: 'platform',
+                            roleRank: 3,
+                        })
+                    )
+                )
+                const rootEqual = await expectForbidden(
+                    Actor.user('a1', 'superAdmin'),
+                    'assignment-1'
+                )
+                expect(rootEqual.outcome).toBeInstanceOf(RoleForbidden)
+                expect(repo.unassign).not.toHaveBeenCalled()
+            })
+        })
+
+        describe('project and descendant scope', () => {
+            it('allows a project maintainer to revoke a lower custom role', async () => {
+                repo.findAssignmentById.mockImplementation(() =>
+                    Effect.succeed(
+                        assignmentRow({
+                            scope: 'project',
+                            scopeId: 'project-1',
+                            roleScope: 'project',
+                            roleRank: 1,
+                        })
+                    )
+                )
+                repo.projectRankContext.mockImplementation(() =>
+                    Effect.succeed({
+                        ownerId: 'u-owner',
+                        actorRole: 'maintainer',
+                    })
+                )
+
+                await Effect.runPromise(
+                    run(Actor.user('a1', 'admin'), (r) =>
+                        r.unassign('assignment-1')
+                    )
+                )
+
+                expect(repo.projectRankContext).toHaveBeenCalledWith(
+                    'project-1',
+                    'a1'
+                )
+                expect(repo.unassign).toHaveBeenCalledWith('assignment-1')
+            })
+
+            it('refuses equal, lower and non-member project revokes fail closed', async () => {
+                repo.findAssignmentById.mockImplementation(() =>
+                    Effect.succeed(
+                        assignmentRow({
+                            scope: 'project',
+                            scopeId: 'project-1',
+                            roleScope: 'project',
+                            roleRank: 1,
+                        })
+                    )
+                )
+                repo.projectRankContext.mockImplementation(() =>
+                    Effect.succeed({
+                        ownerId: 'u-owner',
+                        actorRole: 'deployer',
+                    })
+                )
+                const lower = await expectForbidden(
+                    Actor.user('a1', 'admin'),
+                    'assignment-1'
+                )
+                expect(lower.outcome).toBeInstanceOf(RoleForbidden)
+                expect(repo.unassign).not.toHaveBeenCalled()
+
+                repo.projectRankContext.mockImplementation(() =>
+                    Effect.succeed(null)
+                )
+                const nonMember = await expectForbidden(
+                    Actor.user('a1', 'admin'),
+                    'assignment-1'
+                )
+                expect(nonMember.outcome).toBeInstanceOf(RoleForbidden)
+                expect(repo.unassign).not.toHaveBeenCalled()
+            })
+
+            it('lets platform superAdmin override project scope, not platform admin', async () => {
+                repo.findAssignmentById.mockImplementation(() =>
+                    Effect.succeed(
+                        assignmentRow({
+                            scope: 'project',
+                            scopeId: 'project-1',
+                            roleScope: 'project',
+                            roleRank: 1,
+                        })
+                    )
+                )
+                repo.projectRankContext.mockImplementation(() =>
+                    Effect.succeed(null)
+                )
+                const admin = await expectForbidden(
+                    Actor.user('a1', 'admin'),
+                    'assignment-1'
+                )
+                expect(admin.outcome).toBeInstanceOf(RoleForbidden)
+                expect(repo.unassign).not.toHaveBeenCalled()
+
+                await Effect.runPromise(
+                    run(Actor.user('a1', 'superAdmin'), (r) =>
+                        r.unassign('assignment-1')
+                    )
+                )
+                expect(repo.unassign).toHaveBeenCalledWith('assignment-1')
+            })
+
+            it('resolves environment and service grants to their project rank', async () => {
+                repo.projectRankContext.mockImplementation(() =>
+                    Effect.succeed({
+                        ownerId: 'u-owner',
+                        actorRole: 'maintainer',
+                    })
+                )
+                repo.findAssignmentById.mockImplementation(() =>
+                    Effect.succeed(
+                        assignmentRow({
+                            scope: 'environment',
+                            scopeId: 'env-1',
+                            roleScope: 'environment',
+                            roleRank: 1,
+                        })
+                    )
+                )
+                projectAccess.environmentProjectId.mockImplementation(() =>
+                    Effect.succeed('project-2')
+                )
+                await Effect.runPromise(
+                    run(Actor.user('a1', 'admin'), (r) =>
+                        r.unassign('assignment-1')
+                    )
+                )
+                expect(projectAccess.environmentProjectId).toHaveBeenCalledWith(
+                    'env-1'
+                )
+                expect(repo.projectRankContext).toHaveBeenCalledWith(
+                    'project-2',
+                    'a1'
+                )
+                expect(repo.unassign).toHaveBeenCalledWith('assignment-1')
+
+                vi.clearAllMocks()
+                repo.unassign.mockImplementation(() =>
+                    Effect.succeed('revoked')
+                )
+                repo.findAssignmentById.mockImplementation(() =>
+                    Effect.succeed(
+                        assignmentRow({
+                            scope: 'service',
+                            scopeId: 'svc-1',
+                            roleScope: 'service',
+                            roleRank: 1,
+                        })
+                    )
+                )
+                repo.serviceProjectId.mockImplementation(() =>
+                    Effect.succeed('project-2')
+                )
+                repo.projectRankContext.mockImplementation(() =>
+                    Effect.succeed({
+                        ownerId: 'u-owner',
+                        actorRole: 'maintainer',
+                    })
+                )
+                await Effect.runPromise(
+                    run(Actor.user('a1', 'admin'), (r) =>
+                        r.unassign('assignment-1')
+                    )
+                )
+                expect(repo.serviceProjectId).toHaveBeenCalledWith('svc-1')
+                expect(repo.unassign).toHaveBeenCalledWith('assignment-1')
+
+                repo.serviceProjectId.mockImplementation(() =>
+                    Effect.succeed(null)
+                )
+                repo.unassign.mockClear()
+                const unresolved = await expectForbidden(
+                    Actor.user('a1', 'admin'),
+                    'assignment-1'
+                )
+                expect(unresolved.outcome).toBeInstanceOf(RoleForbidden)
+                expect(repo.unassign).not.toHaveBeenCalled()
+            })
+
+            it('allows a maintainer to revoke a lower collaborator and blocks equal or higher', async () => {
+                repo.projectRankContext.mockImplementation(() =>
+                    Effect.succeed({
+                        ownerId: 'u-owner',
+                        actorRole: 'maintainer',
+                    })
+                )
+                mockExternal(collaboratorGrant('deployer'), {
+                    grantKind: 'project_collaborator',
+                    subjectId: 'u-collab',
+                    role: 'deployer',
+                    projectId: 'project-1',
+                    scopeId: 'project-1',
+                })
+                await Effect.runPromise(
+                    run(Actor.user('a1', 'admin'), (r) =>
+                        r.unassign('collab-1')
+                    )
+                )
+                expect(repo.revokeExternalGrant).toHaveBeenCalledWith(
+                    'collab-1'
+                )
+
+                repo.revokeExternalGrant.mockClear()
+                mockExternal(collaboratorGrant('maintainer'), {
+                    grantKind: 'project_collaborator',
+                    subjectId: 'u-collab',
+                    role: 'maintainer',
+                    projectId: 'project-1',
+                    scopeId: 'project-1',
+                })
+                const equal = await expectForbidden(
+                    Actor.user('a1', 'admin'),
+                    'collab-1'
+                )
+                expect(equal.outcome).toBeInstanceOf(RoleForbidden)
+                expect(repo.revokeExternalGrant).not.toHaveBeenCalled()
+
+                mockExternal(collaboratorGrant('viewer'), {
+                    grantKind: 'project_collaborator',
+                    subjectId: 'u-collab',
+                    role: 'viewer',
+                    projectId: 'project-1',
+                    scopeId: 'project-1',
+                })
+                repo.projectRankContext.mockImplementation(() =>
+                    Effect.succeed({ ownerId: 'a1', actorRole: null })
+                )
+                await Effect.runPromise(
+                    run(Actor.user('a1', 'admin'), (r) =>
+                        r.unassign('collab-1')
+                    )
+                )
+                expect(repo.revokeExternalGrant).toHaveBeenCalledWith(
+                    'collab-1'
+                )
+
+                repo.revokeExternalGrant.mockClear()
+                mockExternal(collaboratorGrant('owner'), {
+                    grantKind: 'project_collaborator',
+                    subjectId: 'u-collab',
+                    role: 'owner',
+                    projectId: 'project-1',
+                    scopeId: 'project-1',
+                })
+                const ownerEqual = await expectForbidden(
+                    Actor.user('a1', 'admin'),
+                    'collab-1'
+                )
+                expect(ownerEqual.outcome).toBeInstanceOf(RoleForbidden)
+                expect(repo.revokeExternalGrant).not.toHaveBeenCalled()
+
+                repo.projectRankContext.mockImplementation(() =>
+                    Effect.succeed(null)
+                )
+                const nonMember = await expectForbidden(
+                    Actor.user('a1', 'admin'),
+                    'collab-1'
+                )
+                expect(nonMember.outcome).toBeInstanceOf(RoleForbidden)
+            })
+        })
+
+        describe('group scope', () => {
+            const rootChain = {
+                ok: true as const,
+                nodes: [
+                    {
+                        id: 'sub-group',
+                        parentId: 'root-group',
+                        ownerId: 'u-owner',
+                        projectId: null,
+                    },
+                    {
+                        id: 'root-group',
+                        parentId: null,
+                        ownerId: 'u-owner',
+                        projectId: 'project-1',
+                    },
+                ],
+            }
+
+            it('allows an inherited group maintainer to revoke a lower group grant', async () => {
+                repo.groupRankChain.mockImplementation(() =>
+                    Effect.succeed(rootChain)
+                )
+                repo.projectRankContext.mockImplementation(() =>
+                    Effect.succeed({ ownerId: 'u-owner', actorRole: null })
+                )
+                repo.actorGroupGrants.mockImplementation(() =>
+                    Effect.succeed([
+                        {
+                            id: 'gg-actor',
+                            groupId: 'root-group',
+                            subjectType: 'user' as const,
+                            subjectId: 'u-gm',
+                            role: 'maintainer',
+                        },
+                    ])
+                )
+                mockExternal(groupGrant('developer', 'sub-group'), {
+                    grantKind: 'group_grant',
+                    subjectId: 'u-collab',
+                    role: 'developer',
+                    projectId: 'project-1',
+                    scopeId: 'sub-group',
+                })
+
+                await Effect.runPromise(
+                    run(Actor.user('u-gm', 'admin'), (r) => r.unassign('gg-1'))
+                )
+
+                expect(repo.groupRankChain).toHaveBeenCalledWith('sub-group')
+                expect(repo.actorGroupGrants).toHaveBeenCalledWith(
+                    ['sub-group', 'root-group'],
+                    'u-gm',
+                    ['admin']
+                )
+                expect(repo.revokeExternalGrant).toHaveBeenCalledWith('gg-1')
+            })
+
+            it('refuses equal group role and actors without a group role', async () => {
+                repo.groupRankChain.mockImplementation(() =>
+                    Effect.succeed(rootChain)
+                )
+                repo.projectRankContext.mockImplementation(() =>
+                    Effect.succeed({ ownerId: 'u-owner', actorRole: null })
+                )
+                repo.actorGroupGrants.mockImplementation(() =>
+                    Effect.succeed([
+                        {
+                            id: 'gg-actor',
+                            groupId: 'root-group',
+                            subjectType: 'user' as const,
+                            subjectId: 'u-gm',
+                            role: 'maintainer',
+                        },
+                    ])
+                )
+                mockExternal(groupGrant('maintainer', 'sub-group'), {
+                    grantKind: 'group_grant',
+                    subjectId: 'u-collab',
+                    role: 'maintainer',
+                    projectId: 'project-1',
+                    scopeId: 'sub-group',
+                })
+                const equal = await expectForbidden(
+                    Actor.user('u-gm', 'admin'),
+                    'gg-1'
+                )
+                expect(equal.outcome).toBeInstanceOf(RoleForbidden)
+                expect(repo.revokeExternalGrant).not.toHaveBeenCalled()
+
+                repo.actorGroupGrants.mockImplementation(() =>
+                    Effect.succeed([])
+                )
+                const noRole = await expectForbidden(
+                    Actor.user('u-gm', 'admin'),
+                    'gg-1'
+                )
+                expect(noRole.outcome).toBeInstanceOf(RoleForbidden)
+                expect(repo.revokeExternalGrant).not.toHaveBeenCalled()
+            })
+
+            it('refuses cyclic, over-deep, detached and unresolved group chains fail closed', async () => {
+                const cases = [
+                    { ok: false as const, reason: 'cycle' as const },
+                    { ok: false as const, reason: 'depth-exceeded' as const },
+                    { ok: false as const, reason: 'missing' as const },
+                    {
+                        ok: true as const,
+                        nodes: [
+                            {
+                                id: 'root-group',
+                                parentId: null,
+                                ownerId: 'u-owner',
+                                projectId: null,
+                            },
+                        ],
+                    },
+                ]
+                for (const chain of cases) {
+                    repo.groupRankChain.mockImplementation(() =>
+                        Effect.succeed(chain)
+                    )
+                    mockExternal(groupGrant('developer'), {
+                        grantKind: 'group_grant',
+                        subjectId: 'u-collab',
+                        role: 'developer',
+                        projectId: null,
+                        scopeId: 'root-group',
+                    })
+                    const refused = await expectForbidden(
+                        Actor.user('a1', 'admin'),
+                        'gg-1'
+                    )
+                    expect(refused.outcome).toBeInstanceOf(RoleForbidden)
+                    expect(repo.revokeExternalGrant).not.toHaveBeenCalled()
+                }
+
+                repo.groupRankChain.mockImplementation(() =>
+                    Effect.succeed({
+                        ok: true as const,
+                        nodes: [
+                            {
+                                id: 'root-group',
+                                parentId: null,
+                                ownerId: 'u-owner',
+                                projectId: 'project-1',
+                            },
+                        ],
+                    })
+                )
+                repo.projectRankContext.mockImplementation(() =>
+                    Effect.succeed(null)
+                )
+                mockExternal(groupGrant('developer'), {
+                    grantKind: 'group_grant',
+                    subjectId: 'u-collab',
+                    role: 'developer',
+                    projectId: 'project-1',
+                    scopeId: 'root-group',
+                })
+                const unresolved = await expectForbidden(
+                    Actor.user('a1', 'admin'),
+                    'gg-1'
+                )
+                expect(unresolved.outcome).toBeInstanceOf(RoleForbidden)
+                expect(repo.revokeExternalGrant).not.toHaveBeenCalled()
+            })
+
+            it('lets a project owner and platform superAdmin use group revoke authority', async () => {
+                repo.groupRankChain.mockImplementation(() =>
+                    Effect.succeed({
+                        ok: true as const,
+                        nodes: [
+                            {
+                                id: 'root-group',
+                                parentId: null,
+                                ownerId: 'u-owner',
+                                projectId: 'project-1',
+                            },
+                        ],
+                    })
+                )
+                repo.projectRankContext.mockImplementation(() =>
+                    Effect.succeed({ ownerId: 'a1', actorRole: null })
+                )
+                mockExternal(groupGrant('maintainer'), {
+                    grantKind: 'group_grant',
+                    subjectId: 'u-collab',
+                    role: 'maintainer',
+                    projectId: 'project-1',
+                    scopeId: 'root-group',
+                })
+                await Effect.runPromise(
+                    run(Actor.user('a1', 'admin'), (r) => r.unassign('gg-1'))
+                )
+                expect(repo.revokeExternalGrant).toHaveBeenCalledWith('gg-1')
+
+                repo.projectRankContext.mockImplementation(() =>
+                    Effect.succeed(null)
+                )
+                repo.revokeExternalGrant.mockClear()
+                await Effect.runPromise(
+                    run(Actor.user('a1', 'superAdmin'), (r) =>
+                        r.unassign('gg-1')
+                    )
+                )
+                expect(repo.revokeExternalGrant).toHaveBeenCalledWith('gg-1')
+            })
+
+            it('checks authz assignments on a group against chain role rank', async () => {
+                repo.groupRankChain.mockImplementation(() =>
+                    Effect.succeed(rootChain)
+                )
+                repo.projectRankContext.mockImplementation(() =>
+                    Effect.succeed({ ownerId: 'u-owner', actorRole: null })
+                )
+                repo.actorGroupGrants.mockImplementation(() =>
+                    Effect.succeed([
+                        {
+                            id: 'gg-actor',
+                            groupId: 'root-group',
+                            subjectType: 'role' as const,
+                            subjectId: 'admin',
+                            role: 'maintainer',
+                        },
+                    ])
+                )
+                repo.findAssignmentById.mockImplementation(() =>
+                    Effect.succeed(
+                        assignmentRow({
+                            scope: 'group',
+                            scopeId: 'sub-group',
+                            roleScope: 'group',
+                            roleRank: 1,
+                        })
+                    )
+                )
+                await Effect.runPromise(
+                    run(Actor.user('u-gm', 'admin'), (r) =>
+                        r.unassign('assignment-1')
+                    )
+                )
+                expect(repo.unassign).toHaveBeenCalledWith('assignment-1')
+
+                repo.unassign.mockClear()
+                repo.findAssignmentById.mockImplementation(() =>
+                    Effect.succeed(
+                        assignmentRow({
+                            scope: 'group',
+                            scopeId: 'sub-group',
+                            roleScope: 'group',
+                            roleRank: 2,
+                        })
+                    )
+                )
+                const equal = await expectForbidden(
+                    Actor.user('u-gm', 'admin'),
+                    'assignment-1'
+                )
+                expect(equal.outcome).toBeInstanceOf(RoleForbidden)
+                expect(repo.unassign).not.toHaveBeenCalled()
+            })
         })
     })
 

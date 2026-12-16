@@ -83,6 +83,11 @@ export type DevSessionWorkloadProvisionerShape = {
     readonly getLogTail: (
         workloadRef: string | null
     ) => Effect.Effect<readonly string[], unknown>
+    /** Whether the bound provisioner can isolate a dev workload from production traffic. */
+    readonly probeCapability?: () => Effect.Effect<
+        { readonly isolationSupported: boolean; readonly reason?: string },
+        unknown
+    >
 }
 
 export class DevSessionWorkloadProvisionerPort extends Context.Service<

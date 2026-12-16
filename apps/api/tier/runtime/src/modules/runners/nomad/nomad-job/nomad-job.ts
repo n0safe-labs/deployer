@@ -5,6 +5,11 @@
  * dynamic `http` port, a Nomad-native service stanza (no Consul needed), checks,
  * restart policy and the platform's labels as job/group meta and service tags.
  */
+import {
+    buildWorkloadHardening,
+    nomadHardeningFields,
+    type WorkloadHardeningSpec,
+} from '../../base/workload-hardening'
 
 export type NomadResourceRequirements = {
     readonly cpuShares?: number | undefined
@@ -47,6 +52,24 @@ export type NomadJobInput = {
     readonly updateParallelism?: number | null | undefined
     readonly updateFailureAction?: 'rollback' | 'pause' | 'continue' | undefined
     readonly progressDeadlineSeconds?: number | undefined
+    /** Shared workload hardening; defaults to the hardened non-root spec. */
+    readonly hardening?: WorkloadHardeningSpec | undefined
+    /** Nomad host volume carrying the node-local runtime socket door. */
+    readonly runtimeVolume?:
+        | {
+              readonly name: string
+              readonly mountPath?: string | undefined
+          }
+        | null
+        | undefined
+    /** Trusted per-deployment token directory bind-mounted read-only via the Docker driver. */
+    readonly runtimeTokenMount?:
+        | {
+              readonly source: string
+              readonly target: string
+          }
+        | null
+        | undefined
 }
 
 export type NomadJobSpec = {
@@ -170,6 +193,18 @@ export function buildNomadJob(input: NomadJobInput): NomadJobSpec {
     const { meta, tags } = labelsOf(input.labels)
     const checks = checksOf(input.healthCheck)
     const taskCommand = input.command ?? []
+    const hardening =
+        input.hardening ?? buildWorkloadHardening({ tmpfs: false })
+    const hardeningFields = nomadHardeningFields(hardening)
+    const runtimeVolume = input.runtimeVolume ?? null
+    const runtimeTokenMount = input.runtimeTokenMount ?? null
+    const effectiveResources: NomadResourceRequirements = {
+        cpuShares: input.resources?.cpuShares ?? hardening.nanoCpus / 1e9,
+        memoryLimitBytes:
+            input.resources?.memoryLimitBytes ?? hardening.memoryLimitBytes,
+        cpuReservationShares: input.resources?.cpuReservationShares,
+        memoryReservationBytes: input.resources?.memoryReservationBytes,
+    }
     const progressDeadlineSeconds = Math.max(
         1,
         Math.trunc(input.progressDeadlineSeconds ?? 900)
@@ -211,6 +246,17 @@ export function buildNomadJob(input: NomadJobInput): NomadJobSpec {
                         DynamicPorts: [{ Label: 'http', To: input.port }],
                     },
                 ],
+                ...(runtimeVolume === null
+                    ? {}
+                    : {
+                          Volumes: {
+                              [runtimeVolume.name]: {
+                                  Name: runtimeVolume.name,
+                                  Type: 'host',
+                                  ReadOnly: false,
+                              },
+                          },
+                      }),
                 Services: [
                     {
                         Name: input.jobName,
@@ -226,6 +272,7 @@ export function buildNomadJob(input: NomadJobInput): NomadJobSpec {
                         Name: NOMAD_TASK_NAME,
                         Driver: 'docker',
                         Config: {
+                            ...hardeningFields.dockerConfig,
                             image: input.image,
                             // A reused tag may point at an older local image on the
                             // node; deploys must start the image they built.
@@ -237,12 +284,38 @@ export function buildNomadJob(input: NomadJobInput): NomadJobSpec {
                                       command: taskCommand[0],
                                       args: taskCommand.slice(1),
                                   }),
+                            ...(runtimeTokenMount === null
+                                ? {}
+                                : {
+                                      mount: [
+                                          {
+                                              type: 'bind',
+                                              source: runtimeTokenMount.source,
+                                              target: runtimeTokenMount.target,
+                                              readonly: true,
+                                          },
+                                      ],
+                                  }),
                         },
+                        LogConfig: hardeningFields.logConfig,
                         ...(input.env === undefined ||
                         Object.keys(input.env).length === 0
                             ? {}
                             : { Env: { ...input.env } }),
-                        Resources: resourcesOf(input.resources),
+                        Resources: resourcesOf(effectiveResources),
+                        ...(runtimeVolume === null
+                            ? {}
+                            : {
+                                  VolumeMounts: [
+                                      {
+                                          Volume: runtimeVolume.name,
+                                          Destination:
+                                              runtimeVolume.mountPath ??
+                                              '/run/deployer-runtime',
+                                          ReadOnly: false,
+                                      },
+                                  ],
+                              }),
                         ...(input.stopGraceSeconds === undefined ||
                         input.stopGraceSeconds === null
                             ? {}

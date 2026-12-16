@@ -396,6 +396,8 @@ export const clusterTaskHistoryItemSchema = z.object({
     desiredState: z.string().nullable(),
     previousState: z.string().nullable(),
     eventKind: clusterTaskHistoryEventKindSchema,
+    /** Where the observation came from: polling fallback or the live Docker event stream. */
+    source: z.enum(['poll', 'docker-event']).nullable(),
     error: z.string().nullable(),
     image: z.string().nullable(),
     containerId: z.string().nullable(),

@@ -1,0 +1,103 @@
+# Publishes @deployer/runtime-sdk 1.0 (and later) only.
+#
+# Trigger it by pushing a tag that matches the package version:
+#
+#   git tag runtime-sdk-v1.0.0 && git push origin runtime-sdk-v1.0.0
+#
+# `workflow_dispatch` runs the same pipeline without publishing when dry_run is
+# true, which is what a release candidate uses. The package must be publishable
+# (public publishConfig, provenance, pinned public dependencies, private
+# workspace code bundled) before this workflow will publish.
+name: publish-runtime-sdk
+
+on:
+    push:
+        tags:
+            - 'runtime-sdk-v*'
+    workflow_dispatch:
+        inputs:
+            dry_run:
+                description: Build and verify without publishing
+                type: boolean
+                default: true
+            tag:
+                description: Optional runtime-sdk-vX.Y.Z tag to verify (defaults to the package version)
+                type: string
+                required: false
+
+permissions:
+    contents: read
+    id-token: write
+
+concurrency:
+    group: publish-runtime-sdk-${{ github.ref }}
+    cancel-in-progress: false
+
+jobs:
+    publish:
+        name: build, verify and publish
+        runs-on: blacksmith-2vcpu-ubuntu-2604
+        timeout-minutes: 20
+        env:
+            NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        steps:
+            - uses: useblacksmith/checkout@v1
+              with:
+                  fetch-depth: 0
+
+            - uses: oven-sh/setup-bun@v2
+              with:
+                  bun-version: 1.4.4
+
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 22
+                  registry-url: https://registry.npmjs.org
+
+            - name: Install
+              run: bun install --frozen-lockfile
+
+            - name: Read the package version
+              id: version
+              working-directory: packages/runtime-sdk
+              run: |
+                  version="$(node -p "require('./package.json').version")"
+                  echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+            - name: Verify the tag matches the package version
+              if: startsWith(github.ref, 'refs/tags/runtime-sdk-v') || inputs.tag != ''
+              env:
+                  PACKAGE_VERSION: ${{ steps.version.outputs.version }}
+              run: |
+                  tag="${{ inputs.tag }}"
+                  if [ -z "$tag" ]; then tag="${GITHUB_REF_NAME}"; fi
+                  expected="runtime-sdk-v${PACKAGE_VERSION}"
+                  if [ "$tag" != "$expected" ]; then
+                      echo "::error::tag $tag does not match packages/runtime-sdk version $PACKAGE_VERSION (expected $expected)"
+                      exit 1
+                  fi
+
+            - name: Build the package
+              working-directory: packages/runtime-sdk
+              run: bun run build
+
+            - name: Verify publishability and import smoke
+              run: bun --bun scripts/g05/check-runtime-sdk-publish.ts --require-dist --json
+
+            - name: Dry-run npm pack
+              working-directory: packages/runtime-sdk
+              run: npm pack --dry-run
+
+            - name: Check the generated API reference is current
+              working-directory: packages/runtime-sdk
+              run: bun run docs:api:check
+
+            - name: Publish the package
+              if: ${{ !inputs.dry_run }}
+              working-directory: packages/runtime-sdk
+              run: npm publish --access public --provenance
+
+            - name: Dry-run summary
+              if: ${{ inputs.dry_run }}
+              run: |
+                  echo "Dry run: @deployer/runtime-sdk@${{ steps.version.outputs.version }} built and verified; nothing was published."

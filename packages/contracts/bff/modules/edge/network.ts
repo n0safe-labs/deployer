@@ -402,6 +402,66 @@ export const networkTunnelsSchema = z.object({
 })
 export type NetworkTunnels = z.output<typeof networkTunnelsSchema>
 
+export const networkTunnelConnectorSchema = z.object({
+    id: z.string().nullable(),
+    clientId: z.string().nullable(),
+    coloName: z.string().nullable(),
+    clientVersion: z.string().nullable(),
+    isPendingReconnect: z.boolean().nullable(),
+    openedAt: z.string().nullable(),
+    originIp: z.string().nullable(),
+})
+export type NetworkTunnelConnector = z.output<
+    typeof networkTunnelConnectorSchema
+>
+
+export const networkTunnelRouteSchema = z.object({
+    hostname: z.string().nullable(),
+    path: z.string().nullable(),
+    service: z.string(),
+})
+export type NetworkTunnelRoute = z.output<typeof networkTunnelRouteSchema>
+
+export const networkTunnelDetailHealthSchema = z.object({
+    status: z.enum(['inactive', 'degraded', 'healthy', 'down', 'unknown']),
+    checkedAt: z.string(),
+    connections: z.number().int().nonnegative(),
+    error: z.string().nullable(),
+})
+export type NetworkTunnelDetailHealth = z.output<
+    typeof networkTunnelDetailHealthSchema
+>
+
+export const networkTunnelDetailTrafficSchema = z.object({
+    available: z.boolean(),
+    detail: z.string(),
+})
+export type NetworkTunnelDetailTraffic = z.output<
+    typeof networkTunnelDetailTrafficSchema
+>
+
+export const networkTunnelDetailSchema = z.object({
+    tunnel: networkTunnelSchema.omit({ usedByStack: true }).nullable(),
+    connectors: z.array(networkTunnelConnectorSchema),
+    routes: z.array(networkTunnelRouteSchema),
+    routesError: z.string().nullable(),
+    health: networkTunnelDetailHealthSchema,
+    traffic: networkTunnelDetailTrafficSchema,
+    /** Sources that did not answer: their block is empty, never zero. */
+    notChecked: z.array(z.enum(['routes', 'connections', 'traffic'])),
+    error: z.string().nullable(),
+    generatedAt: z.string(),
+})
+export type NetworkTunnelDetail = z.output<typeof networkTunnelDetailSchema>
+
+export const networkTunnelDetailQuerySchema = z.object({
+    providerId: z.string().min(1),
+    tunnelId: z.string().min(1),
+})
+export type NetworkTunnelDetailQuery = z.output<
+    typeof networkTunnelDetailQuerySchema
+>
+
 // ─── Checks ───────────────────────────────────────────────────────────────
 
 export const networkLaneCheckSchema = z.object({
@@ -898,12 +958,39 @@ export const networkSetReachabilityConfigInputSchema = z.object({
     publicAddress: z.string().trim().min(1).max(500).nullable(),
 })
 
-export const networkCreateDnsProviderInputSchema = z.object({
-    name: z.string().min(1),
-    providerType: z.string().min(1),
-    apiToken: z.string().min(1),
+const networkDnsCredentialShape = {
+    /** Cloudflare API token (write-only; never returned). */
+    apiToken: z.string().min(1).optional(),
     accountEmail: z.email().optional(),
-})
+    /** Route 53 access key credentials (write-only; never returned). */
+    accessKeyId: z.string().min(1).optional(),
+    secretAccessKey: z.string().min(1).optional(),
+    sessionToken: z.string().min(1).optional(),
+    /** Route 53 non-secret config. */
+    region: z.string().min(1).optional(),
+    endpoint: z.url().optional(),
+    hostedZoneId: z.string().min(1).optional(),
+}
+
+const hasDnsCredential = (value: {
+    apiToken?: string | undefined
+    accessKeyId?: string | undefined
+    secretAccessKey?: string | undefined
+}): boolean =>
+    value.apiToken !== undefined ||
+    value.accessKeyId !== undefined ||
+    value.secretAccessKey !== undefined
+
+export const networkCreateDnsProviderInputSchema = z
+    .object({
+        name: z.string().min(1),
+        providerType: z.string().min(1),
+        ...networkDnsCredentialShape,
+    })
+    .refine(hasDnsCredential, {
+        message: 'Provide credentials for the DNS provider',
+        path: ['providerType'],
+    })
 
 export const networkUpdateDnsProviderInputSchema = z.object({
     id: z.string().min(1),
@@ -917,10 +1004,15 @@ export const networkDnsProviderIdInputSchema = z.object({
     id: z.string().min(1),
 })
 
-export const networkReplaceDnsTokenInputSchema = z.object({
-    id: z.string().min(1),
-    apiToken: z.string().min(1),
-})
+export const networkReplaceDnsTokenInputSchema = z
+    .object({
+        id: z.string().min(1),
+        ...networkDnsCredentialShape,
+    })
+    .refine(hasDnsCredential, {
+        message: 'Provide new credentials for the DNS provider',
+        path: ['id'],
+    })
 
 export const networkZonesQuerySchema = z.object({
     providerId: z.string().min(1),
@@ -992,6 +1084,97 @@ export const networkCreatedTunnelSchema = z.object({
     dnsRecord: z.string().nullable(),
 })
 export type NetworkCreatedTunnel = z.output<typeof networkCreatedTunnelSchema>
+
+// ─── Docker networks (edge ops) ───────────────────────────────────────────
+
+export const networkDockerNetworkDriverSchema = z.enum(['bridge', 'overlay'])
+export type NetworkDockerNetworkDriver = z.output<
+    typeof networkDockerNetworkDriverSchema
+>
+
+export const networkDockerNetworkSchema = z.object({
+    id: z.string(),
+    name: z.string(),
+    driver: z.string(),
+    scope: z.string(),
+    internal: z.boolean(),
+    attachable: z.boolean(),
+    subnet: z.string().nullable(),
+    gateway: z.string().nullable(),
+    containerIds: z.array(z.string()),
+    createdAt: z.string(),
+})
+export type NetworkDockerNetwork = z.output<typeof networkDockerNetworkSchema>
+
+export const networkDockerNetworksSchema = z.object({
+    networks: z.array(networkDockerNetworkSchema),
+    total: z.number().nullable(),
+    notChecked: z.array(z.enum(['dockerNetworks'])),
+    detail: z.string().nullable(),
+    generatedAt: z.string(),
+})
+export type NetworkDockerNetworks = z.output<typeof networkDockerNetworksSchema>
+
+export const networkDockerNetworkCreateInputSchema = z.object({
+    name: z
+        .string()
+        .trim()
+        .min(1, 'Name is required')
+        .max(128)
+        .regex(
+            /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/u,
+            'Use letters, digits, dot, dash or underscore, starting with a letter or digit'
+        ),
+    driver: networkDockerNetworkDriverSchema.default('bridge'),
+    subnet: z.string().trim().min(1).optional(),
+    gateway: z.string().trim().min(1).optional(),
+    ipam: z
+        .object({
+            subnet: z.string().trim().min(1).optional(),
+            gateway: z.string().trim().min(1).optional(),
+        })
+        .optional(),
+    internal: z.boolean().optional(),
+    attachable: z.boolean().optional(),
+    options: z.record(z.string(), z.string()).optional(),
+})
+export type NetworkDockerNetworkCreateInput = z.output<
+    typeof networkDockerNetworkCreateInputSchema
+>
+
+export const networkDockerNetworkRemoveInputSchema = z.object({
+    networkIdOrName: z.string().trim().min(1),
+})
+export type NetworkDockerNetworkRemoveInput = z.output<
+    typeof networkDockerNetworkRemoveInputSchema
+>
+
+export const networkDockerNetworkConnectInputSchema = z.object({
+    networkIdOrName: z.string().trim().min(1),
+    containerId: z.string().trim().min(1),
+    aliases: z.array(z.string().trim().min(1)).optional(),
+})
+export type NetworkDockerNetworkConnectInput = z.output<
+    typeof networkDockerNetworkConnectInputSchema
+>
+
+export const networkDockerNetworkDisconnectInputSchema = z.object({
+    networkIdOrName: z.string().trim().min(1),
+    containerId: z.string().trim().min(1),
+    force: z.boolean().optional(),
+})
+export type NetworkDockerNetworkDisconnectInput = z.output<
+    typeof networkDockerNetworkDisconnectInputSchema
+>
+
+export const networkDockerNetworkCreatedSchema = z.object({
+    id: z.string(),
+    name: z.string(),
+    driver: z.string(),
+})
+export type NetworkDockerNetworkCreated = z.output<
+    typeof networkDockerNetworkCreatedSchema
+>
 
 // ─── Builders ─────────────────────────────────────────────────────────────
 
@@ -1072,6 +1255,18 @@ const createdTunnelOps = standard.zod(
     networkCreatedTunnelSchema,
     'networkCreatedTunnel'
 )
+const tunnelDetailOps = standard.zod(
+    networkTunnelDetailSchema,
+    'networkTunnelDetail'
+)
+const dockerNetworksOps = standard.zod(
+    networkDockerNetworksSchema,
+    'networkDockerNetworks'
+)
+const dockerNetworkCreatedOps = standard.zod(
+    networkDockerNetworkCreatedSchema,
+    'networkDockerNetworkCreated'
+)
 
 // ─── Reads ────────────────────────────────────────────────────────────────
 
@@ -1090,6 +1285,15 @@ export const networkTunnelsContract = tunnelsOps
     .path('/network/tunnels')
     .input(z.object({}).optional())
     .output(networkTunnelsSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** One tunnel's connectors, configured ingress routes and health. */
+export const networkTunnelDetailContract = tunnelDetailOps
+    .list()
+    .path('/network/tunnels/detail')
+    .input((b) => b.query(networkTunnelDetailQuerySchema))
+    .output(networkTunnelDetailSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
@@ -1472,6 +1676,48 @@ export const networkRemoveTunnelContract = okOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+// ─── Docker networks ──────────────────────────────────────────────────────
+
+export const networkDockerNetworksContract = dockerNetworksOps
+    .list()
+    .path('/network/docker/networks')
+    .input(z.object({}).optional())
+    .output(networkDockerNetworksSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const networkCreateDockerNetworkContract = dockerNetworkCreatedOps
+    .create()
+    .path('/network/docker/networks/create')
+    .input((b) => b.body(networkDockerNetworkCreateInputSchema))
+    .output(networkDockerNetworkCreatedSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const networkRemoveDockerNetworkContract = okOps
+    .create()
+    .path('/network/docker/networks/remove')
+    .input((b) => b.body(networkDockerNetworkRemoveInputSchema))
+    .output(networkOkSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const networkConnectDockerNetworkContract = okOps
+    .create()
+    .path('/network/docker/networks/connect')
+    .input((b) => b.body(networkDockerNetworkConnectInputSchema))
+    .output(networkOkSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const networkDisconnectDockerNetworkContract = okOps
+    .create()
+    .path('/network/docker/networks/disconnect')
+    .input((b) => b.body(networkDockerNetworkDisconnectInputSchema))
+    .output(networkOkSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const networkContract = oc.router({
     overview: networkOverviewContract,
     setPrivateLane: networkSetPrivateLaneContract,
@@ -1490,8 +1736,14 @@ export const networkContract = oc.router({
     setReachabilityConfig: networkSetReachabilityConfigContract,
     ...networkSwarmContracts,
     tunnels: networkTunnelsContract,
+    tunnelDetail: networkTunnelDetailContract,
     createTunnel: networkCreateTunnelContract,
     removeTunnel: networkRemoveTunnelContract,
+    dockerNetworks: networkDockerNetworksContract,
+    createDockerNetwork: networkCreateDockerNetworkContract,
+    removeDockerNetwork: networkRemoveDockerNetworkContract,
+    connectDockerNetwork: networkConnectDockerNetworkContract,
+    disconnectDockerNetwork: networkDisconnectDockerNetworkContract,
     dnsProviders: networkDnsProvidersContract,
     createDnsProvider: networkCreateDnsProviderContract,
     updateDnsProvider: networkUpdateDnsProviderContract,

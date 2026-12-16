@@ -132,6 +132,12 @@ function toEvent(row: DevSessionEventRow): DevSessionLedgerEvent {
         typeof metadata.originalEventType === 'string'
             ? metadata.originalEventType
             : null
+    let publicMetadata: Record<string, unknown> | null = null
+    if (metadata !== null && typeof metadata === 'object') {
+        const copy = { ...metadata }
+        delete copy.originalEventType
+        publicMetadata = Object.keys(copy).length > 0 ? copy : null
+    }
     return {
         id: row.id,
         sessionId: row.sessionId,
@@ -139,6 +145,7 @@ function toEvent(row: DevSessionEventRow): DevSessionLedgerEvent {
         actor: row.actorUserId ?? '',
         reason: row.reason,
         at: row.createdAt,
+        metadata: publicMetadata,
     }
 }
 
@@ -330,6 +337,10 @@ export class DevSessionRepositoryImpl implements DevSessionRepositoryShape {
                 })
             }
             const { stored, original } = toStoredEventType(event.eventType)
+            const metadata: Record<string, unknown> = {
+                ...(event.metadata ?? {}),
+            }
+            if (original !== null) metadata.originalEventType = original
             await this.db.insert(devSessionEvents).values({
                 id: event.id,
                 sessionId: event.sessionId,
@@ -337,8 +348,7 @@ export class DevSessionRepositoryImpl implements DevSessionRepositoryShape {
                 eventType: stored,
                 actorUserId: event.actor,
                 reason: event.reason,
-                metadata:
-                    original === null ? null : { originalEventType: original },
+                metadata: Object.keys(metadata).length > 0 ? metadata : null,
                 createdAt: event.at,
             })
         })

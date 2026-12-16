@@ -389,6 +389,9 @@ describe('DeploymentService', () => {
     }
 
     beforeEach(() => {
+        const tokenRootDir = mkdtempSync(
+            path.join(tmpdir(), 'deployer-workflow-token-')
+        )
         deploymentRuns = new InMemoryDeploymentRunRepository()
         queueRepository = new InMemoryDeploymentQueueRepository()
         mockRepository = {
@@ -643,9 +646,14 @@ describe('DeploymentService', () => {
                                 Effect.fail(new Error('no swarm in unit tests'))
                             ),
                         } as never),
-                        // `DEPLOYER_PREFIX` is the only env key read; "" is the unprefixed default install.
+                        // The runner resolves the trusted token-file host dir from the same env key the
+                        // workflow writes to; `DEPLOYER_PREFIX` is "" (the unprefixed default install).
                         Effect.provideService(RunnerEnvPort, {
-                            get: vi.fn(() => ''),
+                            get: vi.fn((key: string) =>
+                                key === 'DEPLOYER_RUNTIME_TOKEN_DIR'
+                                    ? tokenRootDir
+                                    : ''
+                            ),
                         } as never),
                         // Registry auth is resolved by the runner/build path; an empty
                         // store is the anonymous-pull default this suite exercises.
@@ -685,13 +693,18 @@ describe('DeploymentService', () => {
             {
                 issueForDeployment: vi.fn().mockResolvedValue({
                     token: 'deployer-workload-fixture-token',
-                    credential: { credentialId: 'cred-1' },
+                    credential: { credentialId: 'cred-1', generation: 1 },
                     snapshot: { credentials: [] },
                 }),
                 revokeCredential: vi.fn().mockResolvedValue({
                     credential: { credentialId: 'cred-1' },
                     snapshot: { credentials: [] },
                 }),
+            },
+            {
+                tokenFileBaseDir: () => tokenRootDir,
+                tokenFileUid: process.getuid?.() ?? null,
+                tokenFileGid: process.getgid?.() ?? null,
             }
         )
         // Test-only construction: `live` takes its collaborators positionally, exactly as the module wires them.
@@ -6110,6 +6123,114 @@ describe('DeploymentService', () => {
                 null
             )
             expect(deployerView?.breakGlassAllowed).toBe(false)
+        })
+
+        it('exposes canApprove for a sole-member requester but not a non-sole requester', async () => {
+            mockRepository.findApproval.mockResolvedValue(approvalFixture)
+            mockRepository.findById.mockResolvedValue({
+                ...mockDeployment,
+                status: 'awaiting_approval',
+            })
+            mockRepository.getServiceProjectId.mockResolvedValue('proj-1')
+            mockProjectAccessService.findProjectById.mockReturnValue(
+                Effect.succeed({ id: 'proj-1', ownerId: 'user-1' })
+            )
+            mockRepository.isSoleProjectMember.mockResolvedValueOnce(true)
+            const soleOwner = await service.getDeploymentApproval(
+                'deploy-1',
+                'user-1',
+                null
+            )
+            expect(soleOwner?.canApprove).toBe(true)
+
+            mockRepository.isSoleProjectMember.mockResolvedValueOnce(false)
+            const nonSoleOwner = await service.getDeploymentApproval(
+                'deploy-1',
+                'user-1',
+                null
+            )
+            expect(nonSoleOwner?.canApprove).toBe(false)
+
+            mockProjectAccessService.findProjectById.mockReturnValue(
+                Effect.succeed({ id: 'proj-1', ownerId: 'someone-else' })
+            )
+            mockProjectAccessService.findCollaboratorByUserAndProject.mockReturnValue(
+                Effect.succeed({ role: 'maintainer' })
+            )
+            const maintainerView = await service.getDeploymentApproval(
+                'deploy-1',
+                'user-2',
+                null
+            )
+            expect(maintainerView?.canApprove).toBe(true)
+        })
+
+        it('carries the mirrored release concurrency into the enqueued job context', async () => {
+            mockGitService.validateRepository.mockReturnValue(
+                Effect.succeed(true)
+            )
+            mockRepository.getRuntimeConfigurationSeed.mockResolvedValue({
+                ...defaultRuntimeConfigurationSeed(),
+                settings: { 'releases.concurrency': 'cancel' },
+            })
+            mockRepository.resolveEnvironment.mockResolvedValue({
+                id: 'env-staging-1',
+                name: 'staging',
+                type: 'staging',
+                kind: 'stable',
+                isActive: true,
+                requireApproval: false,
+            })
+            mockProjectAccessService.findCollaboratorByUserAndProject.mockReturnValue(
+                Effect.succeed({ role: 'deployer' })
+            )
+            mockRepository.create.mockResolvedValue({
+                ...mockDeployment,
+                environment: 'staging',
+            })
+
+            const result = await service.triggerDeployment(
+                { serviceId: 'service-1', environment: 'staging' },
+                'user-2'
+            )
+            const jobs = await service.listQueueJobs({
+                deploymentId: result.id,
+                limit: 1,
+                offset: 0,
+            })
+            expect(jobs.items[0]?.payload.context.releaseConcurrency).toBe(
+                'cancel'
+            )
+        })
+
+        it('annotates pending approvals with canApprove for the same sole-member rule', async () => {
+            mockRepository.listPendingApprovals.mockResolvedValue([
+                {
+                    ...approvalFixture,
+                    serviceId: 'service-1',
+                    environment: 'production',
+                    deploymentMetadata: null,
+                },
+            ])
+            mockRepository.getServiceProjectId.mockResolvedValue('proj-1')
+            mockProjectAccessService.findProjectById.mockReturnValue(
+                Effect.succeed({ id: 'proj-1', ownerId: 'user-1' })
+            )
+            mockRepository.isSoleProjectMember.mockResolvedValueOnce(true)
+            const sole = await service.listPendingApprovals(
+                { projectId: 'proj-1' },
+                'user-1',
+                null
+            )
+            expect(sole.items[0]?.canApprove).toBe(true)
+
+            mockRepository.isSoleProjectMember.mockResolvedValueOnce(false)
+            const nonSole = await service.listPendingApprovals(
+                { projectId: 'proj-1' },
+                'user-1',
+                null
+            )
+            expect(nonSole.items[0]?.canApprove).toBe(false)
         })
 
         it('parks a staging deploy when the environment itself requires approval', async () => {

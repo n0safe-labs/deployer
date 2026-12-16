@@ -55,6 +55,22 @@ export class InvitationNotFound extends domainError(
     }
 }
 
+/** Too many attempts against one invitation/token within the bounded window. */
+export class InvitationRateLimited extends domainError(
+    'InvitationRateLimited',
+    'conflict'
+)<{
+    readonly retryAfterSeconds: number
+    readonly reason: string
+}>() {
+    override publicData() {
+        return { retryAfterSeconds: this.retryAfterSeconds }
+    }
+    override publicMessage() {
+        return this.reason
+    }
+}
+
 /** A database call failed. Not a `DomainError`: the boundary answers it with a generic internal error. */
 export class InvitationRepositoryFailure extends Data.TaggedError(
     'InvitationRepositoryFailure'
@@ -67,4 +83,5 @@ export type InvitationFailure =
     | InvitationInvalid
     | InvitationAlreadyPending
     | InvitationNotFound
+    | InvitationRateLimited
     | InvitationRepositoryFailure

@@ -6,6 +6,7 @@ import type {
     IntegrationGitProviders,
 } from '@deployer/bff-contracts'
 import {
+    bitbucketCodeProviderContract,
     giteaCodeProviderContract,
     githubCodeProviderContract,
     gitlabCodeProviderContract,
@@ -21,6 +22,7 @@ import {
     deniedSources,
     failedSources,
     githubInstallUrl,
+    toBitbucketAccount,
     toGiteaAccount,
     toGithubApp,
     toGitlabAccount,
@@ -55,19 +57,28 @@ class GitProvidersServiceImpl {
                 gitlabCodeProviderContract
             )
             const gitea = clients.effectFor('fleet', giteaCodeProviderContract)
+            const bitbucket = clients.effectFor(
+                'fleet',
+                bitbucketCodeProviderContract
+            )
             const sections: Section[] = []
 
-            const [githubApps, gitlabAccounts, giteaAccounts] =
-                yield* Effect.all(
-                    [
-                        optional(sections, 'github', github.list({})),
-                        optional(sections, 'gitlab', gitlab.list({})),
-                        optional(sections, 'gitea', gitea.list({})),
-                    ] as const,
-                    { concurrency: 'unbounded' }
-                )
+            const [
+                githubApps,
+                gitlabAccounts,
+                giteaAccounts,
+                bitbucketAccounts,
+            ] = yield* Effect.all(
+                [
+                    optional(sections, 'github', github.list({})),
+                    optional(sections, 'gitlab', gitlab.list({})),
+                    optional(sections, 'gitea', gitea.list({})),
+                    optional(sections, 'bitbucket', bitbucket.list({})),
+                ] as const,
+                { concurrency: 'unbounded' }
+            )
 
-            const sources = ['github', 'gitlab', 'gitea'] as const
+            const sources = ['github', 'gitlab', 'gitea', 'bitbucket'] as const
             const denied = deniedSources(sections, sources)
             const view: IntegrationGitProviders = {
                 githubApps: (githubApps?.apps ?? []).map(toGithubApp),
@@ -75,6 +86,9 @@ class GitProvidersServiceImpl {
                     toGitlabAccount
                 ),
                 giteaAccounts: (giteaAccounts?.apps ?? []).map(toGiteaAccount),
+                bitbucketAccounts: (bitbucketAccounts?.apps ?? []).map(
+                    toBitbucketAccount
+                ),
                 // A refusal is named in `denied`; the two lists stay distinct
                 // so the screen never says "not checked" for a 403.
                 notChecked: failedSources(sections, sources).filter(
@@ -105,22 +119,19 @@ class GitProvidersServiceImpl {
                 giteaAccount:
                     view.giteaAccounts.find((account) => account.id === id) ??
                     null,
-                // Bitbucket is not part of the per-id read; keep the other
-                // sources' outcomes so the page can say "not checked".
-                notChecked: view.notChecked.filter(
-                    (name): name is 'github' | 'gitlab' | 'gitea' =>
-                        name !== 'bitbucket'
-                ),
-                denied: view.denied.filter(
-                    (name): name is 'github' | 'gitlab' | 'gitea' =>
-                        name !== 'bitbucket'
-                ),
+                bitbucketAccount:
+                    view.bitbucketAccounts.find(
+                        (account) => account.id === id
+                    ) ?? null,
+                notChecked: view.notChecked,
+                denied: view.denied,
                 generatedAt: view.generatedAt,
             }
             if (
                 detail.githubApp !== null ||
                 detail.gitlabAccount !== null ||
-                detail.giteaAccount !== null
+                detail.giteaAccount !== null ||
+                detail.bitbucketAccount !== null
             )
                 return detail
             if (detail.notChecked.length > 0 || detail.denied.length > 0)

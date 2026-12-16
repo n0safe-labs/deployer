@@ -13,6 +13,7 @@ import {
     Select,
 } from '@deployer/ui/dashboard'
 
+import { savedViewAllowedFilterKeys } from '@deployer/bff-contracts/modules/saved-views'
 import { useBuildProjects } from '@/domains/builds/hooks'
 import {
     BUILD_STATE_OPTIONS,
@@ -22,6 +23,8 @@ import {
     buildStateFilterOf,
     buildTabOf,
 } from '@/domains/builds/model'
+import { SavedViewControls } from '@/domains/saved-views/components/saved-view-controls'
+import { serialiseFilters } from '@/domains/saved-views/models'
 import { orpc } from '@/lib/orpc'
 import { param } from '@/lib/url-state/search-params/search-params'
 import { useUrlState } from '@/lib/url-state/use-search-param'
@@ -36,6 +39,10 @@ const LIST = {
     project: param.string(),
     state: param.oneOf(BUILD_STATE_VALUES, 'all'),
     repository: param.string(),
+}
+
+function savedString(value: unknown): string {
+    return typeof value === 'string' ? value : ''
 }
 
 /**
@@ -132,6 +139,40 @@ export default function BuildsPage() {
                             options={BUILD_STATE_OPTIONS}
                         />
                     ) : null}
+                    <SavedViewControls
+                        screen="builds"
+                        projectId={
+                            state.project === '' ? undefined : state.project
+                        }
+                        currentFilters={serialiseFilters(
+                            savedViewAllowedFilterKeys.builds,
+                            {
+                                tab: state.tab,
+                                project: state.project,
+                                state: state.state,
+                                repository: state.repository,
+                            }
+                        )}
+                        filtersActive={
+                            state.tab !== 'attempts' ||
+                            state.project !== '' ||
+                            state.state !== 'all' ||
+                            state.repository !== ''
+                        }
+                        onApply={(view) => {
+                            const filters = view.filters
+                            const tab = buildTabOf(savedString(filters.tab))
+                            const stateFilter = buildStateFilterOf(
+                                savedString(filters.state)
+                            )
+                            set({
+                                tab: tab ?? 'attempts',
+                                project: savedString(filters.project),
+                                state: stateFilter ?? 'all',
+                                repository: savedString(filters.repository),
+                            })
+                        }}
+                    />
                 </div>
             </div>
 

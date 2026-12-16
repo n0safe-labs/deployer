@@ -56,6 +56,12 @@ export const platformAuditEventSchema = z.object({
     metadata: platformAuditMetadataSchema,
     ip: z.string().nullable(),
     userAgent: z.string().nullable(),
+    /** Request correlation identifier; not part of the hashed canonical event. */
+    correlationId: z.string().nullable(),
+    /** Request identifier; not part of the hashed canonical event. */
+    requestId: z.string().nullable(),
+    /** W3C traceparent header value; not part of the hashed canonical event. */
+    traceparent: z.string().nullable(),
     /** The previous row's hash; null only for the first event. */
     prevHash: z.string().nullable(),
     /** SHA-256 hex over the canonical event and `prevHash`. */
@@ -77,6 +83,9 @@ export const platformAuditFilterSchema = z.object({
     resourceId: z.string().trim().max(300).optional(),
     projectId: z.string().trim().max(300).optional(),
     serviceId: z.string().trim().max(300).optional(),
+    correlationId: z.string().trim().max(200).optional(),
+    requestId: z.string().trim().max(200).optional(),
+    traceparent: z.string().trim().max(400).optional(),
     text: z.string().trim().max(200).optional(),
 })
 export type PlatformAuditFilter = z.output<typeof platformAuditFilterSchema>
@@ -300,9 +309,11 @@ export const retentionScopeSchema = z.enum([
 ])
 export type RetentionScope = z.output<typeof retentionScopeSchema>
 
-/** The BFF-owned scopes manual/scheduled enforcement can execute. */
+/** The scopes manual/scheduled BFF enforcement covers; identity/runtime owners are called through their ports. */
 export const bffRetentionScopeSchema = z.enum([
     'platform_audit',
+    'auth_audit',
+    'runtime_logs',
     'metric_samples',
     'metric_rollups',
     'docker_activity',
@@ -314,7 +325,7 @@ export type BffRetentionScope = z.output<typeof bffRetentionScopeSchema>
 export const retentionEnforcementRunSchema = z.object({
     id: z.number().int().positive(),
     scope: retentionScopeSchema,
-    trigger: z.enum(['scheduled', 'manual']),
+    trigger: z.enum(['scheduled', 'manual', 'dry_run']),
     status: z.enum(['succeeded', 'failed', 'partial', 'degraded']),
     cutoff: z.iso.datetime().nullable(),
     eligible: z.number().int().nonnegative().nullable(),
@@ -331,8 +342,20 @@ export type RetentionEnforcementRun = z.output<
     typeof retentionEnforcementRunSchema
 >
 
+export const platformAuditLegalHoldStatusSchema = z.enum([
+    'pending',
+    'active',
+    'rejected',
+    'released',
+])
+export type PlatformAuditLegalHoldStatus = z.output<
+    typeof platformAuditLegalHoldStatusSchema
+>
+
 export const platformAuditLegalHoldSchema = z.object({
     id: z.uuid(),
+    /** The tenant the hold belongs to; null for a platform-wide hold. */
+    organizationId: z.string().nullable(),
     scope: z.enum(['platform_audit', 'auth_audit']),
     actorUserId: z.string().nullable(),
     resourceType: z.string().nullable(),
@@ -342,10 +365,17 @@ export const platformAuditLegalHoldSchema = z.object({
     windowTo: z.iso.datetime().nullable(),
     reason: z.string(),
     createdBy: z.string(),
+    requestedBy: z.string(),
+    approvedBy: z.string().nullable(),
+    approvedAt: z.iso.datetime().nullable(),
+    rejectedBy: z.string().nullable(),
+    rejectedAt: z.iso.datetime().nullable(),
+    rejectionReason: z.string().nullable(),
+    status: platformAuditLegalHoldStatusSchema,
     releasedBy: z.string().nullable(),
     releasedAt: z.iso.datetime().nullable(),
     createdAt: z.iso.datetime(),
-    /** Derived from `releasedAt`: active holds are the ones a prune must honour. */
+    /** Derived from `status`: only an approved, unreleased hold is active for a prune. */
     active: z.boolean(),
 })
 export type PlatformAuditLegalHold = z.output<
@@ -355,6 +385,8 @@ export type PlatformAuditLegalHold = z.output<
 export const platformAuditLegalHoldCreateSchema = z
     .object({
         scope: z.enum(['platform_audit', 'auth_audit']),
+        /** Tenant scope; omitted means a platform-wide hold. */
+        organizationId: z.string().trim().min(1).max(300).optional(),
         actorUserId: z.string().trim().min(1).max(300).optional(),
         resourceType: z.string().trim().min(1).max(100).optional(),
         resourceId: z.string().trim().min(1).max(300).optional(),
@@ -396,7 +428,23 @@ export type PlatformAuditLegalHoldRelease = z.output<
     typeof platformAuditLegalHoldReleaseSchema
 >
 
+export const platformAuditLegalHoldApproveSchema = z.object({
+    /** Optional approval note recorded with the decision. */
+    reason: z.string().trim().max(2000).optional(),
+})
+export type PlatformAuditLegalHoldApprove = z.output<
+    typeof platformAuditLegalHoldApproveSchema
+>
+
+export const platformAuditLegalHoldRejectSchema = z.object({
+    reason: z.string().trim().min(1).max(2000),
+})
+export type PlatformAuditLegalHoldReject = z.output<
+    typeof platformAuditLegalHoldRejectSchema
+>
+
 export const platformAuditLegalHoldsQuerySchema = z.object({
+    organizationId: z.string().trim().min(1).max(300).optional(),
     scope: z.enum(['platform_audit', 'auth_audit']).optional(),
     /** Query strings are text; only the literal `true` asks for active holds. */
     active: z
@@ -639,7 +687,12 @@ export const platformAuditRetentionUpdateContract = route({
 export const platformAuditRetentionEnforceContract = retentionRunOps
     .create()
     .path('/audit/retention/enforce')
-    .input(z.object({ scope: bffRetentionScopeSchema.optional() }))
+    .input(
+        z.object({
+            scope: bffRetentionScopeSchema.optional(),
+            dryRun: z.boolean().default(false),
+        })
+    )
     .output(retentionEnforcementRunSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
@@ -648,13 +701,13 @@ const retentionEnforceAllResultSchema = z.object({
     runs: z.array(retentionEnforcementRunSchema),
 })
 
-/** Enforce every BFF-owned scope now and return one ledger row per scope. */
+/** Enforce every scope now and return one ledger row per scope. */
 export const platformAuditRetentionEnforceAllContract = route({
     method: 'POST',
     path: '/audit/retention/enforce-all',
-    summary: 'Run retention enforcement across every BFF-owned scope',
+    summary: 'Run retention enforcement across every scope',
 })
-    .input(z.object({}))
+    .input(z.object({ dryRun: z.boolean().default(false) }))
     .output(retentionEnforceAllResultSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
@@ -668,7 +721,7 @@ export const platformAuditHoldsListContract = legalHoldOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-/** Create a hold. It starts covering matching events immediately. */
+/** Request a hold. It starts pending and needs a second admin to approve it before it covers events. */
 export const platformAuditHoldCreateContract = legalHoldOps
     .create()
     .path('/audit/holds')
@@ -677,7 +730,33 @@ export const platformAuditHoldCreateContract = legalHoldOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-/** Release a hold. The row is kept: who created it, who released it and why. */
+/** Approve a pending hold; the requester cannot approve their own request. */
+export const platformAuditHoldApproveContract = legalHoldOps
+    .create()
+    .path('/audit/holds/{id}/approve')
+    .input((b) =>
+        b
+            .params(z.object({ id: z.uuid() }))
+            .body(platformAuditLegalHoldApproveSchema)
+    )
+    .output(platformAuditLegalHoldSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** Reject a pending hold with a mandatory reason; the requester cannot decide their own request. */
+export const platformAuditHoldRejectContract = legalHoldOps
+    .create()
+    .path('/audit/holds/{id}/reject')
+    .input((b) =>
+        b
+            .params(z.object({ id: z.uuid() }))
+            .body(platformAuditLegalHoldRejectSchema)
+    )
+    .output(platformAuditLegalHoldSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** Release an active hold. The row is kept: who created it, who released it and why. */
 export const platformAuditHoldReleaseContract = legalHoldOps
     .create()
     .path('/audit/holds/{id}/release')
@@ -1022,6 +1101,8 @@ export const platformAuditContract = oc.router({
     retentionEnforceAll: platformAuditRetentionEnforceAllContract,
     holds: platformAuditHoldsListContract,
     holdCreate: platformAuditHoldCreateContract,
+    holdApprove: platformAuditHoldApproveContract,
+    holdReject: platformAuditHoldRejectContract,
     holdRelease: platformAuditHoldReleaseContract,
     retentionPolicies: platformAuditRetentionPoliciesContract,
     evidence: oc.router({

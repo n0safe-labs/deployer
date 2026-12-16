@@ -11,6 +11,8 @@ import {
     backupRemoteMark,
     backupSchedulePausedBy,
     backupScheduleState,
+    localBackupDestinationDetail,
+    localBackupDestinationMark,
 } from './backup-model'
 
 const REMOTE: DatabaseBackupExecutionDetail['remote'] = {
@@ -140,6 +142,35 @@ describe('the backup destination model', () => {
                 error: 'PUT returned 403',
             })
         ).toEqual({ tone: 'fault', word: 'Failed' })
+    })
+
+    it('reports the local DATABASE_BACKUP_DIR state without a fallback claim', () => {
+        expect(
+            localBackupDestinationMark({
+                configured: true,
+                reason: null,
+            })
+        ).toEqual({ tone: 'live', word: 'DATABASE_BACKUP_DIR set' })
+        const unset = localBackupDestinationMark({
+            configured: false,
+            reason: 'backup_destination_not_configured: DATABASE_BACKUP_DIR is not set',
+        })
+        expect(unset.tone).toBe('fault')
+        expect(unset.word).toContain('not set')
+        expect(
+            localBackupDestinationDetail({
+                configured: true,
+                path: '/mnt/backups',
+                reason: null,
+            })
+        ).toBe('/mnt/backups')
+        expect(
+            localBackupDestinationDetail({
+                configured: false,
+                path: null,
+                reason: 'backup_destination_not_configured: DATABASE_BACKUP_DIR is not set',
+            })
+        ).toContain('DATABASE_BACKUP_DIR')
     })
 
     it('shows the recorded object location and only a failed error', () => {

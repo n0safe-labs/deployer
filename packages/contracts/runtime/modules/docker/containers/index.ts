@@ -23,6 +23,7 @@ import {
     dockerContainerProcessesNamespaceContract,
     dockerContainerProcessesContract,
 } from './processes'
+import { dockerContainerMetricHistoryContract } from './metrics-history'
 import { dockerContainerRuntimeActionContract } from './runtime-action'
 import { dockerContainerStreamsContract } from './streams'
 import {
@@ -51,6 +52,7 @@ export const dockerContainersContract = oc
         processes: dockerContainerProcessesNamespaceContract,
         logs: dockerContainerLogsContract,
         filesystem: dockerContainerFilesystemContract,
+        metricsHistory: dockerContainerMetricHistoryContract,
         terminal: dockerContainerTerminalContract,
     })
 
@@ -60,6 +62,7 @@ export {
     dockerContainerLinkedListContract,
     dockerContainerInspectContract,
     dockerContainerRuntimeActionContract,
+    dockerContainerMetricHistoryContract,
     dockerContainerInspectStreamContract,
     dockerContainerLogsStreamContract,
     dockerContainerProcessesContract,

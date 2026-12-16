@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "range": {
+      "default": "24h",
+      "enum": [
+        "1h",
+        "24h",
+        "7d",
+        "30d"
+      ],
+      "type": "string"
+    }
+  },
+  "type": "object"
+}

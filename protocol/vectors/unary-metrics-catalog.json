@@ -1,0 +1,41 @@
+{
+    "name": "unary-metrics-catalog",
+    "category": "unary",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/metrics",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "application/json"
+        },
+        "json": {
+            "serviceId": "svc_conformance",
+            "deploymentId": "dep_conformance",
+            "environment": "test",
+            "metrics": [
+                {
+                    "name": "container.cpu",
+                    "kind": "gauge",
+                    "seriesCount": 1,
+                    "oldestAt": "2026-01-01T00:00:00.000Z",
+                    "newestAt": "2026-01-01T00:10:00.000Z"
+                },
+                {
+                    "name": "container.memory",
+                    "kind": "gauge",
+                    "seriesCount": 1,
+                    "oldestAt": "2026-01-01T00:00:00.000Z",
+                    "newestAt": "2026-01-01T00:10:00.000Z"
+                }
+            ],
+            "generatedAt": "2026-01-02T00:00:00.000Z"
+        }
+    },
+    "requires": "fake-agent"
+}

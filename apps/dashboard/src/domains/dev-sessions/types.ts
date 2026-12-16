@@ -11,10 +11,14 @@
  */
 import type {
     DevSession,
+    DevSessionHistoryCommand,
+    DevSessionHistoryEvent,
     DevSessionState,
     DevSessionsCurrent,
     DevSessionsCurrentInput,
     DevSessionsHeartbeatInput,
+    DevSessionsHistoryInput,
+    GetDevSessionHistoryResponse,
     DevSessionsSetCapabilityInput,
     HeartbeatDevSessionResponse,
     ServiceEnvironmentCapability,
@@ -25,9 +29,16 @@ import type {
     SetServiceEnvironmentCapabilityResponse,
 } from '@deployer/bff-contracts/modules/dev-sessions'
 
-export type { DevSession, DevSessionState }
+export type {
+    DevSession,
+    DevSessionHistoryCommand,
+    DevSessionHistoryEvent,
+    DevSessionState,
+}
 export type DevSessionCapability = ServiceEnvironmentCapability
 export type CurrentDevSession = DevSessionsCurrent
+export type DevSessionHistoryResult = GetDevSessionHistoryResponse
+export type DevSessionHistoryInput = DevSessionsHistoryInput
 
 /** `start` result. `token` is present ONLY here, and only on first issue. */
 export type StartDevSessionResult = StartDevSessionResponse

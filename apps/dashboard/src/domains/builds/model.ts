@@ -265,6 +265,33 @@ export function attemptDuration(
     return attempt.state === 'running' ? 'Running' : '—'
 }
 
+export interface BuildLimitsView {
+    timeout: string
+    cpu: string | null
+    memory: string | null
+}
+
+/** The resolved build limits recorded on an attempt, formatted for the detail sheet. */
+export function attemptBuildLimits(
+    attempt: Pick<BuildAttempt, 'buildLimits'>
+): BuildLimitsView | null {
+    const limits = attempt.buildLimits
+    if (limits === null) return null
+    return {
+        timeout: formatBuildDuration(limits.timeoutMs),
+        cpu:
+            limits.cpuCores === null
+                ? null
+                : `${String(Math.round(limits.cpuCores * 100) / 100)} ${limits.cpuCores === 1 ? 'core' : 'cores'}`,
+        memory:
+            limits.memoryMiB === null
+                ? null
+                : limits.memoryMiB >= 1024
+                  ? `${String(Math.round((limits.memoryMiB / 1024) * 100) / 100)} GiB`
+                  : `${String(Math.round(limits.memoryMiB))} MiB`,
+    }
+}
+
 // ─── Digests ────────────────────────────────────────────────────────────────
 
 export interface DigestView {

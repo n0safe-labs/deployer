@@ -1,26 +1,18 @@
 'use client'
 
-import { X } from 'lucide-react'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 
 import type { AccessAuditEntry } from '@deployer/bff-contracts'
+import { savedViewAllowedFilterKeys } from '@deployer/bff-contracts/modules/saved-views'
 import {
     Badge,
     Button,
     DataTable,
-    DropdownMenu,
-    DropdownMenuContent,
-    DropdownMenuItem,
-    DropdownMenuTrigger,
     EmptyState,
     Field,
-    IconButton,
     InlineAlert,
     KeyValueList,
     MonoId,
-    Popover,
-    PopoverContent,
-    PopoverTrigger,
     ReadError,
     SearchInput,
     SegmentedControl,
@@ -41,24 +33,20 @@ import {
     useAuditLog,
 } from '@/domains/access/hooks'
 import { ActorLabelView } from '@/domains/access-extras/actor-label'
+import { AUDIT_COPY } from '@/domains/access-extras/audit-copy'
 import { useActorNames } from '@/domains/access-extras/hooks'
 import {
     ACTION_GROUP_LABEL,
     ACTION_GROUPS,
-    auditToCsv,
-    auditToJson,
-    exportFilename,
-    filterAudit,
-    hasViewFilters,
+    auditCorrelationFields,
+    auditServerFilters,
     OUTCOMES,
-    parseSavedFilters,
     RANGES,
-    rangeBounds,
     RESOURCE_LABEL,
     RESOURCE_TYPES,
-    upsertSavedFilter,
-    type SavedFilter,
 } from '@/domains/access-extras/model'
+import { SavedViewControls } from '@/domains/saved-views/components/saved-view-controls'
+import { serialiseFilters } from '@/domains/saved-views/models'
 import { AppLink } from '@/lib/nav/app-link'
 import { param } from '@/lib/url-state/search-params/search-params'
 import { useUrlState } from '@/lib/url-state/use-search-param'
@@ -84,7 +72,17 @@ const RANGE_LABEL: Record<(typeof RANGES)[number], string> = {
     custom: 'Custom',
 }
 
-const STORAGE_KEY = 'deployer.access.audit.saved-filters'
+function savedString(value: unknown): string {
+    return typeof value === 'string' ? value : ''
+}
+
+function savedChoice<V extends string>(
+    values: readonly V[],
+    candidate: unknown,
+    fallback: V
+): V {
+    return values.find((value) => value === candidate) ?? fallback
+}
 
 /** The recorded keys an operator reads most; an unknown key keeps its raw name. */
 const DETAIL_LABEL: Readonly<Record<string, string>> = {
@@ -141,22 +139,6 @@ function detailValue(
     return value
 }
 
-function readSaved(): SavedFilter[] {
-    try {
-        return parseSavedFilters(window.localStorage.getItem(STORAGE_KEY))
-    } catch {
-        return []
-    }
-}
-
-function writeSaved(list: readonly SavedFilter[]): void {
-    try {
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(list))
-    } catch {
-        // Storage can be blocked (private window): saved filters then last for this visit only.
-    }
-}
-
 function download(content: string, filename: string, mime: string) {
     const url = URL.createObjectURL(new Blob([content], { type: mime }))
     const link = document.createElement('a')
@@ -172,39 +154,26 @@ export default function AuditPage() {
     const { state, set, reset } = useUrlState(FILTERS)
     const caps = useAccessCapabilities()
     const names = useActorNames()
-    const query = useAuditLog({
-        action: state.action,
-        actorId: state.actorId,
-        targetId: state.targetId,
-    })
-    const [open, setOpen] = useState<AccessAuditEntry | null>(null)
-    const [saved, setSaved] = useState<SavedFilter[]>([])
-    const [savedName, setSavedName] = useState('')
-    const exporter = useAuditExport((result) => {
-        download(
-            result.csv,
-            auditExportFilename(new Date()),
-            'text/csv;charset=utf-8'
-        )
-    })
-
-    useEffect(() => {
-        // eslint-disable-next-line react-hooks/set-state-in-effect -- read localStorage after mount so the server and first client render agree
-        setSaved(readSaved())
-    }, [])
-
-    const loaded = useMemo(
-        () => query.data?.pages.flatMap((page) => page.items) ?? [],
-        [query.data]
-    )
-    const view = useMemo(
-        () => ({
-            group: state.group,
-            resource: state.resource,
-            outcome: state.outcome,
-            bounds: rangeBounds(state.range, new Date(), state.from, state.to),
-        }),
+    const serverFilters = useMemo(
+        () =>
+            auditServerFilters(
+                {
+                    action: state.action,
+                    actorId: state.actorId,
+                    targetId: state.targetId,
+                    group: state.group,
+                    resource: state.resource,
+                    outcome: state.outcome,
+                    range: state.range,
+                    from: state.from,
+                    to: state.to,
+                },
+                new Date()
+            ),
         [
+            state.action,
+            state.actorId,
+            state.targetId,
             state.group,
             state.resource,
             state.outcome,
@@ -213,11 +182,22 @@ export default function AuditPage() {
             state.to,
         ]
     )
-    const rows = useMemo(() => filterAudit(loaded, view), [loaded, view])
-    const serverFiltered =
-        state.action !== '' || state.actorId !== '' || state.targetId !== ''
-    const viewFiltered = hasViewFilters(view)
-    const filtered = serverFiltered || viewFiltered
+    const query = useAuditLog(serverFilters)
+    const [open, setOpen] = useState<AccessAuditEntry | null>(null)
+    const exporter = useAuditExport((result) => {
+        download(
+            result.csv,
+            auditExportFilename(new Date()),
+            'text/csv;charset=utf-8'
+        )
+    })
+
+    const loaded = useMemo(
+        () => query.data?.pages.flatMap((page) => page.items) ?? [],
+        [query.data]
+    )
+    const rows = loaded
+    const filtered = Object.keys(serverFilters).length > 0
 
     if (caps.known && !caps.can('audit:read')) {
         return (
@@ -258,39 +238,6 @@ export default function AuditPage() {
             : []),
     ]
     const canPickActor = people.length > 0
-
-    const saveCurrent = () => {
-        const name = savedName.trim()
-        if (name === '') return
-        const next = upsertSavedFilter(saved, {
-            name,
-            values: {
-                action: state.action,
-                actorId: state.actorId,
-                targetId: state.targetId,
-                group: state.group,
-                resource: state.resource,
-                outcome: state.outcome,
-                range: state.range,
-                from: state.from,
-                to: state.to,
-            },
-        })
-        setSaved(next)
-        writeSaved(next)
-        setSavedName('')
-    }
-    const removeSaved = (name: string) => {
-        const next = saved.filter((entry) => entry.name !== name)
-        setSaved(next)
-        writeSaved(next)
-    }
-
-    const exportRows = rows
-    const csvFromServer = !viewFiltered
-    const csvLabel = csvFromServer
-        ? 'CSV, every matching event (up to the server cap)'
-        : `CSV, the ${String(exportRows.length)} events shown`
 
     return (
         <>
@@ -434,7 +381,7 @@ export default function AuditPage() {
                             </Field>
                             <Field
                                 label="Kind of change"
-                                hint="Applies to loaded rows."
+                                hint={AUDIT_COPY.filterScopeHint}
                             >
                                 <div className="w-44">
                                     <Select
@@ -455,7 +402,7 @@ export default function AuditPage() {
                             </Field>
                             <Field
                                 label="Resource"
-                                hint="Applies to loaded rows."
+                                hint={AUDIT_COPY.filterScopeHint}
                             >
                                 <div className="w-44">
                                     <Select
@@ -481,7 +428,7 @@ export default function AuditPage() {
                             <Field
                                 label="Outcome"
                                 group
-                                hint="Applies to loaded rows."
+                                hint={AUDIT_COPY.filterScopeHint}
                             >
                                 <SegmentedControl
                                     aria-label="Outcome"
@@ -503,7 +450,7 @@ export default function AuditPage() {
                             <Field
                                 label="Date range"
                                 group
-                                hint="Applies to loaded rows."
+                                hint={AUDIT_COPY.filterScopeHint}
                             >
                                 <SegmentedControl
                                     aria-label="Date range"
@@ -554,174 +501,71 @@ export default function AuditPage() {
                                 </>
                             ) : null}
                             <div className="ml-auto flex flex-wrap items-center gap-2">
-                                <Popover>
-                                    <PopoverTrigger asChild>
-                                        <Button>
-                                            Saved filters
-                                            {saved.length > 0
-                                                ? ` (${String(saved.length)})`
-                                                : ''}
-                                        </Button>
-                                    </PopoverTrigger>
-                                    <PopoverContent
-                                        align="end"
-                                        className="w-80"
-                                    >
-                                        <div className="space-y-3">
-                                            {saved.length === 0 ? (
-                                                <p className="text-muted-foreground text-sm">
-                                                    Nothing saved yet. Set the
-                                                    filters, name them and save:
-                                                    they stay in this browser.
-                                                </p>
-                                            ) : (
-                                                <ul className="space-y-1">
-                                                    {saved.map((entry) => (
-                                                        <li
-                                                            key={entry.name}
-                                                            className="flex items-center justify-between gap-2"
-                                                        >
-                                                            <Button
-                                                                variant="quiet"
-                                                                size="sm"
-                                                                className="min-w-0 flex-1 justify-start"
-                                                                onClick={() => {
-                                                                    set({
-                                                                        ...entry.values,
-                                                                    })
-                                                                }}
-                                                            >
-                                                                <span className="truncate">
-                                                                    {entry.name}
-                                                                </span>
-                                                            </Button>
-                                                            <IconButton
-                                                                aria-label={`Delete the saved filter ${entry.name}`}
-                                                                size="sm"
-                                                                variant="quiet"
-                                                                onClick={() => {
-                                                                    removeSaved(
-                                                                        entry.name
-                                                                    )
-                                                                }}
-                                                            >
-                                                                <X aria-hidden="true" />
-                                                            </IconButton>
-                                                        </li>
-                                                    ))}
-                                                </ul>
-                                            )}
-                                            <form
-                                                className="space-y-2"
-                                                onSubmit={(event) => {
-                                                    event.preventDefault()
-                                                    saveCurrent()
-                                                }}
-                                            >
-                                                <Field label="Name for the current filters">
-                                                    <TextInput
-                                                        value={savedName}
-                                                        maxLength={40}
-                                                        autoComplete="off"
-                                                        onChange={(event) => {
-                                                            setSavedName(
-                                                                event.target
-                                                                    .value
-                                                            )
-                                                        }}
-                                                    />
-                                                </Field>
-                                                <Button
-                                                    type="submit"
-                                                    variant="secondary"
-                                                    disabled={
-                                                        savedName.trim() ===
-                                                            '' || !filtered
-                                                    }
-                                                >
-                                                    Save current filters
-                                                </Button>
-                                                {!filtered ? (
-                                                    <p className="text-muted-foreground text-xs">
-                                                        Set at least one filter
-                                                        to save it.
-                                                    </p>
-                                                ) : null}
-                                            </form>
-                                        </div>
-                                    </PopoverContent>
-                                </Popover>
+                                <SavedViewControls
+                                    screen="accessAudit"
+                                    currentFilters={serialiseFilters(
+                                        savedViewAllowedFilterKeys.accessAudit,
+                                        {
+                                            action: state.action,
+                                            actorId: state.actorId,
+                                            targetId: state.targetId,
+                                            group: state.group,
+                                            resource: state.resource,
+                                            outcome: state.outcome,
+                                            range: state.range,
+                                            from: state.from,
+                                            to: state.to,
+                                        }
+                                    )}
+                                    filtersActive={filtered}
+                                    allowStaleApply
+                                    onApply={(view) => {
+                                        const filters = view.filters
+                                        set({
+                                            action: savedString(filters.action),
+                                            actorId: savedString(
+                                                filters.actorId
+                                            ),
+                                            targetId: savedString(
+                                                filters.targetId
+                                            ),
+                                            group: savedChoice(
+                                                ACTION_GROUPS,
+                                                filters.group,
+                                                'all'
+                                            ),
+                                            resource: savedChoice(
+                                                RESOURCE_TYPES,
+                                                filters.resource,
+                                                'all'
+                                            ),
+                                            outcome: savedChoice(
+                                                OUTCOMES,
+                                                filters.outcome,
+                                                'all'
+                                            ),
+                                            range: savedChoice(
+                                                RANGES,
+                                                filters.range,
+                                                'any'
+                                            ),
+                                            from: savedString(filters.from),
+                                            to: savedString(filters.to),
+                                        })
+                                    }}
+                                />
                                 {caps.can('audit:export') ? (
-                                    <DropdownMenu>
-                                        <DropdownMenuTrigger asChild>
-                                            <Button loading={exporter.pending}>
-                                                Export
-                                            </Button>
-                                        </DropdownMenuTrigger>
-                                        <DropdownMenuContent align="end">
-                                            <DropdownMenuItem
-                                                disabled={
-                                                    !csvFromServer &&
-                                                    exportRows.length === 0
-                                                }
-                                                onSelect={() => {
-                                                    if (csvFromServer) {
-                                                        exporter.mutate({
-                                                            action: state.action,
-                                                            actorId:
-                                                                state.actorId,
-                                                            targetId:
-                                                                state.targetId,
-                                                        })
-                                                    } else {
-                                                        download(
-                                                            auditToCsv(
-                                                                exportRows,
-                                                                names.directory
-                                                            ),
-                                                            exportFilename(
-                                                                new Date(),
-                                                                'csv'
-                                                            ),
-                                                            'text/csv;charset=utf-8'
-                                                        )
-                                                    }
-                                                }}
-                                            >
-                                                {csvLabel}
-                                            </DropdownMenuItem>
-                                            <DropdownMenuItem
-                                                disabled={
-                                                    exportRows.length === 0
-                                                }
-                                                onSelect={() => {
-                                                    download(
-                                                        auditToJson(
-                                                            exportRows,
-                                                            names.directory
-                                                        ),
-                                                        exportFilename(
-                                                            new Date(),
-                                                            'json'
-                                                        ),
-                                                        'application/json;charset=utf-8'
-                                                    )
-                                                }}
-                                            >
-                                                {`JSON, the ${String(exportRows.length)} events shown`}
-                                            </DropdownMenuItem>
-                                        </DropdownMenuContent>
-                                    </DropdownMenu>
+                                    <Button
+                                        loading={exporter.pending}
+                                        onClick={() => {
+                                            exporter.mutate(serverFilters)
+                                        }}
+                                    >
+                                        Export
+                                    </Button>
                                 ) : null}
                             </div>
                         </div>
-                        {viewFiltered ? (
-                            <p className="text-muted-foreground text-sm">
-                                Kind, resource, outcome and date filter the
-                                events loaded so far ({String(loaded.length)}).
-                                Load older events to search further back.
-                            </p>
-                        ) : null}
                         {names.failed ? (
                             <p className="text-muted-foreground text-sm">
                                 People could not be listed, so actors show as
@@ -748,11 +592,7 @@ export default function AuditPage() {
                     filtered ? (
                         <EmptyState
                             title="No recorded event matches"
-                            hint={
-                                query.hasNextPage && viewFiltered
-                                    ? 'Nothing in the loaded events matches. Load older events, or widen the filters.'
-                                    : 'Change the filters to widen the search.'
-                            }
+                            hint="Change the filters to widen the search."
                             action={
                                 <div className="flex flex-wrap justify-center gap-2">
                                     <Button onClick={reset}>
@@ -894,6 +734,13 @@ export default function AuditPage() {
                                         label: 'Client',
                                         value: open.userAgent ?? undefined,
                                     },
+                                    ...auditCorrelationFields(open).map(
+                                        (field) => ({
+                                            label: field.label,
+                                            value: field.value,
+                                            mono: true,
+                                        })
+                                    ),
                                 ]}
                             />
                             {open.detail.length === 0 ? null : (

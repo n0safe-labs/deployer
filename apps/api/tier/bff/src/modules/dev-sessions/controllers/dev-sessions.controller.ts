@@ -93,6 +93,22 @@ export class DevSessionsController {
             })
     }
 
+    @Implement(devSessionsBffContract.history)
+    history() {
+        return procedure(devSessionsBffContract.history)
+            .use(requireAuth())
+            .use(accessDelegated(RUNTIME_REASON))
+            .effect(function* ({ context, input }) {
+                const sessions = yield* DevSessionsService
+                return yield* sessions.history(
+                    input.query.serviceId,
+                    input.query.sessionId,
+                    context.auth.requireAuth().user.id,
+                    input.query.limit
+                )
+            })
+    }
+
     @Implement(devSessionsBffContract.setCapability)
     setCapability() {
         return procedure(devSessionsBffContract.setCapability)

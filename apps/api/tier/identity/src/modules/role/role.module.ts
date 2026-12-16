@@ -8,6 +8,7 @@ import { RoleController } from './controllers/role.controller'
 import { InvitationController } from './invitations/controllers/invitation.controller'
 import { EmailOutboxRepository } from './invitations/email/email-outbox.repository'
 import { EmailOutboxService } from './invitations/email/email-outbox.service'
+import { AttemptThrottle } from './invitations/identity-attempt-throttle.service'
 import { InvitationRepository } from './invitations/invitation.repository'
 import { InvitationService } from './invitations/invitation.service'
 import { ProjectAccessService } from './project-access.service'
@@ -29,6 +30,7 @@ export class RoleDomainModule extends createModuleContext(
             InvitationService,
             EmailOutboxService,
             EmailOutboxRepository,
+            AttemptThrottle,
         ],
         providers: [
             // The service takes its repository as a constructor argument (see the class doc).
@@ -55,6 +57,10 @@ export class RoleDomainModule extends createModuleContext(
             {
                 provide: EmailOutboxRepository,
                 useClass: EmailOutboxRepository.live,
+            },
+            {
+                provide: AttemptThrottle,
+                useClass: AttemptThrottle.live,
             },
             { provide: RoleRepository, useClass: RoleRepository.live },
             {

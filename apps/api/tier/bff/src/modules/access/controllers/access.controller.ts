@@ -133,6 +133,17 @@ export class AccessController {
             })
     }
 
+    @Implement(access.users.revokeAllSessions)
+    revokeAllUserSessions() {
+        return procedure(access.users.revokeAllSessions)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const directory = yield* AccessDirectoryService
+                return yield* directory.revokeAllSessions(input.params.id)
+            })
+    }
+
     @Implement(access.users.delete)
     deleteUser() {
         return procedure(access.users.delete)
@@ -353,6 +364,17 @@ export class AccessController {
             .effect(function* ({ input }) {
                 const credentials = yield* AccessCredentialsService
                 return yield* credentials.revokeInvitation(input.params.id)
+            })
+    }
+
+    @Implement(access.invitations.resend)
+    resendInvitation() {
+        return procedure(access.invitations.resend)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const credentials = yield* AccessCredentialsService
+                return yield* credentials.resendInvitation(input.params.id)
             })
     }
 

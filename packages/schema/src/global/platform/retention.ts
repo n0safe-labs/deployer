@@ -14,6 +14,8 @@ import {
     uuid,
 } from 'drizzle-orm/pg-core'
 
+import { organization } from '../identity/organization'
+
 /**
  * The stored trails and stores a retention policy may govern.
  *
@@ -37,8 +39,12 @@ export type LegalHoldScope = Extract<
     'platform_audit' | 'auth_audit'
 >
 
-/** A scheduled tick and an operator pressing "enforce now" are recorded differently. */
-export type RetentionEnforcementTrigger = 'scheduled' | 'manual'
+/** A legal hold moves through request, approval/rejection and release. */
+export type AuditLegalHoldStatus =
+    'pending' | 'active' | 'rejected' | 'released'
+
+/** A scheduled tick, an operator pressing "enforce now" and a dry run are recorded differently. */
+export type RetentionEnforcementTrigger = 'scheduled' | 'manual' | 'dry_run'
 
 /**
  * `partial` means the run stopped on purpose: a legal hold covers part of the
@@ -133,6 +139,11 @@ export const auditLegalHolds = pgTable(
     'audit_legal_holds',
     {
         id: uuid('id').primaryKey().defaultRandom(),
+        /** The tenant the hold belongs to; null for a platform-wide hold. */
+        organizationId: text('organization_id').references(
+            () => organization.id,
+            { onDelete: 'cascade' }
+        ),
         /** The trail the hold applies to. A platform hold never blocks auth pruning. */
         scope: text('scope').$type<LegalHoldScope>().notNull(),
         /** The actor whose events are held; NULL means any actor. */
@@ -151,6 +162,23 @@ export const auditLegalHolds = pgTable(
         reason: text('reason').notNull(),
         /** The actor id that created the hold. */
         createdBy: text('created_by').notNull(),
+        /** The actor id that requested the hold; backfilled from created_by. */
+        requestedBy: text('requested_by').notNull(),
+        /** The actor id that approved the hold; null until active. */
+        approvedBy: text('approved_by'),
+        /** When the hold was approved; null until active. */
+        approvedAt: timestamp('approved_at', { withTimezone: true }),
+        /** The actor id that rejected the hold; null unless rejected. */
+        rejectedBy: text('rejected_by'),
+        /** When the hold was rejected; null unless rejected. */
+        rejectedAt: timestamp('rejected_at', { withTimezone: true }),
+        /** Why the hold was rejected; required for rejected holds. */
+        rejectionReason: text('rejection_reason'),
+        /** Workflow state: pending, active, rejected or released. */
+        status: text('status')
+            .$type<AuditLegalHoldStatus>()
+            .notNull()
+            .default('active'),
         /** The actor id that released it; null while active. */
         releasedBy: text('released_by'),
         /** When it was released; null while active. */
@@ -169,9 +197,22 @@ export const auditLegalHolds = pgTable(
             table.resourceType,
             table.resourceId
         ),
+        index('audit_legal_holds_org_scope_status_idx').on(
+            table.organizationId,
+            table.scope,
+            table.status
+        ),
         check(
             'audit_legal_holds_scope_check',
             sql`${table.scope} IN ('platform_audit', 'auth_audit')`
+        ),
+        check(
+            'audit_legal_holds_status_check',
+            sql`${table.status} IN ('pending', 'active', 'rejected', 'released')`
+        ),
+        check(
+            'audit_legal_holds_governance_check',
+            sql`(${table.status} = 'pending' AND ${table.releasedAt} IS NULL AND ${table.releasedBy} IS NULL AND ${table.approvedBy} IS NULL AND ${table.approvedAt} IS NULL AND ${table.rejectedBy} IS NULL AND ${table.rejectedAt} IS NULL AND ${table.rejectionReason} IS NULL) OR (${table.status} = 'active' AND ${table.approvedBy} IS NOT NULL AND ${table.approvedAt} IS NOT NULL AND ${table.rejectedBy} IS NULL AND ${table.rejectedAt} IS NULL AND ${table.rejectionReason} IS NULL AND ${table.releasedBy} IS NULL AND ${table.releasedAt} IS NULL) OR (${table.status} = 'released' AND ${table.approvedBy} IS NOT NULL AND ${table.approvedAt} IS NOT NULL AND ${table.releasedBy} IS NOT NULL AND ${table.releasedAt} IS NOT NULL AND ${table.rejectedBy} IS NULL AND ${table.rejectedAt} IS NULL AND ${table.rejectionReason} IS NULL) OR (${table.status} = 'rejected' AND ${table.rejectedBy} IS NOT NULL AND ${table.rejectedAt} IS NOT NULL AND ${table.rejectionReason} IS NOT NULL AND length(btrim(${table.rejectionReason})) > 0 AND ${table.approvedBy} IS NULL AND ${table.approvedAt} IS NULL AND ${table.releasedBy} IS NULL AND ${table.releasedAt} IS NULL)`
         ),
         check(
             'audit_legal_holds_subject_check',
@@ -250,7 +291,7 @@ export const retentionEnforcementRuns = pgTable(
         ),
         check(
             'retention_enforcement_runs_trigger_check',
-            sql`${table.trigger} IN ('scheduled', 'manual')`
+            sql`${table.trigger} IN ('scheduled', 'manual', 'dry_run')`
         ),
         check(
             'retention_enforcement_runs_status_check',

@@ -2,40 +2,113 @@ import { randomBytes } from 'node:crypto'
 
 import { Context, Effect } from 'effect'
 
-import { HttpRequest } from '@n0safe-labs/effect-core'
-import { fromAbortable } from '@n0safe-labs/effect-core'
+import {
+    CurrentActor,
+    HttpRequest,
+    fromAbortable,
+    type Ambient,
+} from '@n0safe-labs/effect-core'
 
 import { provisionUserAccount } from '@deployer/auth/server'
+import { roleHasPermission } from '@deployer/shared/core/authz/role-catalog/role-catalog'
 import { AuthCoreService } from '@deployer/shared/core/modules/auth/services/auth-core.service'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { actorFromCurrent } from '@deployer/shared/core/utils/actor.utils'
 
 import { AuditService } from '@identity/modules/audit/audit.service'
+import { RoleService } from '@identity/modules/role/role.service'
 
 import { ScimTokenRepository, hashScimToken } from './scim-token.repository'
 import {
     ScimConflict,
+    ScimForbidden,
     ScimInvalid,
     ScimNotFound,
     ScimRepositoryFailure,
     ScimUnauthorized,
+    isUniqueViolation,
+    type ScimErrorType,
 } from './scim.errors'
+import {
+    assertScimFilterForResource,
+    compileScimFilter,
+    evaluateScimFilter,
+    parseScimFilterAst,
+    type ScimFilterAttributes,
+    type ScimFilterNode,
+    type ScimFilterResource,
+} from './scim.filter'
+import {
+    SCIM_ROLE_EXTENSION,
+    applyUserPatch,
+    groupPatchRoleValue,
+    memberIdsFromPatchValue,
+    parseGroupPatchPath,
+    parseScimUserPatch,
+    validatePatchRequest,
+    type ScimPatchOperation,
+} from './scim.patch'
 import {
     ScimRepository,
     type ScimGroupRecord,
     type ScimUserRecord,
 } from './scim.repository'
 
-/** The token that authenticated a SCIM request: enough to attribute writes, nothing more. */
+export { parseScimUserPatch, SCIM_ROLE_EXTENSION }
+export type { ScimPatchOperation }
+
+export const SCIM_MAX_RESULTS = 200
+
+const ORGANIZATION_ROLES = ['owner', 'admin', 'member', 'viewer'] as const
+type OrganizationRole = (typeof ORGANIZATION_ROLES)[number]
+
+function isOrganizationRole(value: string): value is OrganizationRole {
+    return (ORGANIZATION_ROLES as readonly string[]).includes(value)
+}
+
+/** The token that authenticated a SCIM request: enough to attribute and scope writes, nothing more. */
 export type ScimActor = {
     readonly tokenId: string
     readonly tokenName: string
     readonly createdBy: string | null
+    /** Organization scope of the token; null is the legacy platform scope. */
+    readonly organizationId: string | null
+}
+
+/** Normalise an actor's tenant scope (older test doubles may omit the field). */
+function actorOrganizationId(actor: ScimActor): string | null {
+    return actor.organizationId ?? null
+}
+
+function toAdminGroupView(group: ScimGroupRecord): ScimGroupAdminView {
+    return {
+        id: group.id,
+        organizationId: group.organizationId,
+        displayName: group.displayName,
+        externalId: group.externalId,
+        role: group.role,
+        memberCount: group.members.length,
+        createdAt: group.createdAt,
+        updatedAt: group.updatedAt,
+    }
 }
 
 export type ScimListQuery = {
     readonly startIndex: number
     readonly count: number
     readonly filter?: string | undefined
+}
+
+/** A SCIM group as the admin surface lists it. */
+export type ScimGroupAdminView = {
+    readonly id: string
+    readonly organizationId: string | null
+    readonly displayName: string
+    readonly externalId: string | null
+    readonly role: string | null
+    readonly memberCount: number
+    readonly createdAt: Date
+    readonly updatedAt: Date
 }
 
 /** A SCIM 2.0 ListResponse. */
@@ -50,21 +123,32 @@ export type ScimList<T> = {
 }
 
 /**
- * The filter syntax SCIM clients actually use for provisioning.
- *
- * A full SCIM filter parser is a separate project; Okta/Entra send a single equality filter (`userName eq "…"`,
- * `displayName eq "…"`, `externalId eq "…"`). Anything longer is answered as a substring needle so a list stays useful
- * instead of failing the sync.
+ * Parse a simple SCIM equality filter through the real parser (legacy helper).
+ * Anything that is not a single `attr eq "value"` on a supported identity
+ * attribute is rejected as an invalid filter instead of being treated as a
+ * substring needle. The SCIM endpoints use `parseScimFilterAst` directly.
  */
 export function parseScimFilter(
     filter: string | undefined
 ): string | undefined {
-    if (filter === undefined || filter.trim() === '') return undefined
-    const equality =
-        /^\s*(?:userName|externalId|displayName|emails\.value)\s+eq\s+"([^"]*)"\s*$/i.exec(
-            filter
+    const ast = parseScimFilterAst(filter)
+    if (ast === undefined) return undefined
+    if (
+        ast.type === 'compare' &&
+        ast.operator === 'eq' &&
+        typeof ast.value === 'string' &&
+        ast.path.valueFilter === undefined &&
+        ast.path.subAttribute === undefined &&
+        ['username', 'externalid', 'displayname', 'emails.value'].includes(
+            ast.path.attribute.toLowerCase()
         )
-    return (equality?.[1] ?? filter).trim()
+    ) {
+        return ast.value
+    }
+    throw new ScimInvalid({
+        reason: 'a simple equality filter is required here; use the SCIM filter parser for compound filters',
+        scimType: 'invalidFilter',
+    })
 }
 
 /** A SCIM user's local part is a display name fallback; the IdP often sends only `userName`. */
@@ -139,93 +223,6 @@ export function emailFromScimUser(
         : null
 }
 
-export type ScimPatchOperation = {
-    readonly op: 'add' | 'replace' | 'remove'
-    readonly path?: string | undefined
-    readonly value?: unknown
-}
-
-export type ScimUserPatch = {
-    readonly active?: boolean
-    readonly name?: string
-    readonly userName?: string
-    readonly externalId?: string | null
-}
-
-/** Normalise a SCIM PatchOp into the fields the identity schema owns. Unknown paths are refused. */
-export function parseScimUserPatch(
-    body: Record<string, unknown>
-): ScimUserPatch {
-    const operations = body.Operations
-    if (!Array.isArray(operations)) {
-        throw new ScimInvalid({
-            reason: 'a SCIM PATCH needs an Operations array',
-        })
-    }
-    const patch: {
-        active?: boolean
-        name?: string
-        userName?: string
-        externalId?: string | null
-    } = {}
-    for (const raw of operations) {
-        if (typeof raw !== 'object' || raw === null) continue
-        const operation = raw as Record<string, unknown>
-        const path =
-            typeof operation.path === 'string'
-                ? operation.path.toLowerCase()
-                : undefined
-        const value = operation.value
-        switch (path) {
-            case 'active':
-                if (typeof value === 'boolean') patch.active = value
-                break
-            case 'username':
-                if (typeof value === 'string' && value.includes('@'))
-                    patch.userName = value.toLowerCase()
-                break
-            case 'externalid':
-                if (typeof value === 'string') patch.externalId = value
-                if (operation.op === 'remove') patch.externalId = null
-                break
-            case 'name.formatted':
-            case 'displayname':
-                if (typeof value === 'string' && value.trim() !== '')
-                    patch.name = value.trim()
-                break
-            case 'name.givenname':
-            case 'name.familyname':
-                patch.name =
-                    typeof value === 'string' && value.trim() !== ''
-                        ? value.trim()
-                        : patch.name
-                break
-            default:
-                // An extension we do not implement (enterprise attributes) is ignored rather than rejecting the whole
-                // sync. A top-level `replace` without a path is how some clients send a whole resource.
-                if (
-                    path === undefined &&
-                    typeof value === 'object' &&
-                    value !== null
-                ) {
-                    const record = value as Record<string, unknown>
-                    if (typeof record.active === 'boolean')
-                        patch.active = record.active
-                    if (typeof record.userName === 'string')
-                        patch.userName = record.userName.toLowerCase()
-                }
-        }
-    }
-    return patch
-}
-
-export type ScimGroupPatch = {
-    readonly displayName?: string
-    readonly externalId?: string | null
-    readonly role?: string | null
-    readonly members?: readonly string[]
-}
-
 /** Group members arrive as `{ value: <SCIM user id> }`; `value` is required by the schema. */
 export function memberIds(body: Record<string, unknown>): string[] {
     const members = body.members
@@ -244,8 +241,6 @@ export const SCIM_USER_SCHEMA = 'urn:ietf:params:scim:schemas:core:2.0:User'
 export const SCIM_GROUP_SCHEMA = 'urn:ietf:params:scim:schemas:core:2.0:Group'
 export const SCIM_LIST_SCHEMA =
     'urn:ietf:params:scim:api:messages:2.0:ListResponse'
-export const SCIM_ROLE_EXTENSION =
-    'urn:deployer:params:scim:schemas:extension:role'
 
 export type ScimUserResource = {
     readonly schemas: readonly [typeof SCIM_USER_SCHEMA]
@@ -284,14 +279,28 @@ export type ScimGroupResource = {
     }
 }
 
-/** Local user id → its SCIM mapping id, so a group can render members as SCIM resources. */
+type LocalUserView = {
+    readonly name: string
+    readonly email: string
+    readonly emailVerified: boolean
+}
+
+function localView(
+    mapping: ScimUserRecord,
+    local: LocalUserView | null
+): LocalUserView {
+    return (
+        local ?? {
+            name: mapping.userName,
+            email: mapping.userName,
+            emailVerified: true,
+        }
+    )
+}
+
 function toScimUserResource(
     mapping: ScimUserRecord,
-    local: {
-        readonly name: string
-        readonly email: string
-        readonly emailVerified: boolean
-    }
+    local: LocalUserView
 ): ScimUserResource {
     return {
         schemas: [SCIM_USER_SCHEMA],
@@ -312,6 +321,137 @@ function toScimUserResource(
     }
 }
 
+function userFilterAttributes(
+    mapping: ScimUserRecord,
+    local: LocalUserView
+): ScimFilterAttributes {
+    const parts = local.name.trim().split(/\s+/).filter(Boolean)
+    const givenName = parts[0] ?? ''
+    const familyName = parts.slice(1).join(' ')
+    return {
+        id: mapping.id,
+        userName: mapping.userName,
+        externalId: mapping.externalId,
+        active: mapping.active,
+        displayName: local.name,
+        name: {
+            formatted: local.name,
+            givenName,
+            familyName,
+        },
+        emails: [{ value: local.email, type: 'work', primary: true }],
+        roles: [],
+        groups: [],
+    }
+}
+
+function groupFilterAttributes(group: ScimGroupRecord): ScimFilterAttributes {
+    return {
+        id: group.id,
+        displayName: group.displayName,
+        externalId: group.externalId,
+        role: group.role,
+    }
+}
+
+function normalizeScimPage(query: ScimListQuery): {
+    readonly startIndex: number
+    readonly count: number
+    readonly offset: number
+} {
+    const rawStart = Number.isFinite(query.startIndex)
+        ? Math.trunc(query.startIndex)
+        : 1
+    const startIndex = Math.max(1, rawStart)
+    const rawCount = Number.isFinite(query.count)
+        ? Math.trunc(query.count)
+        : 100
+    const count = Math.max(0, Math.min(rawCount, SCIM_MAX_RESULTS))
+    return { startIndex, count, offset: startIndex - 1 }
+}
+
+function scimTry<T>(
+    use: () => T,
+    fallbackType: ScimErrorType = 'invalidSyntax'
+): Effect.Effect<T, ScimInvalid> {
+    return Effect.try({
+        try: use,
+        catch: (cause) =>
+            cause instanceof ScimInvalid
+                ? cause
+                : new ScimInvalid({
+                      reason: 'invalid SCIM request',
+                      scimType: fallbackType,
+                  }),
+    })
+}
+
+/** Read the requested role from the custom extension, or a display name that IS a role slug. */
+function requestedGroupRole(
+    body: Record<string, unknown>,
+    displayName: string
+): string | null {
+    const extension = body[SCIM_ROLE_EXTENSION]
+    if (extension !== undefined) {
+        if (typeof extension === 'string') {
+            const trimmed = extension.trim()
+            return trimmed === '' ? null : trimmed
+        }
+        if (typeof extension === 'object' && extension !== null) {
+            if (!('role' in extension)) return null
+            const role = (extension as Record<string, unknown>).role
+            if (role === null || role === undefined) return null
+            if (typeof role !== 'string') {
+                throw new ScimInvalid({
+                    reason: 'role extension value must be a string',
+                    scimType: 'invalidValue',
+                })
+            }
+            const trimmed = role.trim()
+            return trimmed === '' ? null : trimmed
+        }
+        throw new ScimInvalid({
+            reason: 'role extension must be a string or { role } object',
+            scimType: 'invalidValue',
+        })
+    }
+    return /^[a-z][a-z0-9_-]{1,31}$/.test(displayName) ? displayName : null
+}
+
+/** Resolve/validate a group role for the group's tenant scope. */
+function validateGroupRole(
+    requested: string | null,
+    organizationScoped: boolean,
+    repository: ScimRepository['Service']
+): Effect.Effect<
+    string | null,
+    ScimInvalid | ScimRepositoryFailure,
+    DatabasePort
+> {
+    if (requested === null) return Effect.succeed(null)
+    if (organizationScoped) {
+        if (!isOrganizationRole(requested)) {
+            return Effect.fail(
+                new ScimInvalid({
+                    reason: `"${requested}" is not an organization role`,
+                    scimType: 'invalidValue',
+                })
+            )
+        }
+        return Effect.succeed(requested)
+    }
+    return Effect.gen(function* () {
+        const roleId = yield* repository.platformRoleId(requested)
+        if (roleId === null) {
+            return yield* new ScimInvalid({
+                reason: `"${requested}" is not a platform role`,
+                scimType: 'invalidValue',
+            })
+        }
+        return requested
+    })
+}
+
 export type ScimServiceShape = {
     readonly authorize: (
         rawToken: string | undefined
@@ -321,14 +461,16 @@ export type ScimServiceShape = {
         DatabasePort | ScimTokenRepository
     >
     readonly listUsers: (
-        query: ScimListQuery
+        query: ScimListQuery,
+        actor: ScimActor
     ) => Effect.Effect<
         ScimList<ScimUserResource>,
-        ScimRepositoryFailure,
+        ScimInvalid | ScimRepositoryFailure,
         DatabasePort | ScimRepository
     >
     readonly getUser: (
-        id: string
+        id: string,
+        actor: ScimActor
     ) => Effect.Effect<
         ScimUserResource,
         ScimNotFound | ScimRepositoryFailure,
@@ -355,23 +497,34 @@ export type ScimServiceShape = {
         ScimInvalid | ScimNotFound | ScimConflict | ScimRepositoryFailure,
         DatabasePort | ScimRepository | AuditService | HttpRequest
     >
+    readonly replaceUser: (
+        id: string,
+        body: Record<string, unknown>,
+        actor: ScimActor
+    ) => Effect.Effect<
+        ScimUserResource,
+        ScimInvalid | ScimNotFound | ScimConflict | ScimRepositoryFailure,
+        DatabasePort | ScimRepository | AuditService | HttpRequest
+    >
     readonly deleteUser: (
         id: string,
         actor: ScimActor
     ) => Effect.Effect<
         void,
-        ScimNotFound | ScimRepositoryFailure,
+        ScimNotFound | ScimConflict | ScimRepositoryFailure,
         DatabasePort | ScimRepository | AuditService | HttpRequest
     >
     readonly listGroups: (
-        query: ScimListQuery
+        query: ScimListQuery,
+        actor: ScimActor
     ) => Effect.Effect<
         ScimList<ScimGroupResource>,
-        ScimRepositoryFailure,
+        ScimInvalid | ScimRepositoryFailure,
         DatabasePort | ScimRepository
     >
     readonly getGroup: (
-        id: string
+        id: string,
+        actor: ScimActor
     ) => Effect.Effect<
         ScimGroupResource,
         ScimNotFound | ScimRepositoryFailure,
@@ -394,6 +547,15 @@ export type ScimServiceShape = {
         ScimInvalid | ScimNotFound | ScimConflict | ScimRepositoryFailure,
         DatabasePort | ScimRepository | AuditService | HttpRequest
     >
+    readonly replaceGroup: (
+        id: string,
+        body: Record<string, unknown>,
+        actor: ScimActor
+    ) => Effect.Effect<
+        ScimGroupResource,
+        ScimInvalid | ScimNotFound | ScimConflict | ScimRepositoryFailure,
+        DatabasePort | ScimRepository | AuditService | HttpRequest
+    >
     readonly deleteGroup: (
         id: string,
         actor: ScimActor
@@ -402,39 +564,49 @@ export type ScimServiceShape = {
         ScimNotFound | ScimRepositoryFailure,
         DatabasePort | ScimRepository | AuditService | HttpRequest
     >
+    /** Admin console read: every SCIM group, optionally narrowed to one tenant scope. */
+    readonly listGroupsForAdmin: (filters?: {
+        readonly organizationId?: string | undefined
+    }) => Effect.Effect<
+        ScimGroupAdminView[],
+        ScimForbidden | ScimRepositoryFailure,
+        Ambient | DatabasePort | ScimRepository
+    >
+    /**
+     * Admin console role edit. An org-scoped group takes only the org role ladder; a legacy platform group takes an
+     * existing platform role. `null` clears the mapping.
+     */
+    readonly setGroupRole: (
+        id: string,
+        role: string | null
+    ) => Effect.Effect<
+        ScimGroupAdminView,
+        | ScimForbidden
+        | ScimInvalid
+        | ScimNotFound
+        | ScimConflict
+        | ScimRepositoryFailure,
+        Ambient | DatabasePort | ScimRepository | RoleService | AuditService
+    >
 }
 
 const randomPassword = (): string => randomBytes(32).toString('base64url')
 
-/** The role a group grants: the explicit extension first, then a display name that IS a role slug. */
-function groupRole(
-    body: Record<string, unknown>,
-    displayName: string,
-    repository: ScimRepository['Service']
-): Effect.Effect<
-    string | null,
-    ScimInvalid | ScimRepositoryFailure,
-    DatabasePort
-> {
+function parseFilterForList(
+    filter: string | undefined,
+    resource: ScimFilterResource
+): Effect.Effect<ScimFilterNode | undefined, ScimInvalid> {
     return Effect.gen(function* () {
-        const extension = body[SCIM_ROLE_EXTENSION]
-        const requested =
-            typeof extension === 'object' &&
-            extension !== null &&
-            'role' in extension &&
-            typeof extension.role === 'string'
-                ? extension.role.trim()
-                : /^[a-z][a-z0-9_-]{1,31}$/.test(displayName)
-                  ? displayName
-                  : ''
-        if (requested === '') return null
-        const roleId = yield* repository.platformRoleId(requested)
-        if (roleId === null) {
-            return yield* new ScimInvalid({
-                reason: `"${requested}" is not a platform role`,
-            })
+        const ast = yield* scimTry(
+            () => parseScimFilterAst(filter),
+            'invalidFilter'
+        )
+        if (ast !== undefined) {
+            yield* scimTry(() => {
+                assertScimFilterForResource(ast, resource)
+            }, 'invalidFilter')
         }
-        return requested
+        return ast
     })
 }
 
@@ -473,58 +645,64 @@ export class ScimService extends Context.Service<
                     tokenId: record.id,
                     tokenName: record.name,
                     createdBy: record.createdBy,
+                    organizationId: record.organizationId ?? null,
                 }
             })
         }
 
         listUsers(
-            query: ScimListQuery
+            query: ScimListQuery,
+            actor: ScimActor
         ): ReturnType<ScimServiceShape['listUsers']> {
             const repository = this.repository
+            const organizationId = actorOrganizationId(actor)
             return Effect.gen(function* () {
-                const { rows, total } = yield* repository.listUserMappings(
-                    query.startIndex,
-                    query.count,
-                    parseScimFilter(query.filter)
-                )
-                const resources = yield* Effect.forEach(rows, (row) =>
-                    repository.localUser(row.userId).pipe(
-                        Effect.map((local) =>
-                            toScimUserResource(
-                                row,
-                                local ?? {
-                                    name: row.userName,
-                                    email: row.userName,
-                                    emailVerified: true,
-                                }
-                            )
-                        )
-                    )
-                )
+                const filter = yield* parseFilterForList(query.filter, 'User')
+                const matches =
+                    filter === undefined ? undefined : compileScimFilter(filter)
+                // ponytail: evaluates the filter over the tenant's mappings in memory; push the compiled predicate into SQL when a tenant's row count makes this scan costly.
+                const rows = yield* repository.listUserMappings(organizationId)
+                const page = normalizeScimPage(query)
+                const resources: ScimUserResource[] = []
+                let total = 0
+                for (const row of rows) {
+                    const local = yield* repository.localUser(row.userId)
+                    const resolved = localView(row, local)
+                    if (
+                        matches !== undefined &&
+                        !matches(userFilterAttributes(row, resolved))
+                    ) {
+                        continue
+                    }
+                    total += 1
+                    if (total > page.offset && resources.length < page.count) {
+                        resources.push(toScimUserResource(row, resolved))
+                    }
+                }
                 return {
                     schemas: [SCIM_LIST_SCHEMA] as const,
                     totalResults: total,
-                    startIndex: query.startIndex,
+                    startIndex: page.startIndex,
                     itemsPerPage: resources.length,
                     Resources: resources,
                 }
             })
         }
 
-        getUser(id: string): ReturnType<ScimServiceShape['getUser']> {
+        getUser(
+            id: string,
+            actor: ScimActor
+        ): ReturnType<ScimServiceShape['getUser']> {
             const repository = this.repository
+            const organizationId = actorOrganizationId(actor)
             return Effect.gen(function* () {
-                const row = yield* repository.findUserMapping(id)
+                const row = yield* repository.findUserMapping(
+                    id,
+                    organizationId
+                )
                 if (row === null) return yield* new ScimNotFound({ id })
                 const local = yield* repository.localUser(row.userId)
-                return toScimUserResource(
-                    row,
-                    local ?? {
-                        name: row.userName,
-                        email: row.userName,
-                        emailVerified: true,
-                    }
-                )
+                return toScimUserResource(row, localView(row, local))
             })
         }
 
@@ -533,6 +711,7 @@ export class ScimService extends Context.Service<
             actor: ScimActor
         ): ReturnType<ScimServiceShape['createUser']> {
             const repository = this.repository
+            const organizationId = actorOrganizationId(actor)
             return Effect.gen(function* () {
                 const userName =
                     typeof body.userName === 'string'
@@ -541,6 +720,7 @@ export class ScimService extends Context.Service<
                 if (userName === '') {
                     return yield* new ScimInvalid({
                         reason: 'a SCIM user needs a userName',
+                        scimType: 'invalidValue',
                     })
                 }
                 const externalId =
@@ -553,7 +733,8 @@ export class ScimService extends Context.Service<
                 if (externalId !== null) {
                     const existing =
                         yield* repository.findUserMappingByExternalId(
-                            externalId
+                            externalId,
+                            organizationId
                         )
                     if (existing !== null) {
                         const local = yield* repository.localUser(
@@ -561,24 +742,40 @@ export class ScimService extends Context.Service<
                         )
                         return toScimUserResource(
                             existing,
-                            local ?? {
-                                name: existing.userName,
-                                email: existing.userName,
-                                emailVerified: true,
-                            }
+                            localView(existing, local)
                         )
                     }
+                }
+                const existingName =
+                    yield* repository.findUserMappingByUserName(
+                        userName,
+                        organizationId
+                    )
+                if (existingName !== null) {
+                    return yield* new ScimConflict({
+                        reason: `SCIM user "${userName}" is already provisioned`,
+                    })
                 }
 
                 const email = emailFromScimUser(body) ?? userName
                 const requestedRole = roleFromScimUser(body)
                 let role = 'user'
-                if (requestedRole !== undefined) {
+                if (organizationId !== null) {
+                    // A tenant token cannot mint platform roles; organization roles
+                    // come from group bindings, not the user payload.
+                    if (requestedRole !== undefined) {
+                        return yield* new ScimInvalid({
+                            reason: `"${requestedRole}" is not assignable by an organization SCIM token`,
+                            scimType: 'invalidValue',
+                        })
+                    }
+                } else if (requestedRole !== undefined) {
                     const roleId =
                         yield* repository.platformRoleId(requestedRole)
                     if (roleId === null) {
                         return yield* new ScimInvalid({
                             reason: `"${requestedRole}" is not a platform role`,
+                            scimType: 'invalidValue',
                         })
                     }
                     role = requestedRole
@@ -595,14 +792,26 @@ export class ScimService extends Context.Service<
                             password: randomPassword(),
                             role,
                         }),
-                    (cause) => new ScimRepositoryFailure({ cause })
+                    (cause) =>
+                        isUniqueViolation(cause)
+                            ? new ScimConflict({
+                                  reason: `email "${email}" is already in use`,
+                              })
+                            : new ScimRepositoryFailure({ cause })
                 )
 
                 const mapping = yield* repository.insertUserMapping({
                     userId,
+                    organizationId,
                     externalId,
                     userName,
                 })
+                if (organizationId !== null) {
+                    yield* repository.ensureOrganizationMember(
+                        organizationId,
+                        userId
+                    )
+                }
                 const audit = yield* AuditService
                 yield* audit.record({
                     action: 'scim-user-provisioned',
@@ -612,19 +821,13 @@ export class ScimService extends Context.Service<
                         operation: 'create',
                         userName,
                         externalId,
+                        organizationId,
                         tokenId: actor.tokenId,
                         tokenName: actor.tokenName,
                     },
                 })
                 const local = yield* repository.localUser(userId)
-                return toScimUserResource(
-                    mapping,
-                    local ?? {
-                        name: displayNameFromScimUser(body, email),
-                        email,
-                        emailVerified: true,
-                    }
-                )
+                return toScimUserResource(mapping, localView(mapping, local))
             })
         }
 
@@ -634,74 +837,257 @@ export class ScimService extends Context.Service<
             actor: ScimActor
         ): ReturnType<ScimServiceShape['patchUser']> {
             const repository = this.repository
+            const organizationId = actorOrganizationId(actor)
+            // eslint-disable-next-line @typescript-eslint/no-this-alias -- the generator body calls the deprovision helper on the service instance
+            const self = this
             return Effect.gen(function* () {
-                const mapping = yield* repository.findUserMapping(id)
+                const mapping = yield* repository.findUserMapping(
+                    id,
+                    organizationId
+                )
                 if (mapping === null) return yield* new ScimNotFound({ id })
-                const patch = parseScimUserPatch(body)
+                const local = yield* repository.localUser(mapping.userId)
+                const state = localView(mapping, local)
+                const result = yield* scimTry(() =>
+                    applyUserPatch(
+                        {
+                            active: mapping.active,
+                            userName: mapping.userName,
+                            externalId: mapping.externalId,
+                            name: state.name,
+                            email: state.email,
+                        },
+                        body
+                    )
+                )
 
-                if (patch.externalId !== undefined) {
-                    yield* repository.updateUserMapping(id, {
-                        externalId: patch.externalId,
-                    })
+                if (
+                    result.changed.includes('externalId') &&
+                    result.externalId !== null &&
+                    result.externalId !== mapping.externalId
+                ) {
+                    const clash = yield* repository.findUserMappingByExternalId(
+                        result.externalId,
+                        organizationId
+                    )
+                    if (clash !== null && clash.id !== mapping.id) {
+                        return yield* new ScimConflict({
+                            reason: `externalId "${result.externalId}" is already in use`,
+                        })
+                    }
                 }
-                if (patch.userName !== undefined) {
-                    yield* repository.updateUserMapping(id, {
-                        userName: patch.userName,
-                    })
-                    yield* repository.updateLocalUser(mapping.userId, {
-                        email: patch.userName,
-                    })
-                }
-                if (patch.name !== undefined) {
-                    yield* repository.updateLocalUser(mapping.userId, {
-                        name: patch.name,
-                    })
-                }
-                if (patch.active !== undefined) {
-                    yield* repository.updateUserMapping(id, {
-                        active: patch.active,
-                    })
-                    yield* repository.updateLocalUser(mapping.userId, {
-                        banned: !patch.active,
-                    })
-                    if (!patch.active) {
-                        yield* repository.revokeUserGrants(mapping.userId)
-                        // A ban only stops NEW sessions; existing sessions and API keys keep authenticating until
-                        // they expire. Deprovisioning ends them now (`SEC-081`).
-                        yield* repository.revokeUserCredentials(mapping.userId)
+                if (
+                    result.changed.includes('userName') &&
+                    result.userName !== mapping.userName
+                ) {
+                    const clash = yield* repository.findUserMappingByUserName(
+                        result.userName,
+                        organizationId
+                    )
+                    if (clash !== null && clash.id !== mapping.id) {
+                        return yield* new ScimConflict({
+                            reason: `userName "${result.userName}" is already in use`,
+                        })
                     }
                 }
 
-                const updated = yield* repository.findUserMapping(id)
+                const mappingPatch: {
+                    externalId?: string | null
+                    userName?: string
+                    active?: boolean
+                } = {}
+                if (result.changed.includes('externalId')) {
+                    mappingPatch.externalId = result.externalId
+                }
+                if (result.changed.includes('userName')) {
+                    mappingPatch.userName = result.userName
+                }
+                if (result.changed.includes('active')) {
+                    mappingPatch.active = result.active
+                }
+                if (Object.keys(mappingPatch).length > 0) {
+                    yield* repository.updateUserMapping(
+                        id,
+                        mappingPatch,
+                        organizationId
+                    )
+                }
+
+                const localPatch: {
+                    name?: string
+                    email?: string
+                    banned?: boolean
+                } = {}
+                if (result.changed.includes('name')) {
+                    localPatch.name = result.name
+                }
+                if (result.changed.includes('emails')) {
+                    if (result.email !== null) localPatch.email = result.email
+                } else if (
+                    result.changed.includes('userName') &&
+                    result.userName.includes('@')
+                ) {
+                    localPatch.email = result.userName
+                }
+                if (result.changed.includes('active')) {
+                    localPatch.banned = !result.active
+                }
+                if (Object.keys(localPatch).length > 0) {
+                    yield* repository.updateLocalUser(
+                        mapping.userId,
+                        localPatch
+                    )
+                }
+                if (result.changed.includes('active') && !result.active) {
+                    yield* self.deprovisionUser(mapping.userId, actor)
+                }
+
+                const updated = yield* repository.findUserMapping(
+                    id,
+                    organizationId
+                )
                 if (updated === null) return yield* new ScimNotFound({ id })
+                const updatedLocal = yield* repository.localUser(updated.userId)
                 const audit = yield* AuditService
                 yield* audit.record({
                     action:
-                        patch.active === false
+                        result.changed.includes('active') && !result.active
                             ? 'scim-user-deactivated'
                             : 'scim-user-provisioned',
                     actorId: actor.createdBy ?? undefined,
                     targetId: updated.userId,
                     detail: {
                         operation:
-                            patch.active === false
+                            result.changed.includes('active') && !result.active
                                 ? 'deactivate'
-                                : patch.active === true
+                                : result.changed.includes('active') &&
+                                    result.active &&
+                                    !mapping.active
                                   ? 'reactivate'
                                   : 'update',
-                        changed: Object.keys(patch),
+                        changed: result.changed,
                         tokenId: actor.tokenId,
                         tokenName: actor.tokenName,
                     },
                 })
-                const local = yield* repository.localUser(updated.userId)
                 return toScimUserResource(
                     updated,
-                    local ?? {
-                        name: updated.userName,
-                        email: updated.userName,
-                        emailVerified: true,
+                    localView(updated, updatedLocal)
+                )
+            })
+        }
+
+        replaceUser(
+            id: string,
+            body: Record<string, unknown>,
+            actor: ScimActor
+        ): ReturnType<ScimServiceShape['replaceUser']> {
+            const repository = this.repository
+            const organizationId = actorOrganizationId(actor)
+            // eslint-disable-next-line @typescript-eslint/no-this-alias -- the generator body calls the deprovision helper on the service instance
+            const self = this
+            return Effect.gen(function* () {
+                const mapping = yield* repository.findUserMapping(
+                    id,
+                    organizationId
+                )
+                if (mapping === null) return yield* new ScimNotFound({ id })
+                const userName =
+                    typeof body.userName === 'string'
+                        ? body.userName.trim().toLowerCase()
+                        : ''
+                if (userName === '') {
+                    return yield* new ScimInvalid({
+                        reason: 'a SCIM user needs a userName',
+                        scimType: 'invalidValue',
+                    })
+                }
+                if (
+                    body.active !== undefined &&
+                    typeof body.active !== 'boolean'
+                ) {
+                    return yield* new ScimInvalid({
+                        reason: 'active must be a boolean',
+                        scimType: 'invalidValue',
+                    })
+                }
+                const active =
+                    typeof body.active === 'boolean' ? body.active : true
+                const externalId =
+                    typeof body.externalId === 'string' &&
+                    body.externalId !== ''
+                        ? body.externalId
+                        : null
+
+                if (externalId !== null && externalId !== mapping.externalId) {
+                    const clash = yield* repository.findUserMappingByExternalId(
+                        externalId,
+                        organizationId
+                    )
+                    if (clash !== null && clash.id !== mapping.id) {
+                        return yield* new ScimConflict({
+                            reason: `externalId "${externalId}" is already in use`,
+                        })
                     }
+                }
+                if (userName !== mapping.userName) {
+                    const clash = yield* repository.findUserMappingByUserName(
+                        userName,
+                        organizationId
+                    )
+                    if (clash !== null && clash.id !== mapping.id) {
+                        return yield* new ScimConflict({
+                            reason: `userName "${userName}" is already in use`,
+                        })
+                    }
+                }
+
+                const existingLocal = yield* repository.localUser(
+                    mapping.userId
+                )
+                const name = displayNameFromScimUser(body, userName)
+                const email =
+                    emailFromScimUser(body) ??
+                    (userName.includes('@') ? userName : null) ??
+                    existingLocal?.email ??
+                    mapping.userName
+                yield* repository.updateUserMapping(
+                    id,
+                    { userName, externalId, active },
+                    organizationId
+                )
+                yield* repository.updateLocalUser(mapping.userId, {
+                    name,
+                    email,
+                    banned: !active,
+                })
+                if (!active) {
+                    yield* self.deprovisionUser(mapping.userId, actor)
+                }
+                const updated = yield* repository.findUserMapping(
+                    id,
+                    organizationId
+                )
+                if (updated === null) return yield* new ScimNotFound({ id })
+                const updatedLocal = yield* repository.localUser(updated.userId)
+                const audit = yield* AuditService
+                yield* audit.record({
+                    action: active
+                        ? 'scim-user-provisioned'
+                        : 'scim-user-deactivated',
+                    actorId: actor.createdBy ?? undefined,
+                    targetId: updated.userId,
+                    detail: {
+                        operation: 'replace',
+                        userName,
+                        externalId,
+                        tokenId: actor.tokenId,
+                        tokenName: actor.tokenName,
+                    },
+                })
+                return toScimUserResource(
+                    updated,
+                    localView(updated, updatedLocal)
                 )
             })
         }
@@ -711,16 +1097,26 @@ export class ScimService extends Context.Service<
             actor: ScimActor
         ): ReturnType<ScimServiceShape['deleteUser']> {
             const repository = this.repository
+            const organizationId = actorOrganizationId(actor)
+            // eslint-disable-next-line @typescript-eslint/no-this-alias -- the generator body calls the deprovision helper on the service instance
+            const self = this
             return Effect.gen(function* () {
-                const mapping = yield* repository.findUserMapping(id)
+                const mapping = yield* repository.findUserMapping(
+                    id,
+                    organizationId
+                )
                 if (mapping === null) return yield* new ScimNotFound({ id })
-                yield* repository.updateUserMapping(id, { active: false })
+                // Idempotent: re-deleting an already inactive mapping still ends any
+                // credential/binding that may have been recreated.
+                yield* repository.updateUserMapping(
+                    id,
+                    { active: false },
+                    organizationId
+                )
                 yield* repository.updateLocalUser(mapping.userId, {
                     banned: true,
                 })
-                yield* repository.revokeUserGrants(mapping.userId)
-                // Deletion is deactivation plus a hard credential cut: sessions and API keys go, not just grants.
-                yield* repository.revokeUserCredentials(mapping.userId)
+                yield* self.deprovisionUser(mapping.userId, actor)
                 const audit = yield* AuditService
                 yield* audit.record({
                     action: 'scim-user-deactivated',
@@ -736,36 +1132,57 @@ export class ScimService extends Context.Service<
         }
 
         listGroups(
-            query: ScimListQuery
+            query: ScimListQuery,
+            actor: ScimActor
         ): ReturnType<ScimServiceShape['listGroups']> {
             const repository = this.repository
-            // eslint-disable-next-line @typescript-eslint/no-this-alias -- the generator body calls several render helpers on the service instance
+            const organizationId = actorOrganizationId(actor)
+            // eslint-disable-next-line @typescript-eslint/no-this-alias -- the generator body calls helpers on the service instance
             const self = this
             return Effect.gen(function* () {
-                const { rows, total } = yield* repository.listGroups(
-                    query.startIndex,
-                    query.count,
-                    parseScimFilter(query.filter)
-                )
-                const resources = yield* Effect.forEach(rows, (row) =>
+                const filter = yield* parseFilterForList(query.filter, 'Group')
+                const matches =
+                    filter === undefined ? undefined : compileScimFilter(filter)
+                // ponytail: same tenant-scoped in-memory filter as listUsers; push into SQL when needed.
+                const rows = yield* repository.listGroups(organizationId)
+                const page = normalizeScimPage(query)
+                const pageRows: ScimGroupRecord[] = []
+                let total = 0
+                for (const row of rows) {
+                    if (
+                        matches !== undefined &&
+                        !matches(groupFilterAttributes(row))
+                    ) {
+                        continue
+                    }
+                    total += 1
+                    if (total > page.offset && pageRows.length < page.count) {
+                        pageRows.push(row)
+                    }
+                }
+                const resources = yield* Effect.forEach(pageRows, (row) =>
                     self.renderGroup(row)
                 )
                 return {
                     schemas: [SCIM_LIST_SCHEMA] as const,
                     totalResults: total,
-                    startIndex: query.startIndex,
+                    startIndex: page.startIndex,
                     itemsPerPage: resources.length,
                     Resources: resources,
                 }
             })
         }
 
-        getGroup(id: string): ReturnType<ScimServiceShape['getGroup']> {
+        getGroup(
+            id: string,
+            actor: ScimActor
+        ): ReturnType<ScimServiceShape['getGroup']> {
             const repository = this.repository
-            // eslint-disable-next-line @typescript-eslint/no-this-alias -- the generator body calls several render helpers on the service instance
+            const organizationId = actorOrganizationId(actor)
+            // eslint-disable-next-line @typescript-eslint/no-this-alias -- the generator body calls helpers on the service instance
             const self = this
             return Effect.gen(function* () {
-                const row = yield* repository.findGroup(id)
+                const row = yield* repository.findGroup(id, organizationId)
                 if (row === null) return yield* new ScimNotFound({ id })
                 return yield* self.renderGroup(row)
             })
@@ -776,7 +1193,8 @@ export class ScimService extends Context.Service<
             actor: ScimActor
         ): ReturnType<ScimServiceShape['createGroup']> {
             const repository = this.repository
-            // eslint-disable-next-line @typescript-eslint/no-this-alias -- the generator body calls several render helpers on the service instance
+            const organizationId = actorOrganizationId(actor)
+            // eslint-disable-next-line @typescript-eslint/no-this-alias -- the generator body calls helpers on the service instance
             const self = this
             return Effect.gen(function* () {
                 const displayName =
@@ -786,6 +1204,7 @@ export class ScimService extends Context.Service<
                 if (displayName === '') {
                     return yield* new ScimInvalid({
                         reason: 'a SCIM group needs a displayName',
+                        scimType: 'invalidValue',
                     })
                 }
                 const externalId =
@@ -794,18 +1213,32 @@ export class ScimService extends Context.Service<
                         ? body.externalId
                         : null
                 if (externalId !== null) {
-                    const existing =
-                        yield* repository.findGroupByExternalId(externalId)
+                    const existing = yield* repository.findGroupByExternalId(
+                        externalId,
+                        organizationId
+                    )
                     if (existing !== null)
                         return yield* self.renderGroup(existing)
                 }
-                const role = yield* groupRole(body, displayName, repository)
-                const members = yield* self.localMemberIds(memberIds(body))
+                const requested = yield* scimTry(
+                    () => requestedGroupRole(body, displayName),
+                    'invalidValue'
+                )
+                const role = yield* validateGroupRole(
+                    requested,
+                    organizationId !== null,
+                    repository
+                )
+                const members = yield* self.localMemberIds(
+                    memberIds(body),
+                    actor
+                )
                 const created = yield* repository.insertGroup({
                     displayName,
                     externalId,
                     role,
                     members,
+                    organizationId,
                 })
                 yield* self.syncGroupGrants(created, actor)
                 const audit = yield* AuditService
@@ -818,6 +1251,7 @@ export class ScimService extends Context.Service<
                         displayName: created.displayName,
                         role: created.role,
                         members: created.members.length,
+                        organizationId,
                         tokenId: actor.tokenId,
                         tokenName: actor.tokenName,
                     },
@@ -832,24 +1266,46 @@ export class ScimService extends Context.Service<
             actor: ScimActor
         ): ReturnType<ScimServiceShape['patchGroup']> {
             const repository = this.repository
-            // eslint-disable-next-line @typescript-eslint/no-this-alias -- the generator body calls several render helpers on the service instance
+            const organizationId = actorOrganizationId(actor)
+            // eslint-disable-next-line @typescript-eslint/no-this-alias -- the generator body calls helpers on the service instance
             const self = this
             return Effect.gen(function* () {
-                const existing = yield* repository.findGroup(id)
+                const existing = yield* repository.findGroup(id, organizationId)
                 if (existing === null) return yield* new ScimNotFound({ id })
-                const patch = yield* self.parseGroupPatch(body, existing)
-                const updated = yield* repository.updateGroup(id, {
-                    ...(patch.displayName === undefined
-                        ? {}
-                        : { displayName: patch.displayName }),
-                    ...(patch.externalId === undefined
-                        ? {}
-                        : { externalId: patch.externalId }),
-                    ...(patch.role === undefined ? {} : { role: patch.role }),
-                    ...(patch.members === undefined
-                        ? {}
-                        : { members: patch.members }),
-                })
+                const patch = yield* self.applyGroupPatch(existing, body, actor)
+
+                if (
+                    patch.changed.includes('externalId') &&
+                    patch.externalId !== null &&
+                    patch.externalId !== existing.externalId
+                ) {
+                    const clash = yield* repository.findGroupByExternalId(
+                        patch.externalId,
+                        organizationId
+                    )
+                    if (clash !== null && clash.id !== existing.id) {
+                        return yield* new ScimConflict({
+                            reason: `externalId "${patch.externalId}" is already in use`,
+                        })
+                    }
+                }
+                if (patch.changed.includes('role')) {
+                    yield* validateGroupRole(
+                        patch.role,
+                        existing.organizationId !== null,
+                        repository
+                    )
+                }
+                const updated = yield* repository.updateGroup(
+                    id,
+                    {
+                        displayName: patch.displayName,
+                        externalId: patch.externalId,
+                        role: patch.role,
+                        members: patch.members,
+                    },
+                    organizationId
+                )
                 if (updated === null) return yield* new ScimNotFound({ id })
                 yield* self.syncGroupGrants(updated, actor)
                 const audit = yield* AuditService
@@ -862,6 +1318,85 @@ export class ScimService extends Context.Service<
                         displayName: updated.displayName,
                         role: updated.role,
                         members: updated.members.length,
+                        organizationId,
+                        changed: patch.changed,
+                        tokenId: actor.tokenId,
+                        tokenName: actor.tokenName,
+                    },
+                })
+                return yield* self.renderGroup(updated)
+            })
+        }
+
+        replaceGroup(
+            id: string,
+            body: Record<string, unknown>,
+            actor: ScimActor
+        ): ReturnType<ScimServiceShape['replaceGroup']> {
+            const repository = this.repository
+            const organizationId = actorOrganizationId(actor)
+            // eslint-disable-next-line @typescript-eslint/no-this-alias -- the generator body calls helpers on the service instance
+            const self = this
+            return Effect.gen(function* () {
+                const existing = yield* repository.findGroup(id, organizationId)
+                if (existing === null) return yield* new ScimNotFound({ id })
+                const displayName =
+                    typeof body.displayName === 'string'
+                        ? body.displayName.trim()
+                        : ''
+                if (displayName === '') {
+                    return yield* new ScimInvalid({
+                        reason: 'a SCIM group needs a displayName',
+                        scimType: 'invalidValue',
+                    })
+                }
+                const externalId =
+                    typeof body.externalId === 'string' &&
+                    body.externalId !== ''
+                        ? body.externalId
+                        : null
+                if (externalId !== null && externalId !== existing.externalId) {
+                    const clash = yield* repository.findGroupByExternalId(
+                        externalId,
+                        organizationId
+                    )
+                    if (clash !== null && clash.id !== existing.id) {
+                        return yield* new ScimConflict({
+                            reason: `externalId "${externalId}" is already in use`,
+                        })
+                    }
+                }
+                const requested = yield* scimTry(
+                    () => requestedGroupRole(body, displayName),
+                    'invalidValue'
+                )
+                const role = yield* validateGroupRole(
+                    requested,
+                    existing.organizationId !== null,
+                    repository
+                )
+                const members = yield* self.localMemberIds(
+                    memberIds(body),
+                    actor
+                )
+                const updated = yield* repository.updateGroup(
+                    id,
+                    { displayName, externalId, role, members },
+                    organizationId
+                )
+                if (updated === null) return yield* new ScimNotFound({ id })
+                yield* self.syncGroupGrants(updated, actor)
+                const audit = yield* AuditService
+                yield* audit.record({
+                    action: 'scim-group-synced',
+                    actorId: actor.createdBy ?? undefined,
+                    targetId: updated.id,
+                    detail: {
+                        operation: 'replace',
+                        displayName: updated.displayName,
+                        role: updated.role,
+                        members: updated.members.length,
+                        organizationId,
                         tokenId: actor.tokenId,
                         tokenName: actor.tokenName,
                     },
@@ -875,11 +1410,21 @@ export class ScimService extends Context.Service<
             actor: ScimActor
         ): ReturnType<ScimServiceShape['deleteGroup']> {
             const repository = this.repository
+            const organizationId = actorOrganizationId(actor)
             return Effect.gen(function* () {
-                const existing = yield* repository.findGroup(id)
+                const existing = yield* repository.findGroup(id, organizationId)
                 if (existing === null) return yield* new ScimNotFound({ id })
                 yield* repository.revokeGroupGrantsExcept(id, [])
-                const deleted = yield* repository.deleteGroup(id)
+                if (existing.organizationId !== null) {
+                    yield* repository.revokeGroupRoleBindings(
+                        id,
+                        existing.organizationId
+                    )
+                }
+                const deleted = yield* repository.deleteGroup(
+                    id,
+                    organizationId
+                )
                 if (!deleted) return yield* new ScimNotFound({ id })
                 const audit = yield* AuditService
                 yield* audit.record({
@@ -889,6 +1434,7 @@ export class ScimService extends Context.Service<
                     detail: {
                         operation: 'delete',
                         displayName: existing.displayName,
+                        organizationId,
                         tokenId: actor.tokenId,
                         tokenName: actor.tokenName,
                     },
@@ -896,22 +1442,135 @@ export class ScimService extends Context.Service<
             })
         }
 
+        listGroupsForAdmin(filters?: {
+            readonly organizationId?: string | undefined
+        }): ReturnType<ScimServiceShape['listGroupsForAdmin']> {
+            const repository = this.repository
+            return Effect.gen(function* () {
+                const actor = actorFromCurrent(yield* CurrentActor)
+                if (!roleHasPermission(actor.role, 'settings:read')) {
+                    return yield* new ScimForbidden({
+                        reason: 'actor lacks settings:read',
+                    })
+                }
+                const rows = yield* repository.listAllGroups(
+                    filters?.organizationId
+                )
+                return rows.map(toAdminGroupView)
+            })
+        }
+
+        setGroupRole(
+            id: string,
+            role: string | null
+        ): ReturnType<ScimServiceShape['setGroupRole']> {
+            const repository = this.repository
+            // eslint-disable-next-line @typescript-eslint/no-this-alias -- the generator body calls helpers on the service instance
+            const self = this
+            return Effect.gen(function* () {
+                const actor = actorFromCurrent(yield* CurrentActor)
+                if (!roleHasPermission(actor.role, 'settings:manage')) {
+                    return yield* new ScimForbidden({
+                        reason: 'actor lacks settings:manage',
+                    })
+                }
+                const existing = yield* repository.findGroupById(id)
+                if (existing === null) return yield* new ScimNotFound({ id })
+                const requested =
+                    role === null || role.trim() === '' ? null : role.trim()
+                let validated: string | null = null
+                if (requested !== null) {
+                    if (existing.organizationId !== null) {
+                        if (!isOrganizationRole(requested)) {
+                            return yield* new ScimInvalid({
+                                reason: `"${requested}" is not an organization role`,
+                                scimType: 'invalidValue',
+                            })
+                        }
+                    } else {
+                        const roles = yield* RoleService
+                        const platformRole =
+                            yield* roles.platformRole(requested)
+                        if (platformRole === null) {
+                            return yield* new ScimInvalid({
+                                reason: `"${requested}" is not a platform role`,
+                                scimType: 'invalidValue',
+                            })
+                        }
+                    }
+                    validated = requested
+                }
+                const updated = yield* repository.updateGroup(
+                    id,
+                    { role: validated },
+                    existing.organizationId
+                )
+                if (updated === null) return yield* new ScimNotFound({ id })
+                yield* self.syncGroupGrants(updated, {
+                    tokenId: 'admin-console',
+                    tokenName: 'settings:admin',
+                    createdBy: actor.userId,
+                    organizationId: existing.organizationId,
+                })
+                const audit = yield* AuditService
+                yield* audit.record({
+                    action: 'scim-group-synced',
+                    actorId: actor.userId,
+                    targetId: updated.id,
+                    detail: {
+                        operation: 'admin-set-role',
+                        displayName: updated.displayName,
+                        previousRole: existing.role,
+                        role: updated.role,
+                        organizationId: updated.organizationId,
+                        scope:
+                            existing.organizationId === null
+                                ? 'platform'
+                                : 'organization',
+                    },
+                })
+                return toAdminGroupView(updated)
+            })
+        }
+
+        private deprovisionUser(
+            userId: string,
+            actor: ScimActor
+        ): Effect.Effect<void, ScimRepositoryFailure, DatabasePort> {
+            const repository = this.repository
+            return Effect.gen(function* () {
+                yield* repository.revokeUserGrants(userId)
+                // Deletion is deactivation plus a hard credential cut: sessions, API keys and second factors go.
+                yield* repository.revokeUserCredentials(userId)
+                yield* repository.revokeUserOrganizationAccess(
+                    userId,
+                    actorOrganizationId(actor)
+                )
+            })
+        }
+
         /** Convert SCIM member ids (the mapping id) to local user ids. An unknown member fails the write. */
         private localMemberIds(
-            ids: readonly string[]
+            ids: readonly string[],
+            actor: ScimActor
         ): Effect.Effect<
             string[],
             ScimInvalid | ScimRepositoryFailure,
             DatabasePort
         > {
             const repository = this.repository
+            const organizationId = actorOrganizationId(actor)
             return Effect.gen(function* () {
                 const resolved: string[] = []
                 for (const id of ids) {
-                    const mapping = yield* repository.findUserMapping(id)
+                    const mapping = yield* repository.findUserMapping(
+                        id,
+                        organizationId
+                    )
                     if (mapping === null) {
                         return yield* new ScimInvalid({
                             reason: `SCIM group member "${id}" is not a provisioned user`,
+                            scimType: 'invalidValue',
                         })
                     }
                     if (!resolved.includes(mapping.userId))
@@ -921,61 +1580,272 @@ export class ScimService extends Context.Service<
             })
         }
 
-        private parseGroupPatch(
+        private applyGroupPatch(
+            existing: ScimGroupRecord,
             body: Record<string, unknown>,
-            existing: ScimGroupRecord
+            actor: ScimActor
         ): Effect.Effect<
-            ScimGroupPatch,
+            {
+                readonly displayName: string
+                readonly externalId: string | null
+                readonly role: string | null
+                readonly members: string[]
+                readonly changed: readonly string[]
+            },
             ScimInvalid | ScimRepositoryFailure,
             DatabasePort
         > {
             const repository = this.repository
-            // eslint-disable-next-line @typescript-eslint/no-this-alias -- the generator body calls several render helpers on the service instance
+            // eslint-disable-next-line @typescript-eslint/no-this-alias -- the generator body calls helpers on the service instance
             const self = this
+            const organizationId = actorOrganizationId(actor)
             return Effect.gen(function* () {
-                if (!Array.isArray(body.Operations)) {
-                    return yield* new ScimInvalid({
-                        reason: 'a SCIM PATCH needs an Operations array',
-                    })
-                }
+                const operations = yield* scimTry(() =>
+                    validatePatchRequest(body)
+                )
                 let displayName = existing.displayName
                 let externalId = existing.externalId
                 let role = existing.role
                 let members: string[] = [...existing.members]
-                for (const raw of body.Operations) {
-                    if (typeof raw !== 'object' || raw === null) continue
-                    const operation = raw as Record<string, unknown>
-                    const path =
-                        typeof operation.path === 'string'
-                            ? operation.path.toLowerCase()
-                            : undefined
-                    const value = operation.value
-                    if (path === 'displayname' && typeof value === 'string') {
-                        displayName = value.trim()
-                    } else if (path === 'externalid') {
-                        externalId = typeof value === 'string' ? value : null
-                    } else if (path === 'members' && Array.isArray(value)) {
-                        members = yield* self.localMemberIds(
-                            memberIds({ members: value })
+                const changed: string[] = []
+                const touch = (key: string): void => {
+                    if (!changed.includes(key)) changed.push(key)
+                }
+
+                for (const rawOperation of operations) {
+                    let pending: ScimPatchOperation[] = [rawOperation]
+                    if (rawOperation.path === undefined) {
+                        const record = rawOperation.value as Record<
+                            string,
+                            unknown
+                        >
+                        pending = []
+                        for (const [key, value] of Object.entries(record)) {
+                            if (
+                                ['schemas', 'id', 'meta'].includes(
+                                    key.toLowerCase()
+                                )
+                            ) {
+                                continue
+                            }
+                            pending.push({
+                                op: rawOperation.op,
+                                path: key,
+                                value,
+                            })
+                        }
+                    }
+                    for (const operation of pending) {
+                        const path = yield* scimTry(() =>
+                            parseGroupPatchPath(operation.path ?? '')
                         )
-                    } else if (
-                        path !== undefined &&
-                        path.startsWith('members[') &&
-                        typeof operation.op === 'string' &&
-                        operation.op.toLowerCase() === 'remove'
-                    ) {
-                        const index = Number(/\d+/.exec(path)?.[0] ?? -1)
-                        if (index >= 0) members.splice(index, 1)
-                    } else if (path === SCIM_ROLE_EXTENSION.toLowerCase()) {
-                        const extension =
-                            typeof value === 'object' && value !== null
-                                ? (value as Record<string, unknown>)
-                                : {}
-                        role = yield* groupRole(
-                            { [SCIM_ROLE_EXTENSION]: extension },
-                            displayName,
-                            repository
-                        )
+                        const value = operation.value
+                        if (path.kind === 'displayName') {
+                            if (operation.op === 'remove') {
+                                return yield* new ScimInvalid({
+                                    reason: 'displayName cannot be removed',
+                                    scimType: 'invalidPath',
+                                })
+                            }
+                            if (
+                                typeof value !== 'string' ||
+                                value.trim() === ''
+                            ) {
+                                return yield* new ScimInvalid({
+                                    reason: 'displayName must be a non-empty string',
+                                    scimType: 'invalidValue',
+                                })
+                            }
+                            displayName = value.trim()
+                            touch('displayName')
+                        } else if (path.kind === 'externalId') {
+                            if (operation.op === 'remove' || value === null) {
+                                externalId = null
+                            } else if (typeof value === 'string') {
+                                externalId =
+                                    value.trim() === '' ? null : value.trim()
+                            } else {
+                                return yield* new ScimInvalid({
+                                    reason: 'externalId must be a string',
+                                    scimType: 'invalidValue',
+                                })
+                            }
+                            touch('externalId')
+                        } else if (path.kind === 'role') {
+                            role = yield* scimTry(() =>
+                                groupPatchRoleValue(value, operation.op)
+                            )
+                            touch('role')
+                        } else if (path.kind === 'members') {
+                            if (operation.op === 'remove') {
+                                if (value === undefined) {
+                                    members = []
+                                    touch('members')
+                                } else {
+                                    const ids = yield* scimTry(() =>
+                                        memberIdsFromPatchValue(value, true)
+                                    )
+                                    if (ids.length === 0) {
+                                        members = []
+                                        touch('members')
+                                    } else {
+                                        for (const scimId of ids) {
+                                            const mapping =
+                                                yield* repository.findUserMapping(
+                                                    scimId,
+                                                    organizationId
+                                                )
+                                            if (mapping === null) {
+                                                return yield* new ScimInvalid({
+                                                    reason: `SCIM group member "${scimId}" was not found`,
+                                                    scimType: 'noTarget',
+                                                })
+                                            }
+                                            const index = members.indexOf(
+                                                mapping.userId
+                                            )
+                                            if (index < 0) {
+                                                return yield* new ScimInvalid({
+                                                    reason: `SCIM group member "${scimId}" is not in this group`,
+                                                    scimType: 'noTarget',
+                                                })
+                                            }
+                                            members.splice(index, 1)
+                                        }
+                                        touch('members')
+                                    }
+                                }
+                            } else {
+                                const ids = yield* scimTry(() =>
+                                    memberIdsFromPatchValue(value, true)
+                                )
+                                const localIds = yield* self.localMemberIds(
+                                    ids,
+                                    actor
+                                )
+                                if (operation.op === 'replace') {
+                                    members = localIds
+                                } else {
+                                    for (const localId of localIds) {
+                                        if (!members.includes(localId)) {
+                                            members.push(localId)
+                                        }
+                                    }
+                                }
+                                touch('members')
+                            }
+                        } else if (path.kind === 'memberIndex') {
+                            if (
+                                !Number.isInteger(path.index) ||
+                                path.index < 0 ||
+                                path.index >= members.length
+                            ) {
+                                return yield* new ScimInvalid({
+                                    reason: `SCIM group member index ${String(path.index)} does not exist`,
+                                    scimType: 'noTarget',
+                                })
+                            }
+                            if (operation.op === 'remove') {
+                                members.splice(path.index, 1)
+                            } else {
+                                const ids = yield* scimTry(() =>
+                                    memberIdsFromPatchValue(value, false)
+                                )
+                                if (ids.length !== 1) {
+                                    return yield* new ScimInvalid({
+                                        reason: 'a member index PATCH needs exactly one member',
+                                        scimType: 'invalidValue',
+                                    })
+                                }
+                                const localIds = yield* self.localMemberIds(
+                                    ids,
+                                    actor
+                                )
+                                const localId = localIds[0]
+                                if (localId === undefined) {
+                                    return yield* new ScimInvalid({
+                                        reason: 'SCIM group member could not be resolved',
+                                        scimType: 'invalidValue',
+                                    })
+                                }
+                                if (operation.op === 'replace') {
+                                    members[path.index] = localId
+                                } else {
+                                    members.splice(path.index, 0, localId)
+                                }
+                            }
+                            touch('members')
+                        } else {
+                            // memberFilter
+                            const matchedIndices: number[] = []
+                            for (let i = 0; i < members.length; i += 1) {
+                                const localId = members[i]
+                                if (localId === undefined) continue
+                                const mapping =
+                                    yield* repository.findUserMappingByUserId(
+                                        localId,
+                                        existing.organizationId
+                                    )
+                                if (mapping === null) continue
+                                const attributes: ScimFilterAttributes = {
+                                    value: mapping.id,
+                                    id: mapping.id,
+                                    display: mapping.userName,
+                                }
+                                if (
+                                    evaluateScimFilter(path.filter, attributes)
+                                ) {
+                                    matchedIndices.push(i)
+                                }
+                            }
+                            if (matchedIndices.length === 0) {
+                                return yield* new ScimInvalid({
+                                    reason: 'no SCIM group member matched the path filter',
+                                    scimType: 'noTarget',
+                                })
+                            }
+                            if (operation.op === 'remove') {
+                                for (const index of [...matchedIndices].sort(
+                                    (a, b) => b - a
+                                )) {
+                                    members.splice(index, 1)
+                                }
+                            } else if (operation.op === 'add') {
+                                const ids = yield* scimTry(() =>
+                                    memberIdsFromPatchValue(value, false)
+                                )
+                                const localIds = yield* self.localMemberIds(
+                                    ids,
+                                    actor
+                                )
+                                for (const localId of localIds) {
+                                    if (!members.includes(localId)) {
+                                        members.push(localId)
+                                    }
+                                }
+                            } else {
+                                const ids = yield* scimTry(() =>
+                                    memberIdsFromPatchValue(value, false)
+                                )
+                                const localIds = yield* self.localMemberIds(
+                                    ids,
+                                    actor
+                                )
+                                const first = matchedIndices[0] ?? 0
+                                for (const index of [...matchedIndices].sort(
+                                    (a, b) => b - a
+                                )) {
+                                    members.splice(index, 1)
+                                }
+                                const unique = localIds.filter(
+                                    (localId, index) =>
+                                        localIds.indexOf(localId) === index &&
+                                        !members.includes(localId)
+                                )
+                                members.splice(first, 0, ...unique)
+                            }
+                            touch('members')
+                        }
                     }
                 }
                 return {
@@ -983,6 +1853,7 @@ export class ScimService extends Context.Service<
                     externalId,
                     role,
                     members,
+                    changed,
                 }
             })
         }
@@ -998,7 +1869,7 @@ export class ScimService extends Context.Service<
             return Effect.gen(function* () {
                 const members = yield* Effect.forEach(group.members, (userId) =>
                     repository
-                        .findUserMappingByUserId(userId)
+                        .findUserMappingByUserId(userId, group.organizationId)
                         .pipe(
                             Effect.map((mapping) =>
                                 mapping === null ? null : { value: mapping.id }
@@ -1026,13 +1897,25 @@ export class ScimService extends Context.Service<
             })
         }
 
-        /** Grant every member the group's role, and revoke what this group granted to people who left. */
+        /** Sync group role grants to organization bindings or the legacy platform authz bridge. */
         private syncGroupGrants(
             group: ScimGroupRecord,
             actor: ScimActor
-        ): Effect.Effect<void, ScimRepositoryFailure, DatabasePort> {
+        ): Effect.Effect<
+            void,
+            ScimRepositoryFailure | ScimConflict,
+            DatabasePort
+        > {
             const repository = this.repository
             return Effect.gen(function* () {
+                if (group.organizationId !== null) {
+                    // Organization-scoped groups grant an organization role to the
+                    // group subject through organization_role_binding, never the
+                    // platform authz bridge.
+                    yield* repository.revokeGroupGrantsExcept(group.id, [])
+                    yield* repository.syncGroupRoleBinding(group)
+                    return
+                }
                 if (group.role == null) {
                     yield* repository.revokeGroupGrantsExcept(group.id, [])
                     return

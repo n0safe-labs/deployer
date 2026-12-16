@@ -1760,6 +1760,54 @@ describe('ProjectService', () => {
             ).not.toHaveBeenCalled()
         })
 
+        it('clones every environment config column and drops runtime metadata', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findEnvironmentById.mockReturnValue(
+                Effect.succeed({
+                    ...mockEnvironment,
+                    rules: { replicas: { min: 1, max: 2 } },
+                    trigger: null,
+                    description: 'staging copy',
+                    domainConfig: { baseDomain: 'example.com' },
+                    networkConfig: { rateLimit: 60 },
+                    deploymentConfig: { deploymentStrategy: 'rolling' },
+                    resourceLimits: { memory: '512Mi' },
+                    previewSettings: { cleanupAfterDays: 7 },
+                    metadata: { lastHealthCheck: 'never' },
+                })
+            )
+            repository.createEnvironment.mockReturnValue(
+                Effect.succeed({
+                    ...mockEnvironment,
+                    id: 'env-2',
+                    name: 'staging',
+                })
+            )
+
+            await run(
+                service.cloneEnvironment('proj-1', 'user-1', 'env-1', {
+                    name: 'staging',
+                })
+            )
+
+            expect(repository.createEnvironment).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    projectId: 'proj-1',
+                    name: 'staging',
+                    kind: 'stable',
+                    rules: { replicas: { min: 1, max: 2 } },
+                    trigger: null,
+                    description: 'staging copy',
+                    domainConfig: { baseDomain: 'example.com' },
+                    networkConfig: { rateLimit: 60 },
+                    deploymentConfig: { deploymentStrategy: 'rolling' },
+                    resourceLimits: { memory: '512Mi' },
+                    previewSettings: { cleanupAfterDays: 7 },
+                    metadata: null,
+                })
+            )
+        })
+
         it('refuses to clone a triggered environment as stable', async () => {
             repository.findById.mockReturnValue(Effect.succeed(mockProject))
             repository.findEnvironmentById.mockReturnValue(

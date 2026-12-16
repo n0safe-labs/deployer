@@ -1,0 +1,22 @@
+{
+    "name": "error-database-branch-create-invalid-ttl",
+    "category": "error",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/databases/branches",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json"
+        },
+        "body": "{\"name\":\"bad-ttl\",\"ttlSeconds\":10}"
+    },
+    "expect": {
+        "status": 400,
+        "errorCode": "INVALID_ARGUMENT",
+        "json": {
+            "code": "INVALID_ARGUMENT"
+        }
+    },
+    "requires": "fake-agent"
+}

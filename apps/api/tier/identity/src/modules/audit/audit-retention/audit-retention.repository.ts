@@ -56,6 +56,8 @@ export type AuditRetentionRepositoryShape = {
         readonly cutoff: Date
         readonly rowCap: number
         readonly skipIfLocked: boolean
+        /** Count what a prune would remove without deleting a row. */
+        readonly dryRun?: boolean | undefined
     }) => Effect.Effect<AuthAuditPruneOutcome, unknown, DatabasePort>
     /** Append one enforcement ledger row. */
     readonly recordRun: (
@@ -72,11 +74,14 @@ const AUTH_RETENTION_LOCK = sql`SELECT pg_try_advisory_xact_lock(hashtext('auth_
  * names them matches the action-specific facts in `detail`. `target_id` is the
  * fallback resource id, because most auth actions name their subject there.
  * A `platform_audit` hold is never consulted: the scope clause is mandatory.
+ * Only active, unreleased holds block: pending/rejected rows are not holds yet
+ * (or ever), so they must not freeze pruning.
  */
 const AUTH_AUDIT_HOLD = sql`EXISTS (
     SELECT 1
     FROM "audit_legal_holds" AS "hold"
     WHERE "hold"."scope" = 'auth_audit'
+      AND "hold"."status" = 'active'
       AND "hold"."released_at" IS NULL
       AND (
           "hold"."actor_user_id" IS NULL
@@ -120,6 +125,7 @@ class AuditRetentionRepositoryImpl implements AuditRetentionRepositoryShape {
                         .select({
                             enabled: retentionPolicies.enabled,
                             retentionDays: retentionPolicies.retentionDays,
+                            retentionHours: retentionPolicies.retentionHours,
                         })
                         .from(retentionPolicies)
                         .where(eq(retentionPolicies.scope, 'auth_audit'))
@@ -136,6 +142,7 @@ class AuditRetentionRepositoryImpl implements AuditRetentionRepositoryShape {
         readonly cutoff: Date
         readonly rowCap: number
         readonly skipIfLocked: boolean
+        readonly dryRun?: boolean | undefined
     }): ReturnType<AuditRetentionRepositoryShape['prune']> {
         return Effect.gen(function* () {
             const database = yield* DatabasePort
@@ -198,6 +205,16 @@ class AuditRetentionRepositoryImpl implements AuditRetentionRepositoryShape {
                         const truncated = deletable > rowCap
 
                         signal.throwIfAborted()
+                        if (input.dryRun === true) {
+                            return {
+                                skippedByLock: false,
+                                cutoff: input.cutoff,
+                                eligible,
+                                deleted: 0,
+                                blockedByHold,
+                                truncated,
+                            }
+                        }
                         const deleted = await tx
                             .delete(authAuditEvents)
                             .where(

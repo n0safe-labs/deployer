@@ -1,0 +1,23 @@
+{
+    "name": "error-schedules-placement-unsupported",
+    "category": "error",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/schedules",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json"
+        },
+        "body": "{\"name\":\"k8s-schedule\",\"kind\":\"cron\",\"expression\":\"0 1 * * *\",\"placement\":\"kubernetes\"}"
+    },
+    "expect": {
+        "status": 412,
+        "errorCode": "FAILED_PRECONDITION",
+        "json": {
+            "code": "FAILED_PRECONDITION",
+            "reason": "placement_unsupported"
+        }
+    },
+    "requires": "fake-agent"
+}

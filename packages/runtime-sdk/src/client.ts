@@ -8,7 +8,6 @@ import {
     timeoutSignal,
 } from '@deployer/orpc-utils/client/fetch-with-timeout'
 import { redactSecret } from '@deployer/orpc-utils/client/redact'
-import type { RuntimeLogLine } from '@deployer/runtime-app-contracts'
 
 import { runtimeAppContract } from './contract'
 import {
@@ -32,7 +31,6 @@ import {
 import { SseParser } from './transport/sse'
 import { unixSocketFetch } from './transport/unix-fetch'
 
-import type { RuntimeAppClient } from './contract'
 import type { RuntimeError } from './errors'
 import type { FetchLike } from './fetch'
 import type {
@@ -41,37 +39,435 @@ import type {
     RuntimeClientOptions,
     RuntimeStreamOptions,
 } from './options'
+import type { RuntimeContractClient } from './public-types'
+import type {
+    AccessLogQuery,
+    AccessLogResponse,
+    PeerAssertionMintInput,
+    PeerAssertionMintOutput,
+    PeerAssertionVerifyInput,
+    PeerAssertionVerifyOutput,
+    RuntimeConfigSnapshot,
+    RuntimeConfigWatchEvent,
+    RuntimeDeployment,
+    RuntimeEventPublish,
+    RuntimeEventPublishInput,
+    RuntimeFlagEvaluateInput,
+    RuntimeFlagEvaluation,
+    RuntimeFlagSnapshot,
+    RuntimeFlagValue,
+    RuntimeFlagWatchEvent,
+    RuntimeJob,
+    RuntimeJobAwaitInput,
+    RuntimeJobEnqueueInput,
+    RuntimeJobsList,
+    RuntimeLifecycleEvent,
+    RuntimeLogLine,
+    RuntimeProcess,
+    RuntimeProcessCreateInput,
+    RuntimeProcessExec,
+    RuntimeProcessExecInput,
+    RuntimeProcessList,
+    RuntimeProcessLogLine,
+    RuntimeProcessTask,
+    RuntimeProcessTaskInput,
+    RuntimeSchedule,
+    RuntimeScheduleActionInput,
+    RuntimeScheduleCreateInput,
+    RuntimeScheduleList,
+    RuntimeScheduleRun,
+    RuntimeScheduleRunsList,
+    RuntimeScheduleUpdateInput,
+} from './public-types'
 import type { SseMessage } from './transport/sse'
 
 export type { RuntimeCallOptions, RuntimeStreamOptions } from './options'
 export type { RuntimeClientOptions } from './options'
-// `index.ts` publishes the contract client under this name; it is the same
-// type the class is built from, not a second hand-written surface.
-export type { RuntimeAppClient as RuntimeContractClient } from './contract'
+export type {
+    AccessLogEvent,
+    AccessLogQuery,
+    AccessLogResponse,
+    AccessLogStatusClass,
+    AccessLogWindow,
+    PeerAssertionMintInput,
+    PeerAssertionMintOutput,
+    PeerAssertionScope,
+    PeerAssertionVerifyInput,
+    PeerAssertionVerifyOutput,
+    RuntimeConfigSnapshot,
+    RuntimeConfigWatchEvent,
+    RuntimeConfigWatchQuery,
+    RuntimeDeployment,
+    RuntimeDiscoveryWaitQuery,
+    RuntimeEventCategory,
+    RuntimeEventPublish,
+    RuntimeEventPublishInput,
+    RuntimeFeature,
+    RuntimeFlagEvaluateInput,
+    RuntimeFlagEvaluation,
+    RuntimeFlagSnapshot,
+    RuntimeFlagSnapshotEntry,
+    RuntimeFlagValue,
+    RuntimeFlagWatchEvent,
+    RuntimeFlagKind,
+    RuntimeFlagScopeKind,
+    RuntimeHealthComponent,
+    RuntimeHealthDependency,
+    RuntimeJob,
+    RuntimeJobAwaitInput,
+    RuntimeJobEnqueueInput,
+    RuntimeJobStatus,
+    RuntimeJobsList,
+    RuntimeLifecycleEvent,
+    RuntimeLogEmitLine,
+    RuntimeLogHistoryCursor,
+    RuntimeLogLevel,
+    RuntimeLogLine,
+    RuntimeLogStream,
+    RuntimeLogsPage,
+    RuntimeLogsQuery,
+    RuntimeMetricCatalogEntry,
+    RuntimeProcess,
+    RuntimeProcessCreateInput,
+    RuntimeProcessExec,
+    RuntimeProcessExecInput,
+    RuntimeProcessList,
+    RuntimeProcessLogLine,
+    RuntimeProcessTask,
+    RuntimeProcessTaskInput,
+    RuntimeSchedule,
+    RuntimeScheduleActionInput,
+    RuntimeScheduleCreateInput,
+    RuntimeScheduleList,
+    RuntimeScheduleRun,
+    RuntimeScheduleRunsList,
+    RuntimeScheduleUpdateInput,
+    RuntimeService,
+} from './public-types'
+// `index.ts` publishes the raw contract client under this name.
+export type { RuntimeContractClient } from './public-types'
 
 export type RuntimeWhoami = Awaited<
-    ReturnType<RuntimeAppClient['meta']['whoami']>
+    ReturnType<RuntimeContractClient['meta']['whoami']>
 >
-export type RuntimeInfo = Awaited<ReturnType<RuntimeAppClient['meta']['info']>>
+export type RuntimeInfo = Awaited<
+    ReturnType<RuntimeContractClient['meta']['info']>
+>
+export type RuntimeMetaDeployment = Awaited<
+    ReturnType<RuntimeContractClient['meta']['deployment']>
+>
+
+export type RuntimeDiscoveryWaitInput = Parameters<
+    RuntimeContractClient['discovery']['wait']
+>[0]
+export type RuntimeDiscoveryWaitOutput = Awaited<
+    ReturnType<RuntimeContractClient['discovery']['wait']>
+>
+export type RuntimeDiscoveryWaitForOptions = {
+    readonly timeoutMs?: number | undefined
+    readonly pollIntervalMs?: number | undefined
+} & Omit<RuntimeCallOptions, 'timeoutMs'>
 
 export type RuntimeDiscoveryResolveInput = Parameters<
-    RuntimeAppClient['discovery']['resolve']
+    RuntimeContractClient['discovery']['resolve']
 >[0]
 export type RuntimeDiscoveryResolveOutput = Awaited<
-    ReturnType<RuntimeAppClient['discovery']['resolve']>
+    ReturnType<RuntimeContractClient['discovery']['resolve']>
 >
 export type RuntimeDiscoveryListInput = Parameters<
-    RuntimeAppClient['discovery']['list']
+    RuntimeContractClient['discovery']['list']
 >[0]
 export type RuntimeDiscoveryListOutput = Awaited<
-    ReturnType<RuntimeAppClient['discovery']['list']>
+    ReturnType<RuntimeContractClient['discovery']['list']>
 >
 export type RuntimeLogsQueryInput = Parameters<
-    RuntimeAppClient['logs']['query']
+    RuntimeContractClient['logs']['query']
 >[0]
 export type RuntimeLogsQueryOutput = Awaited<
-    ReturnType<RuntimeAppClient['logs']['query']>
+    ReturnType<RuntimeContractClient['logs']['query']>
 >
+
+type FirstArg<F> = F extends (...args: infer A) => unknown ? A[0] : never
+type QueryOf<T> =
+    Exclude<T, undefined> extends {
+        readonly query?: infer Q
+    }
+        ? NonNullable<Q>
+        : never
+
+export type RuntimeLogEmitInput = FirstArg<
+    RuntimeContractClient['logs']['emit']
+>
+export type RuntimeLogEmitResult = Awaited<
+    ReturnType<RuntimeContractClient['logs']['emit']>
+>
+export type RuntimeLogHistoryQuery = QueryOf<
+    FirstArg<RuntimeContractClient['logs']['history']>
+>
+export type RuntimeLogHistoryPage = Awaited<
+    ReturnType<RuntimeContractClient['logs']['history']>
+>
+export type RuntimeLogHistoryLine = RuntimeLogHistoryPage['lines'][number]
+export type RuntimeLogHistoryStreamQuery = QueryOf<
+    FirstArg<RuntimeContractClient['logs']['historyStream']>
+>
+
+export type RuntimeMetricsCatalog = Awaited<
+    ReturnType<RuntimeContractClient['metrics']['catalog']>
+>
+export type RuntimeMetricsSeries = Awaited<
+    ReturnType<RuntimeContractClient['metrics']['series']>
+>
+export type RuntimeMetricsSeriesQuery = QueryOf<
+    FirstArg<RuntimeContractClient['metrics']['series']>
+>
+export type RuntimeMetricsSeriesInput = Omit<
+    RuntimeMetricsSeriesQuery,
+    'labels'
+> & {
+    readonly labels?: Record<string, string> | string | undefined
+}
+export type RuntimeMetricsScrape = Awaited<
+    ReturnType<RuntimeContractClient['metrics']['scrape']>
+>
+
+export type RuntimeUsage = Awaited<
+    ReturnType<RuntimeContractClient['usage']['get']>
+>
+export type RuntimeUsageRead = Omit<RuntimeUsage, 'quota'>
+export type RuntimeUsageQuota = RuntimeUsage['quota']
+export type RuntimeUsageQuery = QueryOf<
+    FirstArg<RuntimeContractClient['usage']['get']>
+>
+
+export type RuntimeHealthHistoryPage = Awaited<
+    ReturnType<RuntimeContractClient['health']['get']>
+>
+export type RuntimeHealthHistoryQuery = QueryOf<
+    FirstArg<RuntimeContractClient['health']['get']>
+>
+export type RuntimeHealthReport = Awaited<
+    ReturnType<RuntimeContractClient['health']['report']>
+>
+export type RuntimeHealthReportInput = FirstArg<
+    RuntimeContractClient['health']['report']
+>
+
+export type RuntimeStorageVolumesInput = QueryOf<
+    FirstArg<RuntimeContractClient['storage']['volumes']>
+>
+export type RuntimeStorageVolumes = Awaited<
+    ReturnType<RuntimeContractClient['storage']['volumes']>
+>
+export type RuntimeStoragePresignInput = FirstArg<
+    RuntimeContractClient['storage']['presignGet']
+>
+export type RuntimeStoragePresign = Awaited<
+    ReturnType<RuntimeContractClient['storage']['presignGet']>
+>
+export type RuntimeStorageCredentialRedeemInput = FirstArg<
+    RuntimeContractClient['storage']['credentialRedeem']
+>
+export type RuntimeStorageCredentialRedeem = Awaited<
+    ReturnType<RuntimeContractClient['storage']['credentialRedeem']>
+>
+
+export type RuntimeDatabasesList = Awaited<
+    ReturnType<RuntimeContractClient['databases']['list']>
+>
+export type RuntimeDatabaseConnectionHelperQuery = QueryOf<
+    FirstArg<RuntimeContractClient['databases']['connectionHelper']>
+>
+export type RuntimeDatabaseConnectionHelper = Awaited<
+    ReturnType<RuntimeContractClient['databases']['connectionHelper']>
+>
+export type RuntimeDatabaseRotateInput = FirstArg<
+    RuntimeContractClient['databases']['rotateCredentials']
+>
+export type RuntimeDatabaseRotate = Awaited<
+    ReturnType<RuntimeContractClient['databases']['rotateCredentials']>
+>
+export type RuntimeDatabaseBranchesListQuery = QueryOf<
+    FirstArg<RuntimeContractClient['databases']['branches']['list']>
+>
+export type RuntimeDatabaseBranchesList = Awaited<
+    ReturnType<RuntimeContractClient['databases']['branches']['list']>
+>
+export type RuntimeDatabaseBranchCreateInput = FirstArg<
+    RuntimeContractClient['databases']['branches']['create']
+>
+export type RuntimeDatabaseBranch = Awaited<
+    ReturnType<RuntimeContractClient['databases']['branches']['create']>
+>
+export type RuntimeDatabaseBranchDelete = Awaited<
+    ReturnType<RuntimeContractClient['databases']['branches']['delete']>
+>
+
+export type RuntimeSecretsListQuery = QueryOf<
+    FirstArg<RuntimeContractClient['secrets']['list']>
+>
+export type RuntimeSecretsList = Awaited<
+    ReturnType<RuntimeContractClient['secrets']['list']>
+>
+export type RuntimeSecretReadInput = FirstArg<
+    RuntimeContractClient['secrets']['read']
+>
+export type RuntimeSecretRead = Awaited<
+    ReturnType<RuntimeContractClient['secrets']['read']>
+>
+export type RuntimeSecretRotateInput = FirstArg<
+    RuntimeContractClient['secrets']['rotate']
+>
+export type RuntimeSecretRotate = Awaited<
+    ReturnType<RuntimeContractClient['secrets']['rotate']>
+>
+
+export type RuntimeProcessLogsQuery = QueryOf<
+    FirstArg<RuntimeContractClient['processes']['logs']>
+>
+export type RuntimeJobsListQuery = QueryOf<
+    FirstArg<RuntimeContractClient['jobs']['list']>
+>
+export type RuntimeScheduleRunsListQuery = QueryOf<
+    FirstArg<RuntimeContractClient['schedules']['runs']>
+>
+export type RuntimeLifecycleStreamQuery = QueryOf<
+    FirstArg<RuntimeContractClient['events']['lifecycle']>
+>
+
+export type RuntimeProcessTasksApi = {
+    run(
+        input: RuntimeProcessTaskInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeProcessTask>
+    get(
+        taskId: string,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeProcessTask>
+}
+
+export type RuntimeProcessesApi = {
+    list(options?: RuntimeCallOptions): Promise<RuntimeProcessList>
+    get(
+        processId: string,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeProcess>
+    create(
+        input: RuntimeProcessCreateInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeProcess>
+    stop(
+        processId: string,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeProcess>
+    restart(
+        processId: string,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeProcess>
+    logs(
+        processId: string,
+        query?: RuntimeProcessLogsQuery,
+        options?: RuntimeStreamOptions
+    ): AsyncIterable<RuntimeProcessLogLine>
+    exec(
+        input: RuntimeProcessExecInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeProcessExec>
+    tasks: RuntimeProcessTasksApi
+}
+
+export type RuntimeJobsApi = {
+    list(
+        input?: RuntimeJobsListQuery,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeJobsList>
+    get(jobId: string, options?: RuntimeCallOptions): Promise<RuntimeJob>
+    create(
+        input: RuntimeJobEnqueueInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeJob>
+    await(
+        jobId: string,
+        input?: RuntimeJobAwaitInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeJob>
+    cancel(jobId: string, options?: RuntimeCallOptions): Promise<RuntimeJob>
+}
+
+export type RuntimeSchedulesApi = {
+    list(options?: RuntimeCallOptions): Promise<RuntimeScheduleList>
+    get(
+        scheduleId: string,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeSchedule>
+    create(
+        input: RuntimeScheduleCreateInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeSchedule>
+    update(
+        scheduleId: string,
+        input: RuntimeScheduleUpdateInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeSchedule>
+    delete(
+        scheduleId: string,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeSchedule>
+    pause(
+        scheduleId: string,
+        input?: RuntimeScheduleActionInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeSchedule>
+    resume(
+        scheduleId: string,
+        input?: RuntimeScheduleActionInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeSchedule>
+    runNow(
+        scheduleId: string,
+        input?: RuntimeScheduleActionInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeScheduleRun>
+    runs(
+        scheduleId: string,
+        input?: RuntimeScheduleRunsListQuery,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeScheduleRunsList>
+    getRun(
+        scheduleId: string,
+        runId: string,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeScheduleRun>
+}
+
+export type RuntimeEventsApi = {
+    publish(
+        input: RuntimeEventPublishInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeEventPublish>
+    lifecycle(
+        query?: RuntimeLifecycleStreamQuery,
+        options?: RuntimeStreamOptions
+    ): AsyncIterable<RuntimeLifecycleEvent>
+}
+
+export type RuntimePeerApi = {
+    assertion(
+        input: PeerAssertionMintInput,
+        options?: RuntimeCallOptions
+    ): Promise<PeerAssertionMintOutput>
+    verify(
+        input: PeerAssertionVerifyInput,
+        options?: RuntimeCallOptions
+    ): Promise<PeerAssertionVerifyOutput>
+}
+
+export type RuntimeAccessLogApi = {
+    query(
+        input?: AccessLogQuery,
+        options?: RuntimeCallOptions
+    ): Promise<AccessLogResponse>
+}
 
 export type RuntimeLogStreamQuery = {
     readonly level?: 'info' | 'warn' | 'error' | undefined
@@ -92,6 +488,7 @@ export type RuntimeLogStreamInput =
 export type RuntimeMetaApi = {
     info(options?: RuntimeCallOptions): Promise<RuntimeInfo>
     whoami(options?: RuntimeCallOptions): Promise<RuntimeWhoami>
+    deployment(options?: RuntimeCallOptions): Promise<RuntimeMetaDeployment>
 }
 
 export type RuntimeDiscoveryApi = {
@@ -103,6 +500,69 @@ export type RuntimeDiscoveryApi = {
         input: RuntimeDiscoveryListInput,
         options?: RuntimeCallOptions
     ): Promise<RuntimeDiscoveryListOutput>
+    wait(
+        input: RuntimeDiscoveryWaitInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeDiscoveryWaitOutput>
+    waitFor(
+        name: string,
+        options?: RuntimeDiscoveryWaitForOptions & RuntimeCallOptions
+    ): Promise<RuntimeDiscoveryWaitOutput>
+}
+
+export type RuntimeConfigWatchInput = {
+    readonly after?: string | undefined
+}
+
+export type RuntimeConfigApi = {
+    get(options?: RuntimeCallOptions): Promise<RuntimeConfigSnapshot>
+    all(options?: RuntimeCallOptions): Promise<RuntimeConfigSnapshot>
+    watch(
+        input?: RuntimeConfigWatchInput,
+        options?: RuntimeStreamOptions
+    ): AsyncIterable<RuntimeConfigWatchEvent>
+}
+
+export type RuntimeFlagsSnapshotInput = {
+    readonly subjectId?: string | undefined
+} & RuntimeCallOptions
+
+export type RuntimeFlagSubject =
+    | string
+    | {
+          readonly id?: string | undefined
+          readonly subjectId?: string | undefined
+      }
+
+export type RuntimeFlagEvaluateOptions = {
+    readonly fallback: RuntimeFlagValue
+    readonly subjectId?: string | undefined
+    readonly subject?: RuntimeFlagSubject | undefined
+} & RuntimeCallOptions
+
+export type RuntimeFlagsWatchInput = {
+    readonly after?: string | undefined
+    readonly subjectId?: string | undefined
+}
+
+export interface RuntimeFlagsApi {
+    snapshot(
+        input?: RuntimeFlagsSnapshotInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeFlagSnapshot>
+    evaluate(
+        input: RuntimeFlagEvaluateInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeFlagEvaluation>
+    evaluate(
+        key: string,
+        options: RuntimeFlagEvaluateOptions,
+        callOptions?: RuntimeCallOptions
+    ): Promise<RuntimeFlagEvaluation>
+    watch(
+        input?: RuntimeFlagsWatchInput,
+        options?: RuntimeStreamOptions
+    ): AsyncIterable<RuntimeFlagWatchEvent>
 }
 
 export type RuntimeLogsApi = {
@@ -114,9 +574,145 @@ export type RuntimeLogsApi = {
         input?: RuntimeLogStreamInput,
         options?: RuntimeStreamOptions
     ): AsyncIterable<RuntimeLogLine>
+    emit(
+        input: RuntimeLogEmitInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeLogEmitResult>
+    history(
+        input?: RuntimeLogHistoryQuery,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeLogHistoryPage>
+    historyStream(
+        input?: RuntimeLogHistoryStreamQuery,
+        options?: RuntimeStreamOptions
+    ): AsyncIterable<RuntimeLogHistoryLine>
+    /** Alias of `historyStream` with the plain `after` cursor argument. */
+    resume(
+        cursor: string,
+        input?: RuntimeLogHistoryStreamQuery,
+        options?: RuntimeStreamOptions
+    ): AsyncIterable<RuntimeLogHistoryLine>
 }
 
-type CallFeature = 'identity' | 'discovery' | 'logs'
+export type RuntimeMetricsApi = {
+    catalog(options?: RuntimeCallOptions): Promise<RuntimeMetricsCatalog>
+    series(
+        input: RuntimeMetricsSeriesInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeMetricsSeries>
+    scrape(options?: RuntimeCallOptions): Promise<RuntimeMetricsScrape>
+}
+
+export type RuntimeUsageApi = {
+    get(
+        input?: RuntimeUsageQuery,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeUsage>
+}
+
+export type RuntimeHealthApi = {
+    get(
+        input?: RuntimeHealthHistoryQuery,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeHealthHistoryPage>
+    report(
+        input: RuntimeHealthReportInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeHealthReport>
+}
+
+export type RuntimeStorageApi = {
+    volumes(
+        input?: RuntimeStorageVolumesInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeStorageVolumes>
+    presignGet(
+        input: RuntimeStoragePresignInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeStoragePresign>
+    presignPut(
+        input: RuntimeStoragePresignInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeStoragePresign>
+    redeemCredential(
+        input: RuntimeStorageCredentialRedeemInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeStorageCredentialRedeem>
+}
+
+export type RuntimeDatabaseBranchesApi = {
+    list(
+        input?: RuntimeDatabaseBranchesListQuery,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeDatabaseBranchesList>
+    create(
+        input: RuntimeDatabaseBranchCreateInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeDatabaseBranch>
+    remove(
+        branchId: string,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeDatabaseBranchDelete>
+}
+
+export type RuntimeDatabasesApi = {
+    list(options?: RuntimeCallOptions): Promise<RuntimeDatabasesList>
+    connectionHelper(
+        input?: RuntimeDatabaseConnectionHelperQuery,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeDatabaseConnectionHelper>
+    rotateCredentials(
+        input?: RuntimeDatabaseRotateInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeDatabaseRotate>
+    branches: RuntimeDatabaseBranchesApi
+}
+
+export type RuntimeSecretsApi = {
+    list(
+        input?: RuntimeSecretsListQuery,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeSecretsList>
+    read(
+        input: RuntimeSecretReadInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeSecretRead>
+    rotate(
+        input: RuntimeSecretRotateInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeSecretRotate>
+}
+
+type CallFeature =
+    | 'identity'
+    | 'discovery'
+    | 'config'
+    | 'flags'
+    | 'logs'
+    | 'metrics'
+    | 'usage'
+    | 'health'
+    | 'storage'
+    | 'database'
+    | 'secrets'
+    | 'processes'
+    | 'jobs'
+    | 'schedules'
+    | 'events'
+    | 'auth'
+    | 'access_log'
+
+type SseStreamSpec<T> = {
+    readonly feature: CallFeature
+    readonly procedure: readonly string[]
+    readonly noun: string
+    readonly itemName: string
+    readonly buildUrl: (cursor: string | undefined) => string
+    readonly initialCursor: (
+        options: ResolvedStreamOptions
+    ) => string | undefined
+    readonly parse: (value: unknown) => T | undefined
+}
 
 /** The one transport shape with a lifetime the SDK can end. */
 type ClosableFetch = FetchLike & { readonly close: () => void }
@@ -199,6 +795,8 @@ type ResolvedStreamOptions = {
     readonly backoffBaseMs: number
     readonly backoffMaxMs: number
     readonly idempotencyKey: string | undefined
+    readonly subjectId: string | undefined
+    readonly traceparent: string | undefined
 }
 
 function streamQueryOf(
@@ -230,12 +828,59 @@ function streamUrl(
     return `/api/v1/logs/stream${search === '' ? '' : `?${search}`}`
 }
 
-function abortError(): RuntimeAbortError {
-    return new RuntimeAbortError('The log stream was aborted.')
+function historyStreamUrl(
+    query: RuntimeLogHistoryStreamQuery,
+    cursor: string | undefined
+): string {
+    const params = new URLSearchParams()
+    if (query.level !== undefined) params.set('level', query.level)
+    if (query.stream !== undefined) params.set('stream', query.stream)
+    if (query.tail !== undefined) params.set('tail', String(query.tail))
+    if (query.text !== undefined) params.set('text', query.text)
+    if (query.fields !== undefined) params.set('fields', query.fields)
+    const after = cursor ?? query.after
+    if (after !== undefined && after !== '') params.set('after', after)
+    const search = params.toString()
+    return `/api/v1/logs/history/stream${search === '' ? '' : `?${search}`}`
 }
 
-function sleepAbortable(delayMs: number, signal: AbortSignal): Promise<void> {
-    if (signal.aborted) return Promise.reject(abortError())
+function processLogsStreamUrl(
+    processId: string,
+    query: RuntimeProcessLogsQuery,
+    cursor: string | undefined
+): string {
+    const params = new URLSearchParams()
+    if (query.tail !== undefined) params.set('tail', String(query.tail))
+    if (query.limit !== undefined) params.set('limit', String(query.limit))
+    const after = cursor ?? query.after
+    if (after !== undefined && after !== '') params.set('after', after)
+    const search = params.toString()
+    return `/api/v1/processes/${encodeURIComponent(processId)}/logs${search === '' ? '' : `?${search}`}`
+}
+
+function lifecycleStreamUrl(
+    query: RuntimeLifecycleStreamQuery,
+    cursor: string | undefined
+): string {
+    const params = new URLSearchParams()
+    if (query.tail !== undefined) params.set('tail', String(query.tail))
+    if (query.category !== undefined) params.set('category', query.category)
+    const after = cursor ?? query.after
+    if (after !== undefined && after !== '') params.set('after', after)
+    const search = params.toString()
+    return `/api/v1/events/lifecycle${search === '' ? '' : `?${search}`}`
+}
+
+function abortError(noun = 'log'): RuntimeAbortError {
+    return new RuntimeAbortError(`The ${noun} stream was aborted.`)
+}
+
+function sleepAbortable(
+    delayMs: number,
+    signal: AbortSignal,
+    noun = 'log'
+): Promise<void> {
+    if (signal.aborted) return Promise.reject(abortError(noun))
     return new Promise<void>((resolve, reject) => {
         const timer = setTimeout(() => {
             signal.removeEventListener('abort', onAbort)
@@ -243,7 +888,7 @@ function sleepAbortable(delayMs: number, signal: AbortSignal): Promise<void> {
         }, delayMs)
         const onAbort = (): void => {
             clearTimeout(timer)
-            reject(abortError())
+            reject(abortError(noun))
         }
         signal.addEventListener('abort', onAbort, { once: true })
     })
@@ -257,6 +902,30 @@ function parseJsonLine(data: string): unknown {
     } catch {
         return undefined
     }
+}
+
+function isJsonObject(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function watchUrl(path: string, cursor: string | undefined): string {
+    const params = new URLSearchParams()
+    if (cursor !== undefined && cursor !== '') params.set('after', cursor)
+    const search = params.toString()
+    return `${path}${search === '' ? '' : `?${search}`}`
+}
+
+function jsonObjectParser<T>(value: unknown): T | undefined {
+    return isJsonObject(value) ? (value as T) : undefined
+}
+
+function subjectIdOf(
+    subjectId: string | undefined,
+    subject: RuntimeFlagSubject | undefined
+): string | undefined {
+    if (subjectId !== undefined) return subjectId
+    if (typeof subject === 'string') return subject
+    return subject?.subjectId ?? subject?.id
 }
 
 /**
@@ -277,11 +946,39 @@ export class RuntimeClient {
     readonly meta: RuntimeMetaApi
     /** The contract's discovery procedures, typed from the shared contract. */
     readonly discovery: RuntimeDiscoveryApi
-    /** The contract's live log procedures, typed from the shared contract. */
+    /** The contract's config procedures, typed from the shared contract. */
+    readonly config: RuntimeConfigApi
+    /** The contract's feature flag procedures, typed from the shared contract. */
+    readonly flags: RuntimeFlagsApi
+    /** The contract's log procedures, typed from the shared contract. */
     readonly logs: RuntimeLogsApi
+    /** The contract's metrics procedures, typed from the shared contract. */
+    readonly metrics: RuntimeMetricsApi
+    /** The contract's usage procedures, typed from the shared contract. */
+    readonly usage: RuntimeUsageApi
+    /** The contract's health procedures, typed from the shared contract. */
+    readonly health: RuntimeHealthApi
+    /** The contract's storage procedures, typed from the shared contract. */
+    readonly storage: RuntimeStorageApi
+    /** The contract's database procedures, typed from the shared contract. */
+    readonly databases: RuntimeDatabasesApi
+    /** The contract's secrets procedures, typed from the shared contract. */
+    readonly secrets: RuntimeSecretsApi
+    /** The contract's process procedures, typed from the shared contract. */
+    readonly processes: RuntimeProcessesApi
+    /** The contract's background job procedures, typed from the shared contract. */
+    readonly jobs: RuntimeJobsApi
+    /** The contract's schedule procedures, typed from the shared contract. */
+    readonly schedules: RuntimeSchedulesApi
+    /** The contract's lifecycle event procedures, typed from the shared contract. */
+    readonly events: RuntimeEventsApi
+    /** The peer workload auth procedures, typed from the shared contract. */
+    readonly peer: RuntimePeerApi
+    /** The own-service access-log query procedure, typed from the shared contract. */
+    readonly accessLog: RuntimeAccessLogApi
 
     private readonly resolved: ResolvedRuntimeOptions
-    private readonly api: RuntimeAppClient
+    private readonly api: RuntimeContractClient
     private readonly transport: FetchLike
     private readonly ownsTransport: boolean
     private readonly closeTransport: (() => void) | undefined
@@ -359,12 +1056,13 @@ export class RuntimeClient {
             ],
         })
 
-        const api = createORPCClient<RuntimeAppClient>(link)
+        const api = createORPCClient<RuntimeContractClient>(link)
         this.api = api
 
         this.meta = {
             info: (options) => this.info(options),
             whoami: (options) => this.whoami(options),
+            deployment: (options) => this.deployment(options),
         }
         this.discovery = {
             resolve: (input, options) =>
@@ -379,6 +1077,100 @@ export class RuntimeClient {
                     options,
                     (friendly) => this.api.discovery.list(input, friendly)
                 ),
+            wait: (input, options) =>
+                this.callProcedure<RuntimeDiscoveryWaitOutput>(
+                    'discovery',
+                    options,
+                    (friendly) => this.api.discovery.wait(input, friendly)
+                ),
+            waitFor: (name, options) => this.waitForService(name, options),
+        }
+        this.config = {
+            get: (options) => this.getConfig(options),
+            all: (options) => this.getConfig(options),
+            watch: (input, streamOptions) =>
+                this.createSseStream<RuntimeConfigWatchEvent>(
+                    {
+                        feature: 'config',
+                        procedure: ['config', 'watch'],
+                        noun: 'config',
+                        itemName: 'config event',
+                        buildUrl: (cursor) =>
+                            watchUrl('/api/v1/config/watch', cursor),
+                        initialCursor: (resolved) =>
+                            input?.after ?? resolved.lastEventId,
+                        parse: jsonObjectParser,
+                    },
+                    streamOptions
+                ),
+        }
+        this.flags = {
+            snapshot: (input, options) => this.snapshotFlags(input, options),
+            evaluate: (
+                inputOrKey: RuntimeFlagEvaluateInput | string,
+                optionsOrCallOptions?:
+                    RuntimeFlagEvaluateOptions | RuntimeCallOptions,
+                maybeCallOptions?: RuntimeCallOptions
+            ) => {
+                if (typeof inputOrKey === 'string') {
+                    const evaluateOptions = (optionsOrCallOptions ??
+                        {}) as RuntimeFlagEvaluateOptions
+                    const subjectId = subjectIdOf(
+                        evaluateOptions.subjectId,
+                        evaluateOptions.subject
+                    )
+                    const input: RuntimeFlagEvaluateInput = {
+                        key: inputOrKey,
+                        fallback: evaluateOptions.fallback,
+                        ...(subjectId === undefined ? {} : { subjectId }),
+                    }
+                    const callOptions: RuntimeCallOptions = {
+                        ...evaluateOptions,
+                        ...(maybeCallOptions ?? {}),
+                        ...(subjectId === undefined ? {} : { subjectId }),
+                    }
+                    return this.callProcedure<RuntimeFlagEvaluation>(
+                        'flags',
+                        callOptions,
+                        (friendly) => this.api.flags.evaluate(input, friendly)
+                    )
+                }
+                const baseOptions = maybeCallOptions ?? optionsOrCallOptions
+                const subjectId = baseOptions?.subjectId ?? inputOrKey.subjectId
+                const input: RuntimeFlagEvaluateInput =
+                    subjectId === undefined ||
+                    inputOrKey.subjectId === subjectId
+                        ? inputOrKey
+                        : { ...inputOrKey, subjectId }
+                const callOptions: RuntimeCallOptions = {
+                    ...(baseOptions ?? {}),
+                    ...(subjectId === undefined ? {} : { subjectId }),
+                }
+                return this.callProcedure<RuntimeFlagEvaluation>(
+                    'flags',
+                    callOptions,
+                    (friendly) => this.api.flags.evaluate(input, friendly)
+                )
+            },
+            watch: (input, streamOptions) => {
+                const subjectId = input?.subjectId ?? streamOptions?.subjectId
+                return this.createSseStream<RuntimeFlagWatchEvent>(
+                    {
+                        feature: 'flags',
+                        procedure: ['flags', 'watch'],
+                        noun: 'flag',
+                        itemName: 'flag event',
+                        buildUrl: (cursor) =>
+                            watchUrl('/api/v1/flags/watch', cursor),
+                        initialCursor: (resolved) =>
+                            input?.after ?? resolved.lastEventId,
+                        parse: jsonObjectParser,
+                    },
+                    subjectId === undefined
+                        ? streamOptions
+                        : { ...streamOptions, subjectId }
+                )
+            },
         }
         this.logs = {
             query: (input, options) =>
@@ -389,6 +1181,433 @@ export class RuntimeClient {
                 ),
             stream: (input, streamOptions) =>
                 this.createLogStream(input, streamOptions),
+            emit: (input, options) =>
+                this.callProcedure<RuntimeLogEmitResult>(
+                    'logs',
+                    options,
+                    (friendly) => this.api.logs.emit(input, friendly)
+                ),
+            history: (input, options) =>
+                this.callProcedure<RuntimeLogHistoryPage>(
+                    'logs',
+                    options,
+                    (friendly) =>
+                        this.api.logs.history({ query: input ?? {} }, friendly)
+                ),
+            historyStream: (input, streamOptions) =>
+                this.createLogHistoryStream(input, streamOptions),
+            resume: (cursor, input, streamOptions) =>
+                this.createLogHistoryStream(
+                    { ...(input ?? {}), after: cursor },
+                    streamOptions
+                ),
+        }
+        this.metrics = {
+            catalog: (options) =>
+                this.callProcedure<RuntimeMetricsCatalog>(
+                    'metrics',
+                    options,
+                    (friendly) => this.api.metrics.catalog({}, friendly)
+                ),
+            series: (input, options) => {
+                const { labels, ...rest } = input
+                const query = {
+                    ...rest,
+                    ...(typeof labels === 'string'
+                        ? { labels }
+                        : labels === undefined
+                          ? {}
+                          : { labels: JSON.stringify(labels) }),
+                }
+                return this.callProcedure<RuntimeMetricsSeries>(
+                    'metrics',
+                    options,
+                    (friendly) => this.api.metrics.series({ query }, friendly)
+                )
+            },
+            scrape: (options) =>
+                this.callProcedure<RuntimeMetricsScrape>(
+                    'metrics',
+                    options,
+                    (friendly) => this.api.metrics.scrape({}, friendly)
+                ),
+        }
+        this.usage = {
+            get: (input, options) =>
+                this.callProcedure<RuntimeUsage>('usage', options, (friendly) =>
+                    this.api.usage.get({ query: input ?? {} }, friendly)
+                ),
+        }
+        this.health = {
+            get: (input, options) =>
+                this.callProcedure<RuntimeHealthHistoryPage>(
+                    'health',
+                    options,
+                    (friendly) =>
+                        this.api.health.get({ query: input ?? {} }, friendly)
+                ),
+            report: (input, options) =>
+                this.callProcedure<RuntimeHealthReport>(
+                    'health',
+                    options,
+                    (friendly) => this.api.health.report(input, friendly)
+                ),
+        }
+        this.storage = {
+            volumes: (input, options) =>
+                this.callProcedure<RuntimeStorageVolumes>(
+                    'storage',
+                    options,
+                    (friendly) =>
+                        this.api.storage.volumes(
+                            { query: input ?? {} },
+                            friendly
+                        )
+                ),
+            presignGet: (input, options) =>
+                this.callProcedure<RuntimeStoragePresign>(
+                    'storage',
+                    options,
+                    (friendly) => this.api.storage.presignGet(input, friendly)
+                ),
+            presignPut: (input, options) =>
+                this.callProcedure<RuntimeStoragePresign>(
+                    'storage',
+                    options,
+                    (friendly) => this.api.storage.presignPut(input, friendly)
+                ),
+            redeemCredential: (input, options) =>
+                this.callProcedure<RuntimeStorageCredentialRedeem>(
+                    'storage',
+                    options,
+                    (friendly) =>
+                        this.api.storage.credentialRedeem(input, friendly)
+                ),
+        }
+        this.databases = {
+            list: (options) =>
+                this.callProcedure<RuntimeDatabasesList>(
+                    'database',
+                    options,
+                    (friendly) => this.api.databases.list({}, friendly)
+                ),
+            connectionHelper: (input, options) =>
+                this.callProcedure<RuntimeDatabaseConnectionHelper>(
+                    'database',
+                    options,
+                    (friendly) =>
+                        this.api.databases.connectionHelper(
+                            { query: input ?? {} },
+                            friendly
+                        )
+                ),
+            rotateCredentials: (input, options) =>
+                this.callProcedure<RuntimeDatabaseRotate>(
+                    'database',
+                    options,
+                    (friendly) =>
+                        this.api.databases.rotateCredentials(
+                            input ?? {},
+                            friendly
+                        )
+                ),
+            branches: {
+                list: (input, options) =>
+                    this.callProcedure<RuntimeDatabaseBranchesList>(
+                        'database',
+                        options,
+                        (friendly) =>
+                            this.api.databases.branches.list(
+                                { query: input ?? {} },
+                                friendly
+                            )
+                    ),
+                create: (input, options) =>
+                    this.callProcedure<RuntimeDatabaseBranch>(
+                        'database',
+                        options,
+                        (friendly) =>
+                            this.api.databases.branches.create(input, friendly)
+                    ),
+                remove: (branchId, options) =>
+                    this.callProcedure<RuntimeDatabaseBranchDelete>(
+                        'database',
+                        options,
+                        (friendly) =>
+                            this.api.databases.branches.delete(
+                                { params: { branchId } },
+                                friendly
+                            )
+                    ),
+            },
+        }
+        this.secrets = {
+            list: (input, options) =>
+                this.callProcedure<RuntimeSecretsList>(
+                    'secrets',
+                    options,
+                    (friendly) =>
+                        this.api.secrets.list({ query: input ?? {} }, friendly)
+                ),
+            read: (input, options) =>
+                this.callProcedure<RuntimeSecretRead>(
+                    'secrets',
+                    options,
+                    (friendly) => this.api.secrets.read(input, friendly)
+                ),
+            rotate: (input, options) =>
+                this.callProcedure<RuntimeSecretRotate>(
+                    'secrets',
+                    options,
+                    (friendly) => this.api.secrets.rotate(input, friendly)
+                ),
+        }
+        this.processes = {
+            list: (options) =>
+                this.callProcedure<RuntimeProcessList>(
+                    'processes',
+                    options,
+                    (friendly) => this.api.processes.list({}, friendly)
+                ),
+            get: (processId, options) =>
+                this.callProcedure<RuntimeProcess>(
+                    'processes',
+                    options,
+                    (friendly) =>
+                        this.api.processes.get(
+                            { params: { processId } },
+                            friendly
+                        )
+                ),
+            create: (input, options) =>
+                this.callProcedure<RuntimeProcess>(
+                    'processes',
+                    options,
+                    (friendly) => this.api.processes.create(input, friendly)
+                ),
+            stop: (processId, options) =>
+                this.callProcedure<RuntimeProcess>(
+                    'processes',
+                    options,
+                    (friendly) =>
+                        this.api.processes.stop(
+                            { params: { processId } },
+                            friendly
+                        )
+                ),
+            restart: (processId, options) =>
+                this.callProcedure<RuntimeProcess>(
+                    'processes',
+                    options,
+                    (friendly) =>
+                        this.api.processes.restart(
+                            { params: { processId } },
+                            friendly
+                        )
+                ),
+            logs: (processId, query, streamOptions) =>
+                this.createProcessLogsStream(processId, query, streamOptions),
+            exec: (input, options) =>
+                this.callProcedure<RuntimeProcessExec>(
+                    'processes',
+                    options,
+                    (friendly) => this.api.processes.exec(input, friendly)
+                ),
+            tasks: {
+                run: (input, options) =>
+                    this.callProcedure<RuntimeProcessTask>(
+                        'processes',
+                        options,
+                        (friendly) =>
+                            this.api.processes.tasks.run(input, friendly)
+                    ),
+                get: (taskId, options) =>
+                    this.callProcedure<RuntimeProcessTask>(
+                        'processes',
+                        options,
+                        (friendly) =>
+                            this.api.processes.tasks.get(
+                                { params: { taskId } },
+                                friendly
+                            )
+                    ),
+            },
+        }
+        this.jobs = {
+            list: (input, options) =>
+                this.callProcedure<RuntimeJobsList>(
+                    'jobs',
+                    options,
+                    (friendly) =>
+                        this.api.jobs.list({ query: input ?? {} }, friendly)
+                ),
+            get: (jobId, options) =>
+                this.callProcedure<RuntimeJob>('jobs', options, (friendly) =>
+                    this.api.jobs.get({ params: { jobId } }, friendly)
+                ),
+            create: (input, options) =>
+                this.callProcedure<RuntimeJob>('jobs', options, (friendly) =>
+                    this.api.jobs.create(input, friendly)
+                ),
+            await: (jobId, input, options) =>
+                this.callProcedure<RuntimeJob>('jobs', options, (friendly) =>
+                    this.api.jobs.await(
+                        {
+                            params: { jobId },
+                            body: input ?? {},
+                        },
+                        friendly
+                    )
+                ),
+            cancel: (jobId, options) =>
+                this.callProcedure<RuntimeJob>('jobs', options, (friendly) =>
+                    this.api.jobs.cancel({ params: { jobId } }, friendly)
+                ),
+        }
+        this.schedules = {
+            list: (options) =>
+                this.callProcedure<RuntimeScheduleList>(
+                    'schedules',
+                    options,
+                    (friendly) => this.api.schedules.list({}, friendly)
+                ),
+            get: (scheduleId, options) =>
+                this.callProcedure<RuntimeSchedule>(
+                    'schedules',
+                    options,
+                    (friendly) =>
+                        this.api.schedules.get(
+                            { params: { scheduleId } },
+                            friendly
+                        )
+                ),
+            create: (input, options) =>
+                this.callProcedure<RuntimeSchedule>(
+                    'schedules',
+                    options,
+                    (friendly) => this.api.schedules.create(input, friendly)
+                ),
+            update: (scheduleId, input, options) =>
+                this.callProcedure<RuntimeSchedule>(
+                    'schedules',
+                    options,
+                    (friendly) =>
+                        this.api.schedules.update(
+                            {
+                                params: { scheduleId },
+                                body: input,
+                            },
+                            friendly
+                        )
+                ),
+            delete: (scheduleId, options) =>
+                this.callProcedure<RuntimeSchedule>(
+                    'schedules',
+                    options,
+                    (friendly) =>
+                        this.api.schedules.delete(
+                            { params: { scheduleId } },
+                            friendly
+                        )
+                ),
+            pause: (scheduleId, input, options) =>
+                this.callProcedure<RuntimeSchedule>(
+                    'schedules',
+                    options,
+                    (friendly) =>
+                        this.api.schedules.pause(
+                            {
+                                params: { scheduleId },
+                                body: input ?? {},
+                            },
+                            friendly
+                        )
+                ),
+            resume: (scheduleId, input, options) =>
+                this.callProcedure<RuntimeSchedule>(
+                    'schedules',
+                    options,
+                    (friendly) =>
+                        this.api.schedules.resume(
+                            {
+                                params: { scheduleId },
+                                body: input ?? {},
+                            },
+                            friendly
+                        )
+                ),
+            runNow: (scheduleId, input, options) =>
+                this.callProcedure<RuntimeScheduleRun>(
+                    'schedules',
+                    options,
+                    (friendly) =>
+                        this.api.schedules.runNow(
+                            {
+                                params: { scheduleId },
+                                body: input ?? {},
+                            },
+                            friendly
+                        )
+                ),
+            runs: (scheduleId, input, options) =>
+                this.callProcedure<RuntimeScheduleRunsList>(
+                    'schedules',
+                    options,
+                    (friendly) =>
+                        this.api.schedules.runs(
+                            {
+                                params: { scheduleId },
+                                query: input ?? {},
+                            },
+                            friendly
+                        )
+                ),
+            getRun: (scheduleId, runId, options) =>
+                this.callProcedure<RuntimeScheduleRun>(
+                    'schedules',
+                    options,
+                    (friendly) =>
+                        this.api.schedules.getRun(
+                            { params: { scheduleId, runId } },
+                            friendly
+                        )
+                ),
+        }
+        this.events = {
+            publish: (input, options) =>
+                this.callProcedure<RuntimeEventPublish>(
+                    'events',
+                    options,
+                    (friendly) => this.api.events.publish(input, friendly)
+                ),
+            lifecycle: (query, streamOptions) =>
+                this.createLifecycleStream(query, streamOptions),
+        }
+        this.peer = {
+            assertion: (input, options) =>
+                this.callProcedure<PeerAssertionMintOutput>(
+                    'auth',
+                    options,
+                    (friendly) => this.api.peer.assertion(input, friendly)
+                ),
+            verify: (input, options) =>
+                this.callProcedure<PeerAssertionVerifyOutput>(
+                    'auth',
+                    options,
+                    (friendly) => this.api.peer.verify(input, friendly)
+                ),
+        }
+        this.accessLog = {
+            query: (input, options) =>
+                this.callProcedure<AccessLogResponse>(
+                    'access_log',
+                    options,
+                    (friendly) =>
+                        this.api.accessLog.query(
+                            { query: input ?? {} },
+                            friendly
+                        )
+                ),
         }
     }
 
@@ -408,6 +1627,66 @@ export class RuntimeClient {
             return this.invokeRawInfo(callOptions)
         }
         return this.negotiate(callOptions)
+    }
+
+    /** The deployment this runtime is currently serving. */
+    deployment(options?: RuntimeCallOptions): Promise<RuntimeDeployment> {
+        return this.callProcedure<RuntimeDeployment>(
+            'identity',
+            options,
+            (friendly) => this.api.meta.deployment({}, friendly)
+        )
+    }
+
+    private getConfig(
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeConfigSnapshot> {
+        return this.callProcedure<RuntimeConfigSnapshot>(
+            'config',
+            options,
+            (friendly) => this.api.config.get({}, friendly)
+        )
+    }
+
+    private waitForService(
+        name: string,
+        options?: RuntimeDiscoveryWaitForOptions & RuntimeCallOptions
+    ): Promise<RuntimeDiscoveryWaitOutput> {
+        const {
+            timeoutMs: waitTimeoutMs,
+            pollIntervalMs,
+            ...callOptions
+        } = options ?? {}
+        const query = {
+            ...(waitTimeoutMs === undefined
+                ? {}
+                : { timeoutMs: waitTimeoutMs }),
+            ...(pollIntervalMs === undefined ? {} : { pollIntervalMs }),
+        }
+        return this.discovery.wait(
+            {
+                params: { name },
+                ...(Object.keys(query).length === 0 ? {} : { query }),
+            },
+            callOptions
+        )
+    }
+
+    private snapshotFlags(
+        input?: RuntimeFlagsSnapshotInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeFlagSnapshot> {
+        const subjectId = input?.subjectId ?? options?.subjectId
+        const callOptions: RuntimeCallOptions = {
+            ...(input ?? {}),
+            ...(options ?? {}),
+            ...(subjectId === undefined ? {} : { subjectId }),
+        }
+        return this.callProcedure<RuntimeFlagSnapshot>(
+            'flags',
+            callOptions,
+            (friendly) => this.api.flags.snapshot({}, friendly)
+        )
     }
 
     /**
@@ -529,7 +1808,7 @@ export class RuntimeClient {
      *   1. `resolved.token` — the explicit `token` option, else
      *      `DEPLOYER_RUNTIME_TOKEN`;
      *   2. `readTokenFile(resolved.tokenFile)` — the explicit `tokenFile`, else
-     *      the default `/run/deployer-runtime/token`.
+     *      `DEPLOYER_RUNTIME_TOKEN_FILE`, else `/run/deployer-runtime/token`.
      * The file is read on every request so a rotated credential is picked up
      * without rebuilding the client.
      */
@@ -584,6 +1863,12 @@ export class RuntimeClient {
         )
         if (callOptions.idempotencyKey !== undefined) {
             headers.set('Idempotency-Key', callOptions.idempotencyKey)
+        }
+        if (callOptions.subjectId !== undefined) {
+            headers.set('x-deployer-subject-id', callOptions.subjectId)
+        }
+        if (callOptions.traceparent !== undefined) {
+            headers.set('traceparent', callOptions.traceparent)
         }
         if (callOptions.timeoutMs !== undefined) {
             headers.set('x-deployer-timeout-ms', String(callOptions.timeoutMs))
@@ -673,6 +1958,8 @@ export class RuntimeClient {
                 this.resolved.backoffMaxMs
             ),
             idempotencyKey: options?.idempotencyKey,
+            subjectId: options?.subjectId,
+            traceparent: options?.traceparent,
         }
     }
 
@@ -680,28 +1967,109 @@ export class RuntimeClient {
         input: RuntimeLogStreamInput | undefined,
         streamOptions: RuntimeStreamOptions | undefined
     ): AsyncIterable<RuntimeLogLine> {
+        const query = streamQueryOf(input)
+        return this.createSseStream<RuntimeLogLine>(
+            {
+                feature: 'logs',
+                procedure: ['logs', 'stream'],
+                noun: 'log',
+                itemName: 'log line',
+                buildUrl: (cursor) => streamUrl(query, cursor),
+                initialCursor: (resolved) =>
+                    resolved.lastEventId ?? query.after,
+                parse: jsonObjectParser,
+            },
+            streamOptions
+        )
+    }
+
+    private createLogHistoryStream(
+        input: RuntimeLogHistoryStreamQuery | undefined,
+        streamOptions: RuntimeStreamOptions | undefined
+    ): AsyncIterable<RuntimeLogHistoryLine> {
+        const query = input ?? {}
+        return this.createSseStream<RuntimeLogHistoryLine>(
+            {
+                feature: 'logs',
+                procedure: ['logs', 'historyStream'],
+                noun: 'log history',
+                itemName: 'log history line',
+                buildUrl: (cursor) => historyStreamUrl(query, cursor),
+                initialCursor: (resolved) =>
+                    query.after ?? resolved.lastEventId,
+                parse: jsonObjectParser,
+            },
+            streamOptions
+        )
+    }
+
+    private createProcessLogsStream(
+        processId: string,
+        input: RuntimeProcessLogsQuery | undefined,
+        streamOptions: RuntimeStreamOptions | undefined
+    ): AsyncIterable<RuntimeProcessLogLine> {
+        const query = input ?? {}
+        return this.createSseStream<RuntimeProcessLogLine>(
+            {
+                feature: 'processes',
+                procedure: ['processes', 'logs'],
+                noun: 'process log',
+                itemName: 'process log line',
+                buildUrl: (cursor) =>
+                    processLogsStreamUrl(processId, query, cursor),
+                initialCursor: (resolved) =>
+                    query.after ?? resolved.lastEventId,
+                parse: jsonObjectParser,
+            },
+            streamOptions
+        )
+    }
+
+    private createLifecycleStream(
+        input: RuntimeLifecycleStreamQuery | undefined,
+        streamOptions: RuntimeStreamOptions | undefined
+    ): AsyncIterable<RuntimeLifecycleEvent> {
+        const query = input ?? {}
+        return this.createSseStream<RuntimeLifecycleEvent>(
+            {
+                feature: 'events',
+                procedure: ['events', 'lifecycle'],
+                noun: 'lifecycle event',
+                itemName: 'lifecycle event',
+                buildUrl: (cursor) => lifecycleStreamUrl(query, cursor),
+                initialCursor: (resolved) =>
+                    query.after ?? resolved.lastEventId,
+                parse: jsonObjectParser,
+            },
+            streamOptions
+        )
+    }
+
+    private createSseStream<T>(
+        spec: SseStreamSpec<T>,
+        streamOptions: RuntimeStreamOptions | undefined
+    ): AsyncIterable<T> {
         return {
-            [Symbol.asyncIterator]: (): AsyncIterableIterator<RuntimeLogLine> =>
-                this.openLogStream(input, streamOptions),
+            [Symbol.asyncIterator]: (): AsyncIterableIterator<T> =>
+                this.openSseStream(spec, streamOptions),
         }
     }
 
-    private openLogStream(
-        input: RuntimeLogStreamInput | undefined,
+    private openSseStream<T>(
+        spec: SseStreamSpec<T>,
         streamOptions: RuntimeStreamOptions | undefined
-    ): AsyncIterableIterator<RuntimeLogLine> {
-        const query = streamQueryOf(input)
+    ): AsyncIterableIterator<T> {
         const options = this.resolveStreamOptions(streamOptions)
-        let cursor = options.lastEventId ?? query.after
+        let cursor = spec.initialCursor(options)
         let stopped = false
         let done = false
         const isStopped = (): boolean => stopped
         const isDone = (): boolean => done
         let terminalError: RuntimeError | undefined
-        const queue: RuntimeLogLine[] = []
+        const queue: T[] = []
         let queueBytes = 0
         type Waiter = {
-            readonly resolve: (value: IteratorResult<RuntimeLogLine>) => void
+            readonly resolve: (value: IteratorResult<T>) => void
             readonly reject: (error: unknown) => void
         }
         const waiters: Waiter[] = []
@@ -712,7 +2080,7 @@ export class RuntimeClient {
             this.lifecycle.signal.removeEventListener('abort', onLifecycleAbort)
         }
         const onCallerAbort = (): void => {
-            pumpController.abort(abortError())
+            pumpController.abort(abortError(spec.noun))
         }
         const onLifecycleAbort = (): void => {
             pumpController.abort(
@@ -747,7 +2115,7 @@ export class RuntimeClient {
             if (stopped) return
             stopped = true
             removeCallerListener()
-            pumpController.abort(abortError())
+            pumpController.abort(abortError(spec.noun))
             if (terminalError === undefined) {
                 queue.length = 0
                 queueBytes = 0
@@ -756,7 +2124,7 @@ export class RuntimeClient {
                 resolveWaitersDone()
             }
         }
-        const deliver = (line: RuntimeLogLine): void => {
+        const deliver = (line: T): void => {
             if (terminalError !== undefined || done) return
             const waiter = waiters.shift()
             if (waiter !== undefined) {
@@ -769,7 +2137,7 @@ export class RuntimeClient {
                 queueBytes + size > options.maxBufferBytes
             ) {
                 throw new RuntimeStreamError({
-                    message: `The log stream consumer fell behind (buffer limit ${String(options.maxBufferEvents)} events / ${String(options.maxBufferBytes)} bytes).`,
+                    message: `The ${spec.noun} stream consumer fell behind (buffer limit ${String(options.maxBufferEvents)} events / ${String(options.maxBufferBytes)} bytes).`,
                     reason: 'slow_consumer',
                     lastEventId: cursor,
                     retryable: false,
@@ -780,7 +2148,7 @@ export class RuntimeClient {
         }
 
         if (options.signal?.aborted === true) {
-            terminalError = abortError()
+            terminalError = abortError(spec.noun)
             done = true
         } else if (this.lifecycle.signal.aborted) {
             terminalError = new RuntimeAbortError(
@@ -802,13 +2170,13 @@ export class RuntimeClient {
                     const info = await this.negotiate({
                         signal: pumpController.signal,
                     })
-                    this.assertFeature('logs', info)
+                    this.assertFeature(spec.feature, info)
                 }
                 let reconnectCount = 0
                 while (!stopped && !done) {
                     try {
-                        await this.consumeLogStreamOnce({
-                            query,
+                        await this.consumeSseStreamOnce({
+                            spec,
                             cursor,
                             options,
                             pumpSignal: pumpController.signal,
@@ -826,7 +2194,7 @@ export class RuntimeClient {
                             ? error
                             : normalizeRuntimeError(error, {
                                   token: this.currentToken(),
-                                  procedure: ['logs', 'stream'],
+                                  procedure: spec.procedure,
                                   socketPath: this.socketPath,
                               })
                         if (
@@ -864,8 +2232,8 @@ export class RuntimeClient {
                                             RuntimeStreamError &&
                                         normalized.reason ===
                                             'heartbeat_timeout'
-                                            ? `The log stream was silent for ${String(options.heartbeatTimeoutMs)}ms and reconnect attempts are exhausted.`
-                                            : `The log stream disconnected and reconnect attempts are exhausted (${String(options.maxReconnectAttempts)}).`,
+                                            ? `The ${spec.noun} stream was silent for ${String(options.heartbeatTimeoutMs)}ms and reconnect attempts are exhausted.`
+                                            : `The ${spec.noun} stream disconnected and reconnect attempts are exhausted (${String(options.maxReconnectAttempts)}).`,
                                     reason:
                                         normalized instanceof
                                             RuntimeStreamError &&
@@ -889,7 +2257,11 @@ export class RuntimeClient {
                             Math.floor(Math.random() * cap)
                         )
                         if (delay > 0) {
-                            await sleepAbortable(delay, pumpController.signal)
+                            await sleepAbortable(
+                                delay,
+                                pumpController.signal,
+                                spec.noun
+                            )
                         }
                     }
                 }
@@ -899,7 +2271,7 @@ export class RuntimeClient {
                     ? error
                     : normalizeRuntimeError(error, {
                           token: this.currentToken(),
-                          procedure: ['logs', 'stream'],
+                          procedure: spec.procedure,
                           socketPath: this.socketPath,
                       })
                 failTerminal(normalized)
@@ -913,7 +2285,7 @@ export class RuntimeClient {
 
         if (terminalError === undefined && !done) void pump()
 
-        const iterator: AsyncIterableIterator<RuntimeLogLine> = {
+        const iterator: AsyncIterableIterator<T> = {
             next: () => {
                 const line = queue.shift()
                 if (line !== undefined) {
@@ -932,11 +2304,9 @@ export class RuntimeClient {
                 if (done) {
                     return Promise.resolve({ value: undefined, done: true })
                 }
-                return new Promise<IteratorResult<RuntimeLogLine>>(
-                    (resolve, reject) => {
-                        waiters.push({ resolve, reject })
-                    }
-                )
+                return new Promise<IteratorResult<T>>((resolve, reject) => {
+                    waiters.push({ resolve, reject })
+                })
             },
             return: () => {
                 stop()
@@ -946,7 +2316,7 @@ export class RuntimeClient {
                 stop()
                 const reason =
                     error === undefined
-                        ? new Error('The log stream was cancelled.')
+                        ? new Error(`The ${spec.noun} stream was cancelled.`)
                         : error
                 return Promise.reject(
                     reason instanceof Error
@@ -954,7 +2324,7 @@ export class RuntimeClient {
                         : new Error(
                               typeof reason === 'string'
                                   ? reason
-                                  : 'The log stream was cancelled.'
+                                  : `The ${spec.noun} stream was cancelled.`
                           )
                 )
             },
@@ -965,21 +2335,22 @@ export class RuntimeClient {
         return iterator
     }
 
-    private async consumeLogStreamOnce(args: {
-        readonly query: RuntimeLogStreamQuery
+    private async consumeSseStreamOnce<T>(args: {
+        readonly spec: SseStreamSpec<T>
         readonly cursor: string | undefined
         readonly options: ResolvedStreamOptions
         readonly pumpSignal: AbortSignal
         readonly setCursor: (id: string) => void
-        readonly deliver: (line: RuntimeLogLine) => void
+        readonly deliver: (line: T) => void
     }): Promise<'closed' | 'end'> {
+        const spec = args.spec
         const token = this.ensureReady()
         const attempt = new AbortController()
         const onPumpAbort = (): void => {
             attempt.abort(args.pumpSignal.reason)
         }
         if (args.pumpSignal.aborted) {
-            throw abortError()
+            throw abortError(spec.noun)
         }
         args.pumpSignal.addEventListener('abort', onPumpAbort, { once: true })
 
@@ -1013,7 +2384,7 @@ export class RuntimeClient {
                     reject(
                         reason instanceof Error
                             ? reason
-                            : new Error('The log stream was aborted.')
+                            : new Error(`The ${spec.noun} stream was aborted.`)
                     )
                 },
                 { once: true }
@@ -1043,11 +2414,11 @@ export class RuntimeClient {
                 args.pumpSignal.aborted ||
                 (error instanceof RuntimeAbortError && !heartbeatFired)
             ) {
-                return abortError()
+                return abortError(spec.noun)
             }
             if (heartbeatFired) {
                 return new RuntimeStreamError({
-                    message: `The log stream was silent for ${String(args.options.heartbeatTimeoutMs)}ms.`,
+                    message: `The ${spec.noun} stream was silent for ${String(args.options.heartbeatTimeoutMs)}ms.`,
                     reason: 'heartbeat_timeout',
                     lastEventId: args.cursor,
                     retryable: true,
@@ -1056,7 +2427,7 @@ export class RuntimeClient {
             if (isRuntimeError(error)) return error
             return normalizeRuntimeError(error, {
                 token: this.currentToken(),
-                procedure: ['logs', 'stream'],
+                procedure: spec.procedure,
                 socketPath: this.socketPath,
             })
         }
@@ -1073,12 +2444,18 @@ export class RuntimeClient {
             if (args.options.idempotencyKey !== undefined) {
                 headers.set('Idempotency-Key', args.options.idempotencyKey)
             }
+            if (args.options.subjectId !== undefined) {
+                headers.set('x-deployer-subject-id', args.options.subjectId)
+            }
+            if (args.options.traceparent !== undefined) {
+                headers.set('traceparent', args.options.traceparent)
+            }
             resetHeartbeat()
             let response: Response
             try {
                 response = await Promise.race([
                     this.transport(
-                        `http://deployer${streamUrl(args.query, args.cursor)}`,
+                        `http://deployer${spec.buildUrl(args.cursor)}`,
                         {
                             method: 'GET',
                             headers,
@@ -1100,7 +2477,7 @@ export class RuntimeClient {
                     headers: response.headers,
                     body: parsed === undefined ? bodyText : parsed,
                     token,
-                    procedure: ['logs', 'stream'],
+                    procedure: spec.procedure,
                     socketPath: this.socketPath,
                 })
             }
@@ -1115,21 +2492,20 @@ export class RuntimeClient {
             ): 'closed' | undefined => {
                 for (const message of messages) {
                     if (message.event === 'message') {
-                        const line = parseJsonLine(message.data)
-                        if (
-                            typeof line !== 'object' ||
-                            line === null ||
-                            Array.isArray(line)
-                        ) {
+                        const parsed = parseJsonLine(message.data)
+                        const event =
+                            parsed === undefined
+                                ? undefined
+                                : spec.parse(parsed)
+                        if (event === undefined) {
                             throw new RuntimeStreamError({
-                                message:
-                                    'The log stream sent a message frame that is not a JSON log line.',
+                                message: `The ${spec.noun} stream sent a message frame that is not a JSON ${spec.itemName}.`,
                                 reason: 'invalid_frame',
                                 lastEventId: args.cursor,
                                 retryable: false,
                             })
                         }
-                        args.deliver(line as RuntimeLogLine)
+                        args.deliver(event)
                         const id = message.id
                         if (id !== undefined) {
                             args.setCursor(id)
@@ -1158,7 +2534,7 @@ export class RuntimeClient {
                             typeof record?.message === 'string'
                                 ? record.message
                                 : message.data ||
-                                  'The log stream reported an error.'
+                                  `The ${spec.noun} stream reported an error.`
                         throw new RuntimeStreamError({
                             message: redactSecret(messageText, token),
                             reason,

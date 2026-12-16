@@ -5,6 +5,7 @@
  */
 import { randomUUID } from 'node:crypto'
 
+import { Logger } from '@nestjs/common'
 import { Effect, PubSub, Stream } from 'effect'
 
 import {
@@ -12,14 +13,32 @@ import {
     type DockerTerminalProfile,
 } from '@deployer/contracts-entities'
 import type { DockerEngineShape } from '@deployer/docker'
-import type {
-    DockerContainerTerminalCloseBodyInput,
-    DockerContainerTerminalInputBodyInput,
-    DockerContainerTerminalOpenBodyInput,
-    DockerContainerTerminalStreamQueryInput,
+import {
+    DOCKER_CONTAINER_TERMINAL_RESIZE_MAX_COLS,
+    DOCKER_CONTAINER_TERMINAL_RESIZE_MAX_ROWS,
+    DOCKER_CONTAINER_TERMINAL_RESIZE_MIN_COLS,
+    DOCKER_CONTAINER_TERMINAL_RESIZE_MIN_ROWS,
+    type DockerContainerTerminalCloseBodyInput,
+    type DockerContainerTerminalInputBodyInput,
+    type DockerContainerTerminalOpenBodyInput,
+    type DockerContainerTerminalResizeBodyInput,
+    type DockerContainerTerminalStreamQueryInput,
 } from '@deployer/runtime-contracts/modules/docker/containers/shared'
 
-import { RuntimeNotFound } from '../../../../../../core/runtime.errors'
+import {
+    RuntimeInvalid,
+    RuntimeNotFound,
+} from '../../../../../../core/runtime.errors'
+
+import {
+    boundTerminalHistoryData,
+    redactTerminalSecrets,
+} from '../terminal-history/terminal-redaction'
+
+import type {
+    PersistedTerminalEvent,
+    PersistedTerminalSession,
+} from '../terminal-history/terminal-history.repository'
 
 import { execInContainer } from '../container-exec'
 import {
@@ -38,6 +57,28 @@ import {
     type TerminalSessionEvent,
 } from '../container-runtime-helpers/container-runtime-helpers'
 
+/** Promise-facing persistence port injected into the manager (live or test). */
+export type TerminalHistoryPersistencePort = {
+    readonly createSession: (session: PersistedTerminalSession) => Promise<void>
+    readonly appendEvent: (event: PersistedTerminalEvent) => Promise<void>
+    readonly closeSession: (input: {
+        readonly sessionId: string
+        readonly closedAt: Date
+        readonly closeReason: string
+        readonly latestSequence: number
+    }) => Promise<void>
+}
+
+type ResizableTerminalStream = {
+    resize?: (size: { cols: number; rows: number }) => void
+    setWindow?: (rows: number, cols: number) => void
+}
+
+type TerminalSessionManagerOptions = {
+    readonly persistence?: TerminalHistoryPersistencePort
+    readonly logger?: Pick<Logger, 'warn'>
+}
+
 export class TerminalSessionManager {
     private readonly terminalSessions = new Map<string, TerminalSession>()
     private readonly terminalSessionCleanupTimers = new Map<
@@ -48,6 +89,73 @@ export class TerminalSessionManager {
         string,
         ReturnType<typeof setTimeout>
     >()
+    private readonly persistQueues = new Map<string, Promise<void>>()
+    private readonly persistence?: TerminalHistoryPersistencePort
+    private readonly logger = new Logger(TerminalSessionManager.name)
+
+    constructor(options: TerminalSessionManagerOptions = {}) {
+        this.persistence = options.persistence
+        if (options.logger !== undefined) {
+            this.logger = options.logger as Logger
+        }
+    }
+
+    private enqueuePersistence(
+        sessionId: string,
+        operation: () => Promise<void>
+    ): void {
+        if (this.persistence === undefined) return
+        const previous = this.persistQueues.get(sessionId) ?? Promise.resolve()
+        const next = previous.then(operation).catch((error: unknown) => {
+            // History is durable replay evidence, never a reason to break the live shell.
+            this.logger.warn(
+                `Terminal history persistence failed for session '${sessionId}': ${
+                    error instanceof Error ? error.message : String(error)
+                }`
+            )
+        })
+        this.persistQueues.set(sessionId, next)
+    }
+
+    private emit(
+        session: TerminalSession,
+        type: TerminalSessionEvent['type'],
+        data: string
+    ): void {
+        emitTerminalEvent(session, type, data, (stored) => {
+            const bounded = boundTerminalHistoryData(stored.data)
+            this.enqueuePersistence(session.sessionId, async () => {
+                await this.persistence?.appendEvent({
+                    sessionId: session.sessionId,
+                    sequence: stored.sequence,
+                    timestamp: new Date(stored.timestamp),
+                    type: stored.type,
+                    data: bounded.text,
+                    truncated: bounded.truncated,
+                    exitCode: null,
+                    redacted: bounded.redacted,
+                })
+            })
+        })
+    }
+
+    private persistInputEvent(session: TerminalSession, input: string): void {
+        session.eventSequence += 1
+        const sequence = session.eventSequence
+        const bounded = boundTerminalHistoryData(input)
+        this.enqueuePersistence(session.sessionId, async () => {
+            await this.persistence?.appendEvent({
+                sessionId: session.sessionId,
+                sequence,
+                timestamp: new Date(),
+                type: 'input',
+                data: bounded.text,
+                truncated: bounded.truncated,
+                exitCode: null,
+                redacted: bounded.redacted,
+            })
+        })
+    }
 
     /** The sessions this replica holds, open or retained for replay: the keys it announces on the mesh. */
     sessionIds(): string[] {
@@ -82,9 +190,55 @@ export class TerminalSessionManager {
             clearTimeout(timer)
         }
 
+        for (const session of this.terminalSessions.values()) {
+            if (!session.closed) {
+                this.persistClose(session, 'runtime_shutdown')
+            }
+        }
+
         this.terminalSessionCleanupTimers.clear()
         this.terminalIdleTimers.clear()
         this.terminalSessions.clear()
+    }
+
+    private persistClose(session: TerminalSession, reason: string): void {
+        const closedAt = new Date()
+        const latestSequence = session.eventSequence
+        this.enqueuePersistence(session.sessionId, async () => {
+            await this.persistence?.closeSession({
+                sessionId: session.sessionId,
+                closedAt,
+                closeReason: reason,
+                latestSequence,
+            })
+        })
+    }
+
+    private emitExitEvent(
+        session: TerminalSession,
+        closeReason: string,
+        exitCode: number | null
+    ): void {
+        session.eventSequence += 1
+        const sequence = session.eventSequence
+        this.enqueuePersistence(session.sessionId, async () => {
+            await this.persistence?.appendEvent({
+                sessionId: session.sessionId,
+                sequence,
+                timestamp: new Date(),
+                type: 'exit',
+                data: redactTerminalSecrets(closeReason).text,
+                truncated: false,
+                exitCode,
+                redacted: redactTerminalSecrets(closeReason).redacted,
+            })
+            await this.persistence?.closeSession({
+                sessionId: session.sessionId,
+                closedAt: new Date(),
+                closeReason,
+                latestSequence: sequence,
+            })
+        })
     }
 
     openContainerTerminalSession(
@@ -140,7 +294,24 @@ export class TerminalSessionManager {
 
         this.terminalSessions.set(sessionId, session)
 
-        emitTerminalEvent(
+        this.enqueuePersistence(sessionId, async () => {
+            await this.persistence?.createSession({
+                sessionId,
+                containerId: input.containerId,
+                nodeId: null,
+                shell,
+                user,
+                workingDir,
+                openedByUserId: null,
+                openedAt: new Date(openedAt),
+                closedAt: null,
+                closeReason: null,
+                status: 'open',
+                latestSequence: 0,
+            })
+        })
+
+        this.emit(
             session,
             'status',
             `Opening terminal session on ${input.containerId}...`
@@ -184,6 +355,62 @@ export class TerminalSessionManager {
         }
     }
 
+    /** Resize the PTY when the retained exec stream supports it; otherwise refuse typed. */
+    async resizeContainerTerminalSession(
+        input: DockerContainerTerminalResizeBodyInput
+    ) {
+        if (
+            !Number.isInteger(input.cols) ||
+            input.cols < DOCKER_CONTAINER_TERMINAL_RESIZE_MIN_COLS ||
+            input.cols > DOCKER_CONTAINER_TERMINAL_RESIZE_MAX_COLS
+        ) {
+            throw new RuntimeInvalid({
+                reason: `Invalid terminal width '${String(input.cols)}': cols must be an integer in ${String(DOCKER_CONTAINER_TERMINAL_RESIZE_MIN_COLS)}..${String(DOCKER_CONTAINER_TERMINAL_RESIZE_MAX_COLS)}.`,
+            })
+        }
+        if (
+            !Number.isInteger(input.rows) ||
+            input.rows < DOCKER_CONTAINER_TERMINAL_RESIZE_MIN_ROWS ||
+            input.rows > DOCKER_CONTAINER_TERMINAL_RESIZE_MAX_ROWS
+        ) {
+            throw new RuntimeInvalid({
+                reason: `Invalid terminal height '${String(input.rows)}': rows must be an integer in ${String(DOCKER_CONTAINER_TERMINAL_RESIZE_MIN_ROWS)}..${String(DOCKER_CONTAINER_TERMINAL_RESIZE_MAX_ROWS)}.`,
+            })
+        }
+        const session = this.getTerminalSessionOrThrow(input.sessionId)
+        if (session.closed) {
+            throw new RuntimeNotFound({
+                reason: `Terminal session '${input.sessionId}' is closed`,
+            })
+        }
+        const stream = session.stream as
+            (typeof session.stream & ResizableTerminalStream) | null
+        const canResize =
+            stream !== null &&
+            (typeof stream.resize === 'function' ||
+                typeof stream.setWindow === 'function')
+        if (!canResize) {
+            throw new RuntimeInvalid({
+                reason: `Terminal resize is unavailable: missing capability docker-exec-resize (Docker exec transport exposes no resize/setWindow handle without a packages/docker change). Session '${input.sessionId}' was not resized. Manual path: run 'stty rows ${String(input.rows)} cols ${String(input.cols)}' inside the shell.`,
+            })
+        }
+        try {
+            if (typeof stream.resize === 'function') {
+                stream.resize({ cols: input.cols, rows: input.rows })
+            } else {
+                stream.setWindow?.(input.rows, input.cols)
+            }
+        } catch (error) {
+            throw new RuntimeInvalid({
+                reason: `Terminal resize failed for session '${input.sessionId}': ${formatError(error)}`,
+            })
+        }
+        return {
+            ok: true as const,
+            timestamp: new Date().toISOString(),
+        }
+    }
+
     async sendContainerTerminalInput(
         input: DockerContainerTerminalInputBodyInput
     ) {
@@ -193,6 +420,7 @@ export class TerminalSessionManager {
                 reason: `Terminal session '${input.sessionId}' not found`,
             })
         }
+        this.persistInputEvent(session, input.input)
 
         session.queue = session.queue
             .then(async () => {
@@ -203,7 +431,7 @@ export class TerminalSessionManager {
                 await this.writeTerminalInput(session, input.input)
             })
             .catch((error: unknown) => {
-                emitTerminalEvent(session, 'error', formatError(error))
+                this.emit(session, 'error', formatError(error))
             })
 
         await session.queue
@@ -247,7 +475,7 @@ export class TerminalSessionManager {
             rawStream = await openTerminalStream(exec, session, true)
         } catch (error) {
             if (isRecoverableAttachError(error)) {
-                emitTerminalEvent(
+                this.emit(
                     session,
                     'status',
                     'Interactive terminal attach failed; retrying with compatibility transport...'
@@ -256,16 +484,12 @@ export class TerminalSessionManager {
                 try {
                     rawStream = await openTerminalStream(exec, session, false)
                 } catch (fallbackError) {
-                    emitTerminalEvent(
+                    this.emit(
                         session,
                         'status',
                         'Interactive terminal transport unavailable; switched to compatibility command mode'
                     )
-                    emitTerminalEvent(
-                        session,
-                        'error',
-                        formatError(fallbackError)
-                    )
+                    this.emit(session, 'error', formatError(fallbackError))
                     return 'command'
                 }
             } else {
@@ -274,7 +498,7 @@ export class TerminalSessionManager {
         }
 
         if (!isReadWriteStream(rawStream)) {
-            emitTerminalEvent(
+            this.emit(
                 session,
                 'status',
                 'Interactive terminal stream unavailable; switched to command mode'
@@ -294,7 +518,7 @@ export class TerminalSessionManager {
 
         session.stream = rawStream
 
-        emitTerminalEvent(
+        this.emit(
             session,
             'status',
             `Connected to ${session.containerId} as ${session.user} (${session.shell})`
@@ -307,7 +531,7 @@ export class TerminalSessionManager {
             }
 
             this.armIdleTimer(session)
-            emitTerminalEvent(session, 'output', data)
+            this.emit(session, 'output', data)
         })
 
         rawStream.on('error', (error) => {
@@ -408,7 +632,7 @@ export class TerminalSessionManager {
                 return
             }
 
-            emitTerminalEvent(session, 'status', `$ ${command}`)
+            this.emit(session, 'status', `$ ${command}`)
 
             const handledBuiltin = await this.handleCommandModeBuiltin(
                 session,
@@ -428,10 +652,10 @@ export class TerminalSessionManager {
                 )
 
                 if (output.length > 0) {
-                    emitTerminalEvent(session, 'output', output)
+                    this.emit(session, 'output', output)
                 }
             } catch (error) {
-                emitTerminalEvent(session, 'error', formatError(error))
+                this.emit(session, 'error', formatError(error))
             }
         }
     }
@@ -458,9 +682,9 @@ export class TerminalSessionManager {
                 resolvedTarget
             )
             session.workingDir = resolvedTarget
-            emitTerminalEvent(session, 'status', `cwd: ${session.workingDir}`)
+            this.emit(session, 'status', `cwd: ${session.workingDir}`)
         } catch {
-            emitTerminalEvent(
+            this.emit(
                 session,
                 'error',
                 `cd: ${requestedTarget || '~'}: No such file or directory`
@@ -520,10 +744,15 @@ export class TerminalSessionManager {
         session.closed = true
 
         if (options.errorMessage) {
-            emitTerminalEvent(session, 'error', options.errorMessage)
+            this.emit(session, 'error', options.errorMessage)
         }
 
-        emitTerminalEvent(session, 'status', options.statusMessage)
+        this.emit(session, 'status', options.statusMessage)
+        this.emitExitEvent(
+            session,
+            options.errorMessage ?? options.statusMessage,
+            null
+        )
 
         if (options.destroyStream && session.stream) {
             try {

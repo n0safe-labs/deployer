@@ -5,6 +5,9 @@ import {
 } from './dev-sessions.errors'
 import {
     DEV_SESSION_REFUSAL_CODES,
+    type DevSessionHistoryCommandView,
+    type DevSessionHistoryEventView,
+    type DevSessionHistoryResult,
     type DevSessionRefusalCode,
     type DevSessionState,
     type DevSessionView,
@@ -180,6 +183,67 @@ function findRefusalReason(value: unknown): string {
  * Returns `null` when the failure carries no known dev-session code — the
  * caller then fails with the original error instead of inventing a code.
  */
+const SENSITIVE_METADATA_KEY = /token|secret|password|passwd|hash/i
+
+function safeMetadata(value: unknown): Record<string, unknown> | null {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+        return null
+    }
+    const entries = Object.entries(value as RawRecord).filter(
+        ([key]) => !SENSITIVE_METADATA_KEY.test(key)
+    )
+    return entries.length === 0 ? null : Object.fromEntries(entries)
+}
+
+/** Whitelist-map one raw dev-session history event (token material dropped). */
+export function toDevSessionHistoryEvent(
+    raw: unknown
+): DevSessionHistoryEventView {
+    const record = asRecord(raw)
+    return {
+        id: str(record.id),
+        sessionId: str(record.sessionId),
+        eventType: str(record.eventType),
+        actor: str(record.actor),
+        reason: strOrNull(record.reason),
+        at: str(record.at),
+        metadata: safeMetadata(record.metadata),
+    }
+}
+
+export function toDevSessionHistoryCommand(
+    raw: unknown
+): DevSessionHistoryCommandView {
+    const record = asRecord(raw)
+    return {
+        id: str(record.id),
+        sessionId: str(record.sessionId),
+        command: strOrNull(record.command),
+        exitCode:
+            typeof record.exitCode === 'number' &&
+            Number.isInteger(record.exitCode)
+                ? record.exitCode
+                : null,
+        at: str(record.at),
+    }
+}
+
+/** Whitelist-map a raw dev-session history response. */
+export function toDevSessionHistory(raw: unknown): DevSessionHistoryResult {
+    const record = asRecord(raw)
+    const events = Array.isArray(record.events)
+        ? record.events.map(toDevSessionHistoryEvent)
+        : []
+    const commands = Array.isArray(record.commands)
+        ? record.commands.map(toDevSessionHistoryCommand)
+        : []
+    return {
+        session: toDevSessionView(record.session),
+        events,
+        commands,
+    }
+}
+
 export function toDevSessionRefusal(
     error: unknown
 ): DevSessionRefusedError | DevSessionNotFoundError | null {

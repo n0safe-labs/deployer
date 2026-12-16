@@ -113,6 +113,7 @@ describe('health baseline migration', () => {
         expect(tables.map((t) => getTableConfig(t).name).sort()).toEqual([
             'health_check_jobs',
             'health_checks',
+            'runtime_health_reports',
             'service_health_configs',
         ])
     })

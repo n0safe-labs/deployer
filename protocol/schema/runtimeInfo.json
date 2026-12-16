@@ -16,7 +16,12 @@
           "jobs",
           "schedules",
           "events",
-          "storage"
+          "storage",
+          "usage",
+          "database",
+          "secrets",
+          "auth",
+          "access_log"
         ],
         "type": "string"
       },

@@ -26,10 +26,13 @@ import {
     type AuthFailureCode,
 } from '@/domains/identity-security/auth-errors'
 import { passkeySupport } from '@/domains/identity-security/passkey'
+import { RECOVERY_COPY } from '@/domains/identity-security/recovery-copy'
 import { usePublicSsoProviders } from '@/domains/identity-sso/hooks'
 import { useT } from '@/i18n/provider'
 import { authClient, useSession } from '@/lib/auth'
 import { PASSWORD_MAX, PASSWORD_MIN } from '@/lib/auth/password'
+
+import { ssoSignInHref } from './sso-signin'
 
 const subscribeToPasskeySupport = () => () => undefined
 
@@ -235,7 +238,17 @@ function SsoButtons({
                     iconStart={<KeyRound aria-hidden className="size-4" />}
                     loading={pending === provider.providerId}
                     onClick={() => {
+                        const href = ssoSignInHref(
+                            provider,
+                            destination,
+                            window.location.origin
+                        )
                         setPending(provider.providerId)
+                        if (href !== null) {
+                            // Full navigation: the IdP sets up state on its own response.
+                            window.location.assign(href)
+                            return
+                        }
                         void authClient.signIn
                             .social({
                                 provider: provider.providerId,
@@ -427,6 +440,12 @@ export function SignInForm({
                         required
                     />
                 </Field>
+                <a
+                    href="/forgot-password"
+                    className="text-primary w-fit text-sm font-medium hover:underline"
+                >
+                    {RECOVERY_COPY.forgotLink}
+                </a>
                 <Checkbox
                     checked={remember}
                     onCheckedChange={setRemember}

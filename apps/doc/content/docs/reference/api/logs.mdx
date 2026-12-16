@@ -35,6 +35,7 @@ Retrieve a list of logsExplorers
 | -------- | -------------- | -------- | ------ |
 | query    | `projectId`    | no       | string |
 | query    | `serviceIds`   | no       | array  |
+| query    | `nodeId`       | no       | string |
 | query    | `deploymentId` | no       | string |
 | query    | `environment`  | no       | string |
 | query    | `levels`       | no       | array  |
@@ -52,7 +53,7 @@ Success fields: `lines`, `nextCursor`, `truncated`, `retentionFrom`, `services`,
 ### curl
 
 ```bash
-curl -X GET 'https://api.example.test/logs/explore?projectId=<projectId>&serviceIds=[]&deploymentId=<deploymentId>&environment=<environment>&levels=[]&streams=[]&search=<search>&since=<since>&until=<until>&before=<before>&limit=0' \
+curl -X GET 'https://api.example.test/logs/explore?projectId=<projectId>&serviceIds=[]&nodeId=<nodeId>&deploymentId=<deploymentId>&environment=<environment>&levels=[]&streams=[]&search=<search>&since=<since>&until=<until>&before=<before>&limit=0' \
   -H "Authorization: Bearer $DEPLOYER_API_KEY"
 ```
 
@@ -63,6 +64,7 @@ const result = await deployer.logs.explore({
     query: {
         projectId: '<projectId>',
         serviceIds: [],
+        nodeId: '<nodeId>',
         deploymentId: '<deploymentId>',
         environment: '<environment>',
         levels: [],

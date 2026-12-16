@@ -168,11 +168,12 @@ export function parseRotationTarget(
  * policy stores as `unsupported_reason`. `null` means "this kind has an adapter".
  */
 export function unsupportedKindReason(
-    kind: SecretRotationTargetKind
+    _kind: SecretRotationTargetKind
 ): string | null {
-    return kind === 'provider_credential'
-        ? 'provider credentials have no rotation API on this platform; rotate the credential in the provider console and create a new policy'
-        : null
+    // Every kind has an adapter. A provider credential delegates to the
+    // configured Vault/Infisical write client and reports its own typed refusal
+    // when the provider is missing or the reference cannot be written.
+    return null
 }
 
 /** `now + intervalSeconds`, the next due time after a successful rotation. */
@@ -337,7 +338,13 @@ export type ManagedDatabasePasswordCommand =
     | { readonly supported: false; readonly reason: string }
 
 /** The engines whose user password this platform can change in place. */
-const PASSWORD_ENGINES = ['postgres', 'mysql', 'mariadb', 'mongodb'] as const
+const PASSWORD_ENGINES = [
+    'postgres',
+    'mysql',
+    'mariadb',
+    'mongodb',
+    'redis',
+] as const
 
 /**
  * The exact command that changes a managed database user's password.
@@ -353,6 +360,8 @@ export function managedDatabasePasswordCommand(input: {
     readonly username: string
     readonly databaseName: string
     readonly password: string
+    /** The engine's current password; required for Redis auth during rotation. */
+    readonly previousPassword?: string
 }): ManagedDatabasePasswordCommand {
     if (!(PASSWORD_ENGINES as readonly string[]).includes(input.engine)) {
         return {
@@ -407,6 +416,23 @@ export function managedDatabasePasswordCommand(input: {
                     `mongosh --quiet --username "$MONGO_INITDB_ROOT_USERNAME" --password "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval "db.changeUserPassword('${input.username}', '${input.password}')" || mongo --quiet --username "$MONGO_INITDB_ROOT_USERNAME" --password "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval "db.changeUserPassword('${input.username}', '${input.password}')"`,
                 ],
             }
+        case 'redis': {
+            const previous = input.previousPassword ?? ''
+            if (!/^[A-Za-z0-9_-]{8,256}$/.test(previous)) {
+                return {
+                    supported: false,
+                    reason: 'the redis engine needs the current password to authenticate before CONFIG SET requirepass',
+                }
+            }
+            return {
+                supported: true,
+                command: [
+                    'sh',
+                    '-c',
+                    `redis-cli --no-auth-warning -a '${previous}' CONFIG SET requirepass '${input.password}'`,
+                ],
+            }
+        }
         default:
             return {
                 supported: false,

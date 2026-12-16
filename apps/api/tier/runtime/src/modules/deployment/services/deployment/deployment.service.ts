@@ -46,6 +46,7 @@ import type {
     DeploymentRetryPolicy,
     DeploymentRetryPolicyListInput,
     DeploymentRetryPolicyResolveInput,
+    DeploymentRetryPolicyUpdateInput,
     DeploymentTemplateProvenance,
     DeploymentTemplateProvenanceUpsertInput,
     DeploymentCreateCompiledPlanSnapshotInput,
@@ -127,7 +128,9 @@ import {
     deploymentRetryPolicyFor,
     deployTimeoutMsFromContext,
     resolveDeployTimeoutMs,
+    resolveReleaseConcurrency,
 } from '../../queue/deployment-queue-policy/deployment-queue-policy'
+import { resolveProjectConcurrencyLimit } from '../../queue/deployment-queue-concurrency/deployment-queue-concurrency'
 import { evaluateDeploymentAttemptPolicy } from '../../triggers/release-policy/release-policy.gate'
 
 import {
@@ -139,6 +142,7 @@ import {
     approvalDecisionProblem,
     approvalExpiryFrom,
     approvalPolicyProblem,
+    canDecideDeploymentApproval,
     canUseDeploymentBreakGlass,
     deploymentApprovalNotification,
     DEPLOYMENT_APPROVAL_BREAK_GLASS_CAPABILITY,
@@ -356,6 +360,22 @@ const BASE_PHASE_TRANSITIONS: DeploymentPhaseTransition[] = [
 
 const BASE_RETRY_POLICIES: readonly DeploymentRetryPolicy[] =
     DEPLOYMENT_RETRY_POLICIES
+
+/** The persisted policy cap for a job type, with the built-in seed as read-failure fallback. */
+async function retryMaxAttemptsOf(
+    host: Pick<EffectHostShape, 'runUnwrapped'>,
+    queue: DeploymentQueueLifecycleShape,
+    jobType: string
+): Promise<number> {
+    try {
+        const policy = await host.runUnwrapped(
+            queue.resolveRetryPolicy(jobType)
+        )
+        return policy.maxAttempts
+    } catch {
+        return deploymentRetryPolicyFor(jobType).maxAttempts
+    }
+}
 
 const DEPLOYMENT_MUTATION_PLATFORM_ROLES: readonly PlatformRole[] = [
     'superAdmin',
@@ -2396,6 +2416,75 @@ export class DeploymentServiceImpl {
         this.emitApprovalNotification('approval.expiring', approval, deployment)
     }
 
+    /**
+     * Whether THIS caller may approve one request right now: the same role,
+     * allow-list, delegation and sole-member rules the write path enforces,
+     * plus pending status and no recorded vote. Caller-specific, never stored.
+     */
+    private async canApproveDeploymentApproval(input: {
+        projectId: string
+        approval: Pick<DeploymentApproval, 'status' | 'requestedBy' | 'votes'>
+        userId: string
+        actorPlatformRole: PlatformRole | null
+        allowList: readonly string[]
+        delegations: Readonly<Record<string, readonly string[]>>
+        project?: { ownerId: string } | null
+    }): Promise<boolean> {
+        if (input.approval.status !== 'pending') return false
+        if (input.approval.votes.some((vote) => vote.userId === input.userId)) {
+            return false
+        }
+        let project: { ownerId: string } | null | undefined = input.project
+        if (project === undefined) {
+            try {
+                project =
+                    (await this.host.runUnwrapped(
+                        this.projectAccessService.findProjectById(
+                            input.projectId
+                        )
+                    )) ?? null
+            } catch {
+                project = null
+            }
+        }
+        if (project === null || project === undefined) return false
+        let role: ProjectRole | null = null
+        if (this.isPlatformOperator(input.actorPlatformRole)) {
+            role = 'owner'
+        } else if (project.ownerId === input.userId) {
+            role = 'owner'
+        } else {
+            try {
+                role =
+                    (
+                        await this.host.runUnwrapped(
+                            this.projectAccessService.findCollaboratorByUserAndProject(
+                                input.userId,
+                                input.projectId
+                            )
+                        )
+                    )?.role ?? null
+            } catch {
+                role = null
+            }
+        }
+        const isRequester = input.approval.requestedBy === input.userId
+        const soleProjectMember = isRequester
+            ? await this.deploymentRepository.isSoleProjectMember(
+                  input.projectId,
+                  input.userId
+              )
+            : false
+        return canDecideDeploymentApproval({
+            role,
+            soleProjectMember,
+            isRequester,
+            allowList: input.allowList,
+            delegations: input.delegations,
+            userId: input.userId,
+        })
+    }
+
     getDeploymentApproval(
         deploymentId: string,
         requesterId: string,
@@ -2424,7 +2513,18 @@ export class DeploymentServiceImpl {
                     actorPlatformRole,
                     projectId
                 )) !== null
-            return { ...approval, breakGlassAllowed }
+            const rules = approvalRulesFromMetadata(deployment.metadata)
+            const canApprove =
+                projectId !== null &&
+                (await this.canApproveDeploymentApproval({
+                    projectId,
+                    approval,
+                    userId: requesterId,
+                    actorPlatformRole,
+                    allowList: rules.allowList,
+                    delegations: rules.delegations,
+                }))
+            return { ...approval, breakGlassAllowed, canApprove }
         })
     }
 
@@ -2470,7 +2570,51 @@ export class DeploymentServiceImpl {
                     await this.notifyApprovalExpiring(item, deployment)
                 })
         )
-        return { items, total: items.length }
+        // Annotate each request with whether THIS caller may approve it. The rules
+        // sealed on the deployment when it was parked are the same ones the write
+        // path reads, so the inbox never enables a button the runtime would refuse.
+        const projectByService = new Map<string, string | null>()
+        const projectFacts = new Map<string, { ownerId: string } | null>()
+        const annotated: (Omit<(typeof items)[number], 'deploymentMetadata'> & {
+            readonly canApprove: boolean
+        })[] = []
+        for (const item of items) {
+            const { deploymentMetadata, ...approval } = item
+            let projectId = projectByService.get(item.serviceId)
+            if (projectId === undefined) {
+                projectId = await this.deploymentRepository.getServiceProjectId(
+                    item.serviceId
+                )
+                projectByService.set(item.serviceId, projectId)
+            }
+            let project =
+                projectId === null ? null : projectFacts.get(projectId)
+            if (project === undefined && projectId !== null) {
+                try {
+                    project =
+                        (await this.host.runUnwrapped(
+                            this.projectAccessService.findProjectById(projectId)
+                        )) ?? null
+                } catch {
+                    project = null
+                }
+                projectFacts.set(projectId, project)
+            }
+            const rules = approvalRulesFromMetadata(deploymentMetadata)
+            const canApprove =
+                projectId !== null &&
+                (await this.canApproveDeploymentApproval({
+                    projectId,
+                    approval,
+                    userId: requesterId,
+                    actorPlatformRole,
+                    allowList: rules.allowList,
+                    delegations: rules.delegations,
+                    project,
+                }))
+            annotated.push({ ...approval, canApprove })
+        }
+        return { items: annotated, total: items.length }
     }
 
     /**
@@ -3347,6 +3491,8 @@ export class DeploymentServiceImpl {
                         sourceType: deployment.sourceType,
                         triggeredBy,
                         correlationId,
+                        releaseConcurrency:
+                            resolveReleaseConcurrency(storedSettings),
                         executionPlan: {
                             builder: resolvedBuilder,
                             runner: resolvedRuntimeRunner,
@@ -3371,6 +3517,9 @@ export class DeploymentServiceImpl {
                                 Object.keys(resolvedBuildSecrets).length > 0
                                     ? resolvedBuildSecrets
                                     : null,
+                            ...(settings.buildResources === null
+                                ? {}
+                                : { buildResources: settings.buildResources }),
                             healthChecks: null,
                             // DEPLOY-054: the release phase travels with the job, so the executor
                             // runs exactly what the sealed plan resolved (a retry re-reads it).
@@ -3411,9 +3560,10 @@ export class DeploymentServiceImpl {
                         },
                     },
                 },
-                // DEPLOY-020: the deploy policy owns the attempt budget; the queue applies the same
-                // policy's backoff when it re-queues a transient failure.
-                maxAttempts: deploymentRetryPolicyFor('deploy').maxAttempts,
+                // DEPLOY-020: the persisted deploy policy owns the attempt budget; the
+                // queue applies the same policy's backoff when it re-queues a transient
+                // failure.
+                maxAttempts: await this.retryMaxAttemptsFor('deploy'),
                 metadata: {
                     reason: 'deployment_trigger',
                     source: 'deployment.trigger',
@@ -5292,11 +5442,18 @@ export class DeploymentServiceImpl {
                                 targetContext.timeouts
                                     ? { timeouts: targetContext.timeouts }
                                     : {}),
+                                ...(isRecord(targetContext) &&
+                                typeof targetContext.releaseConcurrency ===
+                                    'string'
+                                    ? {
+                                          releaseConcurrency:
+                                              targetContext.releaseConcurrency,
+                                      }
+                                    : {}),
                                 ...(storageBinding ? { storageBinding } : {}),
                             },
                         }),
-                        maxAttempts:
-                            deploymentRetryPolicyFor('rollback').maxAttempts,
+                        maxAttempts: await this.retryMaxAttemptsFor('rollback'),
                         ...(rollbackRequiresApproval
                             ? {
                                   availableAt: new Date(
@@ -5752,7 +5909,7 @@ export class DeploymentServiceImpl {
                         planHash: sourceManifest.planHash ?? null,
                     },
                 },
-                maxAttempts: deploymentRetryPolicyFor('rollback').maxAttempts,
+                maxAttempts: await this.retryMaxAttemptsFor('rollback'),
                 metadata: {
                     reason: 'deployment_promotion',
                     source: 'deployment.promote',
@@ -6214,7 +6371,7 @@ export class DeploymentServiceImpl {
                             : {}),
                     },
                 },
-                maxAttempts: deploymentRetryPolicyFor('retry').maxAttempts,
+                maxAttempts: await this.retryMaxAttemptsFor('retry'),
             })
             return retry
         })
@@ -6485,7 +6642,7 @@ export class DeploymentServiceImpl {
                         correlationId,
                     },
                 },
-                maxAttempts: deploymentRetryPolicyFor('deploy').maxAttempts,
+                maxAttempts: await this.retryMaxAttemptsFor('deploy'),
             })
 
             await this.deploymentRepository.insertLog(replay.id, {
@@ -7379,6 +7536,39 @@ export class DeploymentServiceImpl {
         })
     }
 
+    private retryMaxAttemptsFor(jobType: string): Promise<number> {
+        return retryMaxAttemptsOf(this.host, this.queue, jobType)
+    }
+
+    /**
+     * The project's saved deployment concurrency limit (`projects.settings.maxConcurrentDeployments`
+     * capped by the plan entitlement), resolved for the worker's per-project semaphore.
+     */
+    getProjectConcurrencyLimit(serviceId: string): Effect.Effect<number> {
+        const fallback = resolveProjectConcurrencyLimit(undefined)
+        return Effect.tryPromise({
+            try: async (signal) => {
+                signal.throwIfAborted()
+                const seed =
+                    await this.deploymentRepository.getRuntimeConfigurationSeed(
+                        serviceId
+                    )
+                signal.throwIfAborted()
+                if (!seed) return fallback
+                const planLimit = seed.plan?.entitlements.concurrency
+                const resolved = resolveProjectConcurrencyLimit(
+                    seed.projectSettings,
+                    process.env,
+                    planLimit
+                )
+                return planLimit === undefined
+                    ? resolved
+                    : Math.min(resolved, planLimit)
+            },
+            catch: (cause) => cause,
+        }).pipe(Effect.catchCause(() => Effect.succeed(fallback)))
+    }
+
     /**
      * The job is a row in `deployment_queue_jobs`; the lifecycle service announces it on the typed channel
      * (`onJobQueued`) once it is stored, and the worker claims and executes it. It survives a restart.
@@ -8026,30 +8216,63 @@ export class DeploymentServiceImpl {
         return this.host.runUnwrapped(this.queue.replayDeadLetterJob(input))
     }
 
+    private retryPolicyCatalog(): Effect.Effect<
+        readonly DeploymentRetryPolicy[],
+        unknown
+    > {
+        return Effect.tryPromise({
+            try: async (signal) => {
+                signal.throwIfAborted()
+                const records = await this.host.runUnwrapped(
+                    this.queue.listRetryPolicies()
+                )
+                signal.throwIfAborted()
+                return records.length === 0
+                    ? BASE_RETRY_POLICIES
+                    : records.map((record) => record.policy)
+            },
+            catch: (cause) => cause,
+        })
+    }
+
     listRetryPolicies(input: DeploymentRetryPolicyListInput) {
-        return Effect.try({
-            try: () => {
-                return {
-                    policies: [...BASE_RETRY_POLICIES].filter(
-                        (policy) =>
-                            (!input.jobType ||
-                                policy.jobType === input.jobType) &&
-                            (!input.nodeType ||
-                                policy.nodeType === input.nodeType) &&
-                            (!input.taskType ||
-                                policy.taskType === input.taskType) &&
-                            (!input.enabledOnly || policy.enabled)
-                    ),
-                }
+        return this.retryPolicyCatalog().pipe(
+            Effect.map((policies) => ({
+                policies: [...policies].filter(
+                    (policy) =>
+                        (!input.jobType || policy.jobType === input.jobType) &&
+                        (!input.nodeType ||
+                            policy.nodeType === input.nodeType) &&
+                        (!input.taskType ||
+                            policy.taskType === input.taskType) &&
+                        (!input.enabledOnly || policy.enabled)
+                ),
+            }))
+        )
+    }
+
+    updateRetryPolicy(
+        id: string,
+        input: DeploymentRetryPolicyUpdateInput,
+        updatedBy: string | null = null
+    ) {
+        return Effect.tryPromise({
+            try: async (signal) => {
+                signal.throwIfAborted()
+                const record = await this.host.runUnwrapped(
+                    this.queue.updateRetryPolicy(id, input, updatedBy)
+                )
+                signal.throwIfAborted()
+                return record.policy
             },
             catch: (cause) => cause,
         })
     }
 
     resolveRetryPolicy(input: DeploymentRetryPolicyResolveInput) {
-        return Effect.try({
-            try: () => {
-                const matched = BASE_RETRY_POLICIES.find(
+        return this.retryPolicyCatalog().pipe(
+            Effect.map((policies) => {
+                const matched = policies.find(
                     (policy) =>
                         (!policy.jobType || policy.jobType === input.jobType) &&
                         (!policy.nodeType ||
@@ -8119,9 +8342,8 @@ export class DeploymentServiceImpl {
                     nextRetryAt,
                     reason: retryAllowed ? null : 'Max attempts reached',
                 }
-            },
-            catch: (cause) => cause,
-        })
+            })
+        )
     }
 
     cancelExecution(

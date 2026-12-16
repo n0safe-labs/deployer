@@ -1,0 +1,25 @@
+{
+    "name": "error-access-log-source-unconfigured",
+    "category": "error",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/access-log",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "x-deployer-test-case": "source-unconfigured"
+        }
+    },
+    "expect": {
+        "status": 412,
+        "errorCode": "FAILED_PRECONDITION",
+        "json": {
+            "code": "FAILED_PRECONDITION",
+            "reason": "access_log_source_unconfigured",
+            "details": {
+                "dependency": "traefik-access-log"
+            }
+        }
+    },
+    "requires": "fake-agent"
+}

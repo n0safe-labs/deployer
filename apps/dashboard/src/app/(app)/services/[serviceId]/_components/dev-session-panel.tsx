@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import {
     Button,
@@ -34,10 +34,17 @@ import {
 } from '@/domains/dev-sessions/format'
 import {
     useCurrentDevSession,
+    useDevSessionHistory,
+    useHeartbeatDevSession,
     useSetDevSessionCapability,
     useStartDevSession,
     useStopDevSession,
 } from '@/domains/dev-sessions/hooks'
+import {
+    DEV_SESSION_KEEPALIVE_INTERVAL_MS,
+    devSessionKeepaliveDecision,
+    keepaliveStatusText,
+} from '@/domains/dev-sessions/keepalive'
 import {
     clearReveal,
     emptyRevealState,
@@ -88,11 +95,21 @@ export function DevSessionPanel({ serviceId }: { serviceId: string }) {
         },
     })
     const setCapability = useSetDevSessionCapability(serviceId)
+    const [now, setNow] = useState(() => new Date())
+    const lastAttemptRef = useRef<Date | null>(null)
+    const heartbeat = useHeartbeatDevSession({
+        onSuccess: () => {
+            setNow(new Date())
+        },
+    })
+    const heartbeatRef = useRef(heartbeat)
+    heartbeatRef.current = heartbeat
 
     const data = query.data
     const session = data?.session ?? null
     const capability = data?.capability ?? null
     const currentSessionId = session?.id ?? null
+    const historyQuery = useDevSessionHistory(serviceId, currentSessionId)
 
     // A reveal belongs to one session; when the read moves to another (or
     // none), the token is forgotten before it can be shown for the wrong row.
@@ -109,8 +126,68 @@ export function DevSessionPanel({ serviceId }: { serviceId: string }) {
     const token = visibleRevealToken(reveal, currentSessionId)
     const alreadyRunning = isAlreadyRunningReveal(reveal, currentSessionId)
 
+    const sessionId = session?.id ?? null
+    const sessionState = session?.state ?? null
+    const tokenExpiresAt = session?.tokenExpiresAt ?? null
+    const lastHeartbeatAt = session?.lastHeartbeatAt ?? null
+
+    // Bounded keepalive: only while the panel still holds the one-time token
+    // and the session is live. Stops on unmount, stop, session change, or
+    // reveal dismissal; errors surface through the same refusal alert.
+    useEffect(() => {
+        lastAttemptRef.current = null
+        if (
+            token === null ||
+            sessionId === null ||
+            sessionState === null ||
+            !live ||
+            !isLiveDevSessionState(sessionState)
+        ) {
+            return
+        }
+        const tick = () => {
+            const currentNow = new Date()
+            setNow(currentNow)
+            const currentHeartbeat = heartbeatRef.current
+            const decision = devSessionKeepaliveDecision({
+                sessionId,
+                state: sessionState,
+                token,
+                tokenExpiresAt,
+                lastHeartbeatAt,
+                now: currentNow,
+                lastAttemptAt: lastAttemptRef.current,
+                inFlight: currentHeartbeat.pending,
+            })
+            if (!decision.shouldSend) return
+            lastAttemptRef.current = currentNow
+            currentHeartbeat.mutate({ sessionId, token })
+        }
+        tick()
+        const timer = setInterval(tick, DEV_SESSION_KEEPALIVE_INTERVAL_MS)
+        return () => {
+            clearInterval(timer)
+            lastAttemptRef.current = null
+        }
+    }, [live, sessionId, sessionState, token, tokenExpiresAt, lastHeartbeatAt])
+
+    const keepaliveDecision = devSessionKeepaliveDecision({
+        sessionId,
+        state: sessionState,
+        token,
+        tokenExpiresAt,
+        lastHeartbeatAt,
+        now,
+        lastAttemptAt: lastAttemptRef.current,
+        inFlight: heartbeat.pending,
+    })
+
     const mutationError =
-        start.error ?? stop.error ?? setCapability.error ?? null
+        start.error ??
+        stop.error ??
+        setCapability.error ??
+        heartbeat.error ??
+        null
     const refusal = devSessionRefusalFromError(mutationError)
 
     function capabilityBody(enabled: boolean): SetDevSessionCapabilityBody {
@@ -286,7 +363,13 @@ export function DevSessionPanel({ serviceId }: { serviceId: string }) {
                                     label: 'Heartbeat',
                                     value: formatHeartbeatFreshness(
                                         session.lastHeartbeatAt,
-                                        new Date()
+                                        now
+                                    ),
+                                },
+                                {
+                                    label: 'Keepalive',
+                                    value: keepaliveStatusText(
+                                        keepaliveDecision
                                     ),
                                 },
                                 {
@@ -339,6 +422,78 @@ export function DevSessionPanel({ serviceId }: { serviceId: string }) {
                                     wrap
                                     maxHeight="12rem"
                                 />
+                            )}
+                        </div>
+
+                        <div className="space-y-2">
+                            <h3 className="text-sm font-medium">
+                                Session history
+                            </h3>
+                            {historyQuery.isError ? (
+                                <InlineAlert
+                                    tone="warn"
+                                    title="Session history is unavailable"
+                                >
+                                    <p>{errorMessage(historyQuery.error)}</p>
+                                </InlineAlert>
+                            ) : historyQuery.isPending ? (
+                                <p className="text-muted-foreground text-sm">
+                                    Reading session history…
+                                </p>
+                            ) : historyQuery.data.events.length === 0 ? (
+                                <p className="text-muted-foreground text-sm">
+                                    No history events recorded yet.
+                                </p>
+                            ) : (
+                                <>
+                                    <ul className="bg-muted/40 max-h-56 space-y-1 overflow-auto rounded p-2 font-mono text-xs">
+                                        {historyQuery.data.events.map(
+                                            (event) => (
+                                                <li key={event.id}>
+                                                    <span className="text-muted-foreground">
+                                                        <Time
+                                                            value={event.at}
+                                                        />
+                                                    </span>{' '}
+                                                    <span>
+                                                        {event.eventType}
+                                                    </span>
+                                                    {event.reason !== null
+                                                        ? ` — ${event.reason}`
+                                                        : ''}
+                                                </li>
+                                            )
+                                        )}
+                                    </ul>
+                                    {historyQuery.data.commands.length > 0 ? (
+                                        <div className="space-y-1">
+                                            <h4 className="text-xs font-medium">
+                                                Commands & exits
+                                            </h4>
+                                            <ul className="bg-muted/40 max-h-40 space-y-1 overflow-auto rounded p-2 font-mono text-xs">
+                                                {historyQuery.data.commands.map(
+                                                    (entry) => (
+                                                        <li key={entry.id}>
+                                                            {entry.command !==
+                                                            null
+                                                                ? `$ ${entry.command}`
+                                                                : `exit=${
+                                                                      entry.exitCode ??
+                                                                      'unknown'
+                                                                  }`}
+                                                            {entry.command !==
+                                                                null &&
+                                                            entry.exitCode !==
+                                                                null
+                                                                ? ` → exit=${String(entry.exitCode)}`
+                                                                : ''}
+                                                        </li>
+                                                    )
+                                                )}
+                                            </ul>
+                                        </div>
+                                    ) : null}
+                                </>
                             )}
                         </div>
 

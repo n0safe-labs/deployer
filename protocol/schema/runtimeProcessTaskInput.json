@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "command": {
+      "items": {
+        "maxLength": 512,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 32,
+      "minItems": 1,
+      "type": "array"
+    },
+    "maxOutputBytes": {
+      "default": 65536,
+      "maximum": 262144,
+      "minimum": 256,
+      "type": "integer"
+    },
+    "timeoutMs": {
+      "default": 10000,
+      "maximum": 30000,
+      "minimum": 100,
+      "type": "integer"
+    },
+    "ttlSeconds": {
+      "default": 600,
+      "maximum": 3600,
+      "minimum": 30,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "command"
+  ],
+  "type": "object"
+}

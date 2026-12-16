@@ -93,6 +93,12 @@ function numberOrNull(value: unknown): number | null {
     return typeof value === 'number' && Number.isFinite(value) ? value : null
 }
 
+function recordOrNull(value: unknown): Record<string, unknown> | null {
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+        ? (value as Record<string, unknown>)
+        : null
+}
+
 export function toServiceBuildService(
     row: ServiceBuildServiceRow
 ): ServiceBuildService {
@@ -118,6 +124,8 @@ export function toServiceBuildSettings(
 ): ServiceBuildSettings {
     const provider = config(row.providerConfig)
     const runner = config(row.builderConfig)
+    const resources = recordOrNull(runner.buildResources)
+    const timeoutSeconds = numberOrNull(resources?.timeoutSeconds)
     return {
         rootDirectory: text(provider.rootPath),
         dockerfilePath: text(provider.dockerfilePath),
@@ -126,11 +134,9 @@ export function toServiceBuildSettings(
         buildArgs: stringRecord(runner.buildArgs),
         startCommand: text(runner.startCommand),
         gracefulShutdownSeconds: numberOrNull(runner.gracefulShutdownSeconds),
-        // The service and runtime schemas have no field for these. A null is the
-        // honest answer; the screen renders it as "Not reported".
-        timeoutMinutes: null,
-        buildCpu: null,
-        buildMemoryMiB: null,
+        timeoutMinutes: timeoutSeconds === null ? null : timeoutSeconds / 60,
+        buildCpu: numberOrNull(resources?.cpuCores),
+        buildMemoryMiB: numberOrNull(resources?.memoryMiB),
     }
 }
 

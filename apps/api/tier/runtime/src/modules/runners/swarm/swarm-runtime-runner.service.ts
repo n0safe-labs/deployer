@@ -48,9 +48,18 @@ import { resolveContainerImage } from '../base/container-image.guard'
 import { mountSourceViolation } from '../base/mount-guard/mount-source.guard'
 import { assertSingleContainerRunnerSupportsPod } from '../base/pod-guard/pod-guard'
 import {
+    isRuntimeDoorMountTarget,
+    isTrustedWorkloadTokenFileMount,
     resolveWorkloadRuntimeProvisioning,
+    selectWorkloadTokenFileMount,
+    WORKLOAD_TOKEN_MOUNT_DIR,
     workloadRuntimeEnvironment,
+    workloadTokenFileDeliveryViolation,
 } from '../base/workload-runtime.guard'
+import {
+    buildWorkloadHardening,
+    swarmHardeningSpec,
+} from '../base/workload-hardening'
 import {
     canaryControlAction,
     canaryObservationProblem,
@@ -976,14 +985,47 @@ export class SwarmRuntimeRunner extends Context.Service<
 
                 // Layer-2 guard: a user mount naming a host/engine path is
                 // rejected before the service spec's mounts array is built or
-                // the swarm service is created. Platform mounts (storage + the
-                // runtime volume) are built by this runner, not by the user.
+                // the swarm service is created. Platform mounts (storage, the
+                // runtime volume and the workflow's trusted token-directory
+                // mount) are built by this runner / the workflow, not the user;
+                // only the exact trusted token mount is exempted.
+                const tokenMountContext = {
+                    deploymentId: deployment.deploymentId,
+                    serviceId: deployment.serviceId,
+                    env,
+                }
+                const trustedTokenMount = selectWorkloadTokenFileMount(
+                    deployment.mounts,
+                    tokenMountContext
+                )
+                const userDeploymentMounts = (deployment.mounts ?? []).filter(
+                    (mount) =>
+                        !isTrustedWorkloadTokenFileMount(
+                            mount,
+                            tokenMountContext
+                        )
+                )
                 const mountViolation = mountSourceViolation([
-                    ...(deployment.mounts ?? []),
+                    ...userDeploymentMounts,
                     ...(input.runtimeRunnerOptions?.mounts ?? []),
                 ])
                 if (mountViolation !== null) {
                     return yield* Effect.fail(mountViolation)
+                }
+                const tokenFileMount = runtimeProvisioning.enabled
+                    ? trustedTokenMount
+                    : null
+                const tokenDeliveryViolation =
+                    workloadTokenFileDeliveryViolation({
+                        provisioning: runtimeProvisioning,
+                        environmentVariables:
+                            executorOptions?.environmentVariables,
+                        tokenMount: tokenFileMount,
+                        deploymentId: deployment.deploymentId,
+                        serviceId: deployment.serviceId,
+                    })
+                if (tokenDeliveryViolation !== null) {
+                    return yield* Effect.fail(tokenDeliveryViolation)
                 }
                 const workloadEnv = yield* Effect.try({
                     try: () =>
@@ -994,7 +1036,33 @@ export class SwarmRuntimeRunner extends Context.Service<
                     catch: (cause) => cause,
                 })
 
+                const hardening = buildWorkloadHardening({
+                    ...(runtimeProvisioning.enabled
+                        ? {
+                              uid: runtimeProvisioning.socketUid,
+                              gid: runtimeProvisioning.socketGid,
+                          }
+                        : {}),
+                    ...(typeof deployment.memoryLimitBytes === 'number' &&
+                    deployment.memoryLimitBytes > 0
+                        ? { memoryLimitBytes: deployment.memoryLimitBytes }
+                        : {}),
+                    ...(typeof deployment.cpuShares === 'number' &&
+                    deployment.cpuShares > 0
+                        ? {
+                              nanoCpus: Math.trunc(
+                                  deployment.cpuShares * 1_000_000_000
+                              ),
+                          }
+                        : {}),
+                })
+                const swarmHardening = swarmHardeningSpec(hardening, {
+                    ...(runtimeProvisioning.enabled
+                        ? { socketGroups: [runtimeProvisioning.socketGid] }
+                        : {}),
+                }).fields
                 const specInput: SwarmServiceSpecInput = {
+                    ...swarmHardening,
                     name: serviceName,
                     image: containerImage,
                     mode: 'replicated',
@@ -1017,12 +1085,12 @@ export class SwarmRuntimeRunner extends Context.Service<
                             try: () => buildStorageMounts(input),
                             catch: (cause) => cause,
                         })).filter(
-                            (mount) => mount.target !== NODE_AGENT_RUNTIME_DIR
+                            (mount) => !isRuntimeDoorMountTarget(mount.target)
                         ),
-                        ...(deployment.mounts ?? [])
+                        ...userDeploymentMounts
                             .filter(
                                 (mount) =>
-                                    mount.target !== NODE_AGENT_RUNTIME_DIR
+                                    !isRuntimeDoorMountTarget(mount.target)
                             )
                             .map((mount) => ({
                                 type: mount.type,
@@ -1030,11 +1098,21 @@ export class SwarmRuntimeRunner extends Context.Service<
                                 target: mount.target,
                                 readOnly: mount.readOnly === true,
                             })),
+                        ...(tokenFileMount === null
+                            ? []
+                            : [
+                                  {
+                                      type: 'bind' as const,
+                                      source: tokenFileMount.source,
+                                      target: WORKLOAD_TOKEN_MOUNT_DIR,
+                                      readOnly: true,
+                                  },
+                              ]),
                         // The dedicated runtime volume is mounted ONLY when the
                         // deployment explicitly enabled the workload runtime
                         // door. Appended last, with any user/storage mount on
-                        // the same target dropped above, so the platform runtime
-                        // mount wins (last-wins).
+                        // the runtime targets dropped above, so the platform
+                        // runtime mount wins (last-wins).
                         ...(runtimeProvisioning.enabled
                             ? [
                                   {

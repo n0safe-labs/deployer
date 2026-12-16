@@ -31,6 +31,7 @@ import {
     ACTION_KIND_OPTIONS,
     actionKindLabel,
     addActionDraft,
+    defaultActionConfigJson,
     emptyRunbookForm,
     formErrors,
     formToCreateInput,
@@ -506,12 +507,23 @@ export function RunbookEditor({
                                             <Select
                                                 value={action.kind}
                                                 onValueChange={(value) => {
+                                                    const nextKind =
+                                                        value as RunbookActionKind
                                                     setActions((actions) =>
                                                         updateActionDraft(
                                                             actions,
                                                             index,
                                                             {
-                                                                kind: value as RunbookActionKind,
+                                                                kind: nextKind,
+                                                                configJson:
+                                                                    action.configJson.trim() ===
+                                                                        '' ||
+                                                                    action.configJson.trim() ===
+                                                                        '{}'
+                                                                        ? defaultActionConfigJson(
+                                                                              nextKind
+                                                                          )
+                                                                        : action.configJson,
                                                             }
                                                         )
                                                     )

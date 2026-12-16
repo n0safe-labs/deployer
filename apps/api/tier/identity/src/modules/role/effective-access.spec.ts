@@ -376,6 +376,224 @@ describe('conditions', () => {
         expect(decision.allowed).toBe(false)
         expect(decision.conditionRefusal).toBe('unknown-condition')
     })
+
+    describe('cidr conditions', () => {
+        const now = new Date('2026-12-08T00:00:00Z')
+        const facts = (ip?: string) => ({
+            subjectId: 'u-target',
+            now,
+            ...(ip === undefined ? {} : { ip }),
+        })
+
+        it('matches an IPv4 and a compressed IPv6 CIDR, missing facts refuse', () => {
+            const v4 = {
+                kind: 'cidr' as const,
+                params: { cidr: '10.0.0.0/8' },
+            }
+            expect(evaluateGrantCondition(v4, facts())).toEqual(
+                expect.objectContaining({
+                    ok: false,
+                    refusal: 'missing-request-fact',
+                })
+            )
+            expect(evaluateGrantCondition(v4, facts('10.1.2.3'))).toEqual({
+                ok: true,
+            })
+            expect(evaluateGrantCondition(v4, facts('11.0.0.1'))).toEqual(
+                expect.objectContaining({
+                    ok: false,
+                    refusal: 'condition-not-met',
+                })
+            )
+
+            const v6 = {
+                kind: 'cidr' as const,
+                params: { cidr: '2001:db8::/32' },
+            }
+            expect(evaluateGrantCondition(v6, facts('2001:db8::1'))).toEqual({
+                ok: true,
+            })
+            expect(
+                evaluateGrantCondition(
+                    v6,
+                    facts('2001:0db8:0000:0000:0000:0000:0000:abcd')
+                )
+            ).toEqual({ ok: true })
+            expect(evaluateGrantCondition(v6, facts('2001:db9::1'))).toEqual(
+                expect.objectContaining({
+                    ok: false,
+                    refusal: 'condition-not-met',
+                })
+            )
+            expect(evaluateGrantCondition(v6, facts('10.0.0.1'))).toEqual(
+                expect.objectContaining({
+                    ok: false,
+                    refusal: 'condition-not-met',
+                })
+            )
+            expect(conditionSummary(v4)).toContain('cidr 10.0.0.0/8')
+        })
+
+        it('rejects malformed CIDRs and invalid request ips fail closed', () => {
+            for (const cidr of [
+                '10.0.0.1/8',
+                '10.0.0.0/33',
+                '10.0.0.0',
+                'not-a-cidr',
+                '2001:db8::1/32',
+            ]) {
+                const condition = { kind: 'cidr' as const, params: { cidr } }
+                expect(
+                    evaluateGrantCondition(condition, facts('10.0.0.1'))
+                ).toEqual(
+                    expect.objectContaining({
+                        ok: false,
+                        refusal: 'unknown-condition',
+                    })
+                )
+                expect(conditionSummary(condition)).toContain('invalid')
+            }
+            expect(
+                evaluateGrantCondition(
+                    { kind: 'cidr', params: { cidr: '10.0.0.0/8' } },
+                    facts('999.0.0.1')
+                )
+            ).toEqual(
+                expect.objectContaining({
+                    ok: false,
+                    refusal: 'condition-not-met',
+                })
+            )
+        })
+    })
+
+    describe('ip-range conditions', () => {
+        const now = new Date('2026-12-08T00:00:00Z')
+        const facts = (ip?: string) => ({
+            subjectId: 'u-target',
+            now,
+            ...(ip === undefined ? {} : { ip }),
+        })
+
+        it('matches an inclusive IPv4 and IPv6 range', () => {
+            const v4 = {
+                kind: 'ip-range' as const,
+                params: { from: '10.0.0.10', to: '10.0.0.20' },
+            }
+            expect(evaluateGrantCondition(v4, facts())).toEqual(
+                expect.objectContaining({
+                    ok: false,
+                    refusal: 'missing-request-fact',
+                })
+            )
+            for (const ip of ['10.0.0.10', '10.0.0.15', '10.0.0.20']) {
+                expect(evaluateGrantCondition(v4, facts(ip))).toEqual({
+                    ok: true,
+                })
+            }
+            for (const ip of ['10.0.0.9', '10.0.0.21', '11.0.0.1']) {
+                expect(evaluateGrantCondition(v4, facts(ip))).toEqual(
+                    expect.objectContaining({
+                        ok: false,
+                        refusal: 'condition-not-met',
+                    })
+                )
+            }
+            expect(evaluateGrantCondition(v4, facts('not-an-ip'))).toEqual(
+                expect.objectContaining({
+                    ok: false,
+                    refusal: 'condition-not-met',
+                })
+            )
+            expect(conditionSummary(v4)).toContain('10.0.0.10–10.0.0.20')
+
+            const v6 = {
+                kind: 'ip-range' as const,
+                params: { from: '2001:db8::', to: '2001:db8::ff' },
+            }
+            expect(evaluateGrantCondition(v6, facts('2001:db8::a'))).toEqual({
+                ok: true,
+            })
+            expect(evaluateGrantCondition(v6, facts('2001:db8::100'))).toEqual(
+                expect.objectContaining({
+                    ok: false,
+                    refusal: 'condition-not-met',
+                })
+            )
+        })
+
+        it('rejects malformed ranges fail closed', () => {
+            for (const params of [
+                { from: '10.0.0.20', to: '10.0.0.10' },
+                { from: '10.0.0.1', to: '2001:db8::1' },
+                { from: '10.0.0.1' },
+                { from: 'bad', to: '10.0.0.2' },
+            ]) {
+                expect(
+                    evaluateGrantCondition(
+                        { kind: 'ip-range', params },
+                        facts('10.0.0.1')
+                    )
+                ).toEqual(
+                    expect.objectContaining({
+                        ok: false,
+                        refusal: 'unknown-condition',
+                    })
+                )
+                expect(
+                    conditionSummary({ kind: 'ip-range', params })
+                ).toContain('invalid')
+            }
+        })
+    })
+
+    describe('weekday conditions', () => {
+        it('evaluates UTC weekday and rejects malformed day lists', () => {
+            const condition = {
+                kind: 'weekday' as const,
+                params: { days: [1, 3] },
+            }
+            expect(
+                evaluateGrantCondition(condition, {
+                    subjectId: 'u-target',
+                    now: new Date('2026-12-07T00:00:00Z'),
+                })
+            ).toEqual({ ok: true })
+            expect(
+                evaluateGrantCondition(condition, {
+                    subjectId: 'u-target',
+                    now: new Date('2026-12-06T23:59:59Z'),
+                })
+            ).toEqual(
+                expect.objectContaining({
+                    ok: false,
+                    refusal: 'condition-not-met',
+                })
+            )
+            expect(conditionSummary(condition)).toContain('Mon')
+            expect(conditionSummary(condition)).toContain('Wed')
+
+            for (const days of [[], [1, 1], [7], [-1], [1.5], ['1'], null]) {
+                expect(
+                    evaluateGrantCondition(
+                        { kind: 'weekday', params: { days } },
+                        {
+                            subjectId: 'u-target',
+                            now: new Date('2026-12-07T00:00:00Z'),
+                        }
+                    )
+                ).toEqual(
+                    expect.objectContaining({
+                        ok: false,
+                        refusal: 'unknown-condition',
+                    })
+                )
+                expect(
+                    conditionSummary({ kind: 'weekday', params: { days } })
+                ).toContain('invalid')
+            }
+        })
+    })
 })
 
 describe('foldGroupGrants', () => {

@@ -1,0 +1,248 @@
+---
+title: Runtime SDK (TypeScript)
+description: 'Install @deployer/runtime-sdk 1.0, call the Runtime API over the local Unix socket, handle tokenFile rotation, canonical errors and resumable SSE.'
+order: 7
+---
+
+`@deployer/runtime-sdk` is the TypeScript client for the Deployer Runtime API
+v1 served by the local node agent. It is **not** the BFF client (`@deployer/sdk`
+is — see the [BFF SDK guide](/docs/guides/sdk)). It imports only Node builtins
+and pinned public `@orpc/*` packages, speaks HTTP/1.1 over a Unix socket, and
+never touches the control plane.
+
+## Install
+
+```bash
+bun add @deployer/runtime-sdk
+# or
+npm install @deployer/runtime-sdk
+```
+
+ESM only, Node `>=20`, `sideEffects: false`. Entry point
+`dist/esm/index.mjs`, types `dist/types/index.d.ts`, and the fake agent/vector
+test harness `@deployer/runtime-sdk/testing`.
+
+## Quick start
+
+```ts
+import { RuntimeClient, PlatformAbsentError } from '@deployer/runtime-sdk'
+
+const runtime = new RuntimeClient()
+
+try {
+    if (!runtime.isAvailable()) {
+        // Not running on a Deployer runtime (socket or token missing)
+        process.exit(0)
+    }
+    const me = await runtime.whoami()
+    console.log(me.serviceId, me.environment, me.scopes)
+
+    const config = await runtime.config.all()
+    console.log(config.revision, config.env)
+
+    for await (const line of runtime.logs.stream(
+        { level: 'info', follow: false },
+        { signal: AbortSignal.timeout(10_000) }
+    )) {
+        console.log(line.at, line.level, line.text)
+    }
+} catch (error) {
+    if (error instanceof PlatformAbsentError) {
+        console.error('not running on Deployer')
+    }
+    throw error
+} finally {
+    await runtime.close()
+}
+```
+
+Run the checked-in example inside a deployed workload:
+
+```bash
+bun --bun examples/runtime-sdk/quickstart/index.ts
+```
+
+## Configuration and tokenFile rotation
+
+```ts
+const runtime = new RuntimeClient({
+    socketPath: '/run/deployer-runtime/runtime.sock',
+    tokenFile: '/run/deployer-runtime-token/token',
+    timeoutMs: 30_000,
+})
+```
+
+Resolution order: explicit `socketPath`, then `DEPLOYER_RUNTIME_SOCKET`, then
+`/run/deployer-runtime/runtime.sock`. Token order: explicit `token`, then
+`DEPLOYER_RUNTIME_TOKEN`, then the token file. Token-file order: explicit
+`tokenFile`, then `DEPLOYER_RUNTIME_TOKEN_FILE`, then the fallback
+`/run/deployer-runtime/token`. Deployer mounts the token directory read-only at
+`/run/deployer-runtime-token` and sets
+`DEPLOYER_RUNTIME_TOKEN_FILE=/run/deployer-runtime-token/token` (with the
+previous credential at `/run/deployer-runtime-token/token.previous` for
+rotation overlap). The token file is read on every request so workload
+credential rotation is picked up without rebuilding the client. A token is
+only ever sent in the `Authorization: Bearer` header and is redacted from
+errors, details and logs.
+
+`isAvailable()` is a synchronous local check (socket file is a Unix socket,
+token resolvable, protocol declaration `1`); it never dials. The constructor
+never dials or throws on an absent platform; the first call throws
+`PlatformAbsentError` with the missing env var.
+
+## API surface
+
+The client is derived from the shared runtime contract, so procedure names and
+input/output shapes cannot drift from the wire contract:
+
+- `meta.info()`, `whoami()`, `meta.deployment()`
+- `discovery.resolve/list/wait/waitFor`
+- `config.get/all` and resumable `config.watch`
+- `flags.snapshot/evaluate` and resumable `flags.watch`
+- `logs.query/stream/emit/history/historyStream/resume`
+- `metrics.catalog/series/scrape`, `usage.get`, `health.get/report`
+- `storage.volumes/presignGet/presignPut/redeemCredential`
+- `databases.list/connectionHelper/rotateCredentials` and
+  `databases.branches.list/create/remove`
+- `secrets.list/read/rotate`
+- `processes.list/get/create/stop/restart/logs/exec/tasks.run/tasks.get`
+- `jobs.list/get/create/await/cancel`
+- `schedules.list/get/create/update/delete/pause/resume/runNow/runs/getRun`
+- `events.publish` and resumable `events.lifecycle`
+- `peer.assertion/verify` and `accessLog.query`
+
+Every unary wrapper accepts a second `RuntimeCallOptions` argument:
+`signal`, `timeoutMs`, `idempotencyKey`, `subjectId`, `traceparent`. Lazy
+negotiation calls `meta.info` once and gates features/versions; disable with
+`autoNegotiate: false` for raw tests.
+
+See the package [`README.md`](../../../packages/runtime-sdk/README.md) and
+generated [`API.md`](../../../packages/runtime-sdk/API.md) for every procedure,
+type and helper.
+
+## Peer workload auth and access log
+
+`peer.assertion` minted for a peer service and `peer.verify` verified as the
+caller are typed wrappers over `POST /api/v1/auth/peer-assertion` and
+`POST /api/v1/auth/peer/verify` (feature `auth`, scopes `auth.peer` /
+`auth.verify`). Assertions are short-lived (default 60 s, max 120 s) and
+audience-bound to the target service grant; mutations accept
+`Idempotency-Key` via call options.
+
+```ts
+const minted = await runtime.peer.assertion({
+    audience: 'peer',
+    targetServiceId: 'svc_worker',
+    scopes: ['peer.read'],
+    ttlSeconds: 60,
+})
+
+const verified = await runtime.peer.verify({
+    assertion: minted.assertion,
+    audience: 'peer',
+})
+console.log(verified.sourceServiceId, verified.targetServiceId, verified.scopes)
+```
+
+`accessLog.query` calls `GET /api/v1/access-log` (feature `access_log`, scope
+`access_log.read`) and only ever returns the caller's own service aggregates
+and a redacted event sample:
+
+```ts
+const logs = await runtime.accessLog.query({
+    window: '1h',
+    hostname: 'api.example.com',
+    limit: 50,
+})
+console.log(logs.totalRequests, logs.statusClasses, logs.nextCursor)
+```
+
+Fail-closed errors map to `RuntimeHttpError`: peer `401 UNAUTHENTICATED`
+(malformed/signature/expiry/key), `403 PERMISSION_DENIED` (audience, grant,
+identity, scope, revoked assertion), `503 UNAVAILABLE` (platform secret/key
+store); access log `400 INVALID_ARGUMENT` (`invalid_window`/`invalid_cursor`),
+`403 PERMISSION_DENIED` (`invalid_host`/`host_not_owned`), `412
+FAILED_PRECONDITION` (`cursor_expired`/`access_log_source_unconfigured` with
+`details.dependency`/`manualPath`) and `503 UNAVAILABLE`
+(`access_log_unavailable`, retryable). See the
+[protocol guide](/docs/guides/runtime-protocol) and
+`docs/protocol/runtime-v1.md` §4.16–4.17.
+
+## Errors
+
+All failures derive from `RuntimeError` with a machine-readable `kind`
+(`http`, `network`, `timeout`, `aborted`, `stream`, `protocol`,
+`platform-absent`) and optional `status`, `code`, `retryable`, `requestId`,
+`retryAfterMs`, `details`:
+
+```ts
+import { isRuntimeError, retryRead } from '@deployer/runtime-sdk'
+
+try {
+    const page = await retryRead(() =>
+        runtime.logs.history({ query: { limit: 50 } })
+    )
+    console.log(page.lines.length)
+} catch (error) {
+    if (
+        isRuntimeError(error) &&
+        error.kind === 'http' &&
+        error.status === 403
+    ) {
+        // token lacks the required scope; error.code is PERMISSION_DENIED
+    }
+}
+```
+
+The SDK never retries on its own. `retryRead` retries bounded retryable
+failures; `retryMutation` requires an explicit `idempotencyKey` (use
+`createIdempotencyKey`) so a replayed write is never a duplicate side effect.
+Pagination helpers (`paginate`, `collectPages`) walk cursor pages and reject
+repeated cursors instead of looping.
+
+## Resumable streams
+
+```ts
+let cursor: string | undefined
+for await (const line of runtime.logs.stream(
+    { level: 'info', follow: true },
+    {
+        lastEventId: cursor,
+        signal: AbortSignal.timeout(10 * 60_000),
+        onEventId: (id) => (cursor = id),
+    }
+)) {
+    console.log(line.at, line.text)
+}
+```
+
+Streams send `Last-Event-ID`/`after` on reconnect, detect heartbeat silence
+(default 45 s), bound reconnect attempts with jittered backoff, buffer up to
+256 events / 1 MiB for slow consumers, and surface server `event: error`
+frames as `RuntimeStreamError` with the last cursor for manual resume.
+
+## Testing with the fake agent
+
+```ts
+import { FakeRuntimeAgent } from '@deployer/runtime-sdk/testing'
+import { RuntimeClient } from '@deployer/runtime-sdk'
+
+const agent = await FakeRuntimeAgent.start({ token: 'test-token' })
+const runtime = new RuntimeClient({
+    socketPath: agent.socketPath,
+    token: 'test-token',
+})
+try {
+    await runtime.whoami()
+} finally {
+    await runtime.close()
+    await agent.close()
+}
+```
+
+The testing entry also exports `loadVectors`, `requireVectors` and
+`runVectorsAgainstAgent` for running all checked-in `protocol/vectors/*.json`
+(including peer auth and access-log vectors) against the fake agent or a real
+socket. The fake agent requires the optional peer `@orpc/server`. See
+[examples/runtime-sdk](../../../examples/runtime-sdk/README.md) for quickstart,
+Express, Bun, peer-discovery and access-log examples.

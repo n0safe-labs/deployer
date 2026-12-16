@@ -77,6 +77,23 @@ export class CloudController {
             })
     }
 
+    @Implement(cloudContract.accounts.validations)
+    listAccountValidations() {
+        return procedure(cloudContract.accounts.validations)
+            .use(requireAuth())
+            .use(accessRequired(Cloud.can('read')))
+            .use(requirePlatformRole(CLOUD_OPERATOR_ROLES))
+            .effect(function* ({ input }) {
+                const accounts = yield* CloudAccountsService
+                return {
+                    validations: yield* accounts.listValidations(
+                        input.params.id,
+                        input.query.limit
+                    ),
+                }
+            })
+    }
+
     @Implement(cloudContract.regions)
     listRegions() {
         return procedure(cloudContract.regions)
@@ -148,6 +165,18 @@ export class CloudController {
             .effect(function* ({ input }) {
                 const provisioning = yield* CloudProvisioningService
                 return yield* provisioning.createServer(input)
+            })
+    }
+
+    @Implement(cloudContract.servers.adopt)
+    adoptServer() {
+        return procedure(cloudContract.servers.adopt)
+            .use(requireAuth())
+            .use(accessRequired(Cloud.can('operate')))
+            .use(requirePlatformRole(CLOUD_OPERATOR_ROLES))
+            .effect(function* ({ input }) {
+                const provisioning = yield* CloudProvisioningService
+                return yield* provisioning.adoptServer(input)
             })
     }
 

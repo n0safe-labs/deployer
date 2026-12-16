@@ -1,10 +1,15 @@
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
 import { Effect } from 'effect'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 
 import { DatabasePreDeploySnapshotService } from '../../../database/services/database-pre-deploy-snapshot.service'
 import { buildWorkloadToken } from '../workload-token/workload-token'
+import { WorkloadCredentialSyncError } from '../workload-token/workload-token.errors'
 
 import {
     DeploymentExecutionWorkflow,
@@ -85,8 +90,18 @@ describe('DeploymentExecutionWorkflow', () => {
     let imageScan: { scanImage: ReturnType<typeof vi.fn> }
     let preDeploySnapshot: { snapshotBeforeDeploy: ReturnType<typeof vi.fn> }
     let workloadTokenService: WorkloadTokenServiceShape
+    let tokenRootDir: string
+    let tokenFileBaseDir: string
 
-    beforeEach(() => {
+    afterEach(async () => {
+        if (tokenRootDir !== undefined) {
+            await rm(tokenRootDir, { recursive: true, force: true })
+        }
+    })
+
+    beforeEach(async () => {
+        tokenRootDir = await mkdtemp(join(tmpdir(), 'deployer-workflow-token-'))
+        tokenFileBaseDir = tokenRootDir
         workloadTokenService = {
             issueForDeployment: async (input) => {
                 const built = buildWorkloadToken(
@@ -350,7 +365,12 @@ describe('DeploymentExecutionWorkflow', () => {
             },
             imageScan as never,
             operatorNotifier as never,
-            workloadTokenService
+            workloadTokenService,
+            {
+                tokenFileBaseDir: () => tokenFileBaseDir,
+                tokenFileUid: process.getuid?.() ?? null,
+                tokenFileGid: process.getgid?.() ?? null,
+            }
         )
         service = {
             markBuildExecutionStarted: (...args) =>
@@ -1124,7 +1144,13 @@ describe('DeploymentExecutionWorkflow', () => {
             project: 'project-1',
             environment: 'production',
             node: 'node-a',
-            scopes: ['identity', 'discovery', 'logs.read'],
+            scopes: [
+                'identity',
+                'discovery',
+                'config.read',
+                'flags.read',
+                'logs.read',
+            ],
         })
 
         // The lifecycle (migration) container receives the shared user env
@@ -1138,6 +1164,111 @@ describe('DeploymentExecutionWorkflow', () => {
                 },
             })
         )
+    })
+
+    it('writes the 0400 workload token file and mounts its directory read-only', async () => {
+        await service.persistBuildExecutionResult('deployment-1', {
+            runtimeRunner: 'docker',
+            containerImage: 'nginx:alpine',
+        })
+
+        const executedInput = runtimeRunnerRegistryService.execute.mock
+            .calls[0]?.[1] as {
+            deployment: {
+                mounts?: readonly {
+                    type: string
+                    source: string
+                    target: string
+                    readOnly?: boolean
+                }[]
+            }
+            executorOptions: {
+                environmentVariables: Record<string, string>
+            }
+        }
+        const env = executedInput.executorOptions.environmentVariables
+        const expectedTokenDir = join(
+            tokenFileBaseDir,
+            'deployment-1',
+            'service-1'
+        )
+        const tokenPath = join(expectedTokenDir, 'token')
+
+        expect(env.DEPLOYER_RUNTIME_TOKEN_FILE).toBe(
+            '/run/deployer-runtime-token/token'
+        )
+        expect(env.DEPLOYER_RUNTIME_TOKEN_FILE_PREVIOUS).toBe(
+            '/run/deployer-runtime-token/token.previous'
+        )
+        expect(env.DEPLOYER_RUNTIME_TOKEN).toBeTruthy()
+        expect(await readFile(tokenPath, 'utf8')).toBe(
+            env.DEPLOYER_RUNTIME_TOKEN
+        )
+        expect((await stat(tokenPath)).mode & 0o777).toBe(0o400)
+        expect(executedInput.deployment.mounts).toContainEqual({
+            type: 'bind',
+            source: expectedTokenDir,
+            target: '/run/deployer-runtime-token',
+            readOnly: true,
+        })
+    })
+
+    it('passes explicit target and placement node ids to credential issuance', async () => {
+        const issueCalls: unknown[] = []
+        const original = workloadTokenService.issueForDeployment
+        workloadTokenService.issueForDeployment = async (input) => {
+            issueCalls.push(input)
+            return original(input)
+        }
+
+        await service.persistBuildExecutionResult('deployment-1', {
+            runtimeRunner: 'docker',
+            containerImage: 'nginx:alpine',
+            targetNodeIds: ['node-b', 'node-a'],
+            placementNodeIds: ['node-c'],
+        })
+
+        expect(issueCalls).toHaveLength(1)
+        expect(issueCalls[0]).toMatchObject({
+            targetNodeIds: ['node-b', 'node-a'],
+            placementNodeIds: ['node-c'],
+        })
+    })
+
+    it('fails the deployment with the typed sync error when target sync is unavailable', async () => {
+        workloadTokenService.issueForDeployment = async () => {
+            throw new WorkloadCredentialSyncError({
+                reason: 'node node-a (admin socket /run/admin.sock): connection refused',
+            })
+        }
+
+        await expect(
+            service.persistBuildExecutionResult('deployment-1', {
+                runtimeRunner: 'docker',
+                containerImage: 'nginx:alpine',
+            })
+        ).rejects.toMatchObject({
+            _tag: 'WorkloadCredentialSyncError',
+            reason: expect.stringContaining('node node-a'),
+        })
+        expect(runtimeRunnerRegistryService.execute).not.toHaveBeenCalled()
+    })
+
+    it('fails the deployment with the typed token-file error when the file cannot be written', async () => {
+        const blocker = join(tokenRootDir, 'not-a-directory')
+        await writeFile(blocker, 'blocker', 'utf8')
+        tokenFileBaseDir = blocker
+
+        await expect(
+            service.persistBuildExecutionResult('deployment-1', {
+                runtimeRunner: 'docker',
+                containerImage: 'nginx:alpine',
+            })
+        ).rejects.toMatchObject({
+            _tag: 'WorkloadTokenFileError',
+            operation: 'write',
+        })
+        expect(runtimeRunnerRegistryService.execute).not.toHaveBeenCalled()
     })
 
     it('mounts referenced swarm secrets instead of embedding values (DEPLOY-063)', async () => {

@@ -12,11 +12,17 @@ import {
     sql,
 } from 'drizzle-orm'
 
+import { retentionPolicies } from '@deployer/schema/global/platform/retention'
 import { requestEvents } from '@deployer/schema/global/runtime/index'
 import { requestCaptures } from '@deployer/schema/global/runtime/logs'
 import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/database/services/global-database.service'
 
-import { retentionCutoff } from '../requests.retention'
+import {
+    requestPrunePlan,
+    resolveRequestRetention,
+    type RequestRetentionResolution,
+    type StoredRequestRetentionPolicy,
+} from '../requests.retention'
 import {
     REQUEST_EVENT_MAX_ROWS,
     type ParsedRequestEvent,
@@ -385,10 +391,40 @@ export class RequestsRepository implements RequestsRepositoryShape {
         return rows.length
     }
 
-    async prune(now: Date): Promise<void> {
+    /**
+     * The stored `request_events` policy row, or null when no row exists.
+     *
+     * A read failure throws: the caller catches it, logs a warning and skips
+     * deletion instead of guessing a window. A silent null would look like
+     * "no policy", which is a different fact.
+     */
+    async readRetentionPolicy(): Promise<StoredRequestRetentionPolicy | null> {
+        const rows = await this.databaseService.db
+            .select({
+                enabled: retentionPolicies.enabled,
+                retentionDays: retentionPolicies.retentionDays,
+                retentionHours: retentionPolicies.retentionHours,
+                maxRows: retentionPolicies.maxRows,
+            })
+            .from(retentionPolicies)
+            .where(eq(retentionPolicies.scope, 'request_events'))
+            .limit(1)
+        return rows[0] ?? null
+    }
+
+    async prune(
+        now: Date,
+        resolution?: RequestRetentionResolution
+    ): Promise<void> {
+        const effective =
+            resolution ??
+            resolveRequestRetention(await this.readRetentionPolicy())
+        const plan = requestPrunePlan(now, effective)
+        // Disabled/unusable policies park every delete, including the row cap.
+        if (!plan.enabled || plan.cutoff === null) return
         await this.databaseService.db
             .delete(requestEvents)
-            .where(lt(requestEvents.occurredAt, retentionCutoff(now)))
+            .where(lt(requestEvents.occurredAt, plan.cutoff))
         // Keep the newest N rows. The subquery is bounded by the table cap, and
         // the unique fingerprint already makes the store a set.
         await this.databaseService.db.delete(requestEvents).where(sql`${
@@ -396,7 +432,7 @@ export class RequestsRepository implements RequestsRepositoryShape {
         } IN (
             SELECT "id" FROM "request_events"
             ORDER BY "occurred_at" DESC, "id" DESC
-            OFFSET ${REQUEST_EVENT_MAX_ROWS}
+            OFFSET ${plan.maxRows}
         )`)
     }
 }

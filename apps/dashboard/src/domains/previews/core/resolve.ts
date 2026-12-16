@@ -538,6 +538,16 @@ export function policyProblems(
     if (policy.group.by === 'label' && policy.group.labelPrefix.trim() === '')
         problems.push('Grouping by label needs a label prefix.')
     if (
+        policy.secrets.inheritance.mode === 'allow-list' &&
+        policy.secrets.inheritance.allowKeys.length === 0 &&
+        !Object.values(policy.secrets.classification).some(
+            (value) => value === 'non-secret'
+        )
+    )
+        problems.push(
+            'Baseline secret inheritance is allow-list with no keys allowed: previews cannot inherit any baseline secret.'
+        )
+    if (
         policy.lifecycle.expiry.mode !== 'until-closed' &&
         policy.lifecycle.expiry.mode !== 'until-merged' &&
         policy.lifecycle.expiry.hours <= 0

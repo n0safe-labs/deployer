@@ -1,0 +1,42 @@
+{
+    "name": "unary-logs-query",
+    "category": "unary",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/logs?limit=2",
+        "headers": {
+            "authorization": "Bearer tok_valid",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "application/json"
+        },
+        "json": {
+            "lines": [
+                {
+                    "id": "cur_1",
+                    "containerId": "cid_conformance",
+                    "containerName": "web",
+                    "at": "2026-01-01T00:00:01.000Z",
+                    "stream": "stdout",
+                    "level": "info",
+                    "text": "hello world"
+                },
+                {
+                    "id": "cur_2",
+                    "containerId": "cid_conformance",
+                    "containerName": "web",
+                    "at": "2026-01-01T00:00:02.000Z",
+                    "stream": "stdout",
+                    "level": "warn",
+                    "text": "warn line"
+                }
+            ],
+            "truncated": false
+        }
+    },
+    "requires": "fake-agent"
+}

@@ -340,7 +340,10 @@ function cloneChanges(input: {
                       'trigger',
                       'description',
                       'domainConfig',
+                      'networkConfig',
                       'deploymentConfig',
+                      'resourceLimits',
+                      'previewSettings',
                   ],
               }
             : {

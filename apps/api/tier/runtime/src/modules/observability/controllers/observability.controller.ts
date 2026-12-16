@@ -7,7 +7,10 @@ import {
     observabilityContract,
     observabilityScrapeContract,
 } from '@deployer/runtime-contracts'
-import { logsExplorerContract } from '@deployer/runtime-contracts/modules/logs'
+import {
+    logsContract,
+    logsExplorerContract,
+} from '@deployer/runtime-contracts/modules/logs'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 
@@ -124,6 +127,47 @@ export class ObservabilityController {
                 }
 
                 return yield* logs.explore(input.query)
+            })
+    }
+    /**
+     * The fleet-wide durable log stream.
+     *
+     * Same authorization shape as the explorer read: every service id the caller names is
+     * resolved to its project and asserted before the store stream is opened. The stream
+     * emits persisted lines (with their node attribution) and fails when the store fails.
+     */
+    @Implement(logsContract.stream)
+    streamLogs() {
+        return procedure(logsContract.stream)
+            .use(requireAuth())
+            .use(accessDelegated(READ_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                const logs = yield* RuntimeLogsReadService
+                const deployments = yield* DeploymentRepositoryPort
+                const access = yield* ProjectAccessService
+                const requesterId = callerId(context)
+
+                const projectIds = new Set<string>()
+                for (const serviceId of input.query.serviceIds) {
+                    const projectId = yield* attempt(() =>
+                        deployments.getServiceProjectId(serviceId)
+                    )
+                    if (projectId === null) {
+                        throw new RuntimeNotFound({
+                            reason: `Service '${serviceId}' not found`,
+                        })
+                    }
+                    projectIds.add(projectId)
+                }
+                for (const projectId of projectIds) {
+                    yield* access.assertProjectAccess(
+                        projectId,
+                        requesterId,
+                        READ_ROLES
+                    )
+                }
+
+                return yield* logs.stream(input.query)
             })
     }
 }

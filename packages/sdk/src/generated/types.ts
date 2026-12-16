@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT BY HAND.
  *
  * Regenerate with `bun run sdk:generate` (packages/sdk/scripts/generate-sdk.ts).
- * Source document: apps/api/tier/bff/src/orpc/openapi/snapshot-v1.json (fnv1a64:bf5ab06346d0f948).
- * Operations generated: 961.
+ * Source document: apps/api/tier/bff/src/orpc/openapi/snapshot-v1.json (fnv1a64:b80f869bfb23237c).
+ * Operations generated: 1058.
  * Refused operations (generator refused these; see report):
  * - uploads.create (POST /uploads/archives): uploads.create (POST /uploads/archives) has no application/json request body schema (content types: multipart/form-data)
  */
@@ -531,7 +531,16 @@ export interface AccessAuditExportRequest {
     query?: {
         action?: string
         actorId?: string
+        correlationId?: string
+        from?: string
+        group?: 'sign-in' | 'created' | 'changed' | 'removed' | 'other'
+        outcome?: 'success' | 'refused'
+        requestId?: string
+        resource?:
+            'people' | 'roles' | 'invitations' | 'keys' | 'sessions' | 'other'
         targetId?: string
+        to?: string
+        traceparent?: string
     }
 }
 
@@ -546,8 +555,17 @@ export interface AccessAuditListRequest {
         action?: string
         actorId?: string
         beforeId?: number
+        correlationId?: string
+        from?: string
+        group?: 'sign-in' | 'created' | 'changed' | 'removed' | 'other'
         limit?: number
+        outcome?: 'success' | 'refused'
+        requestId?: string
+        resource?:
+            'people' | 'roles' | 'invitations' | 'keys' | 'sessions' | 'other'
         targetId?: string
+        to?: string
+        traceparent?: string
     }
 }
 
@@ -560,6 +578,7 @@ export type AccessAuditListResponse = {
             kind: 'user' | 'mesh-member' | 'system' | 'none'
             label: string
         }
+        correlationId: string | null
         createdAt: string
         detail: {
             key: string
@@ -568,9 +587,11 @@ export type AccessAuditListResponse = {
         }[]
         id: number
         ip: string | null
+        requestId: string | null
         result: 'success' | 'refused'
         sentence: string
         targetId: string | null
+        traceparent: string | null
         userAgent: string | null
     }[]
     nextBeforeId: number | null
@@ -636,7 +657,15 @@ export type AccessEffectiveResponse = {
     denied: string[]
     grants: {
         condition: {
-            kind: 'owner' | 'environment' | 'time' | 'ip' | 'unknown'
+            kind:
+                | 'owner'
+                | 'environment'
+                | 'time'
+                | 'ip'
+                | 'cidr'
+                | 'ip-range'
+                | 'weekday'
+                | 'unknown'
             summary: string
         } | null
         effect: 'allow' | 'deny'
@@ -749,6 +778,31 @@ export type AccessInvitationsPreviewResponse = {
     role: string
     roleLabel: string
     state: 'pending' | 'expired' | 'used' | 'revoked'
+}
+
+export interface AccessInvitationsResendRequest {
+    params: {
+        id: string
+    }
+}
+
+export type AccessInvitationsResendResponse = {
+    emailDelivered: boolean
+    emailReason: string | null
+    invitation: {
+        createdAt: string
+        email: string
+        emailDelivered: boolean | null
+        expiresAt: string
+        id: string
+        invitedBy: string | null
+        revokedAt: string | null
+        role: string
+        roleLabel: string
+        status: 'pending' | 'used' | 'expired' | 'revoked'
+        usedAt: string | null
+    }
+    token: string
 }
 
 export interface AccessInvitationsRevokeRequest {
@@ -1399,6 +1453,43 @@ export type AccessReviewListResponse = {
     nextBeforeId: string | null
 }
 
+export interface AccessReviewRemindRequest {
+    params: {
+        id: string
+    }
+    body?: {
+        message?: string
+    }
+}
+
+export type AccessReviewRemindResponse = {
+    campaignId: string
+    createdAt: string
+    dependency: string | null
+    id: string
+    reason: string
+    requestedBy: string
+    status: 'sent' | 'refused'
+}
+
+export interface AccessReviewRemindersRequest {
+    params: {
+        id: string
+    }
+}
+
+export type AccessReviewRemindersResponse = {
+    items: {
+        campaignId: string
+        createdAt: string
+        dependency: string | null
+        id: string
+        reason: string
+        requestedBy: string
+        status: 'sent' | 'refused'
+    }[]
+}
+
 export interface AccessReviewRetryRequest {
     params: {
         id: string
@@ -1450,9 +1541,11 @@ export type AccessReviewRetryResponse = {
 export type AccessReviewReviewersResponse = {
     organizationId: string | null
     reviewers: {
+        canReview: boolean
         email: string
         id: string
         name: string
+        reviewBlockedReason: string | null
         role: string
         roleLabel: string
     }[]
@@ -1561,7 +1654,14 @@ export type AccessReviewStartResponse = {
 export interface AccessRolesAssignRequest {
     body: {
         condition?: {
-            kind: 'owner' | 'environment' | 'time' | 'ip'
+            kind:
+                | 'owner'
+                | 'environment'
+                | 'time'
+                | 'ip'
+                | 'cidr'
+                | 'ip-range'
+                | 'weekday'
             params?: Record<string, unknown>
         } | null
         effect?: 'allow' | 'deny'
@@ -1577,7 +1677,14 @@ export interface AccessRolesAssignRequest {
 
 export type AccessRolesAssignResponse = {
     condition: {
-        kind: 'owner' | 'environment' | 'time' | 'ip'
+        kind:
+            | 'owner'
+            | 'environment'
+            | 'time'
+            | 'ip'
+            | 'cidr'
+            | 'ip-range'
+            | 'weekday'
         params: Record<string, unknown>
         summary: string
     } | null
@@ -1610,7 +1717,14 @@ export interface AccessRolesAssignmentsRequest {
 export type AccessRolesAssignmentsResponse = {
     assignments: {
         condition: {
-            kind: 'owner' | 'environment' | 'time' | 'ip'
+            kind:
+                | 'owner'
+                | 'environment'
+                | 'time'
+                | 'ip'
+                | 'cidr'
+                | 'ip-range'
+                | 'weekday'
             params: Record<string, unknown>
             summary: string
         } | null
@@ -1693,7 +1807,14 @@ export type AccessRolesEffectiveResponse = {
 export type AccessRolesListResponse = {
     assignments: {
         condition: {
-            kind: 'owner' | 'environment' | 'time' | 'ip'
+            kind:
+                | 'owner'
+                | 'environment'
+                | 'time'
+                | 'ip'
+                | 'cidr'
+                | 'ip-range'
+                | 'weekday'
             params: Record<string, unknown>
             summary: string
         } | null
@@ -1866,7 +1987,14 @@ export interface AccessSimulateRequest {
     body: {
         change: {
             condition: {
-                kind: 'owner' | 'environment' | 'time' | 'ip'
+                kind:
+                    | 'owner'
+                    | 'environment'
+                    | 'time'
+                    | 'ip'
+                    | 'cidr'
+                    | 'ip-range'
+                    | 'weekday'
                 params: Record<string, unknown>
             } | null
             effect: 'allow' | 'deny'
@@ -2026,6 +2154,16 @@ export type AccessUsersListResponse = {
         rank: number
     }[]
     total: number
+}
+
+export interface AccessUsersRevokeAllSessionsRequest {
+    params: {
+        id: string
+    }
+}
+
+export type AccessUsersRevokeAllSessionsResponse = {
+    revoked: true
 }
 
 export interface AccessUsersRevokeSessionRequest {
@@ -2452,7 +2590,15 @@ export interface AlertsCreateRuleRequest {
             comparator: 'gt' | 'gte' | 'lt' | 'lte' | 'eq' | 'neq' | null
             durationSeconds: number
             eventType: string | null
-            kind: 'event' | 'metric' | 'health' | 'slo' | 'budget' | 'engine'
+            kind:
+                | 'event'
+                | 'metric'
+                | 'health'
+                | 'slo'
+                | 'budget'
+                | 'engine'
+                | 'database'
+                | 'node'
             metric: string | null
             threshold: number | null
         }
@@ -2460,7 +2606,14 @@ export interface AlertsCreateRuleRequest {
             comparator: 'gt' | 'gte' | 'lt' | 'lte' | 'eq' | 'neq'
             durationSeconds?: number
             enabled?: boolean
-            kind?: 'metric' | 'health' | 'slo' | 'budget' | 'engine'
+            kind?:
+                | 'metric'
+                | 'health'
+                | 'slo'
+                | 'budget'
+                | 'engine'
+                | 'database'
+                | 'node'
             metric: string
             threshold: number
         }[]
@@ -2479,6 +2632,12 @@ export interface AlertsCreateRuleRequest {
         scope: 'platform' | 'project' | 'service'
         serviceId?: string | null
         severity: 'critical' | 'warning' | 'info'
+        subjectKind?:
+            | 'service'
+            | 'service_environment'
+            | 'project'
+            | 'platform'
+            | 'platform_alert'
     }
 }
 
@@ -2487,7 +2646,15 @@ export type AlertsCreateRuleResponse = {
         comparator: 'gt' | 'gte' | 'lt' | 'lte' | 'eq' | 'neq' | null
         durationSeconds: number
         eventType: string | null
-        kind: 'event' | 'metric' | 'health' | 'slo' | 'budget' | 'engine'
+        kind:
+            | 'event'
+            | 'metric'
+            | 'health'
+            | 'slo'
+            | 'budget'
+            | 'engine'
+            | 'database'
+            | 'node'
         metric: string | null
         threshold: number | null
     }
@@ -2496,7 +2663,14 @@ export type AlertsCreateRuleResponse = {
         durationSeconds: number
         enabled: boolean
         id: string
-        kind: 'metric' | 'health' | 'slo' | 'budget' | 'engine'
+        kind:
+            | 'metric'
+            | 'health'
+            | 'slo'
+            | 'budget'
+            | 'engine'
+            | 'database'
+            | 'node'
         metric: string
         position: number
         threshold: number
@@ -2520,6 +2694,12 @@ export type AlertsCreateRuleResponse = {
     scope: 'platform' | 'project' | 'service'
     serviceId: string | null
     severity: 'critical' | 'warning' | 'info'
+    subjectKind:
+        | 'service'
+        | 'service_environment'
+        | 'project'
+        | 'platform'
+        | 'platform_alert'
     updatedAt: string
 }
 
@@ -2595,7 +2775,14 @@ export interface AlertsDryRunRuleRequest {
                 durationSeconds: number
                 eventType: string | null
                 kind:
-                    'event' | 'metric' | 'health' | 'slo' | 'budget' | 'engine'
+                    | 'event'
+                    | 'metric'
+                    | 'health'
+                    | 'slo'
+                    | 'budget'
+                    | 'engine'
+                    | 'database'
+                    | 'node'
                 metric: string | null
                 threshold: number | null
             }
@@ -2603,7 +2790,14 @@ export interface AlertsDryRunRuleRequest {
                 comparator: 'gt' | 'gte' | 'lt' | 'lte' | 'eq' | 'neq'
                 durationSeconds?: number
                 enabled?: boolean
-                kind?: 'metric' | 'health' | 'slo' | 'budget' | 'engine'
+                kind?:
+                    | 'metric'
+                    | 'health'
+                    | 'slo'
+                    | 'budget'
+                    | 'engine'
+                    | 'database'
+                    | 'node'
                 metric: string
                 threshold: number
             }[]
@@ -2622,6 +2816,12 @@ export interface AlertsDryRunRuleRequest {
             scope: 'platform' | 'project' | 'service'
             serviceId?: string | null
             severity: 'critical' | 'warning' | 'info'
+            subjectKind?:
+                | 'service'
+                | 'service_environment'
+                | 'project'
+                | 'platform'
+                | 'platform_alert'
         }
         ruleId?: string
     }
@@ -2636,7 +2836,15 @@ export type AlertsDryRunRuleResponse = {
     mode: 'saved' | 'draft'
     notChecked: {
         conditionId: string | null
-        kind: 'metric' | 'health' | 'slo' | 'budget' | 'engine' | null
+        kind:
+            | 'metric'
+            | 'health'
+            | 'slo'
+            | 'budget'
+            | 'engine'
+            | 'database'
+            | 'node'
+            | null
         reason: string
         ruleId: string | null
         source: string
@@ -2658,7 +2866,14 @@ export type AlertsDryRunRuleResponse = {
             enabled: boolean
             firing: boolean
             held: boolean
-            kind: 'metric' | 'health' | 'slo' | 'budget' | 'engine'
+            kind:
+                | 'metric'
+                | 'health'
+                | 'slo'
+                | 'budget'
+                | 'engine'
+                | 'database'
+                | 'node'
             lastValue: number | null
             metric: string
             missing: boolean
@@ -2674,7 +2889,15 @@ export type AlertsDryRunRuleResponse = {
         missing: string[]
         notChecked: {
             conditionId: string | null
-            kind: 'metric' | 'health' | 'slo' | 'budget' | 'engine' | null
+            kind:
+                | 'metric'
+                | 'health'
+                | 'slo'
+                | 'budget'
+                | 'engine'
+                | 'database'
+                | 'node'
+                | null
             reason: string
             ruleId: string | null
             source: string
@@ -2723,13 +2946,28 @@ export interface AlertsRuleHistoryRequest {
     query?: {
         limit?: number
         ruleId?: string
-        source?: 'metric' | 'health' | 'slo' | 'budget' | 'engine'
+        source?:
+            | 'metric'
+            | 'health'
+            | 'slo'
+            | 'budget'
+            | 'engine'
+            | 'database'
+            | 'node'
     }
 }
 
 export type AlertsRuleHistoryResponse = {
     evaluator: {
         activeMatches: number
+        credential?: {
+            checked: boolean
+            checkedAt: string
+            envVar: 'OBSERVABILITY_BACKGROUND_API_KEY'
+            manualPath: string
+            reason: string | null
+            status: 'configured' | 'notChecked' | 'denied'
+        }
         evaluatedRules: number
         generatedAt: string
         intervalSeconds: number
@@ -2740,7 +2978,15 @@ export type AlertsRuleHistoryResponse = {
         leaseHeld: boolean
         notChecked: {
             conditionId: string | null
-            kind: 'metric' | 'health' | 'slo' | 'budget' | 'engine' | null
+            kind:
+                | 'metric'
+                | 'health'
+                | 'slo'
+                | 'budget'
+                | 'engine'
+                | 'database'
+                | 'node'
+                | null
             reason: string
             ruleId: string | null
             source: string
@@ -2763,7 +3009,14 @@ export type AlertsRuleHistoryResponse = {
         ruleScope: 'platform' | 'project' | 'service'
         severity: 'critical' | 'warning' | 'info'
         since: string | null
-        source: 'metric' | 'health' | 'slo' | 'budget' | 'engine'
+        source:
+            | 'metric'
+            | 'health'
+            | 'slo'
+            | 'budget'
+            | 'engine'
+            | 'database'
+            | 'node'
         subjectKey: string
         title: string
     }[]
@@ -2776,7 +3029,15 @@ export type AlertsRuleHistoryResponse = {
         mode: 'saved' | 'draft'
         notChecked: {
             conditionId: string | null
-            kind: 'metric' | 'health' | 'slo' | 'budget' | 'engine' | null
+            kind:
+                | 'metric'
+                | 'health'
+                | 'slo'
+                | 'budget'
+                | 'engine'
+                | 'database'
+                | 'node'
+                | null
             reason: string
             ruleId: string | null
             source: string
@@ -2791,7 +3052,15 @@ export type AlertsRuleHistoryResponse = {
             mode: 'saved' | 'draft'
             notChecked: {
                 conditionId: string | null
-                kind: 'metric' | 'health' | 'slo' | 'budget' | 'engine' | null
+                kind:
+                    | 'metric'
+                    | 'health'
+                    | 'slo'
+                    | 'budget'
+                    | 'engine'
+                    | 'database'
+                    | 'node'
+                    | null
                 reason: string
                 ruleId: string | null
                 source: string
@@ -2813,7 +3082,14 @@ export type AlertsRuleHistoryResponse = {
                     enabled: boolean
                     firing: boolean
                     held: boolean
-                    kind: 'metric' | 'health' | 'slo' | 'budget' | 'engine'
+                    kind:
+                        | 'metric'
+                        | 'health'
+                        | 'slo'
+                        | 'budget'
+                        | 'engine'
+                        | 'database'
+                        | 'node'
                     lastValue: number | null
                     metric: string
                     missing: boolean
@@ -2830,7 +3106,14 @@ export type AlertsRuleHistoryResponse = {
                 notChecked: {
                     conditionId: string | null
                     kind:
-                        'metric' | 'health' | 'slo' | 'budget' | 'engine' | null
+                        | 'metric'
+                        | 'health'
+                        | 'slo'
+                        | 'budget'
+                        | 'engine'
+                        | 'database'
+                        | 'node'
+                        | null
                     reason: string
                     ruleId: string | null
                     source: string
@@ -2862,6 +3145,14 @@ export type AlertsRulesResponse = {
     }[]
     evaluator: {
         activeMatches: number
+        credential?: {
+            checked: boolean
+            checkedAt: string
+            envVar: 'OBSERVABILITY_BACKGROUND_API_KEY'
+            manualPath: string
+            reason: string | null
+            status: 'configured' | 'notChecked' | 'denied'
+        }
         evaluatedRules: number
         generatedAt: string
         intervalSeconds: number
@@ -2872,7 +3163,15 @@ export type AlertsRulesResponse = {
         leaseHeld: boolean
         notChecked: {
             conditionId: string | null
-            kind: 'metric' | 'health' | 'slo' | 'budget' | 'engine' | null
+            kind:
+                | 'metric'
+                | 'health'
+                | 'slo'
+                | 'budget'
+                | 'engine'
+                | 'database'
+                | 'node'
+                | null
             reason: string
             ruleId: string | null
             source: string
@@ -2905,7 +3204,15 @@ export type AlertsRulesResponse = {
             comparator: 'gt' | 'gte' | 'lt' | 'lte' | 'eq' | 'neq' | null
             durationSeconds: number
             eventType: string | null
-            kind: 'event' | 'metric' | 'health' | 'slo' | 'budget' | 'engine'
+            kind:
+                | 'event'
+                | 'metric'
+                | 'health'
+                | 'slo'
+                | 'budget'
+                | 'engine'
+                | 'database'
+                | 'node'
             metric: string | null
             threshold: number | null
         }
@@ -2914,7 +3221,14 @@ export type AlertsRulesResponse = {
             durationSeconds: number
             enabled: boolean
             id: string
-            kind: 'metric' | 'health' | 'slo' | 'budget' | 'engine'
+            kind:
+                | 'metric'
+                | 'health'
+                | 'slo'
+                | 'budget'
+                | 'engine'
+                | 'database'
+                | 'node'
             metric: string
             position: number
             threshold: number
@@ -2938,6 +3252,12 @@ export type AlertsRulesResponse = {
         scope: 'platform' | 'project' | 'service'
         serviceId: string | null
         severity: 'critical' | 'warning' | 'info'
+        subjectKind:
+            | 'service'
+            | 'service_environment'
+            | 'project'
+            | 'platform'
+            | 'platform_alert'
         updatedAt: string
     }[]
     silences: {
@@ -3018,7 +3338,15 @@ export interface AlertsUpdateRuleRequest {
             comparator: 'gt' | 'gte' | 'lt' | 'lte' | 'eq' | 'neq' | null
             durationSeconds: number
             eventType: string | null
-            kind: 'event' | 'metric' | 'health' | 'slo' | 'budget' | 'engine'
+            kind:
+                | 'event'
+                | 'metric'
+                | 'health'
+                | 'slo'
+                | 'budget'
+                | 'engine'
+                | 'database'
+                | 'node'
             metric: string | null
             threshold: number | null
         }
@@ -3026,7 +3354,14 @@ export interface AlertsUpdateRuleRequest {
             comparator: 'gt' | 'gte' | 'lt' | 'lte' | 'eq' | 'neq'
             durationSeconds?: number
             enabled?: boolean
-            kind?: 'metric' | 'health' | 'slo' | 'budget' | 'engine'
+            kind?:
+                | 'metric'
+                | 'health'
+                | 'slo'
+                | 'budget'
+                | 'engine'
+                | 'database'
+                | 'node'
             metric: string
             threshold: number
         }[]
@@ -3045,6 +3380,12 @@ export interface AlertsUpdateRuleRequest {
         scope?: 'platform' | 'project' | 'service'
         serviceId?: string | null
         severity?: 'critical' | 'warning' | 'info'
+        subjectKind?:
+            | 'service'
+            | 'service_environment'
+            | 'project'
+            | 'platform'
+            | 'platform_alert'
     }
 }
 
@@ -3053,7 +3394,15 @@ export type AlertsUpdateRuleResponse = {
         comparator: 'gt' | 'gte' | 'lt' | 'lte' | 'eq' | 'neq' | null
         durationSeconds: number
         eventType: string | null
-        kind: 'event' | 'metric' | 'health' | 'slo' | 'budget' | 'engine'
+        kind:
+            | 'event'
+            | 'metric'
+            | 'health'
+            | 'slo'
+            | 'budget'
+            | 'engine'
+            | 'database'
+            | 'node'
         metric: string | null
         threshold: number | null
     }
@@ -3062,7 +3411,14 @@ export type AlertsUpdateRuleResponse = {
         durationSeconds: number
         enabled: boolean
         id: string
-        kind: 'metric' | 'health' | 'slo' | 'budget' | 'engine'
+        kind:
+            | 'metric'
+            | 'health'
+            | 'slo'
+            | 'budget'
+            | 'engine'
+            | 'database'
+            | 'node'
         metric: string
         position: number
         threshold: number
@@ -3086,6 +3442,12 @@ export type AlertsUpdateRuleResponse = {
     scope: 'platform' | 'project' | 'service'
     serviceId: string | null
     severity: 'critical' | 'warning' | 'info'
+    subjectKind:
+        | 'service'
+        | 'service_environment'
+        | 'project'
+        | 'platform'
+        | 'platform_alert'
     updatedAt: string
 }
 
@@ -3484,15 +3846,18 @@ export interface AuditExportRequest {
     query?: {
         action?: string
         actorUserId?: string
+        correlationId?: string
         format?: 'ndjson' | 'csv'
         from?: string
         limit?: number
         projectId?: string
+        requestId?: string
         resourceId?: string
         resourceType?: string
         serviceId?: string
         text?: string
         to?: string
+        traceparent?: string
     }
 }
 
@@ -3505,13 +3870,16 @@ export type AuditExportResponse = {
         filters: {
             action?: string
             actorUserId?: string
+            correlationId?: string
             from?: string
             projectId?: string
+            requestId?: string
             resourceId?: string
             resourceType?: string
             serviceId?: string
             text?: string
             to?: string
+            traceparent?: string
         }
         first: {
             hash: string
@@ -3534,9 +3902,44 @@ export type AuditExportResponse = {
     text: string
 }
 
+export interface AuditHoldApproveRequest {
+    params: {
+        id: string
+    }
+    body?: {
+        reason?: string
+    }
+}
+
+export type AuditHoldApproveResponse = {
+    active: boolean
+    actorUserId: string | null
+    approvedAt: string | null
+    approvedBy: string | null
+    createdAt: string
+    createdBy: string
+    id: string
+    organizationId: string | null
+    projectId: string | null
+    reason: string
+    rejectedAt: string | null
+    rejectedBy: string | null
+    rejectionReason: string | null
+    releasedAt: string | null
+    releasedBy: string | null
+    requestedBy: string
+    resourceId: string | null
+    resourceType: string | null
+    scope: 'platform_audit' | 'auth_audit'
+    status: 'pending' | 'active' | 'rejected' | 'released'
+    windowFrom: string | null
+    windowTo: string | null
+}
+
 export interface AuditHoldCreateRequest {
     body: {
         actorUserId?: string
+        organizationId?: string
         projectId?: string
         reason: string
         resourceId?: string
@@ -3550,16 +3953,58 @@ export interface AuditHoldCreateRequest {
 export type AuditHoldCreateResponse = {
     active: boolean
     actorUserId: string | null
+    approvedAt: string | null
+    approvedBy: string | null
     createdAt: string
     createdBy: string
     id: string
+    organizationId: string | null
     projectId: string | null
     reason: string
+    rejectedAt: string | null
+    rejectedBy: string | null
+    rejectionReason: string | null
     releasedAt: string | null
     releasedBy: string | null
+    requestedBy: string
     resourceId: string | null
     resourceType: string | null
     scope: 'platform_audit' | 'auth_audit'
+    status: 'pending' | 'active' | 'rejected' | 'released'
+    windowFrom: string | null
+    windowTo: string | null
+}
+
+export interface AuditHoldRejectRequest {
+    params: {
+        id: string
+    }
+    body: {
+        reason: string
+    }
+}
+
+export type AuditHoldRejectResponse = {
+    active: boolean
+    actorUserId: string | null
+    approvedAt: string | null
+    approvedBy: string | null
+    createdAt: string
+    createdBy: string
+    id: string
+    organizationId: string | null
+    projectId: string | null
+    reason: string
+    rejectedAt: string | null
+    rejectedBy: string | null
+    rejectionReason: string | null
+    releasedAt: string | null
+    releasedBy: string | null
+    requestedBy: string
+    resourceId: string | null
+    resourceType: string | null
+    scope: 'platform_audit' | 'auth_audit'
+    status: 'pending' | 'active' | 'rejected' | 'released'
     windowFrom: string | null
     windowTo: string | null
 }
@@ -3576,16 +4021,24 @@ export interface AuditHoldReleaseRequest {
 export type AuditHoldReleaseResponse = {
     active: boolean
     actorUserId: string | null
+    approvedAt: string | null
+    approvedBy: string | null
     createdAt: string
     createdBy: string
     id: string
+    organizationId: string | null
     projectId: string | null
     reason: string
+    rejectedAt: string | null
+    rejectedBy: string | null
+    rejectionReason: string | null
     releasedAt: string | null
     releasedBy: string | null
+    requestedBy: string
     resourceId: string | null
     resourceType: string | null
     scope: 'platform_audit' | 'auth_audit'
+    status: 'pending' | 'active' | 'rejected' | 'released'
     windowFrom: string | null
     windowTo: string | null
 }
@@ -3593,6 +4046,7 @@ export type AuditHoldReleaseResponse = {
 export interface AuditHoldsRequest {
     query?: {
         active?: 'true' | 'false'
+        organizationId?: string
         scope?: 'platform_audit' | 'auth_audit'
     }
 }
@@ -3601,16 +4055,24 @@ export type AuditHoldsResponse = {
     items: {
         active: boolean
         actorUserId: string | null
+        approvedAt: string | null
+        approvedBy: string | null
         createdAt: string
         createdBy: string
         id: string
+        organizationId: string | null
         projectId: string | null
         reason: string
+        rejectedAt: string | null
+        rejectedBy: string | null
+        rejectionReason: string | null
         releasedAt: string | null
         releasedBy: string | null
+        requestedBy: string
         resourceId: string | null
         resourceType: string | null
         scope: 'platform_audit' | 'auth_audit'
+        status: 'pending' | 'active' | 'rejected' | 'released'
         windowFrom: string | null
         windowTo: string | null
     }[]
@@ -3621,14 +4083,17 @@ export interface AuditListRequest {
         action?: string
         actorUserId?: string
         beforeId?: number
+        correlationId?: string
         from?: string
         limit?: number
         projectId?: string
+        requestId?: string
         resourceId?: string
         resourceType?: string
         serviceId?: string
         text?: string
         to?: string
+        traceparent?: string
     }
 }
 
@@ -3638,6 +4103,7 @@ export type AuditListResponse = {
         action: string
         actorLabel: string
         actorUserId: string | null
+        correlationId: string | null
         hash: string
         id: number
         ip: string | null
@@ -3651,10 +4117,12 @@ export type AuditListResponse = {
         occurredAt: string
         prevHash: string | null
         projectId: string | null
+        requestId: string | null
         resourceId: string | null
         resourceType: string
         serviceId: string | null
         summary: string
+        traceparent: string | null
         userAgent: string | null
     }[]
     nextCursor: number | null
@@ -3698,16 +4166,24 @@ export type AuditRetentionResponse = {
     holds: {
         active: boolean
         actorUserId: string | null
+        approvedAt: string | null
+        approvedBy: string | null
         createdAt: string
         createdBy: string
         id: string
+        organizationId: string | null
         projectId: string | null
         reason: string
+        rejectedAt: string | null
+        rejectedBy: string | null
+        rejectionReason: string | null
         releasedAt: string | null
         releasedBy: string | null
+        requestedBy: string
         resourceId: string | null
         resourceType: string | null
         scope: 'platform_audit' | 'auth_audit'
+        status: 'pending' | 'active' | 'rejected' | 'released'
         windowFrom: string | null
         windowTo: string | null
     }[]
@@ -3732,7 +4208,7 @@ export type AuditRetentionResponse = {
             | 'log_drain_deliveries'
         startedAt: string
         status: 'succeeded' | 'failed' | 'partial' | 'degraded'
-        trigger: 'scheduled' | 'manual'
+        trigger: 'scheduled' | 'manual' | 'dry_run'
     } | null
     lastRun: {
         blockedByHold: number | null
@@ -3755,7 +4231,7 @@ export type AuditRetentionResponse = {
             | 'log_drain_deliveries'
         startedAt: string
         status: 'succeeded' | 'failed' | 'partial' | 'degraded'
-        trigger: 'scheduled' | 'manual'
+        trigger: 'scheduled' | 'manual' | 'dry_run'
     } | null
     latestCheckpoint: {
         checkpointHash: string
@@ -3790,8 +4266,11 @@ export type AuditRetentionResponse = {
 
 export interface AuditRetentionEnforceRequest {
     body: {
+        dryRun?: boolean
         scope?:
             | 'platform_audit'
+            | 'auth_audit'
+            | 'runtime_logs'
             | 'metric_samples'
             | 'metric_rollups'
             | 'docker_activity'
@@ -3821,11 +4300,13 @@ export type AuditRetentionEnforceResponse = {
         | 'log_drain_deliveries'
     startedAt: string
     status: 'succeeded' | 'failed' | 'partial' | 'degraded'
-    trigger: 'scheduled' | 'manual'
+    trigger: 'scheduled' | 'manual' | 'dry_run'
 }
 
 export interface AuditRetentionEnforceAllRequest {
-    body: Record<string, never>
+    body: {
+        dryRun?: boolean
+    }
 }
 
 export type AuditRetentionEnforceAllResponse = {
@@ -3850,7 +4331,7 @@ export type AuditRetentionEnforceAllResponse = {
             | 'log_drain_deliveries'
         startedAt: string
         status: 'succeeded' | 'failed' | 'partial' | 'degraded'
-        trigger: 'scheduled' | 'manual'
+        trigger: 'scheduled' | 'manual' | 'dry_run'
     }[]
 }
 
@@ -3939,6 +4420,36 @@ export type AuditVerifyResponse = {
     } | null
     checked: number
     ok: boolean
+}
+
+export interface AuthForgotPasswordRequest {
+    body: {
+        email: string
+    }
+}
+
+export type AuthForgotPasswordResponse = {
+    accepted: true
+    delivery: 'sent' | 'queued' | 'unavailable'
+    manualPath: string | null
+    reason: string | null
+}
+
+export type AuthRecoveryStatusResponse = {
+    emailChangeAvailable: boolean
+    mailTransport: 'configured' | 'unavailable'
+    reason: string | null
+}
+
+export interface AuthResetPasswordRequest {
+    body: {
+        newPassword: string
+        token: string
+    }
+}
+
+export type AuthResetPasswordResponse = {
+    reset: true
 }
 
 export type AuthSessionResponse = {
@@ -6124,6 +6635,11 @@ export interface BuildsAttemptRequest {
 }
 
 export type BuildsAttemptResponse = {
+    buildLimits: {
+        cpuCores: number | null
+        memoryMiB: number | null
+        timeoutMs: number
+    } | null
     builder: string
     builderReason: string | null
     builderRequested: string | null
@@ -6182,6 +6698,11 @@ export interface BuildsAttemptsRequest {
 
 export type BuildsAttemptsResponse = {
     attempts: {
+        buildLimits: {
+            cpuCores: number | null
+            memoryMiB: number | null
+            timeoutMs: number
+        } | null
         builder: string
         builderReason: string | null
         builderRequested: string | null
@@ -7408,6 +7929,8 @@ export type ContainersDetailResponse = {
         managedServiceId: string | null
         memoryPercent: number | null
         name: string
+        nodeId: string | null
+        nodeName: string | null
         ports: string[]
         restartCount: number
         startedAt: string | null
@@ -7493,12 +8016,36 @@ export interface ContainersFileWriteRequest {
         containerId: string
         content: string
         createParents?: boolean
+        encoding?: 'utf8' | 'base64'
         path: string
     }
 }
 
 export type ContainersFileWriteResponse = {
     ok: boolean
+}
+
+export interface ContainersMetricHistoryRequest {
+    query: {
+        containerId: string
+        limit?: number
+        since?: string
+        until?: string
+    }
+}
+
+export type ContainersMetricHistoryResponse = {
+    containerId: string
+    generatedAt: string
+    samples: {
+        at: string
+        cpu: number
+        ioReadKb: number
+        ioWriteKb: number
+        memory: number
+        networkRxKb: number
+        networkTxKb: number
+    }[]
 }
 
 export interface ContainersMetricsRequest {
@@ -7556,6 +8103,26 @@ export type ContainersProcessesResponse = {
     notChecked: 'processes'[]
 }
 
+export interface ContainersProcessSignalRequest {
+    body: {
+        containerId: string
+        pid: number
+        signal:
+            | 'SIGTERM'
+            | 'SIGKILL'
+            | 'SIGHUP'
+            | 'SIGINT'
+            | 'SIGUSR1'
+            | 'SIGUSR2'
+            | 'SIGSTOP'
+            | 'SIGCONT'
+    }
+}
+
+export type ContainersProcessSignalResponse = {
+    ok: boolean
+}
+
 export interface ContainersTerminalCloseRequest {
     body: {
         sessionId: string
@@ -7564,6 +8131,31 @@ export interface ContainersTerminalCloseRequest {
 
 export type ContainersTerminalCloseResponse = {
     ok: boolean
+}
+
+export interface ContainersTerminalHistoryRequest {
+    query: {
+        afterSequence?: number
+        limit?: number
+        sessionId: string
+    }
+}
+
+export type ContainersTerminalHistoryResponse = {
+    closed: boolean
+    events: {
+        at: string
+        data: string
+        exitCode: number | null
+        redacted: boolean
+        sequence: number
+        sessionId: string
+        truncated: boolean
+        type: 'output' | 'status' | 'error' | 'input' | 'exit'
+    }[]
+    generatedAt: string
+    latestSequence: number
+    sessionId: string
 }
 
 export interface ContainersTerminalInputRequest {
@@ -7593,6 +8185,44 @@ export type ContainersTerminalOpenResponse = {
     shell: 'bash' | 'sh' | 'zsh' | 'ash'
     user: string
     workingDir: string
+}
+
+export interface ContainersTerminalResizeRequest {
+    body: {
+        cols: number
+        rows: number
+        sessionId: string
+    }
+}
+
+export type ContainersTerminalResizeResponse = {
+    ok: boolean
+}
+
+export interface ContainersTerminalSessionsRequest {
+    query: {
+        containerId: string
+        limit?: number
+    }
+}
+
+export type ContainersTerminalSessionsResponse = {
+    containerId: string
+    generatedAt: string
+    sessions: {
+        closeReason: string | null
+        closedAt: string | null
+        containerId: string
+        latestSequence: number
+        nodeId: string | null
+        openedAt: string
+        openedByUserId: string | null
+        sessionId: string
+        shell: string
+        status: 'open' | 'closed'
+        user: string
+        workingDir: string
+    }[]
 }
 
 export interface ContainersTerminalStreamRequest {
@@ -7635,6 +8265,13 @@ export interface DatabasesBackupDestinationStatusRequest {
 export type DatabasesBackupDestinationStatusResponse = {
     configured: boolean
     databaseId: string
+    local?: {
+        checkedAt: string
+        configured: boolean
+        envVar: 'DATABASE_BACKUP_DIR'
+        path: string | null
+        reason: string | null
+    }
     misconfigured: boolean
     primary: {
         bucket: string | null
@@ -8037,6 +8674,7 @@ export type DatabasesBranchesCloneResponse = {
     createdBy: string | null
     databaseName: string
     deletedAt: string | null
+    engine: 'postgres' | 'mysql' | 'mariadb' | 'mongodb' | 'redis'
     expiresAt: string | null
     id: string
     lastError: string | null
@@ -8087,6 +8725,7 @@ export type DatabasesBranchesCreateResponse = {
     createdBy: string | null
     databaseName: string
     deletedAt: string | null
+    engine: 'postgres' | 'mysql' | 'mariadb' | 'mongodb' | 'redis'
     expiresAt: string | null
     id: string
     lastError: string | null
@@ -8154,6 +8793,7 @@ export type DatabasesBranchesGetResponse = {
     createdBy: string | null
     databaseName: string
     deletedAt: string | null
+    engine: 'postgres' | 'mysql' | 'mariadb' | 'mongodb' | 'redis'
     expiresAt: string | null
     id: string
     lastError: string | null
@@ -8209,6 +8849,7 @@ export type DatabasesBranchesListResponse = {
         createdBy: string | null
         databaseName: string
         deletedAt: string | null
+        engine: 'postgres' | 'mysql' | 'mariadb' | 'mongodb' | 'redis'
         expiresAt: string | null
         id: string
         lastError: string | null
@@ -8265,6 +8906,7 @@ export type DatabasesBranchesListForSourceResponse = {
         createdBy: string | null
         databaseName: string
         deletedAt: string | null
+        engine: 'postgres' | 'mysql' | 'mariadb' | 'mongodb' | 'redis'
         expiresAt: string | null
         id: string
         lastError: string | null
@@ -8454,6 +9096,7 @@ export type DatabasesHaDisableResponse = {
             | 'enable'
             | 'disable'
             | 'reconcile'
+            | 'update'
             | 'failover'
             | 'promotion'
             | 'fence'
@@ -8570,6 +9213,7 @@ export type DatabasesHaEnableResponse = {
             | 'enable'
             | 'disable'
             | 'reconcile'
+            | 'update'
             | 'failover'
             | 'promotion'
             | 'fence'
@@ -8761,6 +9405,124 @@ export type DatabasesHaStatusResponse = {
             | 'enable'
             | 'disable'
             | 'reconcile'
+            | 'update'
+            | 'failover'
+            | 'promotion'
+            | 'fence'
+            | 'lease_refused'
+            | 'reclone'
+        message: string
+        outcome: 'succeeded' | 'refused' | 'failed'
+        timeline: number | null
+        toPrimaryMemberId: string | null
+    } | null
+    lastFailoverAt: string | null
+    lease: {
+        epoch: number
+        expiresAt: string | null
+        held: boolean
+        holderMemberId: string | null
+    }
+    maxLagBytes: number
+    maxLagSeconds: number
+    message: string
+    primary: {
+        createdAt: string
+        databaseId: string
+        endpoint: string
+        healthy: boolean
+        id: string
+        lagBytes: number
+        lagSeconds: number
+        lastLsn: string | null
+        lastSeenAt: string | null
+        leaseEpoch: number
+        nodeId: string | null
+        replayLsn: string | null
+        role: 'primary' | 'standby'
+        serviceName: string
+        status:
+            | 'provisioning'
+            | 'cloning'
+            | 'streaming'
+            | 'lagging'
+            | 'degraded'
+            | 'stopped'
+            | 'promoting'
+            | 'fenced'
+            | 'failed'
+        updatedAt: string
+        volumeName: string
+    } | null
+    standbyCount: number
+    standbys: {
+        createdAt: string
+        databaseId: string
+        endpoint: string
+        healthy: boolean
+        id: string
+        lagBytes: number
+        lagSeconds: number
+        lastLsn: string | null
+        lastSeenAt: string | null
+        leaseEpoch: number
+        nodeId: string | null
+        replayLsn: string | null
+        role: 'primary' | 'standby'
+        serviceName: string
+        status:
+            | 'provisioning'
+            | 'cloning'
+            | 'streaming'
+            | 'lagging'
+            | 'degraded'
+            | 'stopped'
+            | 'promoting'
+            | 'fenced'
+            | 'failed'
+        updatedAt: string
+        volumeName: string
+    }[]
+    status:
+        | 'disabled'
+        | 'single-node'
+        | 'enabling'
+        | 'active'
+        | 'degraded'
+        | 'failed'
+    topology: 'single-node' | 'replica-set'
+}
+
+export interface DatabasesHaUpdateRequest {
+    params: {
+        id: string
+    }
+    body?: {
+        autoFailover?: boolean
+        standbyCount?: number
+    }
+}
+
+export type DatabasesHaUpdateResponse = {
+    autoFailover: boolean
+    databaseId: string
+    enabled: boolean
+    endpoint: string
+    engine: 'postgres' | 'mysql' | 'mariadb' | 'mongodb' | 'redis'
+    lastError: string | null
+    lastEvent: {
+        actor: string | null
+        createdAt: string
+        dataLossBytes: number | null
+        databaseId: string
+        epoch: number
+        fromPrimaryMemberId: string | null
+        id: string
+        kind:
+            | 'enable'
+            | 'disable'
+            | 'reconcile'
+            | 'update'
             | 'failover'
             | 'promotion'
             | 'fence'
@@ -9059,9 +9821,14 @@ export type DatabasesOperationResponse = {
         | 'database_not_ready'
         | 'credential_rotation_failed'
         | 'operation_in_progress'
+        | 'backup_destination_not_configured'
+        | 'operation_interrupted'
+        | 'import_failed'
         | null
     finishedAt: string | null
+    heartbeatAt?: string | null
     id: string
+    interruptedAt?: string | null
     kind:
         | 'create'
         | 'resize'
@@ -9070,9 +9837,14 @@ export type DatabasesOperationResponse = {
         | 'restore'
         | 'rotate_credentials'
         | 'delete'
+        | 'drill'
+        | 'import'
+    leaseExpiresAt?: string | null
+    leaseOwner?: string | null
     params: Record<string, unknown> | null
     result: Record<string, unknown> | null
     startedAt: string | null
+    state?: string
     status: 'pending' | 'running' | 'succeeded' | 'failed' | 'refused'
 }
 
@@ -9109,9 +9881,14 @@ export type DatabasesOperationsResponse = {
             | 'database_not_ready'
             | 'credential_rotation_failed'
             | 'operation_in_progress'
+            | 'backup_destination_not_configured'
+            | 'operation_interrupted'
+            | 'import_failed'
             | null
         finishedAt: string | null
+        heartbeatAt?: string | null
         id: string
+        interruptedAt?: string | null
         kind:
             | 'create'
             | 'resize'
@@ -9120,9 +9897,14 @@ export type DatabasesOperationsResponse = {
             | 'restore'
             | 'rotate_credentials'
             | 'delete'
+            | 'drill'
+            | 'import'
+        leaseExpiresAt?: string | null
+        leaseOwner?: string | null
         params: Record<string, unknown> | null
         result: Record<string, unknown> | null
         startedAt: string | null
+        state?: string
         status: 'pending' | 'running' | 'succeeded' | 'failed' | 'refused'
     }[]
 }
@@ -9336,6 +10118,40 @@ export type DatabasesPitrRestoreResponse = {
     verifiedAt: string
 }
 
+export interface DatabasesPitrRestoreHistoryRequest {
+    params: {
+        id: string
+    }
+    query?: {
+        limit?: number
+    }
+}
+
+export type DatabasesPitrRestoreHistoryResponse = {
+    databaseId: string
+    engine: 'postgres' | 'mysql' | 'mariadb' | 'mongodb' | 'redis'
+    restores: {
+        baseBackupId: string | null
+        createdAt: string
+        databaseId: string
+        error: string | null
+        finishedAt: string | null
+        id: string
+        plan: Record<string, unknown> | null
+        previousVolume: string | null
+        recoveredVolume: string | null
+        requestedAt: string
+        rollbackOfRestorePointId: string | null
+        rollbackRequestedBy: string | null
+        rolledBackAt: string | null
+        status: 'planned' | 'running' | 'completed' | 'failed' | 'rolled_back'
+        systemIdentifier: string | null
+        targetTime: string
+        timeline: number | null
+        verification: Record<string, unknown> | null
+    }[]
+}
+
 export interface DatabasesPitrRestorePlanRequest {
     params: {
         id: string
@@ -9360,6 +10176,25 @@ export type DatabasesPitrRestorePlanResponse = {
     targetTime: string
     walBytes: number
     walSegmentCount: number
+}
+
+export interface DatabasesPitrRollbackRequest {
+    params: {
+        id: string
+    }
+    body?: {
+        confirm?: boolean
+        restorePointId?: string
+    }
+}
+
+export type DatabasesPitrRollbackResponse = {
+    databaseId: string
+    leftVolume: string
+    message: string
+    restorePointId: string
+    restoredVolume: string
+    rolledBackAt: string
 }
 
 export interface DatabasesPitrStatusRequest {
@@ -9496,9 +10331,14 @@ export type DatabasesResizeResponse = {
         | 'database_not_ready'
         | 'credential_rotation_failed'
         | 'operation_in_progress'
+        | 'backup_destination_not_configured'
+        | 'operation_interrupted'
+        | 'import_failed'
         | null
     finishedAt: string | null
+    heartbeatAt?: string | null
     id: string
+    interruptedAt?: string | null
     kind:
         | 'create'
         | 'resize'
@@ -9507,9 +10347,14 @@ export type DatabasesResizeResponse = {
         | 'restore'
         | 'rotate_credentials'
         | 'delete'
+        | 'drill'
+        | 'import'
+    leaseExpiresAt?: string | null
+    leaseOwner?: string | null
     params: Record<string, unknown> | null
     result: Record<string, unknown> | null
     startedAt: string | null
+    state?: string
     status: 'pending' | 'running' | 'succeeded' | 'failed' | 'refused'
 }
 
@@ -9573,9 +10418,14 @@ export type DatabasesRestoreResponse = {
         | 'database_not_ready'
         | 'credential_rotation_failed'
         | 'operation_in_progress'
+        | 'backup_destination_not_configured'
+        | 'operation_interrupted'
+        | 'import_failed'
         | null
     finishedAt: string | null
+    heartbeatAt?: string | null
     id: string
+    interruptedAt?: string | null
     kind:
         | 'create'
         | 'resize'
@@ -9584,9 +10434,14 @@ export type DatabasesRestoreResponse = {
         | 'restore'
         | 'rotate_credentials'
         | 'delete'
+        | 'drill'
+        | 'import'
+    leaseExpiresAt?: string | null
+    leaseOwner?: string | null
     params: Record<string, unknown> | null
     result: Record<string, unknown> | null
     startedAt: string | null
+    state?: string
     status: 'pending' | 'running' | 'succeeded' | 'failed' | 'refused'
 }
 
@@ -9619,9 +10474,14 @@ export type DatabasesRotateCredentialsResponse = {
         | 'database_not_ready'
         | 'credential_rotation_failed'
         | 'operation_in_progress'
+        | 'backup_destination_not_configured'
+        | 'operation_interrupted'
+        | 'import_failed'
         | null
     finishedAt: string | null
+    heartbeatAt?: string | null
     id: string
+    interruptedAt?: string | null
     kind:
         | 'create'
         | 'resize'
@@ -9630,9 +10490,14 @@ export type DatabasesRotateCredentialsResponse = {
         | 'restore'
         | 'rotate_credentials'
         | 'delete'
+        | 'drill'
+        | 'import'
+    leaseExpiresAt?: string | null
+    leaseOwner?: string | null
     params: Record<string, unknown> | null
     result: Record<string, unknown> | null
     startedAt: string | null
+    state?: string
     status: 'pending' | 'running' | 'succeeded' | 'failed' | 'refused'
 }
 
@@ -9722,9 +10587,14 @@ export type DatabasesUpgradeEngineResponse = {
         | 'database_not_ready'
         | 'credential_rotation_failed'
         | 'operation_in_progress'
+        | 'backup_destination_not_configured'
+        | 'operation_interrupted'
+        | 'import_failed'
         | null
     finishedAt: string | null
+    heartbeatAt?: string | null
     id: string
+    interruptedAt?: string | null
     kind:
         | 'create'
         | 'resize'
@@ -9733,10 +10603,171 @@ export type DatabasesUpgradeEngineResponse = {
         | 'restore'
         | 'rotate_credentials'
         | 'delete'
+        | 'drill'
+        | 'import'
+    leaseExpiresAt?: string | null
+    leaseOwner?: string | null
     params: Record<string, unknown> | null
     result: Record<string, unknown> | null
     startedAt: string | null
+    state?: string
     status: 'pending' | 'running' | 'succeeded' | 'failed' | 'refused'
+}
+
+export interface DatabasesVolumeBackupScheduleCreateRequest {
+    body: {
+        cron: string
+        enabled?: boolean
+        retention?: number
+        serviceId: string
+        volumeName: string
+    }
+}
+
+export type DatabasesVolumeBackupScheduleCreateResponse = {
+    createdAt: string
+    createdBy: string
+    cron: string
+    enabled: boolean
+    id: string
+    lastError: string | null
+    lastRunAt: string | null
+    lastStatus: 'running' | 'succeeded' | 'failed' | null
+    nextRunAt: string | null
+    retention: number
+    serviceId: string
+    updatedAt: string
+    updatedBy: string
+    volumeName: string
+}
+
+export interface DatabasesVolumeBackupScheduleDeleteRequest {
+    params: {
+        id: string
+    }
+}
+
+export type DatabasesVolumeBackupScheduleDeleteResponse = {
+    id: string
+    message: string
+    success: true
+}
+
+export interface DatabasesVolumeBackupScheduleListRequest {
+    query?: {
+        limit?: number
+        serviceId?: string
+    }
+}
+
+export type DatabasesVolumeBackupScheduleListResponse = {
+    data: {
+        createdAt: string
+        createdBy: string
+        cron: string
+        enabled: boolean
+        id: string
+        lastError: string | null
+        lastRunAt: string | null
+        lastStatus: 'running' | 'succeeded' | 'failed' | null
+        nextRunAt: string | null
+        retention: number
+        serviceId: string
+        updatedAt: string
+        updatedBy: string
+        volumeName: string
+    }[]
+}
+
+export interface DatabasesVolumeBackupScheduleRunRequest {
+    params: {
+        id: string
+    }
+}
+
+export type DatabasesVolumeBackupScheduleRunResponse = {
+    run: {
+        backupId: string | null
+        error: string | null
+        finishedAt: string | null
+        id: string
+        scheduleId: string | null
+        serviceId: string
+        sizeBytes: number
+        startedAt: string
+        status: 'running' | 'succeeded' | 'failed'
+        trigger: 'scheduled' | 'manual'
+        volumeName: string
+    }
+    schedule: {
+        createdAt: string
+        createdBy: string
+        cron: string
+        enabled: boolean
+        id: string
+        lastError: string | null
+        lastRunAt: string | null
+        lastStatus: 'running' | 'succeeded' | 'failed' | null
+        nextRunAt: string | null
+        retention: number
+        serviceId: string
+        updatedAt: string
+        updatedBy: string
+        volumeName: string
+    }
+}
+
+export interface DatabasesVolumeBackupScheduleRunsRequest {
+    params: {
+        id: string
+    }
+    query?: {
+        limit?: number
+    }
+}
+
+export type DatabasesVolumeBackupScheduleRunsResponse = {
+    data: {
+        backupId: string | null
+        error: string | null
+        finishedAt: string | null
+        id: string
+        scheduleId: string | null
+        serviceId: string
+        sizeBytes: number
+        startedAt: string
+        status: 'running' | 'succeeded' | 'failed'
+        trigger: 'scheduled' | 'manual'
+        volumeName: string
+    }[]
+}
+
+export interface DatabasesVolumeBackupScheduleUpdateRequest {
+    params: {
+        id: string
+    }
+    body?: {
+        cron?: string
+        enabled?: boolean
+        retention?: number
+    }
+}
+
+export type DatabasesVolumeBackupScheduleUpdateResponse = {
+    createdAt: string
+    createdBy: string
+    cron: string
+    enabled: boolean
+    id: string
+    lastError: string | null
+    lastRunAt: string | null
+    lastStatus: 'running' | 'succeeded' | 'failed' | null
+    nextRunAt: string | null
+    retention: number
+    serviceId: string
+    updatedAt: string
+    updatedBy: string
+    volumeName: string
 }
 
 export interface DeclarativeApplyRequest {
@@ -10456,6 +11487,62 @@ export interface DevSessionsHeartbeatRequest {
 }
 
 export type DevSessionsHeartbeatResponse = {
+    session: {
+        createdAt: string
+        environment: 'development'
+        environmentSuffix: string
+        expiresAt: string
+        id: string
+        imageTag: string
+        lastHeartbeatAt: string | null
+        logTail: string[]
+        projectId: string | null
+        serviceId: string
+        startedAt: string | null
+        state:
+            | 'requested'
+            | 'provisioning'
+            | 'running'
+            | 'degraded'
+            | 'stopping'
+            | 'stopped'
+            | 'expired'
+            | 'failed'
+        stopReason: string | null
+        stoppedAt: string | null
+        subjectUserId: string
+        tokenExpiresAt: string
+        tokenId: string
+        updatedAt: string
+        workloadRef: string | null
+    }
+}
+
+export interface DevSessionsHistoryRequest {
+    query: {
+        limit?: number
+        serviceId: string
+        sessionId: string
+    }
+}
+
+export type DevSessionsHistoryResponse = {
+    commands: {
+        at: string
+        command: string | null
+        exitCode: number | null
+        id: string
+        sessionId: string
+    }[]
+    events: {
+        actor: string
+        at: string
+        eventType: string
+        id: string
+        metadata: Record<string, unknown> | null
+        reason: string | null
+        sessionId: string
+    }[]
     session: {
         createdAt: string
         environment: 'development'
@@ -12499,6 +13586,7 @@ export interface FleetContainersRequest {
     query?: {
         direction?: 'asc' | 'desc'
         limit?: number
+        nodeId?: string
         offset?: number
         q?: string
         sort?: 'name' | 'status' | 'createdAt' | 'updatedAt'
@@ -12536,6 +13624,8 @@ export type FleetContainersResponse = {
         managedServiceId: string | null
         memoryPercent: number | null
         name: string
+        nodeId: string | null
+        nodeName: string | null
         ports: string[]
         restartCount: number
         startedAt: string | null
@@ -13515,6 +14605,7 @@ export type FleetSwarmEventsResponse = {
 export interface FleetSwarmNetworksRequest {
     query?: {
         limit?: number
+        nodeId?: string
         offset?: number
     }
 }
@@ -13536,6 +14627,8 @@ export type FleetSwarmNetworksResponse = {
         id: string
         internal: boolean
         name: string
+        nodeId: string | null
+        nodeName: string | null
         scope: string
         subnet: string | null
     }[]
@@ -13643,6 +14736,7 @@ export type FleetTasksResponse = {
         serviceId: string | null
         serviceName: string | null
         slot: number | null
+        source: 'poll' | 'docker-event' | null
         state: string
         taskId: string
     }[]
@@ -13751,6 +14845,7 @@ export type FleetUpdateNodeResponse = {
 export interface FleetVolumesRequest {
     query?: {
         limit?: number
+        nodeId?: string
         offset?: number
         q?: string
     }
@@ -13765,6 +14860,7 @@ export type FleetVolumesResponse = {
         mountpoint: string | null
         name: string
         nodeId: string | null
+        nodeName: string | null
         removable: boolean
         removeBlockedReason: string | null
         sizeBytes: number | null
@@ -13881,6 +14977,7 @@ export type GroupsCreateResponse = {
     reserved: boolean
     services: number
     slug: string
+    version: number
 }
 
 export interface GroupsDeclareEnvironmentRequest {
@@ -14073,6 +15170,7 @@ export interface GroupsSaveRequest {
             name: string
             order: number
         }[]
+        expectedVersion: number
         groups: {
             description: string | null
             id: string
@@ -14189,6 +15287,7 @@ export type GroupsSaveResponse = {
         reserved: boolean
         services: number
         slug: string
+        version: number
     }[]
     policies: {
         effect: 'allow' | 'deny'
@@ -14245,6 +15344,7 @@ export type GroupsSaveResponse = {
         key: string
         value: string | number | boolean | string[] | Record<string, string>
     }[]
+    version: number
 }
 
 export type GroupsSchemaResponse = {
@@ -14469,6 +15569,7 @@ export interface GroupsSettingsExplainRequest {
         groupId: string
     }
     query: {
+        envKind?: string
         key: string
     }
 }
@@ -14618,6 +15719,7 @@ export type GroupsSyncResponse = {
         reserved: boolean
         services: number
         slug: string
+        version: number
     }[]
     policies: {
         effect: 'allow' | 'deny'
@@ -14674,6 +15776,7 @@ export type GroupsSyncResponse = {
         key: string
         value: string | number | boolean | string[] | Record<string, string>
     }[]
+    version: number
 }
 
 export interface GroupsTreeRequest {
@@ -14735,6 +15838,7 @@ export type GroupsTreeResponse = {
         reserved: boolean
         services: number
         slug: string
+        version: number
     }[]
     policies: {
         effect: 'allow' | 'deny'
@@ -14791,6 +15895,7 @@ export type GroupsTreeResponse = {
         key: string
         value: string | number | boolean | string[] | Record<string, string>
     }[]
+    version: number
 }
 
 export interface GroupsUpdateRequest {
@@ -14850,33 +15955,117 @@ export type I18nSetPreferenceResponse = {
     updatedAt: string
 }
 
+export interface IdentitySsoDomainsCreateChallengeRequest {
+    body: {
+        domain: string
+    }
+}
+
+export type IdentitySsoDomainsCreateChallengeResponse = {
+    attempts: number
+    createdAt: string
+    domain: string
+    id: string
+    lastCheckedAt: string | null
+    lastError: string | null
+    providerId: string | null
+    recordName: string
+    status: 'pending' | 'verified' | 'failed'
+    updatedAt: string
+    verificationToken: string
+    verifiedAt: string | null
+}
+
+export type IdentitySsoDomainsListResponse = {
+    items: {
+        attempts: number
+        createdAt: string
+        domain: string
+        id: string
+        lastCheckedAt: string | null
+        lastError: string | null
+        providerId: string | null
+        recordName: string
+        status: 'pending' | 'verified' | 'failed'
+        updatedAt: string
+        verificationToken: string
+        verifiedAt: string | null
+    }[]
+}
+
+export interface IdentitySsoDomainsRemoveRequest {
+    params: {
+        id: string
+    }
+}
+
+export type IdentitySsoDomainsRemoveResponse = {
+    deleted: true
+}
+
+export interface IdentitySsoDomainsVerifyRequest {
+    body: {
+        id: string
+    }
+}
+
+export type IdentitySsoDomainsVerifyResponse = {
+    attempts: number
+    createdAt: string
+    domain: string
+    id: string
+    lastCheckedAt: string | null
+    lastError: string | null
+    providerId: string | null
+    recordName: string
+    status: 'pending' | 'verified' | 'failed'
+    updatedAt: string
+    verificationToken: string
+    verifiedAt: string | null
+}
+
 export interface IdentitySsoProvidersCreateRequest {
     body: {
+        attributeMapping?: Record<string, string>
         authorizationUrl?: string | null
-        clientId: string
+        clientId?: string | null
         clientSecret?: string
         defaultRole?: string | null
         discoveryUrl?: string | null
         emailDomains?: string[]
         enabled?: boolean
         groupClaim?: string
+        idpCertificatePem?: string | null
+        idpCertificates?: string[]
+        idpEntityId?: string | null
+        idpSloUrl?: string | null
+        idpSsoUrl?: string | null
         jitProvisioning?: boolean
-        kind?: 'oidc' | 'oauth2'
+        kind?: 'oidc' | 'oauth2' | 'saml'
+        metadataUrl?: string | null
         name: string
+        nameIdFormat?: string
         providerId: string
         roleMappings?: {
             role: string
             value: string
         }[]
         scopes?: string[]
+        signRequests?: boolean
+        spEntityId?: string | null
+        spPrivateKey?: string
         tokenUrl?: string | null
         userInfoUrl?: string | null
+        wantAssertionsSigned?: boolean
+        wantResponseSigned?: boolean
     }
 }
 
 export type IdentitySsoProvidersCreateResponse = {
+    acsUrl: string | null
+    attributeMapping: Record<string, string>
     authorizationUrl: string | null
-    clientId: string
+    clientId: string | null
     createdAt: string
     defaultRole: string | null
     discoveryUrl: string | null
@@ -14884,25 +16073,40 @@ export type IdentitySsoProvidersCreateResponse = {
     enabled: boolean
     groupClaim: string
     hasClientSecret: boolean
+    hasSpPrivateKey: boolean
     id: string
+    idpCertificatePem: string | null
+    idpCertificates: string[]
+    idpEntityId: string | null
+    idpSloUrl: string | null
+    idpSsoUrl: string | null
     jitProvisioning: boolean
-    kind: 'oidc' | 'oauth2'
+    kind: 'oidc' | 'oauth2' | 'saml'
+    metadataUrl: string | null
     name: string
+    nameIdFormat: string
     providerId: string
     roleMappings: {
         role: string
         value: string
     }[]
     scopes: string[]
+    signRequests: boolean
+    spEntityId: string | null
+    spMetadataUrl: string | null
     tokenUrl: string | null
     updatedAt: string
     userInfoUrl: string | null
+    wantAssertionsSigned: boolean
+    wantResponseSigned: boolean
 }
 
 export type IdentitySsoProvidersListResponse = {
     items: {
+        acsUrl: string | null
+        attributeMapping: Record<string, string>
         authorizationUrl: string | null
-        clientId: string
+        clientId: string | null
         createdAt: string
         defaultRole: string | null
         discoveryUrl: string | null
@@ -14910,35 +16114,106 @@ export type IdentitySsoProvidersListResponse = {
         enabled: boolean
         groupClaim: string
         hasClientSecret: boolean
+        hasSpPrivateKey: boolean
         id: string
+        idpCertificatePem: string | null
+        idpCertificates: string[]
+        idpEntityId: string | null
+        idpSloUrl: string | null
+        idpSsoUrl: string | null
         jitProvisioning: boolean
-        kind: 'oidc' | 'oauth2'
+        kind: 'oidc' | 'oauth2' | 'saml'
+        metadataUrl: string | null
         name: string
+        nameIdFormat: string
         providerId: string
         roleMappings: {
             role: string
             value: string
         }[]
         scopes: string[]
+        signRequests: boolean
+        spEntityId: string | null
+        spMetadataUrl: string | null
         tokenUrl: string | null
         updatedAt: string
         userInfoUrl: string | null
+        wantAssertionsSigned: boolean
+        wantResponseSigned: boolean
     }[]
     restartRequired: boolean
+    revision: number
+    status: {
+        lastError: string | null
+        loadedRevision: number
+        pendingProviderIds: string[]
+        restartRequired: boolean
+        revision: number
+        runtimes: {
+            id: string
+            lastError: string | null
+            loadedAt: string | null
+            loadedProviderIds: string[]
+            loadedRevision: number
+            nodeId: string | null
+            runtimeId: string
+            service: string
+            status: 'loaded' | 'reloading' | 'failed' | 'pending_restart'
+            updatedAt: string
+        }[]
+        status: 'current' | 'pending_restart' | 'reload_failed'
+    }
 }
 
 export interface IdentitySsoProvidersProbeRequest {
     body: {
-        discoveryUrl: string
+        discoveryUrl?: string
+        kind?: 'oidc' | 'oauth2' | 'saml'
+        metadataUrl?: string
     }
 }
 
 export type IdentitySsoProvidersProbeResponse = {
-    authorizationEndpoint: string
-    issuer: string
+    authorizationEndpoint: string | null
+    issuer: string | null
+    kind: 'oidc' | 'oauth2' | 'saml'
+    metadata: {
+        certificatePem: string | null
+        certificates: string[]
+        entityId: string
+        nameIdFormats: string[]
+        sloUrl: string | null
+        ssoUrl: string
+    } | null
     supportsIdToken: boolean
-    tokenEndpoint: string
+    tokenEndpoint: string | null
     userInfoEndpoint: string | null
+}
+
+export interface IdentitySsoProvidersReloadRequest {
+    body?: Record<string, never>
+}
+
+export type IdentitySsoProvidersReloadResponse = {
+    lastError: string | null
+    loadedRevision: number
+    pendingProviderIds: string[]
+    reason: 'restart_required' | null
+    reloaded: boolean
+    revision: number
+    runtimes: {
+        id: string
+        lastError: string | null
+        loadedAt: string | null
+        loadedProviderIds: string[]
+        loadedRevision: number
+        nodeId: string | null
+        runtimeId: string
+        service: string
+        status: 'loaded' | 'reloading' | 'failed' | 'pending_restart'
+        updatedAt: string
+    }[]
+    status: 'loaded' | 'pending_restart'
 }
 
 export interface IdentitySsoProvidersRemoveRequest {
@@ -14951,35 +16226,71 @@ export type IdentitySsoProvidersRemoveResponse = {
     deleted: true
 }
 
+export type IdentitySsoProvidersStatusResponse = {
+    lastError: string | null
+    loadedRevision: number
+    pendingProviderIds: string[]
+    restartRequired: boolean
+    revision: number
+    runtimes: {
+        id: string
+        lastError: string | null
+        loadedAt: string | null
+        loadedProviderIds: string[]
+        loadedRevision: number
+        nodeId: string | null
+        runtimeId: string
+        service: string
+        status: 'loaded' | 'reloading' | 'failed' | 'pending_restart'
+        updatedAt: string
+    }[]
+    status: 'current' | 'pending_restart' | 'reload_failed'
+}
+
 export interface IdentitySsoProvidersUpdateRequest {
     params: {
         id: string
     }
     body?: {
+        attributeMapping?: Record<string, string>
         authorizationUrl?: string | null
-        clientId?: string
+        clientId?: string | null
         clientSecret?: string
         defaultRole?: string | null
         discoveryUrl?: string | null
         emailDomains?: string[]
         enabled?: boolean
         groupClaim?: string
+        idpCertificatePem?: string | null
+        idpCertificates?: string[]
+        idpEntityId?: string | null
+        idpSloUrl?: string | null
+        idpSsoUrl?: string | null
         jitProvisioning?: boolean
-        kind?: 'oidc' | 'oauth2'
+        kind?: 'oidc' | 'oauth2' | 'saml'
+        metadataUrl?: string | null
         name?: string
+        nameIdFormat?: string
         roleMappings?: {
             role: string
             value: string
         }[]
         scopes?: string[]
+        signRequests?: boolean
+        spEntityId?: string | null
+        spPrivateKey?: string
         tokenUrl?: string | null
         userInfoUrl?: string | null
+        wantAssertionsSigned?: boolean
+        wantResponseSigned?: boolean
     }
 }
 
 export type IdentitySsoProvidersUpdateResponse = {
+    acsUrl: string | null
+    attributeMapping: Record<string, string>
     authorizationUrl: string | null
-    clientId: string
+    clientId: string | null
     createdAt: string
     defaultRole: string | null
     discoveryUrl: string | null
@@ -14987,32 +16298,86 @@ export type IdentitySsoProvidersUpdateResponse = {
     enabled: boolean
     groupClaim: string
     hasClientSecret: boolean
+    hasSpPrivateKey: boolean
     id: string
+    idpCertificatePem: string | null
+    idpCertificates: string[]
+    idpEntityId: string | null
+    idpSloUrl: string | null
+    idpSsoUrl: string | null
     jitProvisioning: boolean
-    kind: 'oidc' | 'oauth2'
+    kind: 'oidc' | 'oauth2' | 'saml'
+    metadataUrl: string | null
     name: string
+    nameIdFormat: string
     providerId: string
     roleMappings: {
         role: string
         value: string
     }[]
     scopes: string[]
+    signRequests: boolean
+    spEntityId: string | null
+    spMetadataUrl: string | null
     tokenUrl: string | null
     updatedAt: string
     userInfoUrl: string | null
+    wantAssertionsSigned: boolean
+    wantResponseSigned: boolean
 }
 
 export type IdentitySsoPublicProvidersResponse = {
     items: {
         emailDomains: string[]
+        kind: 'oidc' | 'oauth2' | 'saml'
         name: string
         providerId: string
     }[]
 }
 
+export interface IdentitySsoScimGroupsListRequest {
+    query?: {
+        organizationId?: string
+    }
+}
+
+export type IdentitySsoScimGroupsListResponse = {
+    items: {
+        createdAt: string
+        displayName: string
+        externalId: string | null
+        id: string
+        memberCount: number
+        organizationId: string | null
+        role: string | null
+        updatedAt: string
+    }[]
+}
+
+export interface IdentitySsoScimGroupsSetRoleRequest {
+    params: {
+        id: string
+    }
+    body: {
+        role: string | null
+    }
+}
+
+export type IdentitySsoScimGroupsSetRoleResponse = {
+    createdAt: string
+    displayName: string
+    externalId: string | null
+    id: string
+    memberCount: number
+    organizationId: string | null
+    role: string | null
+    updatedAt: string
+}
+
 export interface IdentitySsoScimTokensCreateRequest {
     body: {
         name: string
+        organizationId?: string | null
     }
 }
 
@@ -15023,6 +16388,7 @@ export type IdentitySsoScimTokensCreateResponse = {
         id: string
         lastUsedAt: string | null
         name: string
+        organizationId: string | null
         revokedAt: string | null
     }
     token: string
@@ -15035,6 +16401,7 @@ export type IdentitySsoScimTokensListResponse = {
         id: string
         lastUsedAt: string | null
         name: string
+        organizationId: string | null
         revokedAt: string | null
     }[]
 }
@@ -15982,7 +17349,7 @@ export interface IngressChainsPreviewRequest {
         id: string
     }
     body: {
-        envKind: string
+        envKind: 'production' | 'staging' | 'development' | 'custom'
         groupId?: string | null
         serviceId?: string | null
     }
@@ -16059,13 +17426,13 @@ export type IngressChainsUpdateResponse = {
 
 export interface IngressCompiledRequest {
     query: {
-        envKind: string
+        envKind: 'production' | 'staging' | 'development' | 'custom'
     }
 }
 
 export type IngressCompiledResponse = {
     content: Record<string, unknown>
-    envKind: string
+    envKind: 'production' | 'staging' | 'development' | 'custom'
     hash: string
     snapshotId: string
 }
@@ -16171,7 +17538,7 @@ export type IngressListResponse = {
 export interface IngressPreviewRequest {
     body: {
         definitionIds?: string[]
-        envKind: string
+        envKind: 'production' | 'staging' | 'development' | 'custom'
         groupId?: string | null
         serviceId?: string | null
     }
@@ -16207,7 +17574,7 @@ export type IngressPreviewResponse = {
 
 export interface IngressPublishRequest {
     body: {
-        envKind: string
+        envKind: 'production' | 'staging' | 'development' | 'custom'
         lane?: string
         reason: string
     }
@@ -16215,7 +17582,7 @@ export interface IngressPublishRequest {
 
 export type IngressPublishResponse = {
     createdAt: string
-    envKind: string
+    envKind: 'production' | 'staging' | 'development' | 'custom'
     hash: string
     noop: boolean
     snapshotId: string
@@ -16240,7 +17607,7 @@ export interface IngressRollbackRequest {
 
 export type IngressRollbackResponse = {
     createdAt: string
-    envKind: string
+    envKind: 'production' | 'staging' | 'development' | 'custom'
     hash: string
     noop: boolean
     snapshotId: string
@@ -16473,7 +17840,7 @@ export type IngressRoutesUpdateResponse = {
 
 export interface IngressSnapshotsRequest {
     query?: {
-        envKind?: string
+        envKind?: 'production' | 'staging' | 'development' | 'custom'
         limit?: number
     }
 }
@@ -16483,7 +17850,7 @@ export type IngressSnapshotsResponse = {
         active: boolean
         actor: string | null
         createdAt: string
-        envKind: string
+        envKind: 'production' | 'staging' | 'development' | 'custom'
         hash: string
         id: string
         reason: string
@@ -16529,7 +17896,7 @@ export interface IngressUpsertValueRequest {
     body: {
         config: Record<string, unknown>
         enforced?: boolean
-        envKind?: string | null
+        envKind?: 'production' | 'staging' | 'development' | 'custom' | null
         groupId?: string | null
         scopeKind?: 'global' | 'group' | 'service'
         serviceId?: string | null
@@ -16541,7 +17908,7 @@ export type IngressUpsertValueResponse = {
     createdAt: string
     definitionId: string
     enforced: boolean
-    envKind: string | null
+    envKind: 'production' | 'staging' | 'development' | 'custom' | null
     groupId: string | null
     id: string
     scopeKind: 'global' | 'group' | 'service'
@@ -16561,7 +17928,7 @@ export type IngressValuesResponse = {
         createdAt: string
         definitionId: string
         enforced: boolean
-        envKind: string | null
+        envKind: 'production' | 'staging' | 'development' | 'custom' | null
         groupId: string | null
         id: string
         scopeKind: 'global' | 'group' | 'service'
@@ -17414,7 +18781,26 @@ export interface IntegrationsGitProvidersGetRequest {
 }
 
 export type IntegrationsGitProvidersGetResponse = {
-    denied: ('github' | 'gitlab' | 'gitea')[]
+    bitbucketAccount: {
+        authType: 'app_password' | 'access_token'
+        createdAt: string
+        id: string
+        isActive: boolean
+        lastDelivery: {
+            deliveryId: string
+            event: string
+            receivedAt: string
+        } | null
+        lastPreviewUrl: string | null
+        name: string
+        status: 'ready' | 'webhook_missing' | 'disabled'
+        updatedAt: string
+        username: string | null
+        webhookConfigured: boolean
+        webhookUrl: string | null
+        workspace: string
+    } | null
+    denied: ('github' | 'gitlab' | 'gitea' | 'bitbucket')[]
     generatedAt: string
     giteaAccount: {
         createdAt: string
@@ -17458,11 +18844,11 @@ export type IntegrationsGitProvidersGetResponse = {
         webhookConfigured: boolean
         webhookUrl: string | null
     } | null
-    notChecked: ('github' | 'gitlab' | 'gitea')[]
+    notChecked: ('github' | 'gitlab' | 'gitea' | 'bitbucket')[]
 }
 
 export type IntegrationsGitProvidersListResponse = {
-    bitbucketAccounts?: {
+    bitbucketAccounts: {
         authType: 'app_password' | 'access_token'
         createdAt: string
         id: string
@@ -17994,6 +19380,7 @@ export interface LogsExploreRequest {
         environment?: string
         levels?: ('info' | 'warn' | 'error')[]
         limit?: number
+        nodeId?: string
         projectId?: string
         search?: string
         serviceIds?: string[]
@@ -18021,6 +19408,8 @@ export type LogsExploreResponse = {
         id: string
         level: 'info' | 'warn' | 'error'
         message: string
+        nodeId: string | null
+        nodeName: string | null
         occurredAt: string
         projectId: string | null
         serviceId: string | null
@@ -18770,12 +20159,30 @@ export type NetworkCheckLaneResponse = {
     url: string | null
 }
 
+export interface NetworkConnectDockerNetworkRequest {
+    body: {
+        aliases?: string[]
+        containerId: string
+        networkIdOrName: string
+    }
+}
+
+export type NetworkConnectDockerNetworkResponse = {
+    ok: boolean
+}
+
 export interface NetworkCreateDnsProviderRequest {
     body: {
+        accessKeyId?: string
         accountEmail?: string
-        apiToken: string
+        apiToken?: string
+        endpoint?: string
+        hostedZoneId?: string
         name: string
         providerType: string
+        region?: string
+        secretAccessKey?: string
+        sessionToken?: string
     }
 }
 
@@ -18816,6 +20223,28 @@ export type NetworkCreateDnsRecordResponse = {
     type: string
 }
 
+export interface NetworkCreateDockerNetworkRequest {
+    body: {
+        attachable?: boolean
+        driver?: 'bridge' | 'overlay'
+        gateway?: string
+        internal?: boolean
+        ipam?: {
+            gateway?: string
+            subnet?: string
+        }
+        name: string
+        options?: Record<string, string>
+        subnet?: string
+    }
+}
+
+export type NetworkCreateDockerNetworkResponse = {
+    driver: string
+    id: string
+    name: string
+}
+
 export interface NetworkCreateSwarmDataRequest {
     body: {
         data: string
@@ -18853,6 +20282,18 @@ export type NetworkCreateTunnelResponse = {
         status: 'inactive' | 'degraded' | 'healthy' | 'down' | 'unknown'
         usedByStack: boolean
     }
+}
+
+export interface NetworkDisconnectDockerNetworkRequest {
+    body: {
+        containerId: string
+        force?: boolean
+        networkIdOrName: string
+    }
+}
+
+export type NetworkDisconnectDockerNetworkResponse = {
+    ok: boolean
 }
 
 export type NetworkDnsProvidersResponse = {
@@ -18943,6 +20384,25 @@ export type NetworkDnsZonesResponse = {
         nameServers: string[]
         status: string
     }[]
+}
+
+export type NetworkDockerNetworksResponse = {
+    detail: string | null
+    generatedAt: string
+    networks: {
+        attachable: boolean
+        containerIds: string[]
+        createdAt: string
+        driver: string
+        gateway: string | null
+        id: string
+        internal: boolean
+        name: string
+        scope: string
+        subnet: string | null
+    }[]
+    notChecked: 'dockerNetworks'[]
+    total: number | null
 }
 
 export interface NetworkInspectDomainRequest {
@@ -19529,6 +20989,16 @@ export type NetworkRemoveDnsRecordResponse = {
     ok: boolean
 }
 
+export interface NetworkRemoveDockerNetworkRequest {
+    body: {
+        networkIdOrName: string
+    }
+}
+
+export type NetworkRemoveDockerNetworkResponse = {
+    ok: boolean
+}
+
 export interface NetworkRemoveSwarmDataRequest {
     body: {
         kind: 'secret' | 'config'
@@ -19553,8 +21023,15 @@ export type NetworkRemoveTunnelResponse = {
 
 export interface NetworkReplaceDnsTokenRequest {
     body: {
-        apiToken: string
+        accessKeyId?: string
+        accountEmail?: string
+        apiToken?: string
+        endpoint?: string
+        hostedZoneId?: string
         id: string
+        region?: string
+        secretAccessKey?: string
+        sessionToken?: string
     }
 }
 
@@ -20439,6 +21916,51 @@ export type NetworkTlsSettingsResponse = {
     rowVersion: number
     updatedAt: string
     updatedBy: string | null
+}
+
+export interface NetworkTunnelDetailRequest {
+    query: {
+        providerId: string
+        tunnelId: string
+    }
+}
+
+export type NetworkTunnelDetailResponse = {
+    connectors: {
+        clientId: string | null
+        clientVersion: string | null
+        coloName: string | null
+        id: string | null
+        isPendingReconnect: boolean | null
+        openedAt: string | null
+        originIp: string | null
+    }[]
+    error: string | null
+    generatedAt: string
+    health: {
+        checkedAt: string
+        connections: number
+        error: string | null
+        status: 'inactive' | 'degraded' | 'healthy' | 'down' | 'unknown'
+    }
+    notChecked: ('routes' | 'connections' | 'traffic')[]
+    routes: {
+        hostname: string | null
+        path: string | null
+        service: string
+    }[]
+    routesError: string | null
+    traffic: {
+        available: boolean
+        detail: string
+    }
+    tunnel: {
+        connections: number
+        createdAt: string | null
+        id: string
+        name: string | null
+        status: 'inactive' | 'degraded' | 'healthy' | 'down' | 'unknown'
+    } | null
 }
 
 export type NetworkTunnelsResponse = {
@@ -21682,6 +23204,38 @@ export type OrganizationsCreateResponse = {
     slug: string
 }
 
+export interface OrganizationsEffectiveAccessRequest {
+    params: {
+        organizationId: string
+    }
+    query?: {
+        scopeId?: string
+        scopeType?: 'organization' | 'project' | 'environment' | 'service'
+        subjectId?: string
+    }
+}
+
+export type OrganizationsEffectiveAccessResponse = {
+    organizationId: string
+    permissions: string[]
+    role: 'owner' | 'admin' | 'member' | 'viewer' | null
+    roleLabel: string | null
+    roleRank: number
+    scopeId: string | null
+    scopeType: 'organization' | 'project' | 'environment' | 'service'
+    sources: {
+        bindingId: string | null
+        kind: 'membership' | 'binding'
+        role: 'owner' | 'admin' | 'member' | 'viewer'
+        roleLabel: string
+        scopeId: string | null
+        scopeType: 'organization' | 'project' | 'environment' | 'service'
+        subjectId: string | null
+        subjectType: 'user' | 'group' | 'service' | null
+    }[]
+    subjectId: string
+}
+
 export interface OrganizationsInvitationAcceptRequest {
     body: {
         token: string
@@ -21739,6 +23293,29 @@ export type OrganizationsInvitationPreviewResponse = {
     role: string
     roleLabel: string
     state: 'pending' | 'accepted' | 'declined' | 'revoked' | 'expired'
+}
+
+export interface OrganizationsInvitationResendRequest {
+    params: {
+        invitationId: string
+        organizationId: string
+    }
+}
+
+export type OrganizationsInvitationResendResponse = {
+    emailDelivered: boolean
+    emailReason: string | null
+    invitation: {
+        createdAt: string
+        email: string
+        expiresAt: string
+        id: string
+        invitedBy: string | null
+        role: string
+        roleLabel: string
+        status: 'pending' | 'accepted' | 'declined' | 'revoked' | 'expired'
+    }
+    token: string
 }
 
 export interface OrganizationsInvitationRevokeRequest {
@@ -21841,6 +23418,73 @@ export interface OrganizationsRemoveRequest {
 
 export type OrganizationsRemoveResponse = {
     removed: true
+}
+
+export interface OrganizationsRoleBindingCreateRequest {
+    params: {
+        organizationId: string
+    }
+    body: {
+        role: 'owner' | 'admin' | 'member' | 'viewer'
+        scopeId?: string | null
+        scopeType?: 'organization' | 'project' | 'environment' | 'service'
+        subjectId: string
+        subjectType: 'user' | 'group' | 'service'
+    }
+}
+
+export type OrganizationsRoleBindingCreateResponse = {
+    createdAt: string
+    grantedBy: string | null
+    id: string
+    organizationId: string
+    role: 'owner' | 'admin' | 'member' | 'viewer'
+    roleLabel: string
+    scopeId: string | null
+    scopeType: 'organization' | 'project' | 'environment' | 'service'
+    subjectId: string
+    subjectType: 'user' | 'group' | 'service'
+    updatedAt: string
+}
+
+export interface OrganizationsRoleBindingRemoveRequest {
+    params: {
+        bindingId: string
+        organizationId: string
+    }
+}
+
+export type OrganizationsRoleBindingRemoveResponse = {
+    removed: true
+}
+
+export interface OrganizationsRoleBindingsRequest {
+    params: {
+        organizationId: string
+    }
+    query?: {
+        scopeId?: string
+        scopeType?: 'organization' | 'project' | 'environment' | 'service'
+        subjectId?: string
+        subjectType?: 'user' | 'group' | 'service'
+    }
+}
+
+export type OrganizationsRoleBindingsResponse = {
+    items: {
+        createdAt: string
+        grantedBy: string | null
+        id: string
+        organizationId: string
+        role: 'owner' | 'admin' | 'member' | 'viewer'
+        roleLabel: string
+        scopeId: string | null
+        scopeType: 'organization' | 'project' | 'environment' | 'service'
+        subjectId: string
+        subjectType: 'user' | 'group' | 'service'
+        updatedAt: string
+    }[]
+    total: number
 }
 
 export interface OrganizationsTransferOwnershipRequest {
@@ -22076,10 +23720,13 @@ export interface PreviewsAccessRequest {
 
 export type PreviewsAccessResponse = {
     access: {
+        authProviderRef?: string | null
         enforced: boolean
+        middlewareRef?: string | null
         mode: 'none' | 'sign-in' | 'token'
         previewId: string
         reason: string | null
+        routerRef?: string | null
         status: 'active' | 'pending' | 'refused'
         updatedAt: string
     } | null
@@ -22279,6 +23926,7 @@ export type PreviewsConnectionsCreateResponse = {
         installationId: string | null
         isActive: boolean
         lastProbedAt: string | null
+        legacyAppId: string | null
         name: string
         provider: 'github' | 'gitlab' | 'bitbucket' | 'gitea'
         status: 'connected' | 'not_configured' | 'unauthorized' | 'error'
@@ -22328,6 +23976,7 @@ export type PreviewsConnectionsGetResponse = {
     installationId: string | null
     isActive: boolean
     lastProbedAt: string | null
+    legacyAppId: string | null
     name: string
     provider: 'github' | 'gitlab' | 'bitbucket' | 'gitea'
     status: 'connected' | 'not_configured' | 'unauthorized' | 'error'
@@ -22357,6 +24006,7 @@ export type PreviewsConnectionsListResponse = {
         installationId: string | null
         isActive: boolean
         lastProbedAt: string | null
+        legacyAppId: string | null
         name: string
         provider: 'github' | 'gitlab' | 'bitbucket' | 'gitea'
         status: 'connected' | 'not_configured' | 'unauthorized' | 'error'
@@ -22487,6 +24137,7 @@ export type PreviewsConnectionsUpdateResponse = {
         installationId: string | null
         isActive: boolean
         lastProbedAt: string | null
+        legacyAppId: string | null
         name: string
         provider: 'github' | 'gitlab' | 'bitbucket' | 'gitea'
         status: 'connected' | 'not_configured' | 'unauthorized' | 'error'
@@ -22674,6 +24325,32 @@ export type PreviewsListResponse = {
     total: number
 }
 
+export interface PreviewsProtectionBindingsRequest {
+    query: {
+        serviceId: string
+    }
+}
+
+export type PreviewsProtectionBindingsResponse = {
+    bindings: {
+        authProviderRef: string | null
+        createdAt: string
+        createdBy: string
+        enabled: boolean
+        id: string
+        middlewareDefinitionId: string | null
+        middlewareName: string
+        mode: 'sign-in' | 'token'
+        projectId: string
+        routerName: string
+        serviceId: string
+        tokenConfigured: boolean
+        tokenStatus: 'active' | 'revoked'
+        updatedAt: string
+        updatedBy: string | null
+    }[]
+}
+
 export interface PreviewsRedeployRequest {
     params: {
         id: string
@@ -22793,6 +24470,21 @@ export type PreviewsRemoveDependencyBindingResponse = {
     removed: boolean
 }
 
+export interface PreviewsRemoveProtectionBindingRequest {
+    params: {
+        id: string
+    }
+    body: {
+        confirm: true
+    }
+}
+
+export type PreviewsRemoveProtectionBindingResponse = {
+    alreadyGone: boolean
+    id: string
+    removed: boolean
+}
+
 export interface PreviewsRemoveSecretBindingRequest {
     params: {
         id: string
@@ -22837,10 +24529,12 @@ export interface PreviewsSecretBindingsRequest {
 
 export type PreviewsSecretBindingsResponse = {
     bindings: {
+        classification: 'secret' | 'non-secret' | 'sealed'
         createdAt: string
         createdBy: string
         hasValue: boolean
         id: string
+        inheritFromBaseline: boolean
         key: string
         projectId: string
         required: boolean
@@ -22907,8 +24601,41 @@ export type PreviewsUpsertDependencyBindingResponse = {
     updatedBy: string | null
 }
 
+export interface PreviewsUpsertProtectionBindingRequest {
+    body: {
+        authProviderRef?: string
+        enabled?: boolean
+        middlewareDefinitionId: string
+        mode: 'sign-in' | 'token'
+        routerName?: string
+        serviceId: string
+        token?: string
+        tokenStatus?: 'active' | 'revoked'
+    }
+}
+
+export type PreviewsUpsertProtectionBindingResponse = {
+    authProviderRef: string | null
+    createdAt: string
+    createdBy: string
+    enabled: boolean
+    id: string
+    middlewareDefinitionId: string | null
+    middlewareName: string
+    mode: 'sign-in' | 'token'
+    projectId: string
+    routerName: string
+    serviceId: string
+    tokenConfigured: boolean
+    tokenStatus: 'active' | 'revoked'
+    updatedAt: string
+    updatedBy: string | null
+}
+
 export interface PreviewsUpsertSecretBindingRequest {
     body: {
+        classification?: 'secret' | 'non-secret' | 'sealed'
+        inheritFromBaseline?: boolean
         key: string
         required?: boolean
         secretRef?: string
@@ -22919,10 +24646,12 @@ export interface PreviewsUpsertSecretBindingRequest {
 }
 
 export type PreviewsUpsertSecretBindingResponse = {
+    classification: 'secret' | 'non-secret' | 'sealed'
     createdAt: string
     createdBy: string
     hasValue: boolean
     id: string
+    inheritFromBaseline: boolean
     key: string
     projectId: string
     required: boolean
@@ -24062,6 +25791,56 @@ export type ProjectsVerifyDomainResponse = {
     verified: boolean
 }
 
+export interface ProvisioningAccountValidationsRequest {
+    query: {
+        accountId: string
+        limit?: number
+    }
+}
+
+export type ProvisioningAccountValidationsResponse = {
+    validations: {
+        accountId: string
+        actorId: string | null
+        checkedAt: string
+        createdAt: string
+        detail: string | null
+        id: string
+        valid: boolean
+    }[]
+}
+
+export interface ProvisioningAdoptServerRequest {
+    body: {
+        accountId: string
+        proof: string
+        providerServerId: string
+    }
+}
+
+export type ProvisioningAdoptServerResponse = {
+    accountId: string
+    accountLabel: string
+    adoptedAt: string | null
+    adoptedBy: string | null
+    createdAt: string
+    destroyedAt: string | null
+    id: string
+    image: string
+    ipv4: string | null
+    ipv6: string | null
+    labels: Record<string, string>
+    lastError: string | null
+    name: string
+    provider: 'hetzner' | 'digitalocean'
+    providerServerId: string | null
+    region: string
+    size: string
+    sshKeyIds: string[]
+    status: 'requested' | 'creating' | 'running' | 'failed' | 'destroyed'
+    updatedAt: string
+}
+
 export interface ProvisioningCreateAccountRequest {
     body: {
         apiToken: string
@@ -24095,6 +25874,8 @@ export interface ProvisioningCreateServerRequest {
 export type ProvisioningCreateServerResponse = {
     accountId: string
     accountLabel: string
+    adoptedAt: string | null
+    adoptedBy: string | null
     createdAt: string
     destroyedAt: string | null
     id: string
@@ -24195,6 +25976,8 @@ export type ProvisioningOverviewResponse = {
     servers: {
         accountId: string
         accountLabel: string
+        adoptedAt: string | null
+        adoptedBy: string | null
         createdAt: string
         destroyedAt: string | null
         id: string
@@ -24233,6 +26016,8 @@ export type ProvisioningReconcileResponse = {
     servers: {
         accountId: string
         accountLabel: string
+        adoptedAt: string | null
+        adoptedBy: string | null
         createdAt: string
         destroyedAt: string | null
         id: string
@@ -24674,6 +26459,7 @@ export type ReleasesApprovalsResponse = {
     generatedAt: string
     items: {
         approvals: number
+        canApprove: boolean
         createdAt: string
         environment: string
         expiresAt: string
@@ -25037,6 +26823,7 @@ export type ReleasesGetResponse = {
     accessUrl: string | null
     approval: {
         approvals: number
+        canApprove: boolean
         canBreakGlass: boolean
         comment: string | null
         createdAt: string
@@ -25528,6 +27315,7 @@ export interface ReleasesPassportRequest {
 export type ReleasesPassportResponse = {
     approval: {
         approvals: number
+        canApprove: boolean
         canBreakGlass: boolean
         comment: string | null
         createdAt: string
@@ -26149,11 +27937,18 @@ export type ReleasesQueueSnapshotResponse = {
         label: string
         maxAttempts: number
         maxBackoffMs: number
+        metadata?: Record<string, unknown> | null
         multiplier: number
+        nodeType?: string | null
+        nonRetryableErrorCodes?: string[]
+        retryableErrorCodes?: string[]
+        revision: number | null
         strategy: 'fixed' | 'linear' | 'exponential' | 'exponential_jitter'
+        taskType?: string | null
     }[]
     projects: {
         blocked: number
+        limit?: number | null
         name: string | null
         projectId: string | null
         running: number
@@ -26165,6 +27960,57 @@ export type ReleasesQueueSnapshotResponse = {
         running: number | null
         waiting: number | null
     }
+}
+
+export interface ReleasesQueueUpdateRetryPolicyRequest {
+    params: {
+        policyId: string
+    }
+    body: {
+        enabled?: boolean
+        expectedRevision: number
+        initialBackoffMs: number
+        jitterRatio?: number
+        jobType?: 'deploy' | 'rollback' | 'retry' | 'reconcile' | 'cleanup'
+        label: string
+        maxAttempts: number
+        maxBackoffMs: number
+        metadata: Record<string, unknown> | null
+        multiplier?: number
+        nodeType?:
+            | 'source'
+            | 'build'
+            | 'artifact'
+            | 'deploy'
+            | 'route'
+            | 'health'
+            | 'verify'
+            | 'rollback'
+            | 'cleanup'
+        nonRetryableErrorCodes?: string[]
+        retryableErrorCodes?: string[]
+        strategy?: 'fixed' | 'linear' | 'exponential' | 'exponential_jitter'
+        taskType?: 'execute' | 'validate' | 'monitor' | 'compensate'
+    }
+}
+
+export type ReleasesQueueUpdateRetryPolicyResponse = {
+    enabled: boolean
+    id: string
+    initialBackoffMs: number
+    jitterRatio: number
+    jobType: 'deploy' | 'rollback' | 'retry' | 'reconcile' | 'cleanup' | null
+    label: string
+    maxAttempts: number
+    maxBackoffMs: number
+    metadata?: Record<string, unknown> | null
+    multiplier: number
+    nodeType?: string | null
+    nonRetryableErrorCodes?: string[]
+    retryableErrorCodes?: string[]
+    revision: number | null
+    strategy: 'fixed' | 'linear' | 'exponential' | 'exponential_jitter'
+    taskType?: string | null
 }
 
 export interface ReleasesRedeployRequest {
@@ -26831,6 +28677,8 @@ export interface RunbooksCreateRequest {
                 | 'rollback'
                 | 'run_command'
                 | 'webhook'
+                | 'approval'
+                | 'wait'
             retries?: number
             timeoutSeconds?: number | null
         }[]
@@ -26862,6 +28710,8 @@ export type RunbooksCreateResponse = {
             | 'rollback'
             | 'run_command'
             | 'webhook'
+            | 'approval'
+            | 'wait'
         position: number
         retries: number
         timeoutSeconds: number | null
@@ -26917,6 +28767,8 @@ export type RunbooksGetResponse = {
             | 'rollback'
             | 'run_command'
             | 'webhook'
+            | 'approval'
+            | 'wait'
         position: number
         retries: number
         timeoutSeconds: number | null
@@ -26965,6 +28817,8 @@ export type RunbooksGetRunResponse = {
             | 'rollback'
             | 'run_command'
             | 'webhook'
+            | 'approval'
+            | 'wait'
         outcome: Record<string, unknown> | null
         position: number
         runId: string
@@ -26979,6 +28833,7 @@ export type RunbooksGetRunResponse = {
             | 'unsupported'
     }[]
     approval: {
+        actionRunId: string | null
         approverUserIds: string[]
         comment: string | null
         createdAt: string
@@ -27048,6 +28903,8 @@ export type RunbooksListResponse = {
                 | 'rollback'
                 | 'run_command'
                 | 'webhook'
+                | 'approval'
+                | 'wait'
             position: number
             retries: number
             timeoutSeconds: number | null
@@ -27094,6 +28951,8 @@ export type RunbooksListActionsResponse = {
             | 'rollback'
             | 'run_command'
             | 'webhook'
+            | 'approval'
+            | 'wait'
         position: number
         retries: number
         timeoutSeconds: number | null
@@ -27184,6 +29043,8 @@ export interface RunbooksReplaceActionsRequest {
                 | 'rollback'
                 | 'run_command'
                 | 'webhook'
+                | 'approval'
+                | 'wait'
             retries?: number
             timeoutSeconds?: number | null
         }[]
@@ -27203,6 +29064,8 @@ export type RunbooksReplaceActionsResponse = {
             | 'rollback'
             | 'run_command'
             | 'webhook'
+            | 'approval'
+            | 'wait'
         position: number
         retries: number
         timeoutSeconds: number | null
@@ -27257,6 +29120,8 @@ export interface RunbooksUpdateRequest {
                 | 'rollback'
                 | 'run_command'
                 | 'webhook'
+                | 'approval'
+                | 'wait'
             retries?: number
             timeoutSeconds?: number | null
         }[]
@@ -27287,6 +29152,8 @@ export type RunbooksUpdateResponse = {
             | 'rollback'
             | 'run_command'
             | 'webhook'
+            | 'approval'
+            | 'wait'
         position: number
         retries: number
         timeoutSeconds: number | null
@@ -27313,13 +29180,1185 @@ export type RunbooksUpdateResponse = {
     warning: string | null
 }
 
+export interface RuntimeAppCreateRequest {
+    body: {
+        allowedFeatures: (
+            | 'identity'
+            | 'discovery'
+            | 'config'
+            | 'flags'
+            | 'logs'
+            | 'metrics'
+            | 'health'
+            | 'processes'
+            | 'jobs'
+            | 'schedules'
+            | 'events'
+            | 'storage'
+            | 'usage'
+            | 'database'
+            | 'secrets'
+            | 'auth'
+            | 'access_log'
+        )[]
+        allowedScopes: (
+            | 'identity'
+            | 'discovery'
+            | 'config.read'
+            | 'flags.read'
+            | 'logs.read'
+            | 'logs.write'
+            | 'metrics.read'
+            | 'usage.read'
+            | 'health.read'
+            | 'health.report'
+            | 'storage.read'
+            | 'storage.write'
+            | 'database.read'
+            | 'database.write'
+            | 'secrets.metadata'
+            | 'secrets.read'
+            | 'secrets.write'
+            | 'secrets.rotate'
+            | 'processes.read'
+            | 'processes.write'
+            | 'processes.exec'
+            | 'jobs.read'
+            | 'jobs.write'
+            | 'schedules.read'
+            | 'schedules.manage'
+            | 'events.read'
+            | 'events.publish'
+            | 'auth.peer'
+            | 'auth.verify'
+            | 'access_log.read'
+        )[]
+        deniedProcedures?: string[]
+        deploymentId?: string | null
+        projectId?: string | null
+        scopeKind: 'organization' | 'project' | 'deployment'
+    }
+}
+
+export type RuntimeAppCreateResponse = {
+    allowedFeatures: (
+        | 'identity'
+        | 'discovery'
+        | 'config'
+        | 'flags'
+        | 'logs'
+        | 'metrics'
+        | 'health'
+        | 'processes'
+        | 'jobs'
+        | 'schedules'
+        | 'events'
+        | 'storage'
+        | 'usage'
+        | 'database'
+        | 'secrets'
+        | 'auth'
+        | 'access_log'
+    )[]
+    allowedScopes: (
+        | 'identity'
+        | 'discovery'
+        | 'config.read'
+        | 'flags.read'
+        | 'logs.read'
+        | 'logs.write'
+        | 'metrics.read'
+        | 'usage.read'
+        | 'health.read'
+        | 'health.report'
+        | 'storage.read'
+        | 'storage.write'
+        | 'database.read'
+        | 'database.write'
+        | 'secrets.metadata'
+        | 'secrets.read'
+        | 'secrets.write'
+        | 'secrets.rotate'
+        | 'processes.read'
+        | 'processes.write'
+        | 'processes.exec'
+        | 'jobs.read'
+        | 'jobs.write'
+        | 'schedules.read'
+        | 'schedules.manage'
+        | 'events.read'
+        | 'events.publish'
+        | 'auth.peer'
+        | 'auth.verify'
+        | 'access_log.read'
+    )[]
+    createdAt: string
+    deniedProcedures: string[]
+    deploymentId: string | null
+    id: string
+    organizationId: string
+    projectId: string | null
+    revision: number
+    scopeKind: 'organization' | 'project' | 'deployment'
+    scopeRef: string
+    updatedAt: string
+    updatedBy: string | null
+}
+
+export interface RuntimeAppDeleteRequest {
+    params: {
+        id: string
+    }
+    query: {
+        revision: number
+    }
+}
+
+export type RuntimeAppDeleteResponse = {
+    deleted: true
+}
+
+export interface RuntimeAppHealthHistoryRequest {
+    query: {
+        deploymentId?: string
+        environment?: string
+        limit?: number
+        serviceId: string
+    }
+}
+
+export type RuntimeAppHealthHistoryResponse = {
+    deploymentId: string
+    environment: string
+    generatedAt: string
+    latestProbe: {
+        checkedAt: string | null
+        source: 'probe' | 'none'
+        status: 'healthy' | 'unhealthy' | 'unknown' | 'starting'
+    }
+    latestReport: {
+        components: {
+            dependencies?: {
+                details?: Record<string, unknown>
+                name: string
+                status: 'healthy' | 'unhealthy' | 'unknown'
+            }[]
+            details?: Record<string, unknown>
+            liveness: 'alive' | 'dead' | 'unknown'
+            name: string
+            readiness: 'ready' | 'degraded' | 'not_ready' | 'unknown'
+        }[]
+        dependencies: {
+            details?: Record<string, unknown>
+            name: string
+            status: 'healthy' | 'unhealthy' | 'unknown'
+        }[]
+        deploymentId: string
+        details: Record<string, unknown> | null
+        environment: string
+        environmentId: string | null
+        id: string
+        liveness: 'alive' | 'dead' | 'unknown'
+        previousReadiness: 'ready' | 'degraded' | 'not_ready' | 'unknown' | null
+        readiness: 'ready' | 'degraded' | 'not_ready' | 'unknown'
+        receivedAt: string
+        reportedAt: string
+        runner: string
+        serviceId: string
+        transition: 'first' | 'changed' | 'unchanged'
+    } | null
+    nextCursor: string | null
+    reports: {
+        components: {
+            dependencies?: {
+                details?: Record<string, unknown>
+                name: string
+                status: 'healthy' | 'unhealthy' | 'unknown'
+            }[]
+            details?: Record<string, unknown>
+            liveness: 'alive' | 'dead' | 'unknown'
+            name: string
+            readiness: 'ready' | 'degraded' | 'not_ready' | 'unknown'
+        }[]
+        dependencies: {
+            details?: Record<string, unknown>
+            name: string
+            status: 'healthy' | 'unhealthy' | 'unknown'
+        }[]
+        deploymentId: string
+        details: Record<string, unknown> | null
+        environment: string
+        environmentId: string | null
+        id: string
+        liveness: 'alive' | 'dead' | 'unknown'
+        previousReadiness: 'ready' | 'degraded' | 'not_ready' | 'unknown' | null
+        readiness: 'ready' | 'degraded' | 'not_ready' | 'unknown'
+        receivedAt: string
+        reportedAt: string
+        runner: string
+        serviceId: string
+        transition: 'first' | 'changed' | 'unchanged'
+    }[]
+    serviceId: string
+    source: 'report' | 'probe' | 'none'
+    state: 'ready' | 'degraded' | 'not_ready' | 'unknown'
+    truncated: boolean
+}
+
+export interface RuntimeAppListRequest {
+    query?: {
+        deploymentId?: string
+        projectId?: string
+        scopeKind?: 'organization' | 'project' | 'deployment'
+    }
+}
+
+export type RuntimeAppListResponse = {
+    policies: {
+        allowedFeatures: (
+            | 'identity'
+            | 'discovery'
+            | 'config'
+            | 'flags'
+            | 'logs'
+            | 'metrics'
+            | 'health'
+            | 'processes'
+            | 'jobs'
+            | 'schedules'
+            | 'events'
+            | 'storage'
+            | 'usage'
+            | 'database'
+            | 'secrets'
+            | 'auth'
+            | 'access_log'
+        )[]
+        allowedScopes: (
+            | 'identity'
+            | 'discovery'
+            | 'config.read'
+            | 'flags.read'
+            | 'logs.read'
+            | 'logs.write'
+            | 'metrics.read'
+            | 'usage.read'
+            | 'health.read'
+            | 'health.report'
+            | 'storage.read'
+            | 'storage.write'
+            | 'database.read'
+            | 'database.write'
+            | 'secrets.metadata'
+            | 'secrets.read'
+            | 'secrets.write'
+            | 'secrets.rotate'
+            | 'processes.read'
+            | 'processes.write'
+            | 'processes.exec'
+            | 'jobs.read'
+            | 'jobs.write'
+            | 'schedules.read'
+            | 'schedules.manage'
+            | 'events.read'
+            | 'events.publish'
+            | 'auth.peer'
+            | 'auth.verify'
+            | 'access_log.read'
+        )[]
+        createdAt: string
+        deniedProcedures: string[]
+        deploymentId: string | null
+        id: string
+        organizationId: string
+        projectId: string | null
+        revision: number
+        scopeKind: 'organization' | 'project' | 'deployment'
+        scopeRef: string
+        updatedAt: string
+        updatedBy: string | null
+    }[]
+}
+
+export interface RuntimeAppPeerCreateRequest {
+    body: {
+        allowedAudiences?: string[]
+        allowedScopes: string[]
+        enabled?: boolean
+        environmentId?: string | null
+        expiresAt?: string | null
+        projectId?: string | null
+        reason?: string | null
+        sourceServiceId: string
+        targetServiceId: string
+    }
+}
+
+export type RuntimeAppPeerCreateResponse = {
+    allowedAudiences: string[]
+    allowedScopes: string[]
+    createdAt: string
+    createdBy: string | null
+    enabled: boolean
+    environmentId: string | null
+    expiresAt: string | null
+    id: string
+    organizationId: string
+    projectId: string | null
+    reason: string | null
+    revision: number
+    sourceServiceId: string
+    status: 'active' | 'revoked'
+    targetServiceId: string
+    updatedAt: string
+}
+
+export interface RuntimeAppPeerListRequest {
+    query?: {
+        sourceServiceId?: string
+        status?: 'active' | 'revoked'
+        targetServiceId?: string
+    }
+}
+
+export type RuntimeAppPeerListResponse = {
+    grants: {
+        allowedAudiences: string[]
+        allowedScopes: string[]
+        createdAt: string
+        createdBy: string | null
+        enabled: boolean
+        environmentId: string | null
+        expiresAt: string | null
+        id: string
+        organizationId: string
+        projectId: string | null
+        reason: string | null
+        revision: number
+        sourceServiceId: string
+        status: 'active' | 'revoked'
+        targetServiceId: string
+        updatedAt: string
+    }[]
+}
+
+export interface RuntimeAppPeerRevokeRequest {
+    params: {
+        id: string
+    }
+    body: {
+        reason?: string | null
+        revision: number
+    }
+}
+
+export type RuntimeAppPeerRevokeResponse = {
+    allowedAudiences: string[]
+    allowedScopes: string[]
+    createdAt: string
+    createdBy: string | null
+    enabled: boolean
+    environmentId: string | null
+    expiresAt: string | null
+    id: string
+    organizationId: string
+    projectId: string | null
+    reason: string | null
+    revision: number
+    sourceServiceId: string
+    status: 'active' | 'revoked'
+    targetServiceId: string
+    updatedAt: string
+}
+
+export interface RuntimeAppUpdateRequest {
+    params: {
+        id: string
+    }
+    body: {
+        allowedFeatures?: (
+            | 'identity'
+            | 'discovery'
+            | 'config'
+            | 'flags'
+            | 'logs'
+            | 'metrics'
+            | 'health'
+            | 'processes'
+            | 'jobs'
+            | 'schedules'
+            | 'events'
+            | 'storage'
+            | 'usage'
+            | 'database'
+            | 'secrets'
+            | 'auth'
+            | 'access_log'
+        )[]
+        allowedScopes?: (
+            | 'identity'
+            | 'discovery'
+            | 'config.read'
+            | 'flags.read'
+            | 'logs.read'
+            | 'logs.write'
+            | 'metrics.read'
+            | 'usage.read'
+            | 'health.read'
+            | 'health.report'
+            | 'storage.read'
+            | 'storage.write'
+            | 'database.read'
+            | 'database.write'
+            | 'secrets.metadata'
+            | 'secrets.read'
+            | 'secrets.write'
+            | 'secrets.rotate'
+            | 'processes.read'
+            | 'processes.write'
+            | 'processes.exec'
+            | 'jobs.read'
+            | 'jobs.write'
+            | 'schedules.read'
+            | 'schedules.manage'
+            | 'events.read'
+            | 'events.publish'
+            | 'auth.peer'
+            | 'auth.verify'
+            | 'access_log.read'
+        )[]
+        deniedProcedures?: string[]
+        revision: number
+    }
+}
+
+export type RuntimeAppUpdateResponse = {
+    allowedFeatures: (
+        | 'identity'
+        | 'discovery'
+        | 'config'
+        | 'flags'
+        | 'logs'
+        | 'metrics'
+        | 'health'
+        | 'processes'
+        | 'jobs'
+        | 'schedules'
+        | 'events'
+        | 'storage'
+        | 'usage'
+        | 'database'
+        | 'secrets'
+        | 'auth'
+        | 'access_log'
+    )[]
+    allowedScopes: (
+        | 'identity'
+        | 'discovery'
+        | 'config.read'
+        | 'flags.read'
+        | 'logs.read'
+        | 'logs.write'
+        | 'metrics.read'
+        | 'usage.read'
+        | 'health.read'
+        | 'health.report'
+        | 'storage.read'
+        | 'storage.write'
+        | 'database.read'
+        | 'database.write'
+        | 'secrets.metadata'
+        | 'secrets.read'
+        | 'secrets.write'
+        | 'secrets.rotate'
+        | 'processes.read'
+        | 'processes.write'
+        | 'processes.exec'
+        | 'jobs.read'
+        | 'jobs.write'
+        | 'schedules.read'
+        | 'schedules.manage'
+        | 'events.read'
+        | 'events.publish'
+        | 'auth.peer'
+        | 'auth.verify'
+        | 'access_log.read'
+    )[]
+    createdAt: string
+    deniedProcedures: string[]
+    deploymentId: string | null
+    id: string
+    organizationId: string
+    projectId: string | null
+    revision: number
+    scopeKind: 'organization' | 'project' | 'deployment'
+    scopeRef: string
+    updatedAt: string
+    updatedBy: string | null
+}
+
+export interface RuntimeAppUsageGetRequest {
+    query?: {
+        projectId?: string
+        range?: '1h' | '24h' | '7d' | '30d'
+        serviceId?: string
+    }
+}
+
+export type RuntimeAppUsageGetResponse = {
+    bucketSeconds: 60
+    generatedAt: string
+    quota: {
+        maxConcurrency: number
+        maxStreams: number
+        mutationMax: number
+        mutationWindowMs: number
+        remaining: {
+            mutations: number | null
+            requests: number | null
+        }
+        requestMax: number
+        requestWindowMs: number
+        source: 'runtime_defaults'
+        used: {
+            mutations: number | null
+            requests: number | null
+        }
+    }
+    range: '1h' | '24h' | '7d' | '30d'
+    sampleCount: number
+    series: {
+        bucketStart: string
+        bytesIn: number
+        bytesOut: number
+        mutations: number
+        rateLimitRefusals: number
+        requests: number
+        sampleCount: number
+        streamOpens: number
+    }[]
+    totals: {
+        bytesIn: number
+        bytesOut: number
+        mutations: number
+        rateLimitRefusals: number
+        requests: number
+        sampleCount: number
+        streamOpens: number
+    } | null
+}
+
+export interface RuntimeAppWorkloadCredentialsInspectRequest {
+    params: {
+        credentialId: string
+    }
+}
+
+export type RuntimeAppWorkloadCredentialsInspectResponse = {
+    credential: {
+        auditRequestId: string | null
+        credentialId: string
+        deploymentId: string
+        environment: string
+        expiresAt: string
+        generation: number
+        issuedAt: string
+        nodeId: string
+        organizationId: string
+        overlapExpiresAt: string | null
+        projectId: string
+        renewedAt: string | null
+        revokeReason: string | null
+        revokedAt: string | null
+        revokedBy: string | null
+        rotatedFrom: string | null
+        rotationReason: string | null
+        scopes: string[]
+        serviceId: string
+        status: 'active' | 'retiring' | 'revoked'
+        targetNodeIds: string[]
+        tokenHashPrefix: string
+        workloadId: string
+    }
+    events: {
+        actor: string | null
+        auditRequestId: string | null
+        credentialId: string
+        eventType:
+            | 'issued'
+            | 'rotated'
+            | 'renewed'
+            | 'revoked'
+            | 'synced'
+            | 'sync_failed'
+        generation: number
+        id: string
+        metadata: Record<string, unknown> | null
+        nodeId: string | null
+        occurredAt: string
+        organizationId: string
+        reason: string | null
+    }[]
+    nodeSyncs: {
+        attempt: number
+        createdAt: string
+        credentialId: string
+        error: string | null
+        generation: number
+        id: string
+        nodeId: string
+        organizationId: string
+        status: 'synced' | 'failed' | 'pending'
+        syncedAt: string | null
+        targetNodeId: string
+        updatedAt: string
+    }[]
+}
+
+export interface RuntimeAppWorkloadCredentialsListRequest {
+    query?: {
+        deploymentId?: string
+        limit?: number
+        projectId?: string
+        serviceId?: string
+        status?: 'active' | 'retiring' | 'revoked'
+        workloadId?: string
+    }
+}
+
+export type RuntimeAppWorkloadCredentialsListResponse = {
+    credentials: {
+        auditRequestId: string | null
+        credentialId: string
+        deploymentId: string
+        environment: string
+        expiresAt: string
+        generation: number
+        issuedAt: string
+        nodeId: string
+        organizationId: string
+        overlapExpiresAt: string | null
+        projectId: string
+        renewedAt: string | null
+        revokeReason: string | null
+        revokedAt: string | null
+        revokedBy: string | null
+        rotatedFrom: string | null
+        rotationReason: string | null
+        scopes: string[]
+        serviceId: string
+        status: 'active' | 'retiring' | 'revoked'
+        targetNodeIds: string[]
+        tokenHashPrefix: string
+        workloadId: string
+    }[]
+}
+
+export interface RuntimeAppWorkloadCredentialsRevokeRequest {
+    params: {
+        credentialId: string
+    }
+    body: {
+        reason: string
+        requestId?: string
+    }
+}
+
+export type RuntimeAppWorkloadCredentialsRevokeResponse = {
+    credential: {
+        auditRequestId: string | null
+        credentialId: string
+        deploymentId: string
+        environment: string
+        expiresAt: string
+        generation: number
+        issuedAt: string
+        nodeId: string
+        organizationId: string
+        overlapExpiresAt: string | null
+        projectId: string
+        renewedAt: string | null
+        revokeReason: string | null
+        revokedAt: string | null
+        revokedBy: string | null
+        rotatedFrom: string | null
+        rotationReason: string | null
+        scopes: string[]
+        serviceId: string
+        status: 'active' | 'retiring' | 'revoked'
+        targetNodeIds: string[]
+        tokenHashPrefix: string
+        workloadId: string
+    }
+    nodeSyncs: {
+        attempt: number
+        createdAt: string
+        credentialId: string
+        error: string | null
+        generation: number
+        id: string
+        nodeId: string
+        organizationId: string
+        status: 'synced' | 'failed' | 'pending'
+        syncedAt: string | null
+        targetNodeId: string
+        updatedAt: string
+    }[]
+}
+
+export interface RuntimeAppWorkloadCredentialsRotateRequest {
+    params: {
+        credentialId: string
+    }
+    body?: {
+        overlapSeconds?: number
+        reason?: string
+        requestId?: string
+        targetNodeIds?: string[]
+    }
+}
+
+export type RuntimeAppWorkloadCredentialsRotateResponse = {
+    credential: {
+        auditRequestId: string | null
+        credentialId: string
+        deploymentId: string
+        environment: string
+        expiresAt: string
+        generation: number
+        issuedAt: string
+        nodeId: string
+        organizationId: string
+        overlapExpiresAt: string | null
+        projectId: string
+        renewedAt: string | null
+        revokeReason: string | null
+        revokedAt: string | null
+        revokedBy: string | null
+        rotatedFrom: string | null
+        rotationReason: string | null
+        scopes: string[]
+        serviceId: string
+        status: 'active' | 'retiring' | 'revoked'
+        targetNodeIds: string[]
+        tokenHashPrefix: string
+        workloadId: string
+    }
+    nodeSyncs: {
+        attempt: number
+        createdAt: string
+        credentialId: string
+        error: string | null
+        generation: number
+        id: string
+        nodeId: string
+        organizationId: string
+        status: 'synced' | 'failed' | 'pending'
+        syncedAt: string | null
+        targetNodeId: string
+        updatedAt: string
+    }[]
+}
+
+export interface RuntimeAppGovernanceAuditCheckpointsCreateRequest {
+    body: {
+        nodeId?: string
+    }
+}
+
+export type RuntimeAppGovernanceAuditCheckpointsCreateResponse = {
+    checkpoint: {
+        actor: string | null
+        checkpointId: number
+        createdAt: string
+        digest: string
+        headHash: string
+        headSeq: number
+        mirroredAt: string
+    }
+    nodeId: string
+}
+
+export interface RuntimeAppGovernanceAuditCheckpointsListRequest {
+    query?: {
+        nodeId?: string
+    }
+}
+
+export type RuntimeAppGovernanceAuditCheckpointsListResponse = {
+    checkpoints: {
+        actor: string | null
+        checkpointId: number
+        createdAt: string
+        digest: string
+        headHash: string
+        headSeq: number
+        mirroredAt: string
+    }[]
+    nodeId: string
+}
+
+export interface RuntimeAppGovernanceAuditExportRequest {
+    body: {
+        nodeId?: string
+    }
+}
+
+export type RuntimeAppGovernanceAuditExportResponse = {
+    contentHash: string
+    createdAt: string
+    eventCount: number
+    exportId: string
+    firstSeq: number | null
+    jsonl: string
+    lastSeq: number | null
+    nodeId: string
+}
+
+export interface RuntimeAppGovernanceAuditRetentionApplyRequest {
+    body: {
+        dryRun?: boolean
+        nodeId?: string
+    }
+}
+
+export type RuntimeAppGovernanceAuditRetentionApplyResponse = {
+    dryRun: boolean
+    nodeId: string
+    ok: boolean
+    pruned: number
+    prunedThroughSeq: number | null
+    reason:
+        'chain_invalid' | 'no_anchored_checkpoint' | 'nothing_to_prune' | null
+    retained: number
+}
+
+export interface RuntimeAppGovernanceAuditRetentionPolicyGetRequest {
+    query?: {
+        nodeId?: string
+    }
+}
+
+export type RuntimeAppGovernanceAuditRetentionPolicyGetResponse = {
+    policy: {
+        createdAt: string
+        createdBy: string | null
+        enabled: boolean
+        id: string
+        maxAgeMs: number | null
+        maxBytes: number | null
+        maxEvents: number | null
+        nodeId: string | null
+        organizationId: string
+        revision: number
+        updatedAt: string
+        updatedBy: string | null
+    } | null
+}
+
+export interface RuntimeAppGovernanceAuditRetentionPolicySetRequest {
+    body: {
+        enabled?: boolean
+        maxAgeMs?: number | null
+        maxBytes?: number | null
+        maxEvents?: number | null
+        nodeId?: string | null
+        revision?: number
+    }
+}
+
+export type RuntimeAppGovernanceAuditRetentionPolicySetResponse = {
+    createdAt: string
+    createdBy: string | null
+    enabled: boolean
+    id: string
+    maxAgeMs: number | null
+    maxBytes: number | null
+    maxEvents: number | null
+    nodeId: string | null
+    organizationId: string
+    revision: number
+    updatedAt: string
+    updatedBy: string | null
+}
+
+export interface RuntimeAppGovernanceAuditRetentionStatsRequest {
+    query?: {
+        nodeId?: string
+    }
+}
+
+export type RuntimeAppGovernanceAuditRetentionStatsResponse = {
+    bytes: number
+    checkpointCount: number
+    eventCount: number
+    newestOccurredAt: string | null
+    newestSeq: number | null
+    nodeId: string
+    oldestOccurredAt: string | null
+    oldestSeq: number | null
+    prunedCount: number
+}
+
+export interface RuntimeAppGovernanceAuditVerifyRequest {
+    body: {
+        nodeId?: string
+    }
+}
+
+export type RuntimeAppGovernanceAuditVerifyResponse = {
+    checked: number
+    firstBroken: {
+        reason:
+            | 'seq-gap'
+            | 'prev-link'
+            | 'hash-mismatch'
+            | 'checkpoint-digest'
+            | 'checkpoint-head'
+            | 'checkpoint-order'
+            | 'anchor-missing'
+            | 'anchor-mismatch'
+        seq: number
+    } | null
+    headHash: string
+    headSeq: number
+    nodeId: string
+    ok: boolean
+}
+
+export interface RuntimeAppGovernanceQuotaEffectiveRequest {
+    query?: {
+        environmentId?: string
+        projectId?: string
+        serviceId?: string
+        workloadId?: string
+    }
+}
+
+export type RuntimeAppGovernanceQuotaEffectiveResponse = {
+    config: {
+        leaseRetryAfterMs: number
+        maxConcurrency: number
+        maxStreams: number
+        mutationMax: number
+        mutationWindowMs: number
+        requestMax: number
+        requestWindowMs: number
+    }
+    policyId: string | null
+    revision: number | null
+    scopeKind:
+        | 'organization'
+        | 'project'
+        | 'environment'
+        | 'service'
+        | 'workload'
+        | null
+    scopeRef: string | null
+    source: 'policy' | 'default'
+}
+
+export interface RuntimeAppGovernanceQuotaPoliciesCreateRequest {
+    body: {
+        enabled?: boolean
+        environmentId?: string | null
+        limits: {
+            leaseRetryAfterMs?: number
+            maxConcurrency: number
+            maxStreams: number
+            mutationMax: number
+            mutationWindowMs: number
+            requestMax: number
+            requestWindowMs: number
+        }
+        projectId?: string | null
+        scopeKind:
+            'organization' | 'project' | 'environment' | 'service' | 'workload'
+        serviceId?: string | null
+        workloadId?: string | null
+    }
+}
+
+export type RuntimeAppGovernanceQuotaPoliciesCreateResponse = {
+    createdAt: string
+    createdBy: string | null
+    enabled: boolean
+    environmentId: string | null
+    id: string
+    limits: {
+        leaseRetryAfterMs: number
+        maxConcurrency: number
+        maxStreams: number
+        mutationMax: number
+        mutationWindowMs: number
+        requestMax: number
+        requestWindowMs: number
+    }
+    organizationId: string
+    projectId: string | null
+    revision: number
+    scopeKind:
+        'organization' | 'project' | 'environment' | 'service' | 'workload'
+    scopeRef: string
+    serviceId: string | null
+    updatedAt: string
+    updatedBy: string | null
+    workloadId: string | null
+}
+
+export interface RuntimeAppGovernanceQuotaPoliciesDeleteRequest {
+    params: {
+        id: string
+    }
+    query: {
+        revision: number
+    }
+}
+
+export type RuntimeAppGovernanceQuotaPoliciesDeleteResponse = {
+    deleted: true
+}
+
+export interface RuntimeAppGovernanceQuotaPoliciesGetRequest {
+    params: {
+        id: string
+    }
+}
+
+export type RuntimeAppGovernanceQuotaPoliciesGetResponse = {
+    createdAt: string
+    createdBy: string | null
+    enabled: boolean
+    environmentId: string | null
+    id: string
+    limits: {
+        leaseRetryAfterMs: number
+        maxConcurrency: number
+        maxStreams: number
+        mutationMax: number
+        mutationWindowMs: number
+        requestMax: number
+        requestWindowMs: number
+    }
+    organizationId: string
+    projectId: string | null
+    revision: number
+    scopeKind:
+        'organization' | 'project' | 'environment' | 'service' | 'workload'
+    scopeRef: string
+    serviceId: string | null
+    updatedAt: string
+    updatedBy: string | null
+    workloadId: string | null
+}
+
+export interface RuntimeAppGovernanceQuotaPoliciesListRequest {
+    query?: {
+        enabled?: boolean
+        projectId?: string
+        scopeKind?:
+            'organization' | 'project' | 'environment' | 'service' | 'workload'
+        serviceId?: string
+        workloadId?: string
+    }
+}
+
+export type RuntimeAppGovernanceQuotaPoliciesListResponse = {
+    policies: {
+        createdAt: string
+        createdBy: string | null
+        enabled: boolean
+        environmentId: string | null
+        id: string
+        limits: {
+            leaseRetryAfterMs: number
+            maxConcurrency: number
+            maxStreams: number
+            mutationMax: number
+            mutationWindowMs: number
+            requestMax: number
+            requestWindowMs: number
+        }
+        organizationId: string
+        projectId: string | null
+        revision: number
+        scopeKind:
+            'organization' | 'project' | 'environment' | 'service' | 'workload'
+        scopeRef: string
+        serviceId: string | null
+        updatedAt: string
+        updatedBy: string | null
+        workloadId: string | null
+    }[]
+}
+
+export interface RuntimeAppGovernanceQuotaPoliciesUpdateRequest {
+    params: {
+        id: string
+    }
+    body: {
+        enabled?: boolean
+        limits?: {
+            leaseRetryAfterMs?: number
+            maxConcurrency: number
+            maxStreams: number
+            mutationMax: number
+            mutationWindowMs: number
+            requestMax: number
+            requestWindowMs: number
+        }
+        revision: number
+    }
+}
+
+export type RuntimeAppGovernanceQuotaPoliciesUpdateResponse = {
+    createdAt: string
+    createdBy: string | null
+    enabled: boolean
+    environmentId: string | null
+    id: string
+    limits: {
+        leaseRetryAfterMs: number
+        maxConcurrency: number
+        maxStreams: number
+        mutationMax: number
+        mutationWindowMs: number
+        requestMax: number
+        requestWindowMs: number
+    }
+    organizationId: string
+    projectId: string | null
+    revision: number
+    scopeKind:
+        'organization' | 'project' | 'environment' | 'service' | 'workload'
+    scopeRef: string
+    serviceId: string | null
+    updatedAt: string
+    updatedBy: string | null
+    workloadId: string | null
+}
+
 export interface SavedViewsCreateRequest {
     body: {
         filters: Record<string, string | string[] | number | boolean | null>
         name: string
+        organizationId?: string | null
         projectId?: string | null
-        scope: 'user' | 'project'
-        screen: 'services' | 'releases' | 'incidents' | 'logs' | 'audit'
+        scope: 'user' | 'project' | 'organization'
+        screen:
+            | 'services'
+            | 'releases'
+            | 'incidents'
+            | 'logs'
+            | 'audit'
+            | 'databases'
+            | 'storage'
+            | 'builds'
+            | 'previews'
+            | 'requests'
+            | 'schedules'
+            | 'inbox'
+            | 'accessAudit'
     }
 }
 
@@ -27328,8 +30367,9 @@ export type SavedViewsCreateResponse = {
     filters: Record<string, string | string[] | number | boolean | null>
     id: string
     name: string
+    organizationId: string | null
     projectId: string | null
-    scope: 'user' | 'project'
+    scope: 'user' | 'project' | 'organization'
     screen: string
     stale: boolean
     staleKeys: string[]
@@ -27399,7 +30439,20 @@ export type SavedViewsFavouriteToggleResponse = {
 export interface SavedViewsListRequest {
     query?: {
         projectId?: string
-        screen?: 'services' | 'releases' | 'incidents' | 'logs' | 'audit'
+        screen?:
+            | 'services'
+            | 'releases'
+            | 'incidents'
+            | 'logs'
+            | 'audit'
+            | 'databases'
+            | 'storage'
+            | 'builds'
+            | 'previews'
+            | 'requests'
+            | 'schedules'
+            | 'inbox'
+            | 'accessAudit'
     }
 }
 
@@ -27409,8 +30462,9 @@ export type SavedViewsListResponse = {
         filters: Record<string, string | string[] | number | boolean | null>
         id: string
         name: string
+        organizationId: string | null
         projectId: string | null
-        scope: 'user' | 'project'
+        scope: 'user' | 'project' | 'organization'
         screen: string
         stale: boolean
         staleKeys: string[]
@@ -27490,8 +30544,9 @@ export type SavedViewsUpdateResponse = {
     filters: Record<string, string | string[] | number | boolean | null>
     id: string
     name: string
+    organizationId: string | null
     projectId: string | null
-    scope: 'user' | 'project'
+    scope: 'user' | 'project' | 'organization'
     screen: string
     stale: boolean
     staleKeys: string[]
@@ -27500,7 +30555,21 @@ export type SavedViewsUpdateResponse = {
 
 export interface SearchGetRequest {
     query?: {
+        kind?:
+            | 'project'
+            | 'service'
+            | 'release'
+            | 'database'
+            | 'domain'
+            | 'incident'
+            | 'schedule'
+            | 'preview'
+            | 'runbook'
+            | 'template'
+        limit?: number
         limitPerKind?: number
+        offset?: number
+        projectId?: string
         q?: string
     }
 }
@@ -27516,6 +30585,10 @@ export type SearchGetResponse = {
             | 'database'
             | 'domain'
             | 'incident'
+            | 'schedule'
+            | 'preview'
+            | 'runbook'
+            | 'template'
         name: string
         path: string
         projectId: string | null
@@ -27893,6 +30966,186 @@ export type SecretsProvidersListResponse = {
     )[]
 }
 
+export interface SecretsProvidersPlatformSecretsCreateRequest {
+    body: {
+        description?: string | null
+        environmentId?: string | null
+        key: string
+        kind: 'string' | 'secret' | 'file'
+        projectId?: string | null
+        value: string
+    }
+}
+
+export type SecretsProvidersPlatformSecretsCreateResponse = {
+    createdAt: string
+    createdBy: string | null
+    currentVersion: number
+    description: string | null
+    environmentId: string | null
+    id: string
+    key: string
+    kind: 'string' | 'secret' | 'file'
+    metadata: Record<string, unknown>
+    organizationId: string
+    projectId: string | null
+    rowVersion: number
+    updatedAt: string
+    updatedBy: string | null
+}
+
+export interface SecretsProvidersPlatformSecretsDeleteRequest {
+    params: {
+        secretId: string
+    }
+}
+
+export type SecretsProvidersPlatformSecretsDeleteResponse = {
+    deleted: true
+}
+
+export interface SecretsProvidersPlatformSecretsGetRequest {
+    params: {
+        secretId: string
+    }
+}
+
+export type SecretsProvidersPlatformSecretsGetResponse = {
+    createdAt: string
+    createdBy: string | null
+    currentVersion: number
+    description: string | null
+    environmentId: string | null
+    id: string
+    key: string
+    kind: 'string' | 'secret' | 'file'
+    metadata: Record<string, unknown>
+    organizationId: string
+    projectId: string | null
+    rowVersion: number
+    updatedAt: string
+    updatedBy: string | null
+}
+
+export interface SecretsProvidersPlatformSecretsHistoryRequest {
+    params: {
+        secretId: string
+    }
+}
+
+export type SecretsProvidersPlatformSecretsHistoryResponse = {
+    secretId: string
+    versions: {
+        createdAt: string
+        createdBy: string | null
+        id: string
+        kind: 'string' | 'secret' | 'file'
+        metadata: Record<string, unknown>
+        origin: 'create' | 'update' | 'rotate'
+        secretId: string
+        sizeBytes: number
+        version: number
+    }[]
+}
+
+export interface SecretsProvidersPlatformSecretsListRequest {
+    query?: {
+        environmentId?: string
+        kind?: 'string' | 'secret' | 'file'
+        limit?: number
+        offset?: number
+        projectId?: string
+    }
+}
+
+export type SecretsProvidersPlatformSecretsListResponse = {
+    secrets: {
+        createdAt: string
+        createdBy: string | null
+        currentVersion: number
+        description: string | null
+        environmentId: string | null
+        id: string
+        key: string
+        kind: 'string' | 'secret' | 'file'
+        metadata: Record<string, unknown>
+        organizationId: string
+        projectId: string | null
+        rowVersion: number
+        updatedAt: string
+        updatedBy: string | null
+    }[]
+    total: number
+}
+
+export interface SecretsProvidersPlatformSecretsRevealRequest {
+    params: {
+        secretId: string
+    }
+}
+
+export type SecretsProvidersPlatformSecretsRevealResponse = {
+    id: string
+    key: string
+    kind: 'string' | 'secret' | 'file'
+    revealedAt: string
+    value: string
+    version: number
+}
+
+export interface SecretsProvidersPlatformSecretsRotateRequest {
+    params: {
+        secretId: string
+    }
+    body: {
+        value: string
+    }
+}
+
+export type SecretsProvidersPlatformSecretsRotateResponse = {
+    createdAt: string
+    createdBy: string | null
+    currentVersion: number
+    description: string | null
+    environmentId: string | null
+    id: string
+    key: string
+    kind: 'string' | 'secret' | 'file'
+    metadata: Record<string, unknown>
+    organizationId: string
+    projectId: string | null
+    rowVersion: number
+    updatedAt: string
+    updatedBy: string | null
+}
+
+export interface SecretsProvidersPlatformSecretsUpdateRequest {
+    params: {
+        secretId: string
+    }
+    body?: {
+        description?: string | null
+        value?: string
+    }
+}
+
+export type SecretsProvidersPlatformSecretsUpdateResponse = {
+    createdAt: string
+    createdBy: string | null
+    currentVersion: number
+    description: string | null
+    environmentId: string | null
+    id: string
+    key: string
+    kind: 'string' | 'secret' | 'file'
+    metadata: Record<string, unknown>
+    organizationId: string
+    projectId: string | null
+    rowVersion: number
+    updatedAt: string
+    updatedBy: string | null
+}
+
 export interface SecretsProvidersRotateRequest {
     params: {
         provider: 'vault' | 'infisical'
@@ -28197,8 +31450,11 @@ export interface ServiceBuildSaveRequest {
     body?: {
         autoDeploy?: boolean
         buildArgs?: Record<string, string>
+        buildCpu?: number
+        buildMemoryMiB?: number
         dockerfilePath?: string
         rootDirectory?: string
+        timeoutMinutes?: number
         watchPaths?: string[]
     }
 }
@@ -28467,6 +31723,7 @@ export interface ServiceObservabilityLogsRequest {
         containers?: string[]
         deploymentId?: string
         limit?: number
+        nodeId?: string
         since?: string
     }
 }
@@ -28495,6 +31752,8 @@ export type ServiceObservabilityLogsResponse = {
         containerName: string
         id: string
         level: 'info' | 'warn' | 'error'
+        nodeId: string | null
+        nodeName: string | null
         stream: 'stdout' | 'stderr'
         text: string
     }[]
@@ -28513,6 +31772,7 @@ export interface ServiceObservabilityLogsHistoryRequest {
         environment?: string
         levels?: ('info' | 'warn' | 'error')[]
         limit?: number
+        nodeId?: string
         search?: string
         since?: string
         until?: string
@@ -28528,6 +31788,8 @@ export type ServiceObservabilityLogsHistoryResponse = {
         containerName: string
         id: string
         level: 'info' | 'warn' | 'error'
+        nodeId: string | null
+        nodeName: string | null
         stream: 'stdout' | 'stderr'
         text: string
     }[]
@@ -28544,6 +31806,7 @@ export interface ServiceObservabilityLogsStreamRequest {
     query?: {
         containers?: string[]
         deploymentId?: string
+        nodeId?: string
     }
 }
 
@@ -28555,6 +31818,8 @@ export type ServiceObservabilityLogsStreamEvent =
               containerName: string
               id: string
               level: 'info' | 'warn' | 'error'
+              nodeId: string | null
+              nodeName: string | null
               stream: 'stdout' | 'stderr'
               text: string
           }
@@ -28626,6 +31891,41 @@ export type ServiceObservabilityMetricsResponse = {
     window: 'since this read'
 }
 
+export interface ServiceObservabilityMetricsHistoryRequest {
+    params: {
+        serviceId: string
+    }
+    query: {
+        environment?: string
+        from: string
+        metric?: string
+        stepSeconds?: number
+        to: string
+    }
+}
+
+export type ServiceObservabilityMetricsHistoryResponse = {
+    buckets: {
+        at: string
+        avg: number
+        max: number
+        min: number
+        samples: number
+        sum: number
+    }[]
+    denied: string[]
+    environment: string | null
+    from: string
+    generatedAt: string
+    metric: string | null
+    notChecked: string[]
+    retentionFrom: string | null
+    serviceId: string
+    source: 'rollup' | 'raw' | 'none'
+    status: 'available' | 'no_data' | 'not_checked'
+    to: string
+}
+
 export interface ServiceObservabilityMetricsStreamRequest {
     params: {
         serviceId: string
@@ -28664,6 +31964,49 @@ export type ServiceObservabilityMetricsStreamEvent =
           event: 'error'
           id?: string
           retry?: number
+      }
+
+export interface ServiceObservabilityTraceQueryRequest {
+    params: {
+        serviceId: string
+    }
+    query?: {
+        from?: string
+        limit?: number
+        minDurationMs?: number
+        operation?: string
+        service?: string
+        to?: string
+    }
+}
+
+export type ServiceObservabilityTraceQueryResponse =
+    | {
+          dependency: 'OBSERVABILITY_TRACE_QUERY_URL'
+          generatedAt: string
+          manualPath: string
+          status: 'unconfigured'
+      }
+    | {
+          dependency: 'OBSERVABILITY_TRACE_QUERY_URL'
+          generatedAt: string
+          reason: string
+          status: 'unavailable'
+      }
+    | {
+          dependency: 'OBSERVABILITY_TRACE_QUERY_URL'
+          generatedAt: string
+          status: 'ok'
+          traces: {
+              durationMs: number
+              errorCount: number
+              rootName: string
+              rootServiceName: string
+              spanCount: number
+              startedAt: string
+              traceId: string
+          }[]
+          truncated: boolean
       }
 
 export interface ServiceRuntimeApplyEnvironmentChangesRequest {
@@ -29990,6 +33333,7 @@ export interface ServicesCreateRequest {
             }
             role: 'web' | 'worker'
         }[]
+        provider?: 'github' | 'gitlab' | 'bitbucket' | 'gitea'
         providerAppId?: string
         repositoryUrl?: string
         restartPolicy?: 'none' | 'on-failure' | 'any'
@@ -31046,6 +34390,23 @@ export interface ServicesSchedulesCreateRequest {
         missedRunPolicy?: 'skip' | 'run_once'
         name: string
         overlap?: 'skip' | 'allow' | 'replace'
+        placement?:
+            | {
+                  provider: 'docker'
+              }
+            | {
+                  clusterId?: string
+                  jobName?: string
+                  namespace?: string
+                  provider: 'kubernetes'
+              }
+            | {
+                  clusterId?: string
+                  datacenter?: string
+                  jobName?: string
+                  namespace?: string
+                  provider: 'nomad'
+              }
         retries?: number
         retryBackoffSeconds?: number
         steps?: {
@@ -31074,6 +34435,23 @@ export type ServicesSchedulesCreateResponse = {
     overlap: 'skip' | 'allow' | 'replace'
     pausedAt: string | null
     pausedBy: string | null
+    placement?:
+        | {
+              provider: 'docker'
+          }
+        | {
+              clusterId?: string
+              jobName?: string
+              namespace?: string
+              provider: 'kubernetes'
+          }
+        | {
+              clusterId?: string
+              datacenter?: string
+              jobName?: string
+              namespace?: string
+              provider: 'nomad'
+          }
     refusal: string | null
     retries: number
     retryBackoffSeconds: number
@@ -31144,6 +34522,23 @@ export type ServicesSchedulesListResponse = {
         paused: boolean
         pausedAt: string | null
         pausedBy: string | null
+        placement?:
+            | {
+                  provider: 'docker'
+              }
+            | {
+                  clusterId?: string
+                  jobName?: string
+                  namespace?: string
+                  provider: 'kubernetes'
+              }
+            | {
+                  clusterId?: string
+                  datacenter?: string
+                  jobName?: string
+                  namespace?: string
+                  provider: 'nomad'
+              }
         refusal: string | null
         retries: number
         retryBackoffSeconds: number
@@ -31188,6 +34583,23 @@ export type ServicesSchedulesPauseResponse = {
     overlap: 'skip' | 'allow' | 'replace'
     pausedAt: string | null
     pausedBy: string | null
+    placement?:
+        | {
+              provider: 'docker'
+          }
+        | {
+              clusterId?: string
+              jobName?: string
+              namespace?: string
+              provider: 'kubernetes'
+          }
+        | {
+              clusterId?: string
+              datacenter?: string
+              jobName?: string
+              namespace?: string
+              provider: 'nomad'
+          }
     refusal: string | null
     retries: number
     retryBackoffSeconds: number
@@ -31239,6 +34651,23 @@ export type ServicesSchedulesResumeResponse = {
     overlap: 'skip' | 'allow' | 'replace'
     pausedAt: string | null
     pausedBy: string | null
+    placement?:
+        | {
+              provider: 'docker'
+          }
+        | {
+              clusterId?: string
+              jobName?: string
+              namespace?: string
+              provider: 'kubernetes'
+          }
+        | {
+              clusterId?: string
+              datacenter?: string
+              jobName?: string
+              namespace?: string
+              provider: 'nomad'
+          }
     refusal: string | null
     retries: number
     retryBackoffSeconds: number
@@ -31431,6 +34860,23 @@ export interface ServicesSchedulesUpdateRequest {
         missedRunPolicy?: 'skip' | 'run_once'
         name?: string
         overlap?: 'skip' | 'allow' | 'replace'
+        placement?:
+            | {
+                  provider: 'docker'
+              }
+            | {
+                  clusterId?: string
+                  jobName?: string
+                  namespace?: string
+                  provider: 'kubernetes'
+              }
+            | {
+                  clusterId?: string
+                  datacenter?: string
+                  jobName?: string
+                  namespace?: string
+                  provider: 'nomad'
+              }
         retries?: number
         retryBackoffSeconds?: number
         steps?: {
@@ -31459,6 +34905,23 @@ export type ServicesSchedulesUpdateResponse = {
     overlap: 'skip' | 'allow' | 'replace'
     pausedAt: string | null
     pausedBy: string | null
+    placement?:
+        | {
+              provider: 'docker'
+          }
+        | {
+              clusterId?: string
+              jobName?: string
+              namespace?: string
+              provider: 'kubernetes'
+          }
+        | {
+              clusterId?: string
+              datacenter?: string
+              jobName?: string
+              namespace?: string
+              provider: 'nomad'
+          }
     refusal: string | null
     retries: number
     retryBackoffSeconds: number
@@ -33613,7 +37076,7 @@ export type TemplateBrowseCatalogueResponse = {
         verified: {
             checkedAt: string | null
             evidence: Record<string, unknown> | null
-            state: 'verified' | 'unverified' | 'failed'
+            state: 'verified' | 'unverified' | 'failed' | 'refused'
             version: string | null
         }
         versions: {
@@ -34382,6 +37845,31 @@ export type TemplateCreateResponse = {
     version: string
 }
 
+export interface TemplateCreateRegistrySourceRequest {
+    body: {
+        id: string
+        name: string
+        publicKey?: string | null
+        trust?: 'trusted' | 'untrusted'
+        url?: string | null
+    }
+}
+
+export type TemplateCreateRegistrySourceResponse = {
+    createdAt: string
+    createdBy: string | null
+    id: string
+    keyFingerprint: string | null
+    lastSyncError: string | null
+    lastSyncStatus: 'succeeded' | 'failed' | 'refused' | null
+    lastSyncedAt: string | null
+    name: string
+    publicKey: string | null
+    trust: 'trusted' | 'untrusted'
+    updatedAt: string
+    url: string | null
+}
+
 export interface TemplateDeleteRequest {
     params: {
         id: string
@@ -34390,6 +37878,16 @@ export interface TemplateDeleteRequest {
 
 export type TemplateDeleteResponse = {
     message?: string
+    success: boolean
+}
+
+export interface TemplateDeleteRegistrySourceRequest {
+    body: {
+        sourceId: string
+    }
+}
+
+export type TemplateDeleteRegistrySourceResponse = {
     success: boolean
 }
 
@@ -34971,7 +38469,7 @@ export type TemplateDetailResponse = {
     verification: {
         checkedAt: string | null
         evidence: Record<string, unknown> | null
-        state: 'verified' | 'unverified' | 'failed'
+        state: 'verified' | 'unverified' | 'failed' | 'refused'
         version: string | null
     }
     versionManifests: {
@@ -35390,6 +38888,94 @@ export type TemplateInstallResponse = {
     updatedAt: string
 }
 
+export interface TemplateListRegistryEventsRequest {
+    query?: {
+        sourceId?: string
+    }
+}
+
+export type TemplateListRegistryEventsResponse = {
+    events: {
+        action: 'sync' | 'publish' | 'verify'
+        actor: string | null
+        createdAt: string
+        error: string | null
+        evidence: Record<string, unknown> | null
+        id: string
+        manifestDigest: string | null
+        signatureStatus: 'valid' | 'invalid' | 'missing' | 'unavailable' | null
+        signer: string | null
+        sourceId: string
+        status: 'succeeded' | 'failed' | 'refused'
+    }[]
+}
+
+export type TemplateListRegistryManifestsResponse = {
+    manifests: {
+        importedAt: string | null
+        isDefault: boolean
+        source: {
+            id: string
+            name: string
+            trust: 'trusted' | 'untrusted'
+            url: string | null
+        }
+        templateCount: number
+        versionCount: number
+    }[]
+    policy: {
+        allowUntrustedImport: boolean
+        mode: 'trusted-only' | 'allow-untrusted'
+        note: string
+    }
+}
+
+export type TemplateListRegistrySourcesResponse = {
+    sources: {
+        createdAt: string
+        createdBy: string | null
+        id: string
+        keyFingerprint: string | null
+        lastSyncError: string | null
+        lastSyncStatus: 'succeeded' | 'failed' | 'refused' | null
+        lastSyncedAt: string | null
+        name: string
+        publicKey: string | null
+        trust: 'trusted' | 'untrusted'
+        updatedAt: string
+        url: string | null
+    }[]
+}
+
+export interface TemplateListRolloutsRequest {
+    query?: {
+        installationId?: string
+        projectId?: string
+    }
+}
+
+export type TemplateListRolloutsResponse = {
+    rollouts: {
+        appliedAt: string | null
+        createdAt: string
+        deploymentId: string | null
+        error: string | null
+        fromVersion: string
+        id: string
+        installationId: string
+        mode: 'record-only' | 'apply-service'
+        projectId: string
+        provenance: Record<string, unknown>
+        requestedBy: string | null
+        serviceId: string | null
+        state: 'config-pending' | 'applied' | 'failed' | 'refused'
+        templateId: string
+        toVersion: string
+        transformIds: string[]
+        updatedAt: string
+    }[]
+}
+
 export interface TemplatePreviewVersionMigrationRequest {
     body: {
         direction: 'up' | 'down'
@@ -35712,8 +39298,614 @@ export type TemplatePreviewVersionMigrationResponse = {
     }[]
 }
 
+export interface TemplatePublishRegistryManifestRequest {
+    body: {
+        manifest: {
+            apiVersion: 'deployer.template-registry/v1'
+            kind?: 'TemplateRegistry'
+            source: {
+                id: string
+                name: string
+                trust: 'trusted' | 'untrusted'
+                url: string | null
+            }
+            templates: {
+                description?: string | null
+                isSystem?: boolean
+                key: string
+                kind:
+                    | 'provider'
+                    | 'build'
+                    | 'deploy'
+                    | 'route'
+                    | 'preview'
+                    | 'dependency'
+                    | 'app'
+                    | 'database'
+                metadata?: Record<string, unknown>
+                name: string
+                scope?:
+                    'global' | 'provider' | 'project' | 'environment' | 'run'
+                status?: 'draft' | 'active' | 'deprecated' | 'archived'
+                versions: {
+                    breaking?: boolean
+                    changelog?: string | null
+                    config:
+                        | {
+                              defaultBranch?: string
+                              provider:
+                                  | 'github'
+                                  | 'gitlab'
+                                  | 'gitea'
+                                  | 'bitbucket'
+                                  | 'upload'
+                                  | 'custom'
+                              secretRefs?: string[]
+                              supportsPreview?: boolean
+                              webhookEvents?: (
+                                  'push' | 'pull_request' | 'tag' | 'release'
+                              )[]
+                          }
+                        | {
+                              buildCommand?: string
+                              cacheEnabled?: boolean
+                              contextDir?: string
+                              dockerfilePath?: string
+                              envAllowlist?: string[]
+                              installCommand?: string
+                              outputDir?: string
+                              strategy:
+                                  | 'dockerfile'
+                                  | 'nixpacks'
+                                  | 'buildpacks'
+                                  | 'custom'
+                          }
+                        | {
+                              deploymentTimeoutSec?: number
+                              healthCheckPath?: string
+                              healthCheckTimeoutSec?: number
+                              maxSurge?: number
+                              maxUnavailable?: number
+                              rollbackOnFailure?: boolean
+                              strategy:
+                                  | 'recreate'
+                                  | 'rolling'
+                                  | 'blue_green'
+                                  | 'canary'
+                          }
+                        | {
+                              entrypoints?: ('web' | 'websecure')[]
+                              healthProbeEnabled?: boolean
+                              hostPattern: string
+                              middlewares?: string[]
+                              tlsEnabled?: boolean
+                              tlsResolver?: string
+                          }
+                        | {
+                              autoDeleteOnClose?: boolean
+                              autoDeleteOnMerge?: boolean
+                              envOverlayStrategy?:
+                                  'inherit' | 'merge' | 'replace'
+                              namingStrategy:
+                                  'pr' | 'branch' | 'branch_hash' | 'custom'
+                              ttlHours?: number
+                              urlPattern: string
+                          }
+                        | {
+                              failureIsolation?: 'service' | 'project' | 'fleet'
+                              gateOnDependencyHealth?: boolean
+                              orderingStrategy?:
+                                  'topological' | 'explicit' | 'hybrid'
+                              retryPolicy: {
+                                  backoffMs?: number
+                                  maxAttempts?: number
+                              }
+                              rolloutMode?:
+                                  'ordered' | 'parallel' | 'rolling' | 'canary'
+                          }
+                        | {
+                              databaseName?: string
+                              engine:
+                                  | 'postgres'
+                                  | 'mysql'
+                                  | 'mariadb'
+                                  | 'mongodb'
+                                  | 'redis'
+                              healthcheckTest?: string[]
+                              image: string
+                              initScript?: string
+                              port: number
+                              requires?: {
+                                  architectures?: string[]
+                                  engineVersions?: string[]
+                                  images?: string[]
+                                  operatingSystems?: string[]
+                              }
+                              username?: string
+                              volumePath: string
+                              volumeSizeGb?: number
+                          }
+                        | {
+                              args?: string[]
+                              command?: string[]
+                              docsUrl?: string
+                              env?: Record<string, string>
+                              generatedSecrets?: Record<
+                                  string,
+                                  'password' | 'hex32' | 'uuid'
+                              >
+                              healthcheck?: {
+                                  intervalMs?: number
+                                  retries?: number
+                                  startPeriodMs?: number
+                                  test?: string[]
+                                  timeoutMs?: number
+                              }
+                              homepage?: string
+                              image: string
+                              mounts?: {
+                                  readOnly?: boolean
+                                  target: string
+                                  volume: string
+                              }[]
+                              port?: number
+                              requires?: {
+                                  architectures?: string[]
+                                  engineVersions?: string[]
+                                  images?: string[]
+                                  operatingSystems?: string[]
+                              }
+                          }
+                    configManifest?: {
+                        breaking: boolean
+                        changelog: string | null
+                        changes: {
+                            change: 'added' | 'removed' | 'renamed' | 'changed'
+                            defaultAfter: string | null
+                            defaultBefore: string | null
+                            description: string | null
+                            fieldKind:
+                                | 'text'
+                                | 'url'
+                                | 'number'
+                                | 'boolean'
+                                | 'secret'
+                                | null
+                            key: string | null
+                            migrationId: string | null
+                            path: (string | number)[]
+                            requiredAfter: boolean | null
+                            requiredBefore: boolean | null
+                        }[]
+                        fromVersion: string
+                        id: string
+                        kind:
+                            | 'provider'
+                            | 'build'
+                            | 'deploy'
+                            | 'route'
+                            | 'preview'
+                            | 'dependency'
+                            | 'app'
+                            | 'database'
+                        migrations?: {
+                            direction: 'up' | 'down'
+                            id: string
+                            title: string
+                        }[]
+                        title: string
+                        toVersion: string
+                    }
+                    deprecated?: boolean
+                    installable?: boolean
+                    releasedAt?: string | null
+                    version: string
+                }[]
+            }[]
+        }
+        sourceId: string
+    }
+}
+
+export type TemplatePublishRegistryManifestResponse = {
+    envelope: {
+        manifest: {
+            apiVersion: 'deployer.template-registry/v1'
+            kind: 'TemplateRegistry'
+            source: {
+                id: string
+                name: string
+                trust: 'trusted' | 'untrusted'
+                url: string | null
+            }
+            templates: {
+                description: string | null
+                isSystem: boolean
+                key: string
+                kind:
+                    | 'provider'
+                    | 'build'
+                    | 'deploy'
+                    | 'route'
+                    | 'preview'
+                    | 'dependency'
+                    | 'app'
+                    | 'database'
+                metadata: Record<string, unknown>
+                name: string
+                scope: 'global' | 'provider' | 'project' | 'environment' | 'run'
+                status: 'draft' | 'active' | 'deprecated' | 'archived'
+                versions: {
+                    breaking: boolean
+                    changelog: string | null
+                    config:
+                        | {
+                              defaultBranch: string
+                              provider:
+                                  | 'github'
+                                  | 'gitlab'
+                                  | 'gitea'
+                                  | 'bitbucket'
+                                  | 'upload'
+                                  | 'custom'
+                              secretRefs: string[]
+                              supportsPreview: boolean
+                              webhookEvents: (
+                                  'push' | 'pull_request' | 'tag' | 'release'
+                              )[]
+                          }
+                        | {
+                              buildCommand?: string
+                              cacheEnabled: boolean
+                              contextDir: string
+                              dockerfilePath?: string
+                              envAllowlist: string[]
+                              installCommand?: string
+                              outputDir?: string
+                              strategy:
+                                  | 'dockerfile'
+                                  | 'nixpacks'
+                                  | 'buildpacks'
+                                  | 'custom'
+                          }
+                        | {
+                              deploymentTimeoutSec: number
+                              healthCheckPath: string
+                              healthCheckTimeoutSec: number
+                              maxSurge: number
+                              maxUnavailable: number
+                              rollbackOnFailure: boolean
+                              strategy:
+                                  | 'recreate'
+                                  | 'rolling'
+                                  | 'blue_green'
+                                  | 'canary'
+                          }
+                        | {
+                              entrypoints: ('web' | 'websecure')[]
+                              healthProbeEnabled: boolean
+                              hostPattern: string
+                              middlewares: string[]
+                              tlsEnabled: boolean
+                              tlsResolver: string
+                          }
+                        | {
+                              autoDeleteOnClose: boolean
+                              autoDeleteOnMerge: boolean
+                              envOverlayStrategy:
+                                  'inherit' | 'merge' | 'replace'
+                              namingStrategy:
+                                  'pr' | 'branch' | 'branch_hash' | 'custom'
+                              ttlHours: number
+                              urlPattern: string
+                          }
+                        | {
+                              failureIsolation: 'service' | 'project' | 'fleet'
+                              gateOnDependencyHealth: boolean
+                              orderingStrategy:
+                                  'topological' | 'explicit' | 'hybrid'
+                              retryPolicy: {
+                                  backoffMs: number
+                                  maxAttempts: number
+                              }
+                              rolloutMode:
+                                  'ordered' | 'parallel' | 'rolling' | 'canary'
+                          }
+                        | {
+                              databaseName: string
+                              engine:
+                                  | 'postgres'
+                                  | 'mysql'
+                                  | 'mariadb'
+                                  | 'mongodb'
+                                  | 'redis'
+                              healthcheckTest: string[]
+                              image: string
+                              initScript?: string
+                              port: number
+                              requires?: {
+                                  architectures: string[]
+                                  engineVersions: string[]
+                                  images: string[]
+                                  operatingSystems: string[]
+                              }
+                              username: string
+                              volumePath: string
+                              volumeSizeGb: number
+                          }
+                        | {
+                              args: string[]
+                              command: string[]
+                              docsUrl?: string
+                              env: Record<string, string>
+                              generatedSecrets: Record<
+                                  string,
+                                  'password' | 'hex32' | 'uuid'
+                              >
+                              healthcheck?: {
+                                  intervalMs: number
+                                  retries: number
+                                  startPeriodMs: number
+                                  test: string[]
+                                  timeoutMs: number
+                              }
+                              homepage?: string
+                              image: string
+                              mounts: {
+                                  readOnly: boolean
+                                  target: string
+                                  volume: string
+                              }[]
+                              port?: number
+                              requires?: {
+                                  architectures: string[]
+                                  engineVersions: string[]
+                                  images: string[]
+                                  operatingSystems: string[]
+                              }
+                          }
+                    configManifest?: {
+                        breaking: boolean
+                        changelog: string | null
+                        changes: {
+                            change: 'added' | 'removed' | 'renamed' | 'changed'
+                            defaultAfter: string | null
+                            defaultBefore: string | null
+                            description: string | null
+                            fieldKind:
+                                | 'text'
+                                | 'url'
+                                | 'number'
+                                | 'boolean'
+                                | 'secret'
+                                | null
+                            key: string | null
+                            migrationId: string | null
+                            path: (string | number)[]
+                            requiredAfter: boolean | null
+                            requiredBefore: boolean | null
+                        }[]
+                        fromVersion: string
+                        id: string
+                        kind:
+                            | 'provider'
+                            | 'build'
+                            | 'deploy'
+                            | 'route'
+                            | 'preview'
+                            | 'dependency'
+                            | 'app'
+                            | 'database'
+                        migrations: {
+                            direction: 'up' | 'down'
+                            id: string
+                            title: string
+                        }[]
+                        title: string
+                        toVersion: string
+                    }
+                    deprecated: boolean
+                    installable: boolean
+                    releasedAt: string | null
+                    version: string
+                }[]
+            }[]
+        }
+        signature: {
+            algorithm: 'ed25519'
+            keyFingerprint?: string | null
+            signer?: string | null
+            value: string
+        }
+    }
+    event: {
+        action: 'sync' | 'publish' | 'verify'
+        actor: string | null
+        createdAt: string
+        error: string | null
+        evidence: Record<string, unknown> | null
+        id: string
+        manifestDigest: string | null
+        signatureStatus: 'valid' | 'invalid' | 'missing' | 'unavailable' | null
+        signer: string | null
+        sourceId: string
+        status: 'succeeded' | 'failed' | 'refused'
+    }
+    manifestDigest: string
+}
+
+export interface TemplateRolloutVersionRequest {
+    body: {
+        confirm?: boolean
+        direction?: 'up' | 'down'
+        environment?: string
+        expectedCurrentVersion?: string
+        installationId: string
+        kind:
+            | 'provider'
+            | 'build'
+            | 'deploy'
+            | 'route'
+            | 'preview'
+            | 'dependency'
+            | 'app'
+            | 'database'
+        mode?: 'record-only' | 'apply-service'
+        sourceConfig:
+            | {
+                  defaultBranch?: string
+                  provider:
+                      | 'github'
+                      | 'gitlab'
+                      | 'gitea'
+                      | 'bitbucket'
+                      | 'upload'
+                      | 'custom'
+                  secretRefs?: string[]
+                  supportsPreview?: boolean
+                  webhookEvents?: (
+                      'push' | 'pull_request' | 'tag' | 'release'
+                  )[]
+              }
+            | {
+                  buildCommand?: string
+                  cacheEnabled?: boolean
+                  contextDir?: string
+                  dockerfilePath?: string
+                  envAllowlist?: string[]
+                  installCommand?: string
+                  outputDir?: string
+                  strategy: 'dockerfile' | 'nixpacks' | 'buildpacks' | 'custom'
+              }
+            | {
+                  deploymentTimeoutSec?: number
+                  healthCheckPath?: string
+                  healthCheckTimeoutSec?: number
+                  maxSurge?: number
+                  maxUnavailable?: number
+                  rollbackOnFailure?: boolean
+                  strategy: 'recreate' | 'rolling' | 'blue_green' | 'canary'
+              }
+            | {
+                  entrypoints?: ('web' | 'websecure')[]
+                  healthProbeEnabled?: boolean
+                  hostPattern: string
+                  middlewares?: string[]
+                  tlsEnabled?: boolean
+                  tlsResolver?: string
+              }
+            | {
+                  autoDeleteOnClose?: boolean
+                  autoDeleteOnMerge?: boolean
+                  envOverlayStrategy?: 'inherit' | 'merge' | 'replace'
+                  namingStrategy: 'pr' | 'branch' | 'branch_hash' | 'custom'
+                  ttlHours?: number
+                  urlPattern: string
+              }
+            | {
+                  failureIsolation?: 'service' | 'project' | 'fleet'
+                  gateOnDependencyHealth?: boolean
+                  orderingStrategy?: 'topological' | 'explicit' | 'hybrid'
+                  retryPolicy: {
+                      backoffMs?: number
+                      maxAttempts?: number
+                  }
+                  rolloutMode?: 'ordered' | 'parallel' | 'rolling' | 'canary'
+              }
+            | {
+                  databaseName?: string
+                  engine: 'postgres' | 'mysql' | 'mariadb' | 'mongodb' | 'redis'
+                  healthcheckTest?: string[]
+                  image: string
+                  initScript?: string
+                  port: number
+                  requires?: {
+                      architectures?: string[]
+                      engineVersions?: string[]
+                      images?: string[]
+                      operatingSystems?: string[]
+                  }
+                  username?: string
+                  volumePath: string
+                  volumeSizeGb?: number
+              }
+            | {
+                  args?: string[]
+                  command?: string[]
+                  docsUrl?: string
+                  env?: Record<string, string>
+                  generatedSecrets?: Record<
+                      string,
+                      'password' | 'hex32' | 'uuid'
+                  >
+                  healthcheck?: {
+                      intervalMs?: number
+                      retries?: number
+                      startPeriodMs?: number
+                      test?: string[]
+                      timeoutMs?: number
+                  }
+                  homepage?: string
+                  image: string
+                  mounts?: {
+                      readOnly?: boolean
+                      target: string
+                      volume: string
+                  }[]
+                  port?: number
+                  requires?: {
+                      architectures?: string[]
+                      engineVersions?: string[]
+                      images?: string[]
+                      operatingSystems?: string[]
+                  }
+              }
+        sourceVersion: string
+        target?: {
+            architecture?: string | null
+            availableImages?: string[] | null
+            engineVersion?: string | null
+            nodeId?: string
+            os?: string | null
+        }
+        targetVersion: string
+        templateId: string
+    }
+}
+
+export type TemplateRolloutVersionResponse = {
+    applied: boolean
+    installationId: string
+    installationsUpdated: number
+    nextVersion: string
+    previousVersion: string
+    rollout: {
+        appliedAt: string | null
+        createdAt: string
+        deploymentId: string | null
+        error: string | null
+        fromVersion: string
+        id: string
+        installationId: string
+        mode: 'record-only' | 'apply-service'
+        projectId: string
+        provenance: Record<string, unknown>
+        requestedBy: string | null
+        serviceId: string | null
+        state: 'config-pending' | 'applied' | 'failed' | 'refused'
+        templateId: string
+        toVersion: string
+        transformIds: string[]
+        updatedAt: string
+    }
+    templateId: string
+}
+
 export interface TemplateRunVerificationRequest {
     body: {
+        environment?: string
+        mode?: 'install-shape' | 'deploy-smoke'
+        serviceId?: string
         templateId: string
         version: string
     }
@@ -35722,30 +39914,104 @@ export interface TemplateRunVerificationRequest {
 export type TemplateRunVerificationResponse = {
     checkedAt: string
     checkedBy: string | null
-    evidence: {
-        assertions: {
-            detail: string
-            id: string
-            label: string
-            passed: boolean
-        }[]
-        failures: string[]
-        mode: 'install-shape'
-        resources: {
-            detail: string
-            name: string
-            type:
-                | 'service'
-                | 'database'
-                | 'volume'
-                | 'generated_secret'
-                | 'environment'
-        }[]
-    }
+    dependency?: string | null
+    deploymentId?: string | null
+    evidence:
+        | {
+              assertions: {
+                  detail: string
+                  id: string
+                  label: string
+                  passed: boolean
+              }[]
+              failures: string[]
+              mode: 'install-shape'
+              resources: {
+                  detail: string
+                  name: string
+                  type:
+                      | 'service'
+                      | 'database'
+                      | 'volume'
+                      | 'generated_secret'
+                      | 'environment'
+              }[]
+          }
+        | {
+              assertions: {
+                  detail: string
+                  id: string
+                  label: string
+                  passed: boolean
+              }[]
+              dependency: string | null
+              deploymentId: string | null
+              deploymentStatus: string | null
+              failures: string[]
+              mode: 'deploy-smoke'
+              resources: {
+                  detail: string
+                  name: string
+                  type:
+                      | 'service'
+                      | 'database'
+                      | 'volume'
+                      | 'generated_secret'
+                      | 'environment'
+              }[]
+              serviceId: string | null
+          }
     key: string
-    status: 'passed' | 'failed'
+    mode: 'install-shape' | 'deploy-smoke'
+    smokeServiceId?: string | null
+    status: 'passed' | 'failed' | 'refused'
     templateId: string
     version: string
+}
+
+export interface TemplateSyncRegistrySourceRequest {
+    body: {
+        allowUntrusted?: boolean
+        sourceId: string
+    }
+}
+
+export type TemplateSyncRegistrySourceResponse = {
+    event: {
+        action: 'sync' | 'publish' | 'verify'
+        actor: string | null
+        createdAt: string
+        error: string | null
+        evidence: Record<string, unknown> | null
+        id: string
+        manifestDigest: string | null
+        signatureStatus: 'valid' | 'invalid' | 'missing' | 'unavailable' | null
+        signer: string | null
+        sourceId: string
+        status: 'succeeded' | 'failed' | 'refused'
+    }
+    imported: {
+        inserted: number
+        sourceId: string
+        templates: number
+        trust: 'trusted' | 'untrusted'
+        updated: number
+        versions: number
+    } | null
+    source: {
+        createdAt: string
+        createdBy: string | null
+        id: string
+        keyFingerprint: string | null
+        lastSyncError: string | null
+        lastSyncStatus: 'succeeded' | 'failed' | 'refused' | null
+        lastSyncedAt: string | null
+        name: string
+        publicKey: string | null
+        trust: 'trusted' | 'untrusted'
+        updatedAt: string
+        url: string | null
+    }
 }
 
 export interface TemplateUpdateRequest {
@@ -36000,6 +40266,31 @@ export type TemplateUpdateResponse = {
     version: string
 }
 
+export interface TemplateUpdateRegistrySourceRequest {
+    body: {
+        id: string
+        name?: string
+        publicKey?: string | null
+        trust?: 'trusted' | 'untrusted'
+        url?: string | null
+    }
+}
+
+export type TemplateUpdateRegistrySourceResponse = {
+    createdAt: string
+    createdBy: string | null
+    id: string
+    keyFingerprint: string | null
+    lastSyncError: string | null
+    lastSyncStatus: 'succeeded' | 'failed' | 'refused' | null
+    lastSyncedAt: string | null
+    name: string
+    publicKey: string | null
+    trust: 'trusted' | 'untrusted'
+    updatedAt: string
+    url: string | null
+}
+
 export interface TemplateValidateParametersRequest {
     body: {
         templateId: string
@@ -36045,6 +40336,241 @@ export type TemplateValidateParametersResponse = {
         secret: boolean
         type: 'string' | 'number' | 'boolean' | 'select' | 'secret'
     }[]
+    valid: boolean
+}
+
+export interface TemplateVerifyRegistrySignatureRequest {
+    body: {
+        manifest: {
+            apiVersion: 'deployer.template-registry/v1'
+            kind?: 'TemplateRegistry'
+            source: {
+                id: string
+                name: string
+                trust: 'trusted' | 'untrusted'
+                url: string | null
+            }
+            templates: {
+                description?: string | null
+                isSystem?: boolean
+                key: string
+                kind:
+                    | 'provider'
+                    | 'build'
+                    | 'deploy'
+                    | 'route'
+                    | 'preview'
+                    | 'dependency'
+                    | 'app'
+                    | 'database'
+                metadata?: Record<string, unknown>
+                name: string
+                scope?:
+                    'global' | 'provider' | 'project' | 'environment' | 'run'
+                status?: 'draft' | 'active' | 'deprecated' | 'archived'
+                versions: {
+                    breaking?: boolean
+                    changelog?: string | null
+                    config:
+                        | {
+                              defaultBranch?: string
+                              provider:
+                                  | 'github'
+                                  | 'gitlab'
+                                  | 'gitea'
+                                  | 'bitbucket'
+                                  | 'upload'
+                                  | 'custom'
+                              secretRefs?: string[]
+                              supportsPreview?: boolean
+                              webhookEvents?: (
+                                  'push' | 'pull_request' | 'tag' | 'release'
+                              )[]
+                          }
+                        | {
+                              buildCommand?: string
+                              cacheEnabled?: boolean
+                              contextDir?: string
+                              dockerfilePath?: string
+                              envAllowlist?: string[]
+                              installCommand?: string
+                              outputDir?: string
+                              strategy:
+                                  | 'dockerfile'
+                                  | 'nixpacks'
+                                  | 'buildpacks'
+                                  | 'custom'
+                          }
+                        | {
+                              deploymentTimeoutSec?: number
+                              healthCheckPath?: string
+                              healthCheckTimeoutSec?: number
+                              maxSurge?: number
+                              maxUnavailable?: number
+                              rollbackOnFailure?: boolean
+                              strategy:
+                                  | 'recreate'
+                                  | 'rolling'
+                                  | 'blue_green'
+                                  | 'canary'
+                          }
+                        | {
+                              entrypoints?: ('web' | 'websecure')[]
+                              healthProbeEnabled?: boolean
+                              hostPattern: string
+                              middlewares?: string[]
+                              tlsEnabled?: boolean
+                              tlsResolver?: string
+                          }
+                        | {
+                              autoDeleteOnClose?: boolean
+                              autoDeleteOnMerge?: boolean
+                              envOverlayStrategy?:
+                                  'inherit' | 'merge' | 'replace'
+                              namingStrategy:
+                                  'pr' | 'branch' | 'branch_hash' | 'custom'
+                              ttlHours?: number
+                              urlPattern: string
+                          }
+                        | {
+                              failureIsolation?: 'service' | 'project' | 'fleet'
+                              gateOnDependencyHealth?: boolean
+                              orderingStrategy?:
+                                  'topological' | 'explicit' | 'hybrid'
+                              retryPolicy: {
+                                  backoffMs?: number
+                                  maxAttempts?: number
+                              }
+                              rolloutMode?:
+                                  'ordered' | 'parallel' | 'rolling' | 'canary'
+                          }
+                        | {
+                              databaseName?: string
+                              engine:
+                                  | 'postgres'
+                                  | 'mysql'
+                                  | 'mariadb'
+                                  | 'mongodb'
+                                  | 'redis'
+                              healthcheckTest?: string[]
+                              image: string
+                              initScript?: string
+                              port: number
+                              requires?: {
+                                  architectures?: string[]
+                                  engineVersions?: string[]
+                                  images?: string[]
+                                  operatingSystems?: string[]
+                              }
+                              username?: string
+                              volumePath: string
+                              volumeSizeGb?: number
+                          }
+                        | {
+                              args?: string[]
+                              command?: string[]
+                              docsUrl?: string
+                              env?: Record<string, string>
+                              generatedSecrets?: Record<
+                                  string,
+                                  'password' | 'hex32' | 'uuid'
+                              >
+                              healthcheck?: {
+                                  intervalMs?: number
+                                  retries?: number
+                                  startPeriodMs?: number
+                                  test?: string[]
+                                  timeoutMs?: number
+                              }
+                              homepage?: string
+                              image: string
+                              mounts?: {
+                                  readOnly?: boolean
+                                  target: string
+                                  volume: string
+                              }[]
+                              port?: number
+                              requires?: {
+                                  architectures?: string[]
+                                  engineVersions?: string[]
+                                  images?: string[]
+                                  operatingSystems?: string[]
+                              }
+                          }
+                    configManifest?: {
+                        breaking: boolean
+                        changelog: string | null
+                        changes: {
+                            change: 'added' | 'removed' | 'renamed' | 'changed'
+                            defaultAfter: string | null
+                            defaultBefore: string | null
+                            description: string | null
+                            fieldKind:
+                                | 'text'
+                                | 'url'
+                                | 'number'
+                                | 'boolean'
+                                | 'secret'
+                                | null
+                            key: string | null
+                            migrationId: string | null
+                            path: (string | number)[]
+                            requiredAfter: boolean | null
+                            requiredBefore: boolean | null
+                        }[]
+                        fromVersion: string
+                        id: string
+                        kind:
+                            | 'provider'
+                            | 'build'
+                            | 'deploy'
+                            | 'route'
+                            | 'preview'
+                            | 'dependency'
+                            | 'app'
+                            | 'database'
+                        migrations?: {
+                            direction: 'up' | 'down'
+                            id: string
+                            title: string
+                        }[]
+                        title: string
+                        toVersion: string
+                    }
+                    deprecated?: boolean
+                    installable?: boolean
+                    releasedAt?: string | null
+                    version: string
+                }[]
+            }[]
+        }
+        signature?: {
+            algorithm: 'ed25519'
+            keyFingerprint?: string | null
+            signer?: string | null
+            value: string
+        } | null
+        sourceId: string
+    }
+}
+
+export type TemplateVerifyRegistrySignatureResponse = {
+    event: {
+        action: 'sync' | 'publish' | 'verify'
+        actor: string | null
+        createdAt: string
+        error: string | null
+        evidence: Record<string, unknown> | null
+        id: string
+        manifestDigest: string | null
+        signatureStatus: 'valid' | 'invalid' | 'missing' | 'unavailable' | null
+        signer: string | null
+        sourceId: string
+        status: 'succeeded' | 'failed' | 'refused'
+    }
+    manifestDigest: string
+    signatureStatus: 'valid' | 'invalid' | 'missing' | 'unavailable'
+    signer: string | null
     valid: boolean
 }
 
@@ -36644,6 +41170,7 @@ export interface WebhooksCreateRequest {
     body: {
         active?: boolean
         enabled?: boolean
+        environmentId?: string | null
         eventTypes: (
             | 'deployment.created'
             | 'deployment.status.updated'
@@ -36677,6 +41204,7 @@ export interface WebhooksCreateRequest {
         )[]
         headers?: Record<string, string>
         name: string
+        projectId?: string | null
         retry?: {
             backoffBaseMs?: number
             backoffMaxMs?: number
@@ -36694,6 +41222,7 @@ export type WebhooksCreateResponse = {
         active: boolean
         createdAt: string
         enabled: boolean
+        environmentId: string | null
         eventTypes: (
             | 'deployment.created'
             | 'deployment.status.updated'
@@ -36751,6 +41280,8 @@ export type WebhooksCreateResponse = {
             updatedAt: string
         } | null
         name: string
+        previousSecretExpiresAt: string | null
+        projectId: string | null
         retry: {
             backoffBaseMs: number
             backoffMaxMs: number
@@ -36871,6 +41402,7 @@ export type WebhooksListResponse = {
         active: boolean
         createdAt: string
         enabled: boolean
+        environmentId: string | null
         eventTypes: (
             | 'deployment.created'
             | 'deployment.status.updated'
@@ -36928,6 +41460,8 @@ export type WebhooksListResponse = {
             updatedAt: string
         } | null
         name: string
+        previousSecretExpiresAt: string | null
+        projectId: string | null
         retry: {
             backoffBaseMs: number
             backoffMaxMs: number
@@ -36976,6 +41510,7 @@ export interface WebhooksRotateSecretRequest {
         id: string
     }
     body?: {
+        graceSeconds?: number
         secret?: string
     }
 }
@@ -36986,6 +41521,7 @@ export type WebhooksRotateSecretResponse = {
         active: boolean
         createdAt: string
         enabled: boolean
+        environmentId: string | null
         eventTypes: (
             | 'deployment.created'
             | 'deployment.status.updated'
@@ -37043,6 +41579,8 @@ export type WebhooksRotateSecretResponse = {
             updatedAt: string
         } | null
         name: string
+        previousSecretExpiresAt: string | null
+        projectId: string | null
         retry: {
             backoffBaseMs: number
             backoffMaxMs: number
@@ -37077,6 +41615,7 @@ export interface WebhooksUpdateRequest {
     body?: {
         active?: boolean
         enabled?: boolean
+        environmentId?: string | null
         eventTypes?: (
             | 'deployment.created'
             | 'deployment.status.updated'
@@ -37110,6 +41649,7 @@ export interface WebhooksUpdateRequest {
         )[]
         headers?: Record<string, string> | null
         name?: string
+        projectId?: string | null
         retry?: {
             backoffBaseMs?: number
             backoffMaxMs?: number
@@ -37125,6 +41665,7 @@ export type WebhooksUpdateResponse = {
     active: boolean
     createdAt: string
     enabled: boolean
+    environmentId: string | null
     eventTypes: (
         | 'deployment.created'
         | 'deployment.status.updated'
@@ -37182,6 +41723,8 @@ export type WebhooksUpdateResponse = {
         updatedAt: string
     } | null
     name: string
+    previousSecretExpiresAt: string | null
+    projectId: string | null
     retry: {
         backoffBaseMs: number
         backoffMaxMs: number

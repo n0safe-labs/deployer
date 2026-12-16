@@ -1,6 +1,7 @@
 'use client'
 
 import type { TemplateVersionConfigManifest } from '@deployer/bff-contracts'
+import type { TemplateRollout } from '@deployer/bff-contracts'
 import type {
     DeploymentTemplate,
     TemplateInstallation,
@@ -16,15 +17,20 @@ import {
     StatusMark,
 } from '@deployer/ui/dashboard'
 
-import { diffTemplateConfig } from '@/domains/templates/model'
+import {
+    diffTemplateConfig,
+    rolloutProvenanceView,
+    rolloutStateView,
+} from '@/domains/templates/model'
 
 import { ConfigChanges } from './config-changes'
 
 /**
  * The confirmation step of an installation update. It shows the server's exact
- * before/after fields, the transform chain and every safety check; the update
- * button sends `confirm: true` and writes the template and installation records
- * in one transaction. The running service is not touched by this write.
+ * before/after fields, the transform chain and every safety check. Two actions:
+ * `record-only` writes provenance and leaves the rollout config-pending;
+ * `apply-service` updates the linked service and triggers a deployment, with a
+ * persisted rollout row (applied / failed / refused) and safe provenance.
  */
 export function UpgradeDialog({
     open,
@@ -38,6 +44,7 @@ export function UpgradeDialog({
     previewError,
     applyPending,
     applyError,
+    rollout,
     onConfirm,
 }: {
     open: boolean
@@ -52,7 +59,9 @@ export function UpgradeDialog({
     previewError: Error | null
     applyPending: boolean
     applyError: Error | null
-    onConfirm: () => void
+    /** The last persisted rollout for this flow, if one was just attempted. */
+    rollout?: TemplateRollout | null
+    onConfirm: (mode: 'record-only' | 'apply-service') => void
 }) {
     const changes =
         preview?.changes && preview.changes.length > 0
@@ -72,7 +81,7 @@ export function UpgradeDialog({
         <Dialog open={open} onOpenChange={onOpenChange}>
             <DialogContent
                 title={`Update the ${template.name} installation from ${installation.templateVersion} to ${targetVersion}?`}
-                description="Only the stored template and installation record are written, in one transaction. The running service keeps its current environment variables, mounts, image and config; applying them is a separate step."
+                description="Choose record-only (template/installation provenance only, rollout stays config-pending) or apply-service (updates the linked service and triggers a deployment, persisting applied/failed/refused rollout provenance)."
                 size="lg"
                 footer={
                     <>
@@ -85,12 +94,24 @@ export function UpgradeDialog({
                             Cancel
                         </Button>
                         <Button
+                            variant="secondary"
+                            loading={applyPending}
+                            disabled={preview === undefined || blocked}
+                            onClick={() => {
+                                onConfirm('record-only')
+                            }}
+                        >
+                            Update records only
+                        </Button>
+                        <Button
                             variant="primary"
                             loading={applyPending}
                             disabled={preview === undefined || blocked}
-                            onClick={onConfirm}
+                            onClick={() => {
+                                onConfirm('apply-service')
+                            }}
                         >
-                            Update installation
+                            Update and roll out to service
                         </Button>
                     </>
                 }
@@ -98,13 +119,35 @@ export function UpgradeDialog({
                 <div className="space-y-4">
                     <InlineAlert
                         tone="info"
-                        title="The running service is not changed"
+                        title="Record-only does not change the running service"
                     >
-                        This writes the template and installation records only.
-                        The service keeps its current environment variables,
-                        mounts, image and config; apply the new configuration
-                        from the service page after this update.
+                        Update records only writes the template and installation
+                        rows and leaves the rollout config-pending. Update and
+                        roll out to service applies the migrated configuration
+                        to the linked service and triggers its deployment; a
+                        missing service or deployment runner is refused with a
+                        typed dependency and never marked applied.
                     </InlineAlert>
+
+                    {rollout !== undefined && rollout !== null ? (
+                        <InlineAlert
+                            tone={
+                                rollout.state === 'applied' ? 'info' : 'danger'
+                            }
+                            title={`Rollout: ${rolloutStateView(rollout.state).word}`}
+                        >
+                            {rollout.mode} · deployment{' '}
+                            {rollout.deploymentId ?? 'not triggered'} ·{' '}
+                            {rolloutProvenanceView(rollout).fromConfigSha256 ??
+                                'no source digest'}{' '}
+                            →{' '}
+                            {rolloutProvenanceView(rollout).toConfigSha256 ??
+                                'no target digest'}
+                            {rollout.error === null
+                                ? ''
+                                : ` · ${rollout.error}`}
+                        </InlineAlert>
+                    ) : null}
 
                     {previewing ? <SkeletonRows rows={4} /> : null}
 

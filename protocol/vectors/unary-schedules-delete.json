@@ -1,0 +1,23 @@
+{
+    "name": "unary-schedules-delete",
+    "category": "unary",
+    "request": {
+        "method": "DELETE",
+        "path": "/api/v1/schedules/00000000-0000-4000-8000-0000000000f8",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "idempotency-key": "idem-vector-schedule-delete"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "json": {
+            "id": "00000000-0000-4000-8000-0000000000f8",
+            "name": "conformance-deletable",
+            "enabled": true,
+            "rowVersion": 1
+        }
+    },
+    "requires": "fake-agent"
+}

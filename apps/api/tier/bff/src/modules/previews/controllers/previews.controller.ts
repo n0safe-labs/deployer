@@ -209,6 +209,39 @@ export class PreviewsController {
             })
     }
 
+    @Implement(previewsBffContract.protectionBindings)
+    protectionBindings() {
+        return procedure(previewsBffContract.protectionBindings)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const previews = yield* PreviewsService
+                return yield* previews.protectionBindings(input.query.serviceId)
+            })
+    }
+
+    @Implement(previewsBffContract.upsertProtectionBinding)
+    upsertProtectionBinding() {
+        return procedure(previewsBffContract.upsertProtectionBinding)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const previews = yield* PreviewsService
+                return yield* previews.upsertProtectionBinding(input)
+            })
+    }
+
+    @Implement(previewsBffContract.removeProtectionBinding)
+    removeProtectionBinding() {
+        return procedure(previewsBffContract.removeProtectionBinding)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const previews = yield* PreviewsService
+                return yield* previews.removeProtectionBinding(input.params.id)
+            })
+    }
+
     @Implement(previewsBffContract.actions)
     actions() {
         return procedure(previewsBffContract.actions)

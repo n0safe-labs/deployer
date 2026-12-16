@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { SwarmTaskRuntime } from '@deployer/contracts-entities'
 
 import {
+    buildTaskHistoryEventRow,
     buildTaskHistoryRows,
     taskHistoryFingerprint,
     type TaskHistorySnapshot,
@@ -57,7 +58,8 @@ describe('buildTaskHistoryRows', () => {
             desiredState: 'running',
             previousState: null,
             eventKind: 'observed',
-            image: null,
+            source: 'poll',
+            image: 'api:1',
             occurredAt: new Date('2026-12-15T09:59:00.000Z'),
             observedAt: NOW,
         })
@@ -135,5 +137,104 @@ describe('buildTaskHistoryRows', () => {
             eventKind: 'observed',
             previousState: 'running',
         })
+    })
+})
+
+describe('buildTaskHistoryEventRow', () => {
+    const event = (over: Record<string, unknown> = {}) => ({
+        Type: 'container',
+        Action: 'create',
+        time: 1_766_300_000,
+        id: 'evt-1',
+        Actor: {
+            ID: 'container-1',
+            Attributes: {
+                'com.docker.swarm.task.id': 'task-9',
+                'com.docker.swarm.service.id': 'svc-1',
+                'com.docker.swarm.service.name': 'api',
+                'com.docker.swarm.task.slot': '2',
+                'com.docker.swarm.node.id': 'node-7',
+                image: 'ghcr.io/acme/api:2',
+            },
+        },
+        ...over,
+    })
+
+    it('captures a transient task create event with image, node and container attribution', () => {
+        const { row } = buildTaskHistoryEventRow({
+            event: event(),
+            servicesById: services,
+            previousByTaskId: new Map(),
+            now: NOW,
+        })
+
+        expect(row).toMatchObject({
+            taskId: 'task-9',
+            serviceId: 'svc-1',
+            serviceName: 'api',
+            nodeId: 'node-7',
+            slot: 2,
+            state: 'new',
+            previousState: null,
+            eventKind: 'observed',
+            source: 'docker-event',
+            image: 'ghcr.io/acme/api:2',
+            containerId: 'container-1',
+            occurredAt: new Date(1_766_300_000 * 1000),
+        })
+    })
+
+    it('preserves previousState across start/die events and marks the transition', () => {
+        const created = buildTaskHistoryEventRow({
+            event: event(),
+            servicesById: services,
+            previousByTaskId: new Map(),
+            now: NOW,
+        })
+        const started = buildTaskHistoryEventRow({
+            event: event({ Action: 'start', id: 'evt-2' }),
+            servicesById: services,
+            previousByTaskId: created.nextPrevious,
+            now: NOW,
+        })
+        expect(started.row).toMatchObject({
+            state: 'running',
+            previousState: 'new',
+            eventKind: 'state-change',
+            image: 'ghcr.io/acme/api:2',
+        })
+        const died = buildTaskHistoryEventRow({
+            event: event({
+                Action: 'die',
+                id: 'evt-3',
+                Actor: {
+                    ID: 'container-1',
+                    Attributes: {
+                        ...event().Actor.Attributes,
+                        exitCode: '1',
+                    },
+                },
+            }),
+            servicesById: services,
+            previousByTaskId: started.nextPrevious,
+            now: NOW,
+        })
+        expect(died.row).toMatchObject({
+            state: 'failed',
+            previousState: 'running',
+            eventKind: 'state-change',
+            error: 'exit code 1',
+            source: 'docker-event',
+        })
+    })
+
+    it('ignores events without a swarm task label', () => {
+        const result = buildTaskHistoryEventRow({
+            event: event({ Actor: { ID: 'container-2', Attributes: {} } }),
+            servicesById: services,
+            previousByTaskId: new Map(),
+            now: NOW,
+        })
+        expect(result.row).toBeNull()
     })
 })

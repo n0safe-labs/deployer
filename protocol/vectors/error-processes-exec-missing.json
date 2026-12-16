@@ -1,0 +1,23 @@
+{
+    "name": "error-processes-exec-missing",
+    "category": "error",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/processes/exec",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json"
+        },
+        "body": "{\"processId\":\"00000000-0000-4000-8000-0000000000e9\",\"command\":[\"id\"]}"
+    },
+    "expect": {
+        "status": 404,
+        "errorCode": "NOT_FOUND",
+        "json": {
+            "code": "NOT_FOUND",
+            "reason": "process_not_found"
+        }
+    },
+    "requires": "fake-agent"
+}

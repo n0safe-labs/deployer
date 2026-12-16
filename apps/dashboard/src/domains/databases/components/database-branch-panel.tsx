@@ -47,6 +47,7 @@ import {
     branchCloneDisabledReason,
     branchCreateDisabledReason,
     branchDeleteDisabledReason,
+    branchEngineSupported,
     branchExpiry,
     branchIsPreview,
     branchMode,
@@ -57,7 +58,6 @@ import {
     type BranchTtlChoice,
 } from '../models/branch-model'
 import { useDatabasePitr } from '../hooks'
-import { engineLabel } from '../model'
 
 const branchColumns: DataTableColumn<DatabaseBranch>[] = [
     {
@@ -124,10 +124,8 @@ const branchColumns: DataTableColumn<DatabaseBranch>[] = [
 ]
 
 function branchableReason(database: ManagedDatabase): string | null {
-    if (database.engine !== 'postgres') {
-        return `Branching is implemented for Postgres only; ${engineLabel(
-            database.engine
-        )} needs engine-specific dump/restore tools.`
+    if (!branchEngineSupported(database.engine)) {
+        return `engine_unsupported: database branching is not supported for '${database.engine}' databases on this platform`
     }
     if (database.status !== 'running') {
         return `The source database is ${database.status}. Branching dumps or restores inside its container, so it must be running.`

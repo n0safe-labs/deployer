@@ -19,8 +19,9 @@ import { fleetEndpoints } from './endpoints'
  * scopes. Reachability additionally keeps the `network` namespace key:
  * the network domain mounts most of that namespace, and the former
  * `orpc.network.key()` list refreshed it too (cross-domain, explicit).
- * `meshLookup` and `provisioningValidateAccount` deliberately have no
- * entry: neither writes a stored read.
+ * `meshLookup` deliberately has no entry: it writes no stored read.
+ * `provisioningValidateAccount` now appends validation history, so it invalidates
+ * the account validation timeline.
  */
 export const fleetInvalidations = defineInvalidations(fleetEndpoints, {
     changeNode: ({ keys }) => [
@@ -386,9 +387,18 @@ export const fleetInvalidations = defineInvalidations(fleetEndpoints, {
         keys.provisioningOverview(),
         keys.provisioningOptions(),
     ],
+    provisioningValidateAccount: ({ keys }) => [
+        keys.provisioningOverview(),
+        keys.provisioningAccountValidations(),
+    ],
     provisioningCreateServer: ({ keys }) => [
         keys.provisioningOverview(),
         keys.provisioningOptions(),
+    ],
+    provisioningAdoptServer: ({ keys }) => [
+        keys.provisioningOverview(),
+        keys.provisioningOptions(),
+        keys.provisioningAccountValidations(),
     ],
     provisioningDestroyServer: ({ keys }) => [
         keys.provisioningOverview(),

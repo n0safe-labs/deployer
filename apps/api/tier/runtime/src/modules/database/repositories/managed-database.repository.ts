@@ -9,6 +9,7 @@ import type {
 } from '@deployer/contracts-entities'
 import { services } from '@deployer/schema/global/project/deployment'
 import {
+    databaseBackupDestinationStates,
     databaseBackupExecutions,
     databaseBackupScheduleEvents,
     databaseBackupSchedules,
@@ -1015,6 +1016,69 @@ export class ManagedDatabaseStoreImpl {
                     )
                 }
                 return toBackupExecution(row)
+            })
+        )
+    }
+
+    /** Persist the last observed local backup destination state for a database. */
+    upsertBackupDestinationState(input: {
+        readonly databaseId: string
+        readonly localConfigured: boolean
+        readonly localRoot: string | null
+        readonly reason: string | null
+        readonly checkedAt: Date
+    }) {
+        return wrap(
+            'Failed to record the backup destination status',
+            Effect.gen(function* () {
+                const database = yield* RuntimeDb
+                yield* database.use(async (db) => {
+                    const now = new Date()
+                    await db
+                        .insert(databaseBackupDestinationStates)
+                        .values({
+                            id: randomUUID(),
+                            databaseId: input.databaseId,
+                            localConfigured: input.localConfigured,
+                            localRoot: input.localRoot,
+                            reason: input.reason,
+                            checkedAt: input.checkedAt,
+                            createdAt: now,
+                            updatedAt: now,
+                        })
+                        .onConflictDoUpdate({
+                            target: databaseBackupDestinationStates.databaseId,
+                            set: {
+                                localConfigured: input.localConfigured,
+                                localRoot: input.localRoot,
+                                reason: input.reason,
+                                checkedAt: input.checkedAt,
+                                updatedAt: now,
+                            },
+                        })
+                })
+            })
+        )
+    }
+
+    findBackupDestinationState(databaseId: string) {
+        return wrap(
+            'Failed to read the backup destination status',
+            Effect.gen(function* () {
+                const database = yield* RuntimeDb
+                return yield* database.use(async (db) => {
+                    const [row] = await db
+                        .select()
+                        .from(databaseBackupDestinationStates)
+                        .where(
+                            eq(
+                                databaseBackupDestinationStates.databaseId,
+                                databaseId
+                            )
+                        )
+                        .limit(1)
+                    return row ?? null
+                })
             })
         )
     }

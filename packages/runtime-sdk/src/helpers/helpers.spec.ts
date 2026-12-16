@@ -16,6 +16,7 @@ import {
 } from './idempotency'
 import { collectPages, paginate } from './pagination'
 import { isRetryableError, retry, retryMutation, retryRead } from './retry'
+import { waitFor, waitForCondition } from './wait'
 
 describe('pagination helpers', () => {
     it('follows nextCursor with limit and yields every item', async () => {
@@ -90,6 +91,26 @@ describe('idempotency helpers', () => {
         const single = withIdempotencyHeader('key-2')
         expect(single.get(IDEMPOTENCY_KEY_HEADER)).toBe('key-2')
         expect(() => withIdempotencyHeader('  ')).toThrow(TypeError)
+    })
+})
+
+describe('wait helper', () => {
+    it('polls until the predicate holds and bounds timeouts', async () => {
+        let checks = 0
+        await waitForCondition(() => ++checks >= 2, {
+            timeoutMs: 200,
+            pollIntervalMs: 1,
+        })
+        expect(checks).toBe(2)
+        expect(waitFor).toBe(waitForCondition)
+        await expect(
+            waitFor(() => false, { timeoutMs: 10, pollIntervalMs: 1 })
+        ).rejects.toBeInstanceOf(RuntimeTimeoutError)
+        const controller = new AbortController()
+        controller.abort()
+        await expect(
+            waitFor(() => false, { signal: controller.signal })
+        ).rejects.toBeInstanceOf(RuntimeAbortError)
     })
 })
 

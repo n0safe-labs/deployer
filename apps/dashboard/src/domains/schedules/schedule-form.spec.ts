@@ -5,13 +5,18 @@ import type { ServiceSchedule } from '@deployer/bff-contracts'
 import {
     emptyScheduleForm,
     emptyStep,
+    emptyValidationPreview,
     formIsValid,
     formToCreateInput,
     formToUpdateInput,
     intOr,
+    placementOf,
     positiveIntOrNull,
     scheduleToForm,
     stepToWire,
+    validateInputOf,
+    validationErrorPreviewOf,
+    validationPreviewOf,
 } from './schedule-form'
 
 const schedule: ServiceSchedule = {
@@ -115,6 +120,7 @@ describe('create input', () => {
             timeoutSeconds: 600,
             ttlSeconds: 3600,
             enabled: true,
+            placement: { provider: 'docker' },
             command: 'node scripts/backup.js',
         })
     })
@@ -218,6 +224,139 @@ describe('schedule to form', () => {
         const form = scheduleToForm({ ...schedule, command: null, steps: [] })
         expect(form.mode).toBe('command')
         expect(form.steps).toEqual([emptyStep()])
+    })
+})
+
+describe('placement form model', () => {
+    it('serializes docker, Kubernetes and Nomad placements and omits blank fields', () => {
+        const docker = emptyScheduleForm()
+        expect(placementOf(docker)).toEqual({ provider: 'docker' })
+
+        const k8s = emptyScheduleForm()
+        k8s.placementProvider = 'kubernetes'
+        k8s.placementClusterId = ' cluster-a '
+        k8s.placementNamespace = 'jobs'
+        k8s.placementJobName = ''
+        expect(placementOf(k8s)).toEqual({
+            provider: 'kubernetes',
+            clusterId: 'cluster-a',
+            namespace: 'jobs',
+        })
+        expect(formToCreateInput(k8s).placement).toEqual({
+            provider: 'kubernetes',
+            clusterId: 'cluster-a',
+            namespace: 'jobs',
+        })
+
+        const nomad = emptyScheduleForm()
+        nomad.placementProvider = 'nomad'
+        nomad.placementClusterId = 'nomad-a'
+        nomad.placementNamespace = 'batch'
+        nomad.placementDatacenter = 'dc2'
+        nomad.placementJobName = 'nightly'
+        expect(placementOf(nomad)).toEqual({
+            provider: 'nomad',
+            clusterId: 'nomad-a',
+            namespace: 'batch',
+            datacenter: 'dc2',
+            jobName: 'nightly',
+        })
+    })
+
+    it('round-trips stored placements into the form', () => {
+        const fromK8s = scheduleToForm({
+            ...schedule,
+            placement: {
+                provider: 'kubernetes',
+                clusterId: 'cluster-a',
+                namespace: 'jobs',
+                jobName: 'nightly',
+            },
+        })
+        expect(fromK8s).toMatchObject({
+            placementProvider: 'kubernetes',
+            placementClusterId: 'cluster-a',
+            placementNamespace: 'jobs',
+            placementJobName: 'nightly',
+            placementDatacenter: '',
+        })
+
+        const fromNomad = scheduleToForm({
+            ...schedule,
+            placement: {
+                provider: 'nomad',
+                datacenter: 'dc1',
+                namespace: 'batch',
+            },
+        })
+        expect(fromNomad).toMatchObject({
+            placementProvider: 'nomad',
+            placementDatacenter: 'dc1',
+            placementNamespace: 'batch',
+            placementClusterId: '',
+        })
+
+        const defaulted = scheduleToForm({
+            ...schedule,
+            placement: undefined as never,
+        })
+        expect(defaulted.placementProvider).toBe('docker')
+    })
+})
+
+describe('server validation model', () => {
+    it('builds the runtime validate payload and trims fields', () => {
+        expect(
+            validateInputOf({
+                kind: 'interval',
+                expression: ' 15m ',
+                timezone: ' ',
+            })
+        ).toEqual({ kind: 'interval', expression: '15m', timezone: 'UTC' })
+    })
+
+    it('maps a valid server answer to up to five next occurrences', () => {
+        const preview = validationPreviewOf({
+            valid: true,
+            reason: null,
+            nextRuns: [
+                '2026-01-01T00:00:00.000Z',
+                '2026-01-02T00:00:00.000Z',
+                '2026-01-03T00:00:00.000Z',
+                '2026-01-04T00:00:00.000Z',
+                '2026-01-05T00:00:00.000Z',
+                '2026-01-06T00:00:00.000Z',
+            ],
+        })
+        expect(preview.status).toBe('valid')
+        expect(preview.valid).toBe(true)
+        expect(preview.reason).toBeNull()
+        expect(preview.nextRuns).toHaveLength(5)
+    })
+
+    it('keeps the runtime parser refusal sentence and clears next occurrences', () => {
+        const preview = validationPreviewOf({
+            valid: false,
+            reason: 'hour: 25 is outside 0–23',
+            nextRuns: [],
+        })
+        expect(preview).toEqual({
+            status: 'invalid',
+            valid: false,
+            reason: 'hour: 25 is outside 0–23',
+            nextRuns: [],
+            error: null,
+        })
+        expect(emptyValidationPreview()).toMatchObject({ status: 'idle' })
+    })
+
+    it('maps a network/server error to a visible error preview', () => {
+        const preview = validationErrorPreviewOf(new Error('runtime down'))
+        expect(preview.status).toBe('error')
+        expect(preview.error).toBe('runtime down')
+        expect(validationErrorPreviewOf(new Error('')).error).toContain(
+            'validation request failed'
+        )
     })
 })
 

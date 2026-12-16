@@ -12,6 +12,7 @@ import type {
     IngressCreateChain,
     IngressCreateMiddleware,
     IngressCreateRoute,
+    IngressEnvKind,
     IngressPublishResult,
     IngressUpdateChain,
     IngressUpdateMiddleware,
@@ -160,7 +161,7 @@ export function useDeleteIngressValue(options: { onDone?: () => void } = {}) {
 export function usePreviewIngress() {
     return useMutation({
         mutationFn: (input: {
-            envKind: string
+            envKind: IngressEnvKind
             groupId?: string | null
             serviceId?: string | null
             definitionIds?: string[]
@@ -236,7 +237,7 @@ export function usePreviewIngressChain() {
     return useMutation({
         mutationFn: (input: {
             id: string
-            envKind: string
+            envKind: IngressEnvKind
             groupId?: string | null
             serviceId?: string | null
         }) =>
@@ -328,7 +329,7 @@ export function useDeleteIngressRoute(options: { onDone?: () => void } = {}) {
  * this hook turns that into `null`, so a screen can say "Not published" instead of showing an
  * outage. A real outage still rejects and follows the query's retry policy.
  */
-export function useIngressCompiled(envKind: string) {
+export function useIngressCompiled(envKind: IngressEnvKind) {
     // `key` rather than `queryOptions`: the input is the contract's query shape, while the
     // generated options type still carries a stale `params` field until the contracts package is
     // rebuilt. The key stays under the same `ingress` namespace, so `orpc.ingress.key()`
@@ -356,7 +357,7 @@ export function useIngressCompiled(envKind: string) {
 }
 
 /** The recent snapshots of an environment; the active one carries the live hash and time. */
-export function useIngressSnapshots(envKind: string) {
+export function useIngressSnapshots(envKind: IngressEnvKind) {
     return useQuery({
         ...ingressEndpoints.snapshots.queryOptions({
             input: { query: { envKind, limit: 20 } },
@@ -384,7 +385,7 @@ export function usePublishIngress(
         label: 'Publish routes',
         success: (result) =>
             result.noop ? 'No lane document changed' : 'Routes published',
-        mutationFn: (input: { envKind: string; reason: string }) =>
+        mutationFn: (input: { envKind: IngressEnvKind; reason: string }) =>
             ingressEndpoints.publish.call(input),
         onSuccess: enhanced.publish.withInvalidationOnSuccess((result) =>
             options.onDone?.(result)

@@ -177,8 +177,21 @@ export type BuildArtifactInput = {
     onPatchesApplied?:
         | ((patches: readonly AppliedServicePatch[]) => Effect.Effect<void>)
         | undefined
+    /** Saved build timeout/CPU/memory (from `builderConfig.buildResources`). */
+    buildResources?: {
+        readonly timeoutSeconds?: number | null
+        readonly cpuCores?: number | null
+        readonly memoryMiB?: number | null
+    } | null
     /** Aborts the build (cancel, lost lease). */
     signal?: AbortSignal | undefined
+}
+
+/** The build limits resolved for one attempt, recorded on its ledger row. */
+export type ResolvedBuildLimits = {
+    readonly timeoutMs: number
+    readonly cpuCores: number | null
+    readonly memoryMiB: number | null
 }
 
 /** What a build reads from the Effect context: the checkout, the state machine, the strategy registry and the registry credentials. */
@@ -238,6 +251,7 @@ export class DeploymentArtifactBuilder extends Context.Service<
             // C05: mutable pipeline state shared with the terminal writer below.
             // `stage` is the one piece the error channel cannot carry (the queue
             // contract stays unchanged), so each step marks it as it starts.
+            const buildLimits = resolveBuildLimits(input.buildResources)
             const state: BuildPipelineState = {
                 stage: 'source',
                 builder: input.builder ?? 'pending',
@@ -249,6 +263,7 @@ export class DeploymentArtifactBuilder extends Context.Service<
                 unavailableReason: null,
                 evidence: null,
                 recorder: null,
+                buildLimits,
             }
             return Effect.gen(function* () {
                 const recorder = yield* BuildAttemptRecorder.open({
@@ -257,6 +272,7 @@ export class DeploymentArtifactBuilder extends Context.Service<
                     builderRequested: input.builder,
                     sourceRef: sourceRefOf(input.sourceCheckout),
                     secrets: Object.values(input.buildSecrets ?? {}),
+                    metadata: { buildLimits },
                 })
                 state.recorder = recorder
                 const progress = (line: string): void => {
@@ -600,43 +616,45 @@ export class DeploymentArtifactBuilder extends Context.Service<
                 // Dockerfile); only artifact production lives in a strategy.
                 stage('build')
                 const builderRegistry = yield* BuilderRegistry
-                const strategy = yield* builderRegistry
-                    .resolve(effectiveBuilder, {
-                        // A generated Dockerfile does not need the builder's toolchain.
-                        allowUnavailable: customDockerfileName !== null,
-                    })
-                    // The registry knows whether the toolchain is installed; the caller knows WHY this
-                    // builder was picked. One message answers both ("detected Node… installed?").
-                    // C05: a missing toolchain is the typed `builder_unavailable`
-                    // refusal (the attempt records `unavailable` at detect, with the
-                    // install hint plus the manual path) — never a failed build and
-                    // never a synthetic image. An unknown builder is a caller bug:
-                    // it stays a plain refusal and classifies as failed at detect.
-                    .pipe(
-                        Effect.catch(
-                            (
-                                error
-                            ): Effect.Effect<
-                                never,
-                                RuntimeInvalid | BuilderUnavailable
-                            > => {
-                                if (!isBuilderUnavailable(error)) {
-                                    state.stage = 'detect'
-                                    return Effect.fail(error)
+                const strategy = yield* (
+                    builderRegistry
+                        .resolve(effectiveBuilder, {
+                            // A generated Dockerfile does not need the builder's toolchain.
+                            allowUnavailable: customDockerfileName !== null,
+                        })
+                        // The registry knows whether the toolchain is installed; the caller knows WHY this
+                        // builder was picked. One message answers both ("detected Node… installed?").
+                        // C05: a missing toolchain is the typed `builder_unavailable`
+                        // refusal (the attempt records `unavailable` at detect, with the
+                        // install hint plus the manual path) — never a failed build and
+                        // never a synthetic image. An unknown builder is a caller bug:
+                        // it stays a plain refusal and classifies as failed at detect.
+                        .pipe(
+                            Effect.catch(
+                                (
+                                    error
+                                ): Effect.Effect<
+                                    never,
+                                    RuntimeInvalid | BuilderUnavailable
+                                > => {
+                                    if (!isBuilderUnavailable(error)) {
+                                        state.stage = 'detect'
+                                        return Effect.fail(error)
+                                    }
+                                    const reason = `${builderSelection.reason}. ${error.reason} ${BUILD_TOOLCHAIN_MANUAL_PATH}`
+                                    state.unavailableReason = reason
+                                    return Effect.fail(
+                                        builderUnavailable({
+                                            builderType: error.builderType,
+                                            tool: error.tool,
+                                            installHint: error.installHint,
+                                            reason,
+                                        })
+                                    )
                                 }
-                                const reason = `${builderSelection.reason}. ${error.reason} ${BUILD_TOOLCHAIN_MANUAL_PATH}`
-                                state.unavailableReason = reason
-                                return Effect.fail(
-                                    builderUnavailable({
-                                        builderType: error.builderType,
-                                        tool: error.tool,
-                                        installHint: error.installHint,
-                                        reason,
-                                    })
-                                )
-                            }
+                            )
                         )
-                    )
+                )
 
                 const builder = effectiveBuilder
                 // Read once: the build's base images resolve against every credential, and the push
@@ -1023,11 +1041,12 @@ export class DeploymentArtifactBuilder extends Context.Service<
                                             signal: input.signal,
                                         })
                                         // DEPLOY-049: a build that never ends starves the node. The ceiling is
-                                        // configurable, and hitting it is a failure with an actionable reason.
+                                        // configurable per service (or by operator env), and hitting it is a
+                                        // failure with an actionable reason.
                                         .pipe(
                                             Effect.timeoutOrElse({
                                                 duration: Duration.millis(
-                                                    resolveBuildTimeoutMs()
+                                                    buildLimits.timeoutMs
                                                 ),
                                                 orElse: () =>
                                                     Effect.fail(
@@ -1039,7 +1058,7 @@ export class DeploymentArtifactBuilder extends Context.Service<
                                                             deploymentId:
                                                                 input.deploymentId,
                                                             timeoutMs:
-                                                                resolveBuildTimeoutMs(),
+                                                                buildLimits.timeoutMs,
                                                         })
                                                     ),
                                             })
@@ -1099,6 +1118,7 @@ type BuildPipelineState = {
     unavailableReason: string | null
     evidence: BuildArtifactEvidence | null
     recorder: BuildAttemptRecorder | null
+    buildLimits: ResolvedBuildLimits
 }
 
 /** The commit a checkout resolved, else its branch; null for upload/custom sources. */
@@ -1211,6 +1231,7 @@ function finishBuildAttemptFromExit(
             image: state.image,
             digest: state.digest,
             failure: null,
+            metadata: { buildLimits: state.buildLimits },
         })
     }
     if (Cause.hasInterruptsOnly(exit.cause)) {
@@ -1219,6 +1240,7 @@ function finishBuildAttemptFromExit(
             image: state.image,
             digest: state.digest,
             failure: null,
+            metadata: { buildLimits: state.buildLimits },
         })
     }
     const error =
@@ -1240,6 +1262,7 @@ function finishBuildAttemptFromExit(
             reason: failure.reason,
             logTail: failure.logTail,
         },
+        metadata: { buildLimits: state.buildLimits },
     })
 }
 
@@ -1329,7 +1352,7 @@ const BUILD_INPUT_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/
 /** A custom command is a build instruction, not a script file; both ends are bounded. */
 const MAX_CUSTOM_COMMAND_CHARS = 4_096
 /** One build may not run forever; a build that hits this is cancelled and failed. */
-const DEFAULT_BUILD_TIMEOUT_MS = 30 * 60 * 1000
+export const DEFAULT_BUILD_TIMEOUT_MS = 30 * 60 * 1000
 
 /** Build args by the saved service; an invalid `ARG` name is refused before it reaches a Dockerfile. */
 function normalizeBuildArgs(
@@ -1374,6 +1397,46 @@ function resolveBuildTimeoutMs(): number {
     return Number.isFinite(parsed) && parsed > 0
         ? parsed
         : DEFAULT_BUILD_TIMEOUT_MS
+}
+
+/**
+ * The limits one build runs with: saved timeout seconds win over the operator
+ * env/default, while CPU and memory are metadata only unless the builder/runner
+ * enforces them.
+ */
+export function resolveBuildLimits(
+    resources?: {
+        readonly timeoutSeconds?: number | null
+        readonly cpuCores?: number | null
+        readonly memoryMiB?: number | null
+    } | null
+): ResolvedBuildLimits {
+    const timeoutSeconds =
+        typeof resources?.timeoutSeconds === 'number' &&
+        Number.isFinite(resources.timeoutSeconds) &&
+        resources.timeoutSeconds > 0
+            ? resources.timeoutSeconds
+            : null
+    const cpuCores =
+        typeof resources?.cpuCores === 'number' &&
+        Number.isFinite(resources.cpuCores) &&
+        resources.cpuCores > 0
+            ? resources.cpuCores
+            : null
+    const memoryMiB =
+        typeof resources?.memoryMiB === 'number' &&
+        Number.isFinite(resources.memoryMiB) &&
+        resources.memoryMiB > 0
+            ? Math.trunc(resources.memoryMiB)
+            : null
+    return {
+        timeoutMs:
+            timeoutSeconds === null
+                ? resolveBuildTimeoutMs()
+                : Math.round(timeoutSeconds * 1000),
+        cpuCores,
+        memoryMiB,
+    }
 }
 
 /** Executables the CLI policy knows, by basename, so `/root/.bun/bin/bun` is not a bypass. */

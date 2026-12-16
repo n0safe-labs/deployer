@@ -594,4 +594,123 @@ describe('the managed-database forwarding surface', () => {
             )
         ).rejects.toBe(refusal)
     })
+
+    it('forwards HA update, PITR history/rollback and volume schedule procedures verbatim', async () => {
+        const haStatus = { databaseId: DATABASE_ID, status: 'active' }
+        const history = { databaseId: DATABASE_ID, restores: [] }
+        const rollback = {
+            databaseId: DATABASE_ID,
+            restorePointId: DATABASE_ID,
+            restoredVolume: 'v-old',
+            leftVolume: 'v-new',
+            rolledBackAt: new Date(),
+            message: 'rolled back',
+        }
+        const schedule = {
+            id: DATABASE_ID,
+            serviceId: DATABASE_ID,
+            volumeName: 'vol',
+            cron: '0 3 * * *',
+            enabled: true,
+            retention: 7,
+            lastRunAt: null,
+            nextRunAt: null,
+            lastStatus: null,
+            lastError: null,
+            createdBy: 'user-1',
+            updatedBy: 'user-1',
+            createdAt: new Date(),
+            updatedAt: new Date(),
+        }
+        const scheduleList = { data: [schedule] }
+        const run = { id: DATABASE_ID, status: 'succeeded' }
+        const runList = { data: [run] }
+        const runtime = {
+            haUpdate: vi.fn(() => Effect.succeed(haStatus)),
+            pitrRestoreHistory: vi.fn(() => Effect.succeed(history)),
+            pitrRollback: vi.fn(() => Effect.succeed(rollback)),
+            volumeBackupScheduleList: vi.fn(() => Effect.succeed(scheduleList)),
+            volumeBackupScheduleCreate: vi.fn(() => Effect.succeed(schedule)),
+            volumeBackupScheduleUpdate: vi.fn(() => Effect.succeed(schedule)),
+            volumeBackupScheduleDelete: vi.fn(() =>
+                Effect.succeed({ success: true, id: DATABASE_ID, message: 'x' })
+            ),
+            volumeBackupScheduleRun: vi.fn(() =>
+                Effect.succeed({ schedule, run })
+            ),
+            volumeBackupScheduleRuns: vi.fn(() => Effect.succeed(runList)),
+        }
+        const { service } = makeService(runtime)
+
+        await expect(
+            Effect.runPromise(
+                service.haUpdate({
+                    params: { id: DATABASE_ID },
+                    body: { autoFailover: true, standbyCount: 2 },
+                })
+            )
+        ).resolves.toBe(haStatus)
+        await expect(
+            Effect.runPromise(
+                service.pitrRestoreHistory({
+                    params: { id: DATABASE_ID },
+                    query: { limit: 10 },
+                })
+            )
+        ).resolves.toBe(history)
+        await expect(
+            Effect.runPromise(
+                service.pitrRollback({
+                    params: { id: DATABASE_ID },
+                    body: { confirm: true },
+                })
+            )
+        ).resolves.toBe(rollback)
+        await expect(
+            Effect.runPromise(
+                service.volumeBackupScheduleList({
+                    query: { serviceId: DATABASE_ID, limit: 20 },
+                })
+            )
+        ).resolves.toBe(scheduleList)
+        await expect(
+            Effect.runPromise(
+                service.volumeBackupScheduleCreate({
+                    serviceId: DATABASE_ID,
+                    volumeName: 'vol',
+                    cron: '0 3 * * *',
+                })
+            )
+        ).resolves.toBe(schedule)
+        await expect(
+            Effect.runPromise(
+                service.volumeBackupScheduleUpdate({
+                    params: { id: DATABASE_ID },
+                    body: { enabled: false },
+                })
+            )
+        ).resolves.toBe(schedule)
+        await expect(
+            Effect.runPromise(
+                service.volumeBackupScheduleDelete({
+                    params: { id: DATABASE_ID },
+                })
+            )
+        ).resolves.toMatchObject({ success: true })
+        await expect(
+            Effect.runPromise(
+                service.volumeBackupScheduleRun({
+                    params: { id: DATABASE_ID },
+                })
+            )
+        ).resolves.toMatchObject({ schedule, run })
+        await expect(
+            Effect.runPromise(
+                service.volumeBackupScheduleRuns({
+                    params: { id: DATABASE_ID },
+                    query: { limit: 10 },
+                })
+            )
+        ).resolves.toBe(runList)
+    })
 })

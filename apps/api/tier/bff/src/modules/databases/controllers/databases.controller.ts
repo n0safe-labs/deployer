@@ -500,6 +500,105 @@ export class DatabasesController {
             })
     }
 
+    @Implement(contract.haUpdate)
+    haUpdate() {
+        return procedure(contract.haUpdate)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.haUpdate(input)
+            })
+    }
+
+    @Implement(contract.pitrRestoreHistory)
+    pitrRestoreHistory() {
+        return procedure(contract.pitrRestoreHistory)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.pitrRestoreHistory(input)
+            })
+    }
+
+    @Implement(contract.pitrRollback)
+    pitrRollback() {
+        return procedure(contract.pitrRollback)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.pitrRollback(input)
+            })
+    }
+
+    @Implement(contract.volumeBackupScheduleList)
+    volumeBackupScheduleList() {
+        return procedure(contract.volumeBackupScheduleList)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.volumeBackupScheduleList(input)
+            })
+    }
+
+    @Implement(contract.volumeBackupScheduleCreate)
+    volumeBackupScheduleCreate() {
+        return procedure(contract.volumeBackupScheduleCreate)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.volumeBackupScheduleCreate(input)
+            })
+    }
+
+    @Implement(contract.volumeBackupScheduleUpdate)
+    volumeBackupScheduleUpdate() {
+        return procedure(contract.volumeBackupScheduleUpdate)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.volumeBackupScheduleUpdate(input)
+            })
+    }
+
+    @Implement(contract.volumeBackupScheduleDelete)
+    volumeBackupScheduleDelete() {
+        return procedure(contract.volumeBackupScheduleDelete)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.volumeBackupScheduleDelete(input)
+            })
+    }
+
+    @Implement(contract.volumeBackupScheduleRun)
+    volumeBackupScheduleRun() {
+        return procedure(contract.volumeBackupScheduleRun)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.volumeBackupScheduleRun(input)
+            })
+    }
+
+    @Implement(contract.volumeBackupScheduleRuns)
+    volumeBackupScheduleRuns() {
+        return procedure(contract.volumeBackupScheduleRuns)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.volumeBackupScheduleRuns(input)
+            })
+    }
+
     // ROUTE ORDER: `/databases/branches/list` is a static sibling of
     // `GET /databases/branches/:branchId`; declare the list before the get so
     // Nest registers the literal route first.

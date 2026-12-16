@@ -15,6 +15,9 @@ export const en = {
     // ── Navigation: daily work ──────────────────────────────────────────────
     'nav.board': 'Board',
     'nav.board.description': 'What is rolling out and what needs you',
+    'nav.search': 'Search',
+    'nav.search.description':
+        'Find projects, services, releases, databases and more',
     'nav.groups': 'Groups',
     'nav.groups.description':
         'The tree of groups and services, from the company down',

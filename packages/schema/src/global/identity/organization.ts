@@ -182,9 +182,10 @@ export const organizationInvitation = pgTable(
  *
  * `subject_type` says what `subject_id` names (a user, a group or a service) and
  * `scope_type` says what `scope_id` names. An organization-wide binding has a
- * null `scope_id`; the unique index deliberately includes the nullable column so
- * two identical bindings are rejected, but Postgres treats NULLs as distinct, so
- * application code must still avoid writing a duplicate org-wide binding.
+ * null `scope_id` and no other scope type may omit it (`scope_coherence_check`).
+ * Postgres treats NULLs as distinct in a plain unique index, so the org-wide
+ * duplicate guard is the partial unique index `organization_role_binding_org_wide_uidx`
+ * (migration 0293).
  */
 export const organizationRoleBinding = pgTable(
     'organization_role_binding',
@@ -217,7 +218,26 @@ export const organizationRoleBinding = pgTable(
             table.scopeType,
             table.scopeId
         ),
+        uniqueIndex('organization_role_binding_org_wide_uidx')
+            .on(
+                table.organizationId,
+                table.subjectType,
+                table.subjectId,
+                table.role,
+                table.scopeType
+            )
+            .where(sql`${table.scopeId} IS NULL`),
         index('organization_role_binding_org_idx').on(table.organizationId),
+        index('organization_role_binding_subject_idx').on(
+            table.organizationId,
+            table.subjectType,
+            table.subjectId
+        ),
+        index('organization_role_binding_scope_idx').on(
+            table.organizationId,
+            table.scopeType,
+            table.scopeId
+        ),
         check(
             'organization_role_binding_subject_type_check',
             sql`${table.subjectType} in ('user', 'group', 'service')`
@@ -229,6 +249,10 @@ export const organizationRoleBinding = pgTable(
         check(
             'organization_role_binding_scope_type_check',
             sql`${table.scopeType} in ('organization', 'project', 'environment', 'service')`
+        ),
+        check(
+            'organization_role_binding_scope_coherence_check',
+            sql`(${table.scopeType} = 'organization' AND ${table.scopeId} IS NULL) OR (${table.scopeType} <> 'organization' AND ${table.scopeId} IS NOT NULL)`
         ),
     ]
 )

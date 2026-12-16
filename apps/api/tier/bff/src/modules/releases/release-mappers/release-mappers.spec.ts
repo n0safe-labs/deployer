@@ -378,6 +378,26 @@ describe('toQueueProjects', () => {
             },
         ])
     })
+
+    it('carries the per-project limit when one is reported', () => {
+        const jobs = [
+            {
+                id: 'j1',
+                type: 'deploy',
+                status: 'queued',
+                payload: { projectId: 'p1', context: {} },
+                availableAt: '2026-12-13T09:00:00.000Z',
+            },
+        ] as never
+        const projects = toQueueProjects(
+            jobs,
+            () => 'p1',
+            () => 'Shop',
+            Date.parse('2026-12-13T10:00:00.000Z'),
+            () => 4
+        )
+        expect(projects[0]).toMatchObject({ projectId: 'p1', limit: 4 })
+    })
 })
 
 describe('readHealthGate', () => {

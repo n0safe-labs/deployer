@@ -143,12 +143,20 @@ export type DeployLifecycleCommands = {
     readonly requirePreDeployMigration: boolean
 }
 
+export type ResolvedBuildResources = {
+    readonly timeoutSeconds?: number
+    readonly cpuCores?: number
+    readonly memoryMiB?: number
+}
+
 export type ResolvedDeploymentSettings = {
     /** The source the providers receive; structural fields are server-owned. */
     readonly source: DeploymentTriggerSource
     readonly builder: DeploymentBuilderKind | null
     readonly runner: RuntimeRunnerKind | null
     readonly runtimeRunnerOptions: RuntimeRunnerOptions | null
+    /** Saved build timeout/CPU/memory metadata; null when the service saved none. */
+    readonly buildResources: ResolvedBuildResources | null
     /** DEPLOY-054: pre/post-deploy commands; `null` when the service configures neither. */
     readonly lifecycleCommands: DeployLifecycleCommands | null
     /** FEAT-067: the image-scan gate sealed into the release plan. Always present (disabled by default). */
@@ -193,6 +201,36 @@ function numberField(
 ): number | null {
     const value = record?.[key]
     return typeof value === 'number' && Number.isFinite(value) ? value : null
+}
+
+function resolveBuildResources(
+    builderConfig: Record<string, unknown> | null
+): ResolvedBuildResources | null {
+    const raw = builderConfig?.buildResources
+    if (!isRecord(raw)) return null
+    const timeoutSeconds = numberField(raw, 'timeoutSeconds')
+    const cpuCores = numberField(raw, 'cpuCores')
+    const memoryMiB = numberField(raw, 'memoryMiB')
+    const validTimeout =
+        timeoutSeconds !== null &&
+        Number.isInteger(timeoutSeconds) &&
+        timeoutSeconds >= 60 &&
+        timeoutSeconds <= 7200
+            ? timeoutSeconds
+            : null
+    const validCpu = cpuCores !== null && cpuCores > 0 ? cpuCores : null
+    const validMemory =
+        memoryMiB !== null && Number.isInteger(memoryMiB) && memoryMiB >= 256
+            ? memoryMiB
+            : null
+    if (validTimeout === null && validCpu === null && validMemory === null) {
+        return null
+    }
+    return {
+        ...(validTimeout === null ? {} : { timeoutSeconds: validTimeout }),
+        ...(validCpu === null ? {} : { cpuCores: validCpu }),
+        ...(validMemory === null ? {} : { memoryMiB: validMemory }),
+    }
 }
 
 function booleanField(
@@ -1337,6 +1375,7 @@ function resolveEffectiveConfig(input: {
     builder: ResolvedDeploymentSettings['builder']
     runner: RuntimeRunnerKind | null
     dockerfilePath: string | null
+    buildResources: ResolvedBuildResources | null
     lifecycleCommands: DeployLifecycleCommands | null
     sidecars: ServiceSidecar[]
     configFiles: ServiceConfigFile[]
@@ -1408,6 +1447,9 @@ function resolveEffectiveConfig(input: {
         placement: parsePlacement(builderConfig),
         secretRefs: stringArrayField(builderConfig, 'secretRefs'),
         networkMode: stringField(builderConfig, 'networkMode'),
+        ...(input.buildResources === null
+            ? {}
+            : { buildResources: input.buildResources }),
         lifecycleCommands: input.lifecycleCommands,
         replicas: input.service.replicas ?? null,
         restartPolicy: input.service.restartPolicy ?? null,
@@ -1548,6 +1590,7 @@ export function resolveDeploymentRequest(input: {
     const startCommand = stringField(builderConfig, 'startCommand')
     const networkMode = stringField(builderConfig, 'networkMode')
     const lifecycleCommands = resolveLifecycleCommands(builderConfig)
+    const buildResources = resolveBuildResources(builderConfig)
     const securityScan = resolveSecurityScanPolicy(builderConfig?.securityScan)
     const deploymentStrategy = resolveDeploymentStrategy(
         builderConfig,
@@ -1622,6 +1665,7 @@ export function resolveDeploymentRequest(input: {
             kubernetes: resolveKubernetesRunnerOptions(builderConfig),
             nomad: resolveNomadRunnerOptions(builderConfig),
         }),
+        buildResources,
         lifecycleCommands,
         securityScan,
         patches,
@@ -1631,6 +1675,7 @@ export function resolveDeploymentRequest(input: {
             builder,
             runner,
             dockerfilePath,
+            buildResources,
             lifecycleCommands,
             sidecars,
             configFiles,

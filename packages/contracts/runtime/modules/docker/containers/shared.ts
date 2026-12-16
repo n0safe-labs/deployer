@@ -180,11 +180,19 @@ export const dockerContainerReadFileQuerySchema = z.object({
     maxBytes: z.coerce.number().int().min(1).max(5_000_000).optional(),
 })
 
+export const DOCKER_CONTAINER_FILE_MAX_BYTES = 5_000_000
+export const DOCKER_CONTAINER_FILE_MAX_ENCODED_CHARS = 7_000_000
+export const dockerContainerFileEncodingSchema = z.enum(['utf8', 'base64'])
+export type DockerContainerFileEncoding = z.output<
+    typeof dockerContainerFileEncodingSchema
+>
+
 export const dockerContainerWriteFileBodySchema = z.object({
     containerId: z.string().min(1),
     path: z.string().min(1),
-    content: z.string(),
+    content: z.string().max(DOCKER_CONTAINER_FILE_MAX_ENCODED_CHARS),
     createParents: z.boolean().optional(),
+    encoding: dockerContainerFileEncodingSchema.optional(),
 })
 
 export const dockerContainerDeletePathBodySchema = z.object({
@@ -221,6 +229,130 @@ export const dockerContainerTerminalInputBodySchema = z.object({
 
 export const dockerContainerTerminalCloseBodySchema = z.object({
     sessionId: z.string().min(1),
+})
+
+export const DOCKER_CONTAINER_PROCESS_SIGNALS = [
+    'SIGTERM',
+    'SIGKILL',
+    'SIGHUP',
+    'SIGINT',
+    'SIGUSR1',
+    'SIGUSR2',
+    'SIGSTOP',
+    'SIGCONT',
+] as const
+export const dockerContainerProcessSignalSchema = z.enum(
+    DOCKER_CONTAINER_PROCESS_SIGNALS
+)
+export type DockerContainerProcessSignal = z.output<
+    typeof dockerContainerProcessSignalSchema
+>
+
+export const dockerContainerProcessSignalBodySchema = z.object({
+    containerId: z.string().min(1),
+    pid: z.number().int().positive(),
+    signal: dockerContainerProcessSignalSchema,
+})
+
+export const dockerContainerProcessSignalAckSchema = z.object({
+    ok: z.literal(true),
+    containerId: z.string().min(1),
+    pid: z.number().int().positive(),
+    signal: dockerContainerProcessSignalSchema,
+    timestamp: z.date(),
+})
+
+export const DOCKER_CONTAINER_TERMINAL_RESIZE_MIN_COLS = 2
+export const DOCKER_CONTAINER_TERMINAL_RESIZE_MAX_COLS = 500
+export const DOCKER_CONTAINER_TERMINAL_RESIZE_MIN_ROWS = 1
+export const DOCKER_CONTAINER_TERMINAL_RESIZE_MAX_ROWS = 200
+
+export const dockerContainerTerminalResizeBodySchema = z.object({
+    sessionId: z.string().min(1),
+    cols: z
+        .number()
+        .int()
+        .min(DOCKER_CONTAINER_TERMINAL_RESIZE_MIN_COLS)
+        .max(DOCKER_CONTAINER_TERMINAL_RESIZE_MAX_COLS),
+    rows: z
+        .number()
+        .int()
+        .min(DOCKER_CONTAINER_TERMINAL_RESIZE_MIN_ROWS)
+        .max(DOCKER_CONTAINER_TERMINAL_RESIZE_MAX_ROWS),
+})
+
+export const dockerContainerTerminalSessionsQuerySchema = z.object({
+    containerId: z.string().min(1),
+    limit: z.coerce.number().int().min(1).max(100).optional(),
+})
+
+export const dockerContainerTerminalStoredSessionSchema = z.object({
+    sessionId: z.string().min(1),
+    containerId: z.string().min(1),
+    nodeId: z.string().nullable(),
+    shell: z.string().min(1),
+    user: z.string().min(1),
+    workingDir: z.string().min(1),
+    openedByUserId: z.string().nullable(),
+    openedAt: z.date(),
+    closedAt: z.date().nullable(),
+    closeReason: z.string().nullable(),
+    status: z.enum(['open', 'closed']),
+    latestSequence: z.number().int().nonnegative(),
+})
+
+export const dockerContainerTerminalSessionsSchema = z.object({
+    containerId: z.string().min(1),
+    generatedAt: z.date(),
+    sessions: z.array(dockerContainerTerminalStoredSessionSchema),
+})
+
+export const dockerContainerTerminalHistoryQuerySchema = z.object({
+    sessionId: z.string().min(1),
+    afterSequence: z.coerce.number().int().nonnegative().optional(),
+    limit: z.coerce.number().int().min(1).max(500).optional(),
+})
+
+export const dockerContainerTerminalHistoryEventSchema = z.object({
+    sequence: z.number().int().min(1),
+    sessionId: z.string().min(1),
+    timestamp: z.date(),
+    type: z.enum(['output', 'status', 'error', 'input', 'exit']),
+    data: z.string(),
+    truncated: z.boolean(),
+    exitCode: z.number().int().nullable(),
+    redacted: z.boolean(),
+})
+
+export const dockerContainerTerminalHistorySchema = z.object({
+    sessionId: z.string().min(1),
+    generatedAt: z.date(),
+    closed: z.boolean(),
+    latestSequence: z.number().int().nonnegative(),
+    events: z.array(dockerContainerTerminalHistoryEventSchema),
+})
+
+export const dockerContainerMetricHistorySampleSchema = z.object({
+    at: z.date(),
+    cpu: z.number(),
+    memory: z.number(),
+    networkRxKb: z.number(),
+    networkTxKb: z.number(),
+    ioReadKb: z.number(),
+    ioWriteKb: z.number(),
+})
+
+export const dockerContainerMetricHistoryQuerySchema = z.object({
+    containerId: z.string().min(1),
+    since: z.coerce.date().optional(),
+    until: z.coerce.date().optional(),
+    limit: z.coerce.number().int().min(1).max(2_000).optional(),
+})
+
+export const dockerContainerMetricHistorySchema = z.object({
+    containerId: z.string().min(1),
+    generatedAt: z.date(),
+    samples: z.array(dockerContainerMetricHistorySampleSchema),
 })
 
 export const dockerContainerLifecycleActionSchema = z.enum([
@@ -365,4 +497,40 @@ export type DockerContainerTerminalInputBodyInput = z.infer<
 >
 export type DockerContainerTerminalCloseBodyInput = z.infer<
     typeof dockerContainerTerminalCloseBodySchema
+>
+export type DockerContainerProcessSignalBodyInput = z.infer<
+    typeof dockerContainerProcessSignalBodySchema
+>
+export type DockerContainerProcessSignalAck = z.infer<
+    typeof dockerContainerProcessSignalAckSchema
+>
+export type DockerContainerTerminalResizeBodyInput = z.infer<
+    typeof dockerContainerTerminalResizeBodySchema
+>
+export type DockerContainerTerminalSessionsQueryInput = z.infer<
+    typeof dockerContainerTerminalSessionsQuerySchema
+>
+export type DockerContainerTerminalStoredSession = z.infer<
+    typeof dockerContainerTerminalStoredSessionSchema
+>
+export type DockerContainerTerminalSessions = z.infer<
+    typeof dockerContainerTerminalSessionsSchema
+>
+export type DockerContainerTerminalHistoryQueryInput = z.infer<
+    typeof dockerContainerTerminalHistoryQuerySchema
+>
+export type DockerContainerTerminalHistoryEvent = z.infer<
+    typeof dockerContainerTerminalHistoryEventSchema
+>
+export type DockerContainerTerminalHistory = z.infer<
+    typeof dockerContainerTerminalHistorySchema
+>
+export type DockerContainerMetricHistoryQueryInput = z.infer<
+    typeof dockerContainerMetricHistoryQuerySchema
+>
+export type DockerContainerMetricHistorySample = z.infer<
+    typeof dockerContainerMetricHistorySampleSchema
+>
+export type DockerContainerMetricHistory = z.infer<
+    typeof dockerContainerMetricHistorySchema
 >

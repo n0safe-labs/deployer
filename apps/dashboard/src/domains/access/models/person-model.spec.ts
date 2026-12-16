@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
-import { mayAdministerPerson, mayImpersonatePerson } from './person-model'
+import {
+    mayAdministerPerson,
+    mayImpersonatePerson,
+    mayRevokeAllSessions,
+} from './person-model'
 
 const admin = { role: 'admin', rank: 2, administrator: true }
 
@@ -57,6 +61,51 @@ describe('mayAdministerPerson', () => {
         expect(
             mayAdministerPerson(admin, { roleRank: null, isYou: false })
         ).toBe(true)
+    })
+})
+
+describe('mayRevokeAllSessions', () => {
+    it('needs the session:delete capability, rank over the target and step-up', () => {
+        expect(
+            mayRevokeAllSessions({
+                viewer: admin,
+                target: { roleRank: 1, isYou: false },
+                canDeleteSessions: true,
+                blocked: false,
+            })
+        ).toBe(true)
+        expect(
+            mayRevokeAllSessions({
+                viewer: admin,
+                target: { roleRank: 1, isYou: false },
+                canDeleteSessions: false,
+                blocked: false,
+            })
+        ).toBe(false)
+        expect(
+            mayRevokeAllSessions({
+                viewer: admin,
+                target: { roleRank: 1, isYou: false },
+                canDeleteSessions: true,
+                blocked: true,
+            })
+        ).toBe(false)
+        expect(
+            mayRevokeAllSessions({
+                viewer: admin,
+                target: { roleRank: 2, isYou: false },
+                canDeleteSessions: true,
+                blocked: false,
+            })
+        ).toBe(false)
+        expect(
+            mayRevokeAllSessions({
+                viewer: admin,
+                target: { roleRank: 0, isYou: true },
+                canDeleteSessions: true,
+                blocked: false,
+            })
+        ).toBe(false)
     })
 })
 

@@ -59,7 +59,10 @@ const row = (overrides: Record<string, unknown> = {}) => ({
 })
 
 /** The store, lanes and edge registry are plain objects of `vi.fn()`; every store call answers an Effect. */
-function setup(rows: Record<string, ReturnType<typeof row>> = { p1: row() }) {
+function setup(
+    rows: Record<string, ReturnType<typeof row>> = { p1: row() },
+    fetchImpl?: typeof fetch
+) {
     const store = {
         findById: vi.fn((id: string) => Effect.succeed(rows[id] ?? null)),
         list: vi.fn(() => Effect.succeed(Object.values(rows))),
@@ -77,7 +80,7 @@ function setup(rows: Record<string, ReturnType<typeof row>> = { p1: row() }) {
     const edges = { accountsInUse: vi.fn((): string[] => []) }
     // The fakes need nothing from the context beyond what is provided here.
     const service = provideTo(
-        new CloudflareAppService.live(),
+        new CloudflareAppService.live(fetchImpl),
         (effect) =>
             effect.pipe(
                 Effect.provideService(
@@ -311,5 +314,237 @@ describe('CloudflareAppService', () => {
             expect(sdk.verify).not.toHaveBeenCalled()
             expect(sdk.listAccounts).not.toHaveBeenCalled()
         })
+    })
+})
+
+describe('DNS provider credential capability validation', () => {
+    const route53Fetch = (
+        status = 200,
+        body = '<ListHostedZonesResponse></ListHostedZonesResponse>'
+    ) =>
+        vi.fn(() =>
+            Promise.resolve(
+                new Response(body, {
+                    status,
+                    headers: { 'content-type': 'text/xml' },
+                })
+            )
+        ) as unknown as typeof fetch
+
+    beforeEach(() => {
+        vi.clearAllMocks()
+        sdk.verify.mockResolvedValue({ status: 'active' })
+        sdk.listAccounts.mockResolvedValue({ result: [{ id: 'acc-1' }] })
+        sdk.listZones.mockResolvedValue({ result: [] })
+    })
+
+    it('creates a Route 53 provider after live validation and persists its credentials and config', async () => {
+        const fetchImpl = route53Fetch()
+        const { service, store } = setup({}, fetchImpl)
+
+        const view = await run(
+            service.createApp({
+                name: 'aws',
+                providerType: 'route53',
+                accessKeyId: 'AKIA1234',
+                secretAccessKey: 'super-secret-route53',
+                sessionToken: 'session-token',
+                region: 'eu-west-1',
+                endpoint: 'https://route53.example.test',
+                hostedZoneId: 'Z123',
+            })
+        )
+
+        expect(fetchImpl).toHaveBeenCalled()
+        const [url, init] = (fetchImpl as unknown as ReturnType<typeof vi.fn>)
+            .mock.calls[0] as [URL, { headers: Record<string, string> }]
+        expect(url.toString()).toBe(
+            'https://route53.example.test/2013-04-01/hostedzone?maxitems=1'
+        )
+        expect(init.headers.Authorization).toContain('AKIA1234')
+        expect(store.create).toHaveBeenCalledWith(
+            expect.objectContaining({
+                providerType: 'route53',
+                name: 'aws',
+                credentials: JSON.stringify({
+                    accessKeyId: 'AKIA1234',
+                    secretAccessKey: 'super-secret-route53',
+                    sessionToken: 'session-token',
+                }),
+                config: {
+                    accountId: null,
+                    region: 'eu-west-1',
+                    endpoint: 'https://route53.example.test',
+                    hostedZoneId: 'Z123',
+                },
+            })
+        )
+        expect(view.providerType).toBe('route53')
+        expect(view.state).toMatchObject({ status: 'ok', tokenValid: true })
+    })
+
+    it('refuses Route 53 credentials the provider rejects without persisting or leaking the secret', async () => {
+        const fetchImpl = route53Fetch(
+            403,
+            '<ErrorResponse><Error><Code>InvalidClientTokenId</Code></Error></ErrorResponse>'
+        )
+        const { service, store } = setup({}, fetchImpl)
+
+        const failure = await run(
+            service.createApp({
+                name: 'aws',
+                providerType: 'route53',
+                accessKeyId: 'AKIA1234',
+                secretAccessKey: 'super-secret-route53',
+            })
+        ).catch((error: unknown) => error)
+
+        expect(failure).toBeInstanceOf(FleetInvalid)
+        const reason = (failure as FleetInvalid).reason
+        expect(reason).toContain('Route 53 rejected the credentials')
+        expect(reason).toContain('403')
+        expect(reason).not.toContain('super-secret-route53')
+        expect(store.create).not.toHaveBeenCalled()
+    })
+
+    it('refuses an unsupported provider type and missing required credentials before calling a provider', async () => {
+        const fetchImpl = route53Fetch()
+        const { service, store } = setup({}, fetchImpl)
+
+        const unsupported = await run(
+            service.createApp({
+                name: 'gandi',
+                providerType: 'gandi',
+                apiToken: 'x',
+            })
+        ).catch((error: unknown) => error)
+        expect(unsupported).toBeInstanceOf(FleetInvalid)
+        expect((unsupported as FleetInvalid).reason).toContain(
+            'no credential capability'
+        )
+        expect((unsupported as FleetInvalid).reason).toContain('cloudflare')
+
+        const missing = await run(
+            service.createApp({
+                name: 'aws',
+                providerType: 'route53',
+                accessKeyId: 'AKIA1234',
+            })
+        ).catch((error: unknown) => error)
+        expect(missing).toBeInstanceOf(FleetInvalid)
+        expect((missing as FleetInvalid).reason).toContain('secretAccessKey')
+
+        expect(fetchImpl).not.toHaveBeenCalled()
+        expect(store.create).not.toHaveBeenCalled()
+    })
+
+    it('replaces Route 53 credentials after live validation, keeping configuration it was not asked to change', async () => {
+        const fetchImpl = route53Fetch()
+        const { service, store } = setup(
+            {
+                'p-r53': row({
+                    id: 'p-r53',
+                    providerType: 'route53',
+                    credentials: JSON.stringify({
+                        accessKeyId: 'OLD',
+                        secretAccessKey: 'old-secret',
+                    }),
+                    config: {
+                        accountId: null,
+                        region: 'us-east-1',
+                        hostedZoneId: 'ZOLD',
+                    },
+                }),
+            },
+            fetchImpl
+        )
+
+        const view = await run(
+            service.replaceToken('p-r53', {
+                accessKeyId: 'NEWKEY',
+                secretAccessKey: 'new-secret',
+                region: 'eu-west-1',
+            })
+        )
+
+        expect(store.updateById).toHaveBeenCalledWith(
+            'p-r53',
+            expect.objectContaining({
+                credentials: JSON.stringify({
+                    accessKeyId: 'NEWKEY',
+                    secretAccessKey: 'new-secret',
+                }),
+                config: expect.objectContaining({
+                    region: 'eu-west-1',
+                    hostedZoneId: 'ZOLD',
+                }),
+            })
+        )
+        expect(view.providerType).toBe('route53')
+    })
+
+    it('keeps the old Route 53 credentials untouched when the replacement is rejected, with no secret leak', async () => {
+        const fetchImpl = route53Fetch(403, 'AccessDenied')
+        const { service, store } = setup(
+            {
+                'p-r53': row({
+                    id: 'p-r53',
+                    providerType: 'route53',
+                    credentials: JSON.stringify({
+                        accessKeyId: 'OLD',
+                        secretAccessKey: 'old-secret',
+                    }),
+                }),
+            },
+            fetchImpl
+        )
+
+        const failure = await run(
+            service.replaceToken('p-r53', {
+                accessKeyId: 'NEWKEY',
+                secretAccessKey: 'replacement-secret',
+            })
+        ).catch((error: unknown) => error)
+
+        expect(failure).toBeInstanceOf(FleetInvalid)
+        expect((failure as FleetInvalid).reason).not.toContain(
+            'replacement-secret'
+        )
+        expect(store.updateById).not.toHaveBeenCalled()
+    })
+
+    it('refuses replacing credentials on an unsupported provider row', async () => {
+        const { service, store } = setup({
+            'p-gandi': row({ id: 'p-gandi', providerType: 'gandi' }),
+        })
+        const failure = await run(
+            service.replaceToken('p-gandi', { apiToken: 'x' })
+        ).catch((error: unknown) => error)
+        expect(failure).toBeInstanceOf(FleetInvalid)
+        expect((failure as FleetInvalid).reason).toContain('capability')
+        expect(store.updateById).not.toHaveBeenCalled()
+    })
+
+    it('still replaces a Cloudflare token in place and preserves accountEmail', async () => {
+        const { service, store } = setup({
+            p1: row({
+                credentials: JSON.stringify({
+                    apiToken: 'old',
+                    accountEmail: 'ops@example.com',
+                }),
+            }),
+        })
+
+        await run(service.replaceToken('p1', 'new-token'))
+
+        expect(store.updateById).toHaveBeenCalledWith(
+            'p1',
+            expect.objectContaining({
+                credentials: JSON.stringify({
+                    apiToken: 'new-token',
+                    accountEmail: 'ops@example.com',
+                }),
+            })
+        )
     })
 })

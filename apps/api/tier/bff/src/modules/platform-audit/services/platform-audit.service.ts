@@ -7,7 +7,9 @@ import type {
     PlatformAuditExportBoundary,
     PlatformAuditExportQuery,
     PlatformAuditLegalHold,
+    PlatformAuditLegalHoldApprove,
     PlatformAuditLegalHoldCreate,
+    PlatformAuditLegalHoldReject,
     PlatformAuditLegalHoldRelease,
     PlatformAuditLegalHoldsPage,
     PlatformAuditLegalHoldsQuery,
@@ -33,6 +35,7 @@ import type {
     StorageFailure,
 } from '@deployer/shared/core/modules/database/storage'
 
+import { PlatformAuditLegalHoldForbiddenError } from '../platform-audit.legal-hold-forbidden.error'
 import { PlatformAuditLegalHoldInvalidError } from '../platform-audit.legal-hold-invalid.error'
 import { PlatformAuditLegalHoldNotFoundError } from '../platform-audit.legal-hold-not-found.error'
 import { PlatformAuditLegalHoldReleasedError } from '../platform-audit.legal-hold-released.error'
@@ -51,6 +54,11 @@ import {
     type PlatformAuditRow,
 } from '../repositories/platform-audit.repository'
 
+import {
+    AUDIT_CORRELATION_MAX,
+    normalizeAuditCorrelationValue,
+    normalizeAuditTraceparent,
+} from './platform-audit.correlation'
 import {
     hashPlatformAuditCheckpoint,
     hashPlatformAuditEvent,
@@ -86,6 +94,9 @@ export type PlatformAuditEventInput = {
     readonly metadata?: PlatformAuditMetadata | undefined
     readonly ip?: string | null
     readonly userAgent?: string | null
+    readonly correlationId?: string | null
+    readonly requestId?: string | null
+    readonly traceparent?: string | null
     /** Tests can pin the instant; production appends use "now". */
     readonly occurredAt?: Date
 }
@@ -94,6 +105,10 @@ export type PlatformAuditEventInput = {
 export type PlatformAuditActor = {
     readonly userId: string | null
     readonly label: string
+    /** Platform role from the session; legal-hold writes require superAdmin/admin. */
+    readonly role?: string | null
+    /** Organizations the actor belongs to; org-scoped holds stay inside them. */
+    readonly organizationIds?: readonly string[]
 }
 
 export type PlatformAuditServiceShape = {
@@ -171,22 +186,57 @@ export type PlatformAuditServiceShape = {
         PlatformAuditRetentionRepository | DatabasePort
     >
 
-    /** Legal holds, newest first, optionally narrowed by scope and active state. */
+    /** Legal holds visible to the actor, newest first, optionally narrowed by filter. */
     readonly holds: (
-        query: PlatformAuditLegalHoldsQuery
+        query: PlatformAuditLegalHoldsQuery,
+        actor: PlatformAuditActor
     ) => Effect.Effect<
         PlatformAuditLegalHoldsPage,
         StorageFailure,
         PlatformAuditRetentionRepository | DatabasePort
     >
 
-    /** Create an active hold and record the decision against the audit trail. */
+    /** Request a pending hold; a second admin must approve it before it protects events. */
     readonly createHold: (
         input: PlatformAuditLegalHoldCreate,
         actor: PlatformAuditActor
     ) => Effect.Effect<
         PlatformAuditLegalHold,
-        PlatformAuditLegalHoldInvalidError | StorageFailure,
+        | PlatformAuditLegalHoldInvalidError
+        | PlatformAuditLegalHoldForbiddenError
+        | StorageFailure,
+        | PlatformAuditRepository
+        | PlatformAuditRetentionRepository
+        | DatabasePort
+    >
+
+    /** Approve a pending hold; the requester cannot approve their own request. */
+    readonly approveHold: (
+        input: { readonly id: string } & PlatformAuditLegalHoldApprove,
+        actor: PlatformAuditActor
+    ) => Effect.Effect<
+        PlatformAuditLegalHold,
+        | PlatformAuditLegalHoldInvalidError
+        | PlatformAuditLegalHoldForbiddenError
+        | PlatformAuditLegalHoldNotFoundError
+        | PlatformAuditLegalHoldReleasedError
+        | StorageFailure,
+        | PlatformAuditRepository
+        | PlatformAuditRetentionRepository
+        | DatabasePort
+    >
+
+    /** Reject a pending hold with a reason; the requester cannot decide their own request. */
+    readonly rejectHold: (
+        input: { readonly id: string } & PlatformAuditLegalHoldReject,
+        actor: PlatformAuditActor
+    ) => Effect.Effect<
+        PlatformAuditLegalHold,
+        | PlatformAuditLegalHoldInvalidError
+        | PlatformAuditLegalHoldForbiddenError
+        | PlatformAuditLegalHoldNotFoundError
+        | PlatformAuditLegalHoldReleasedError
+        | StorageFailure,
         | PlatformAuditRepository
         | PlatformAuditRetentionRepository
         | DatabasePort
@@ -199,6 +249,7 @@ export type PlatformAuditServiceShape = {
     ) => Effect.Effect<
         PlatformAuditLegalHold,
         | PlatformAuditLegalHoldInvalidError
+        | PlatformAuditLegalHoldForbiddenError
         | PlatformAuditLegalHoldNotFoundError
         | PlatformAuditLegalHoldReleasedError
         | StorageFailure,
@@ -245,6 +296,9 @@ const CSV_COLUMNS = [
     'metadata',
     'ip',
     'userAgent',
+    'correlationId',
+    'requestId',
+    'traceparent',
     'prevHash',
     'hash',
 ] as const
@@ -274,6 +328,9 @@ function renderCsv(events: readonly PlatformAuditEvent[]): string {
                 event.metadata,
                 event.ip,
                 event.userAgent,
+                event.correlationId,
+                event.requestId,
+                event.traceparent,
                 event.prevHash,
                 event.hash,
             ]
@@ -328,6 +385,9 @@ function toEvent(row: PlatformAuditRow): PlatformAuditEvent {
         },
         ip: row.ip,
         userAgent: row.userAgent,
+        correlationId: row.correlationId,
+        requestId: row.requestId,
+        traceparent: row.traceparent,
         prevHash: row.prevHash,
         hash: row.hash,
     }
@@ -379,6 +439,7 @@ const isoOrNull = (value: Date | null): string | null =>
 function toLegalHold(row: AuditLegalHoldRow): PlatformAuditLegalHold {
     return {
         id: row.id,
+        organizationId: row.organizationId,
         scope: row.scope,
         actorUserId: row.actorUserId,
         resourceType: row.resourceType,
@@ -388,10 +449,17 @@ function toLegalHold(row: AuditLegalHoldRow): PlatformAuditLegalHold {
         windowTo: isoOrNull(row.windowTo),
         reason: row.reason,
         createdBy: row.createdBy,
+        requestedBy: row.requestedBy,
+        approvedBy: row.approvedBy,
+        approvedAt: isoOrNull(row.approvedAt),
+        rejectedBy: row.rejectedBy,
+        rejectedAt: isoOrNull(row.rejectedAt),
+        rejectionReason: row.rejectionReason,
+        status: row.status,
         releasedBy: row.releasedBy,
         releasedAt: isoOrNull(row.releasedAt),
         createdAt: row.createdAt.toISOString(),
-        active: row.releasedAt === null,
+        active: row.status === 'active' && row.releasedAt === null,
     }
 }
 
@@ -429,6 +497,32 @@ function toEnforcementRun(
         startedAt: row.startedAt.toISOString(),
         finishedAt: isoOrNull(row.finishedAt),
     }
+}
+
+function isPlatformAdminActor(actor: PlatformAuditActor): boolean {
+    return actor.role === 'superAdmin' || actor.role === 'admin'
+}
+
+/** Writes require a platform admin; an admin may only touch orgs they belong to. */
+function canManageHold(
+    actor: PlatformAuditActor,
+    organizationId: string | null
+): boolean {
+    if (!isPlatformAdminActor(actor)) return false
+    if (actor.role === 'superAdmin') return true
+    if (organizationId === null) return true
+    return actor.organizationIds?.includes(organizationId) === true
+}
+
+function requesterOf(actor: PlatformAuditActor): string {
+    return actor.userId ?? actor.label
+}
+
+function isHoldRequester(
+    actor: PlatformAuditActor,
+    row: Pick<AuditLegalHoldRow, 'requestedBy'>
+): boolean {
+    return row.requestedBy === requesterOf(actor)
 }
 
 /** The hold's subject as one safe sentence for the list and the audit summary. */
@@ -477,6 +571,15 @@ class PlatformAuditServiceImpl implements PlatformAuditServiceShape {
             const serviceId = text(input.serviceId, 300)
             const ip = text(input.ip, 100)
             const userAgent = text(input.userAgent, 1000)
+            const correlationId = normalizeAuditCorrelationValue(
+                input.correlationId,
+                AUDIT_CORRELATION_MAX
+            )
+            const requestId = normalizeAuditCorrelationValue(
+                input.requestId,
+                AUDIT_CORRELATION_MAX
+            )
+            const traceparent = normalizeAuditTraceparent(input.traceparent)
 
             const row = yield* repository.append((prevHash) => {
                 const event = {
@@ -496,6 +599,9 @@ class PlatformAuditServiceImpl implements PlatformAuditServiceShape {
                 }
                 return {
                     ...event,
+                    correlationId,
+                    requestId,
+                    traceparent,
                     hash: hashPlatformAuditEvent(event),
                 }
             })
@@ -761,11 +867,18 @@ class PlatformAuditServiceImpl implements PlatformAuditServiceShape {
     }
 
     holds(
-        query: PlatformAuditLegalHoldsQuery
+        query: PlatformAuditLegalHoldsQuery,
+        actor: PlatformAuditActor
     ): ReturnType<PlatformAuditServiceShape['holds']> {
         return Effect.gen(function* () {
             const retentionRepository = yield* PlatformAuditRetentionRepository
-            const rows = yield* retentionRepository.listHolds(query)
+            const platformAdmin = actor.role === 'superAdmin'
+            const rows = yield* retentionRepository.listHolds(query, {
+                platformAdmin,
+                organizationIds: platformAdmin
+                    ? []
+                    : (actor.organizationIds ?? []),
+            })
             return { items: rows.map(toLegalHold) }
         })
     }
@@ -792,23 +905,156 @@ class PlatformAuditServiceImpl implements PlatformAuditServiceShape {
                     reason: 'A legal hold needs a non-empty reason.',
                 })
             }
+            const organizationId = input.organizationId ?? null
+            if (!canManageHold(actor, organizationId)) {
+                return yield* new PlatformAuditLegalHoldForbiddenError({
+                    reason:
+                        organizationId === null
+                            ? 'Only a platform administrator may request a platform-wide legal hold.'
+                            : 'You do not have access to that organization scope.',
+                })
+            }
 
+            const requestedBy = requesterOf(actor)
             const create: LegalHoldCreate = {
                 ...input,
+                ...(organizationId === null ? {} : { organizationId }),
                 reason,
-                createdBy: actor.userId ?? actor.label,
+                createdBy: requestedBy,
             }
             const row = yield* retentionRepository.createHold(create)
             yield* this.recordQuietly({
                 actorUserId: actor.userId,
                 actorLabel: actor.label,
-                action: 'legal-hold.created',
+                action: 'legal-hold.requested',
                 resourceType: 'legal_hold',
                 resourceId: row.id,
-                summary: `Created a ${row.scope} legal hold on ${holdSubjectSummary(row)}: ${reason}`,
+                summary: `Requested a ${row.scope} legal hold on ${holdSubjectSummary(row)}: ${reason}`,
                 metadata: {
                     method: 'POST',
                     path: '/audit/holds',
+                    status: 200,
+                    reason,
+                },
+            })
+            return toLegalHold(row)
+        })
+    }
+
+    approveHold(
+        input: { readonly id: string } & PlatformAuditLegalHoldApprove,
+        actor: PlatformAuditActor
+    ): ReturnType<PlatformAuditServiceShape['approveHold']> {
+        return Effect.gen({ self: this }, function* () {
+            const retentionRepository = yield* PlatformAuditRetentionRepository
+            const existing = yield* retentionRepository.holdById(input.id)
+            if (existing === null) {
+                return yield* new PlatformAuditLegalHoldNotFoundError({})
+            }
+            if (!canManageHold(actor, existing.organizationId)) {
+                return yield* new PlatformAuditLegalHoldForbiddenError({
+                    reason: 'You do not have access to that legal hold.',
+                })
+            }
+            if (isHoldRequester(actor, existing)) {
+                return yield* new PlatformAuditLegalHoldForbiddenError({
+                    reason: 'The requester cannot approve their own legal hold request.',
+                })
+            }
+            if (existing.status !== 'pending') {
+                if (existing.status === 'released') {
+                    return yield* new PlatformAuditLegalHoldReleasedError({})
+                }
+                return yield* new PlatformAuditLegalHoldInvalidError({
+                    reason: `Only a pending legal hold can be approved; this hold is ${existing.status}.`,
+                })
+            }
+            const note = input.reason?.trim() ?? ''
+            const row = yield* retentionRepository.approveHold({
+                id: input.id,
+                approvedBy: requesterOf(actor),
+                approvedAt: new Date(),
+            })
+            if (row === null) {
+                return yield* new PlatformAuditLegalHoldInvalidError({
+                    reason: 'The legal hold is no longer pending.',
+                })
+            }
+            yield* this.recordQuietly({
+                actorUserId: actor.userId,
+                actorLabel: actor.label,
+                action: 'legal-hold.approved',
+                resourceType: 'legal_hold',
+                resourceId: row.id,
+                summary: `Approved a ${row.scope} legal hold on ${holdSubjectSummary(row)}${
+                    note === '' ? '' : `: ${note}`
+                }`,
+                metadata: {
+                    method: 'POST',
+                    path: `/audit/holds/${row.id}/approve`,
+                    status: 200,
+                    ...(note === '' ? {} : { reason: note }),
+                },
+            })
+            return toLegalHold(row)
+        })
+    }
+
+    rejectHold(
+        input: { readonly id: string } & PlatformAuditLegalHoldReject,
+        actor: PlatformAuditActor
+    ): ReturnType<PlatformAuditServiceShape['rejectHold']> {
+        return Effect.gen({ self: this }, function* () {
+            const retentionRepository = yield* PlatformAuditRetentionRepository
+            const reason = input.reason.trim()
+            if (reason === '') {
+                return yield* new PlatformAuditLegalHoldInvalidError({
+                    reason: 'Rejecting a legal hold needs a non-empty reason.',
+                })
+            }
+            const existing = yield* retentionRepository.holdById(input.id)
+            if (existing === null) {
+                return yield* new PlatformAuditLegalHoldNotFoundError({})
+            }
+            if (!canManageHold(actor, existing.organizationId)) {
+                return yield* new PlatformAuditLegalHoldForbiddenError({
+                    reason: 'You do not have access to that legal hold.',
+                })
+            }
+            if (isHoldRequester(actor, existing)) {
+                return yield* new PlatformAuditLegalHoldForbiddenError({
+                    reason: 'The requester cannot reject their own legal hold request.',
+                })
+            }
+            if (existing.status !== 'pending') {
+                if (existing.status === 'released') {
+                    return yield* new PlatformAuditLegalHoldReleasedError({})
+                }
+                return yield* new PlatformAuditLegalHoldInvalidError({
+                    reason: `Only a pending legal hold can be rejected; this hold is ${existing.status}.`,
+                })
+            }
+            const row = yield* retentionRepository.rejectHold({
+                id: input.id,
+                rejectedBy: requesterOf(actor),
+                rejectedAt: new Date(),
+                reason,
+            })
+            if (row === null) {
+                return yield* new PlatformAuditLegalHoldInvalidError({
+                    reason: 'The legal hold is no longer pending.',
+                })
+            }
+            yield* this.recordQuietly({
+                actorUserId: actor.userId,
+                actorLabel: actor.label,
+                action: 'legal-hold.rejected',
+                resourceType: 'legal_hold',
+                resourceId: row.id,
+                summary: `Rejected a ${row.scope} legal hold on ${holdSubjectSummary(row)}: ${reason}`,
+                metadata: {
+                    method: 'POST',
+                    path: `/audit/holds/${row.id}/reject`,
                     status: 200,
                     reason,
                 },
@@ -834,13 +1080,26 @@ class PlatformAuditServiceImpl implements PlatformAuditServiceShape {
             if (existing === null) {
                 return yield* new PlatformAuditLegalHoldNotFoundError({})
             }
-            if (existing.releasedAt !== null) {
+            if (!canManageHold(actor, existing.organizationId)) {
+                return yield* new PlatformAuditLegalHoldForbiddenError({
+                    reason: 'You do not have access to that legal hold.',
+                })
+            }
+            if (
+                existing.status === 'released' ||
+                existing.releasedAt !== null
+            ) {
                 return yield* new PlatformAuditLegalHoldReleasedError({})
+            }
+            if (existing.status !== 'active') {
+                return yield* new PlatformAuditLegalHoldInvalidError({
+                    reason: `Only an active legal hold can be released; this hold is ${existing.status}. A pending hold must be approved or rejected instead.`,
+                })
             }
 
             const row = yield* retentionRepository.releaseHold({
                 id: input.id,
-                releasedBy: actor.userId ?? actor.label,
+                releasedBy: requesterOf(actor),
                 releasedAt: new Date(),
             })
             // Another writer released it between the read and the update.

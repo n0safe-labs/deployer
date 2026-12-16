@@ -31,5 +31,6 @@ export const containersInvalidations = defineInvalidations(
         fileWrite: ({ keys }) => containersQueryKeys(keys),
         fileDelete: ({ keys }) => containersQueryKeys(keys),
         fileCreateDirectory: ({ keys }) => containersQueryKeys(keys),
+        processSignal: ({ keys }) => [keys.processes()],
     }
 )

@@ -587,4 +587,90 @@ describe('ScheduleExecutor on Swarm', () => {
             steps: [{ status: 'failed', error: 'no such image' }],
         })
     })
+
+    it('refuses Kubernetes placement with a typed persisted failure naming the missing executor', async () => {
+        const result = await Effect.runPromise(
+            new ScheduleExecutor.live()
+                .execute({
+                    provider: 'kubernetes',
+                    scheduleId: 'schedule-1',
+                    serviceId: 'service-1',
+                    runId: 'run-1',
+                    clusterId: 'cluster-a',
+                    namespace: 'jobs',
+                    jobs: [
+                        {
+                            name: 'nightly-backup',
+                            namespace: 'jobs',
+                            spec: { kind: 'Job' },
+                        },
+                    ],
+                    labels: { 'deployer.schedule_run_id': 'run-1' },
+                    timeoutMs: 60_000,
+                    ttlMs: 600_000,
+                })
+                .pipe() as Effect.Effect<never>
+        )
+
+        expect(result).toMatchObject({
+            exitCode: -1,
+            containerId: null,
+            error: expect.stringContaining('kubernetes schedule executor'),
+            timedOut: false,
+            attempts: 0,
+            steps: [
+                {
+                    name: 'nightly-backup',
+                    status: 'failed',
+                    exitCode: null,
+                    attempts: 0,
+                    error: expect.stringContaining(
+                        'kubernetes schedule executor'
+                    ),
+                },
+            ],
+        })
+    })
+
+    it('refuses Nomad placement with a typed persisted failure naming the missing executor', async () => {
+        const result = await Effect.runPromise(
+            new ScheduleExecutor.live()
+                .execute({
+                    provider: 'nomad',
+                    scheduleId: 'schedule-1',
+                    serviceId: 'service-1',
+                    runId: 'run-1',
+                    clusterId: null,
+                    namespace: null,
+                    datacenter: 'dc1',
+                    jobs: [
+                        {
+                            name: 'nightly-backup',
+                            namespace: null,
+                            datacenter: 'dc1',
+                            spec: { Type: 'batch' },
+                        },
+                    ],
+                    labels: { 'deployer.schedule_run_id': 'run-1' },
+                    timeoutMs: 60_000,
+                    ttlMs: 600_000,
+                })
+                .pipe() as Effect.Effect<never>
+        )
+
+        expect(result).toMatchObject({
+            exitCode: -1,
+            containerId: null,
+            error: expect.stringContaining('nomad schedule executor'),
+            timedOut: false,
+            attempts: 0,
+            steps: [
+                {
+                    name: 'nightly-backup',
+                    status: 'failed',
+                    error: expect.stringContaining('nomad schedule executor'),
+                },
+            ],
+        })
+    })
 })

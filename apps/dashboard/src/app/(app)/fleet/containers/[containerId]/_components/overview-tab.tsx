@@ -14,7 +14,10 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { MetricChart } from '@/components/charts/metric-chart'
-import { useContainerMetrics } from '@/domains/containers/hooks'
+import {
+    useContainerMetricHistory,
+    useContainerMetrics,
+} from '@/domains/containers/hooks'
 import { AppLink } from '@/lib/nav/app-link'
 import { ServicesServiceId } from '@/routes'
 
@@ -33,6 +36,8 @@ function MonoList({ items, empty }: { items: string[]; empty: string }) {
 function Metrics({ container }: { container: FleetContainer }) {
     const running = container.status === 'running'
     const { samples, error } = useContainerMetrics(container.id, running)
+    const historyQuery = useContainerMetricHistory(container.id)
+    const historySamples = historyQuery.data?.samples ?? []
     const series = useMemo(
         () => ({
             times: samples.map((sample) => sample.at),
@@ -41,60 +46,140 @@ function Metrics({ container }: { container: FleetContainer }) {
         }),
         [samples]
     )
+    const historySeries = useMemo(
+        () => ({
+            times: historySamples.map((sample) => sample.at),
+            cpu: historySamples.map((sample) => sample.cpu),
+            memory: historySamples.map((sample) => sample.memory),
+        }),
+        [historySamples]
+    )
     return (
-        <Panel title="Resource use" meta="Live, since this tab opened" padded>
-            <div className="space-y-4">
-                {error !== null ? (
+        <div className="space-y-6">
+            <Panel
+                title="Resource use"
+                meta="Live, since this tab opened"
+                padded
+            >
+                <div className="space-y-4">
+                    {error !== null ? (
+                        <InlineAlert
+                            tone="warn"
+                            title="Live metrics are unavailable"
+                        >
+                            <p>{error}</p>
+                        </InlineAlert>
+                    ) : !running ? (
+                        <EmptyState
+                            title="No samples while the container is stopped"
+                            hint="Start the container to see its CPU and memory use."
+                        />
+                    ) : samples.length < 2 ? (
+                        <EmptyState
+                            title="Waiting for a sample"
+                            hint="The engine samples running containers about twice a second."
+                        />
+                    ) : (
+                        <div className="grid gap-6 lg:grid-cols-2">
+                            <MetricChart
+                                title="CPU use"
+                                series={[
+                                    {
+                                        id: 'cpu',
+                                        label: 'CPU',
+                                        values: series.cpu,
+                                        tone: 'live',
+                                    },
+                                ]}
+                                times={series.times}
+                                format={(value) =>
+                                    `${String(Math.round(value))}%`
+                                }
+                                max={100}
+                            />
+                            <MetricChart
+                                title="Memory use"
+                                series={[
+                                    {
+                                        id: 'mem',
+                                        label: 'Memory',
+                                        values: series.memory,
+                                        tone: 'idle',
+                                    },
+                                ]}
+                                times={series.times}
+                                format={(value) =>
+                                    `${String(Math.round(value))}%`
+                                }
+                                max={100}
+                            />
+                        </div>
+                    )}
+                </div>
+            </Panel>
+            <Panel
+                title="Metric history"
+                meta={
+                    historySamples.length > 0
+                        ? `${String(historySamples.length)} persisted samples`
+                        : 'Persisted on the runtime'
+                }
+                padded
+            >
+                {historyQuery.isError ? (
                     <InlineAlert
                         tone="warn"
-                        title="Live metrics are unavailable"
+                        title="Persisted metric history is unavailable"
                     >
-                        <p>{error}</p>
+                        <p>
+                            {historyQuery.error instanceof Error
+                                ? historyQuery.error.message
+                                : String(historyQuery.error)}
+                        </p>
                     </InlineAlert>
-                ) : !running ? (
+                ) : historyQuery.isPending ? (
+                    <p className="text-muted-foreground text-sm">
+                        Reading persisted samples…
+                    </p>
+                ) : historySamples.length < 2 ? (
                     <EmptyState
-                        title="No samples while the container is stopped"
-                        hint="Start the container to see its CPU and memory use."
-                    />
-                ) : samples.length < 2 ? (
-                    <EmptyState
-                        title="Waiting for a sample"
-                        hint="The engine samples running containers about twice a second."
+                        title="No persisted history yet"
+                        hint="Samples are recorded while the runtime's metrics stream is collecting this container."
                     />
                 ) : (
                     <div className="grid gap-6 lg:grid-cols-2">
                         <MetricChart
-                            title="CPU use"
+                            title="CPU history"
                             series={[
                                 {
                                     id: 'cpu',
                                     label: 'CPU',
-                                    values: series.cpu,
+                                    values: historySeries.cpu,
                                     tone: 'live',
                                 },
                             ]}
-                            times={series.times}
+                            times={historySeries.times}
                             format={(value) => `${String(Math.round(value))}%`}
                             max={100}
                         />
                         <MetricChart
-                            title="Memory use"
+                            title="Memory history"
                             series={[
                                 {
                                     id: 'mem',
                                     label: 'Memory',
-                                    values: series.memory,
+                                    values: historySeries.memory,
                                     tone: 'idle',
                                 },
                             ]}
-                            times={series.times}
+                            times={historySeries.times}
                             format={(value) => `${String(Math.round(value))}%`}
                             max={100}
                         />
                     </div>
                 )}
-            </div>
-        </Panel>
+            </Panel>
+        </div>
     )
 }
 

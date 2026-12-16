@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { FleetClusterSummary } from '@deployer/bff-contracts'
 
 import {
+    attributedNode,
     buildFleetNodes,
     buildFleetSwarmServices,
     containerActionsFor,
@@ -481,6 +482,72 @@ describe('toFleetNetwork', () => {
     })
 })
 
+describe('node attribution', () => {
+    const nodes = [
+        { nodeId: 'node-a', hostname: 'alpha', state: 'active' as const },
+    ]
+
+    it('resolves a node id to its name and keeps an unknown attribution null', () => {
+        expect(attributedNode('node-a', nodes)).toEqual({
+            nodeId: 'node-a',
+            nodeName: 'alpha',
+        })
+        expect(attributedNode('missing', nodes)).toEqual({
+            nodeId: 'missing',
+            nodeName: null,
+        })
+        expect(attributedNode(null, nodes)).toEqual({
+            nodeId: null,
+            nodeName: null,
+        })
+    })
+
+    it('carries attribution onto containers and networks', () => {
+        const container = toFleetContainer(
+            {
+                id: 'c1',
+                name: 'api',
+                status: 'running',
+                health: 'healthy',
+                imageId: 'sha',
+                environment: null,
+                cpuPercent: null,
+                memoryPercent: null,
+                restartCount: 0,
+                ports: [],
+                managedBy: 'orphan',
+                managedProjectId: null,
+                managedServiceId: null,
+                managedImageRef: null,
+                startedAt: null,
+                createdAt: '2026-01-01T00:00:00.000Z',
+            },
+            { nodeId: 'node-a', nodeName: 'alpha' }
+        )
+        expect(container).toMatchObject({
+            nodeId: 'node-a',
+            nodeName: 'alpha',
+        })
+        const network = toFleetNetwork(
+            {
+                id: 'n1',
+                name: 'ingress',
+                driver: 'overlay',
+                scope: 'swarm',
+                attachable: false,
+                internal: false,
+                subnet: null,
+                gateway: null,
+                containerIds: [],
+                createdAt: '2026-01-01T00:00:00.000Z',
+            },
+            new Map(),
+            { nodeId: null, nodeName: null }
+        )
+        expect(network).toMatchObject({ nodeId: null, nodeName: null })
+    })
+})
+
 describe('toFleetEngineEvent', () => {
     const nodes = [
         { nodeId: 'node-1', hostname: 'alpha', state: 'active' as const },
@@ -581,6 +648,7 @@ describe('task history and service operation mappers', () => {
             desiredState: 'running',
             previousState: 'running',
             eventKind: 'state-change' as const,
+            source: 'docker-event' as const,
             error: 'exited',
             image: 'repo/api:1',
             containerId: 'c1',
@@ -592,6 +660,7 @@ describe('task history and service operation mappers', () => {
             nodeId: 'node-1',
             nodeName: 'alpha',
             nodeStatus: 'active',
+            source: 'docker-event',
         })
         expect(
             toFleetTaskHistoryItem({ ...source, nodeId: null }, nodes)

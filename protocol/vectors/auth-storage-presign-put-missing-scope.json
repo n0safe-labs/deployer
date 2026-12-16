@@ -1,0 +1,22 @@
+{
+    "name": "auth-storage-presign-put-missing-scope",
+    "category": "auth",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/storage/presign/put",
+        "headers": {
+            "authorization": "Bearer tok_valid",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json"
+        },
+        "body": "{\"key\":\"uploads/a.txt\"}"
+    },
+    "expect": {
+        "status": 403,
+        "errorCode": "PERMISSION_DENIED",
+        "json": {
+            "code": "PERMISSION_DENIED"
+        }
+    },
+    "requires": "fake-agent"
+}

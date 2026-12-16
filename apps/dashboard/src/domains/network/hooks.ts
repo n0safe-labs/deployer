@@ -47,6 +47,27 @@ export function useNetworkTunnels(enabled = true) {
     })
 }
 
+/** One tunnel's real connectors, configured ingress routes and health. */
+export function useNetworkTunnelDetail(
+    input: { providerId: string; tunnelId: string },
+    enabled = true
+) {
+    return useQuery({
+        ...networkEndpoints.tunnelDetail.queryOptions({
+            input: {
+                query: {
+                    providerId: input.providerId,
+                    tunnelId: input.tunnelId,
+                },
+            },
+        }),
+        enabled: enabled && input.providerId !== '' && input.tunnelId !== '',
+        // Detail is a live provider read: never paint another tunnel's cached rows.
+        staleTime: 0,
+        gcTime: 0,
+    })
+}
+
 export function useNetworkDnsProviders(enabled = true) {
     return useQuery({
         ...networkEndpoints.dnsProviders.queryOptions(),

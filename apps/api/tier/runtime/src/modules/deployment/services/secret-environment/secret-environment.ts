@@ -30,6 +30,55 @@ import {
 export const SECRET_FILE_ROOT_ENV = 'DEPLOYER_SECRET_FILE_ROOT'
 export const DEFAULT_SECRET_FILE_ROOT = '/run/secrets'
 
+/** Explicit classification of one environment key; unclassified keys are secrets. */
+export type SecretValueClassification = 'secret' | 'non-secret' | 'sealed'
+
+/**
+ * A sealed reference keeps its reference text and is resolved only at deploy
+ * time (never copied as a literal). Covers the registry, legacy and managed
+ * provider grammars.
+ */
+export function isSealedSecretReference(value: string): boolean {
+    const trimmed = value.trim()
+    return (
+        /^\$\{\{\s*secrets\.[A-Za-z0-9._-]+\s*\}\}$/.test(trimmed) ||
+        trimmed.startsWith('secret://') ||
+        trimmed.startsWith('vault://') ||
+        trimmed.startsWith('infisical://')
+    )
+}
+
+/**
+ * Classification metadata for a map: keys only, never values. Explicit
+ * classification wins; otherwise a sealed reference is `sealed` and everything
+ * else defaults to `secret`.
+ */
+export function classifySecretEnvironment(
+    values: Record<string, string>,
+    classification?: Readonly<Record<string, SecretValueClassification>>
+): Record<string, SecretValueClassification> {
+    const out: Record<string, SecretValueClassification> = {}
+    for (const [key, value] of Object.entries(values)) {
+        const explicit = classification?.[key]
+        out[key] =
+            explicit === 'secret' ||
+            explicit === 'non-secret' ||
+            explicit === 'sealed'
+                ? explicit
+                : isSealedSecretReference(value)
+                  ? 'sealed'
+                  : 'secret'
+    }
+    return out
+}
+
+function isResolvableKey(
+    key: string,
+    classification?: Readonly<Record<string, SecretValueClassification>>
+): boolean {
+    return classification?.[key] !== 'non-secret'
+}
+
 /**
  * The GCP project `secret://gcp/<secret>` reads from. Unset means the GCP provider is not
  * registered at all, so an operator who does not use it pays nothing and an existing deployment
@@ -127,19 +176,30 @@ export function defaultSecretProviders(
 export async function resolveSecretEnvironment(
     values: Record<string, string>,
     providers: readonly SecretProvider[] = defaultSecretProviders(),
-    externalProviders: readonly ExternalSecretProvider[] = registeredExternalSecretProviders()
+    externalProviders: readonly ExternalSecretProvider[] = registeredExternalSecretProviders(),
+    options?: {
+        readonly classification?: Readonly<
+            Record<string, SecretValueClassification>
+        >
+    }
 ): Promise<Record<string, string>> {
-    const hasLegacyReference = Object.values(values).some((value) =>
+    const classification = options?.classification
+    const resolvableValues = Object.fromEntries(
+        Object.entries(values).filter(([key]) =>
+            isResolvableKey(key, classification)
+        )
+    )
+    const hasLegacyReference = Object.values(resolvableValues).some((value) =>
         value.startsWith(SECRET_REF_PREFIX)
     )
-    const hasExternalReference = Object.values(values).some(
+    const hasExternalReference = Object.values(resolvableValues).some(
         (value) => parseExternalSecretReference(value) !== null
     )
     if (!hasLegacyReference && !hasExternalReference) return values
 
     let resolvedValues: Record<string, string> = { ...values }
     if (hasLegacyReference) {
-        const resolution = await resolveSecretRefs(values, providers)
+        const resolution = await resolveSecretRefs(resolvableValues, providers)
         const [first] = resolution.issues
         if (first !== undefined) {
             const version =
@@ -151,10 +211,11 @@ export async function resolveSecretEnvironment(
                     `which cannot be resolved: ${first.message}`,
             })
         }
-        resolvedValues = resolution.values
+        resolvedValues = { ...values, ...resolution.values }
     }
 
     for (const [key, value] of Object.entries(values)) {
+        if (!isResolvableKey(key, classification)) continue
         const reference = parseExternalSecretReference(value)
         if (reference === null) continue
         const text = externalSecretReferenceText(reference)

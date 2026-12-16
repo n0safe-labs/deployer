@@ -4,25 +4,34 @@ import { CurrentActor, type Actor } from '@n0safe-labs/effect-core'
 
 import type {
     OrganizationAssignableRole,
+    OrganizationEffectiveAccessQuery,
     OrganizationInvitation,
     OrganizationInvitations,
     OrganizationMember,
     OrganizationMembers,
+    OrganizationRoleBinding,
+    OrganizationRoleBindingCreateBody,
+    OrganizationRoleBindingListQuery,
+    OrganizationRoleBindings,
     OrganizationSummary,
 } from '@deployer/bff-contracts/modules/organizations'
 
 import { IdentityReadsPort } from '@/clients/service-clients.clients.port'
 
 import {
+    toEffectiveAccess,
     toInvitation,
     toInvitationPreview,
     toMember,
     toOrganization,
     toOrganizationContext,
+    toRoleBinding,
+    type OrganizationEffectiveAccessRow,
     type OrganizationInvitationPreviewRow,
     type OrganizationInvitationRow,
     type OrganizationListAnswer,
     type OrganizationMemberRow,
+    type OrganizationRoleBindingRow,
     type OrganizationRow,
 } from '../organizations.mapper'
 
@@ -260,6 +269,26 @@ class OrganizationsServiceImpl {
         })
     }
 
+    invitationResend(organizationId: string, invitationId: string) {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            const issued: {
+                invitation: OrganizationInvitationRow
+                token: string
+                emailDelivered: boolean
+                emailReason: string | null
+            } = yield* identity.effect.organization.invitations.resend({
+                params: { organizationId, invitationId },
+            })
+            return {
+                invitation: toInvitation(issued.invitation),
+                token: issued.token,
+                emailDelivered: issued.emailDelivered,
+                emailReason: issued.emailReason,
+            }
+        })
+    }
+
     /** PUBLIC: the token is the credential; the answer is only what the accept page greets with. */
     invitationPreview(token: string) {
         return Effect.gen(function* () {
@@ -293,6 +322,100 @@ class OrganizationsServiceImpl {
                 token,
             })
             return { declined: true as const }
+        })
+    }
+
+    // ── Role bindings and effective access ──────────────────────────────────
+
+    roleBindings(
+        organizationId: string,
+        query: OrganizationRoleBindingListQuery = {}
+    ) {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            const answer: OrganizationRows<OrganizationRoleBindingRow> =
+                yield* identity.effect.organization.roleBindings.list({
+                    params: { organizationId },
+                    query: {
+                        ...(query.subjectType === undefined
+                            ? {}
+                            : { subjectType: query.subjectType }),
+                        ...(query.subjectId === undefined
+                            ? {}
+                            : { subjectId: query.subjectId }),
+                        ...(query.scopeType === undefined
+                            ? {}
+                            : { scopeType: query.scopeType }),
+                        ...(query.scopeId === undefined
+                            ? {}
+                            : { scopeId: query.scopeId }),
+                    },
+                })
+            const items: OrganizationRoleBinding[] = answer.data.map((row) =>
+                toRoleBinding(row)
+            )
+            return {
+                items,
+                total: items.length,
+            } satisfies OrganizationRoleBindings
+        })
+    }
+
+    roleBindingCreate(
+        organizationId: string,
+        body: OrganizationRoleBindingCreateBody
+    ) {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            const created: OrganizationRoleBindingRow =
+                yield* identity.effect.organization.roleBindings.create({
+                    params: { organizationId },
+                    body: {
+                        subjectType: body.subjectType,
+                        subjectId: body.subjectId,
+                        role: body.role,
+                        scopeType: body.scopeType ?? 'organization',
+                        ...(body.scopeId === undefined
+                            ? {}
+                            : { scopeId: body.scopeId }),
+                    },
+                })
+            return toRoleBinding(created)
+        })
+    }
+
+    roleBindingRemove(organizationId: string, bindingId: string) {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            yield* identity.effect.organization.roleBindings.remove({
+                params: { organizationId, bindingId },
+            })
+            return { removed: true as const }
+        })
+    }
+
+    effectiveAccess(
+        organizationId: string,
+        query: OrganizationEffectiveAccessQuery = {}
+    ) {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            const answer: OrganizationEffectiveAccessRow =
+                yield* identity.effect.organization.roleBindings.effective({
+                    params: { organizationId },
+                    query: {
+                        ...(query.subjectId === undefined
+                            ? {}
+                            : { subjectId: query.subjectId }),
+                        ...(query.scopeType === undefined
+                            ? {}
+                            : { scopeType: query.scopeType }),
+                        ...(query.scopeId === undefined
+                            ? {}
+                            : { scopeId: query.scopeId }),
+                    },
+                })
+            return toEffectiveAccess(answer)
         })
     }
 }

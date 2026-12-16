@@ -36,6 +36,7 @@
         "@deployer/nest-effect": "*",
         "@deployer/schema": "*",
         "@deployer/orpc-utils": "*",
+        "@deployer/runtime-app-contracts": "*",
         "@deployer/runtime-contracts": "*",
         "@deployer/shared": "*",
         "@deployer/shared-utils": "*",

@@ -37,6 +37,8 @@ import {
     type DataTableColumn,
 } from '@deployer/ui/dashboard'
 
+import { VolumeBackupSchedulesPanel } from '@/domains/backups/components/volume-backup-schedules-panel'
+
 import { isForbiddenError } from '@/lib/errors/http-errors'
 import {
     useBackups,
@@ -1050,6 +1052,7 @@ export default function BackupsPage() {
                     destination after deleting.
                 </p>
             </ConfirmDialog>
+            <VolumeBackupSchedulesPanel />
         </PageFrame>
     )
 }

@@ -215,9 +215,9 @@ export const copy = {
         },
         rowVersionNote: (version: number): string =>
             `Saving with row version ${String(version)}.`,
-        unsupportedKindTitle: 'Unsupported target kind',
+        unsupportedKindTitle: 'Provider write dependency',
         unsupportedKindNote:
-            'Provider credentials are not rotated automatically. This policy is recorded as unsupported and rotation stays a manual provider task; it will never claim rotation works.',
+            'Provider credentials rotate through the saved Vault or Infisical provider. If that provider is missing, disabled or cannot write the reference, the run is recorded as failed or unsupported with the provider and manual rotation path named; it never claims rotation succeeded.',
         targetRefReadonly:
             'Target kind and reference cannot be changed after creation. Create a new policy for a different target.',
         validation: {

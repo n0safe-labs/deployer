@@ -415,6 +415,20 @@ export class ReleasesController {
             })
     }
 
+    @Implement(bffContract.releases.queueUpdateRetryPolicy)
+    queueUpdateRetryPolicy() {
+        return procedure(bffContract.releases.queueUpdateRetryPolicy)
+            .use(requireAuth())
+            .use(accessDelegated(QUEUE_REASON))
+            .effect(function* ({ input }) {
+                const releases = yield* ReleasesService
+                return yield* releases.queueUpdateRetryPolicy(
+                    input.params.policyId,
+                    input.body
+                )
+            })
+    }
+
     @Implement(bffContract.releases.queueDeadLetters)
     queueDeadLetters() {
         return procedure(bffContract.releases.queueDeadLetters)

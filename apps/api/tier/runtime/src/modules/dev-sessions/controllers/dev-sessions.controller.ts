@@ -5,6 +5,7 @@ import { Implement } from '@orpc/nest'
 import { accessDelegated, procedure } from '@deployer/nest-effect'
 import {
     getDevSessionContract,
+    getDevSessionHistoryContract,
     getServiceEnvironmentCapabilityContract,
     heartbeatDevSessionContract,
     probeDevSessionCapabilityContract,
@@ -170,6 +171,29 @@ export class DevSessionsController {
                 )
                 return {
                     session: current === null ? null : toWireSession(current),
+                }
+            })
+    }
+
+    @Implement(getDevSessionHistoryContract)
+    history() {
+        return procedure(getDevSessionHistoryContract)
+            .use(requireAuth())
+            .use(accessDelegated(SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                const sessions = yield* DevSessionsService
+                const history = yield* sessions.getHistory({
+                    serviceId: input.query.serviceId,
+                    sessionId: input.query.sessionId,
+                    actor: callerId(context),
+                    ...(input.query.limit === undefined
+                        ? {}
+                        : { limit: input.query.limit }),
+                })
+                return {
+                    session: toWireSession(history.session),
+                    events: [...history.events],
+                    commands: [...history.commands],
                 }
             })
     }

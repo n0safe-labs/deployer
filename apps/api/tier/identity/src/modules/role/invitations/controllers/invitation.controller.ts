@@ -6,6 +6,7 @@ import {
     invitationCreateContract,
     invitationListContract,
     invitationPreviewContract,
+    invitationResendContract,
     invitationRevokeContract,
 } from '@deployer/identity-contracts'
 import { accessPublic, accessRequired, procedure } from '@deployer/nest-effect'
@@ -16,7 +17,9 @@ import {
 
 import { User } from '@identity/modules/user/access/user.resource'
 
-import { InvitationService } from '../invitation.service'
+import { AttemptThrottle } from '../identity-attempt-throttle.service'
+import { InvitationRateLimited } from '../invitation.errors'
+import { hashInvitationToken, InvitationService } from '../invitation.service'
 
 /**
  * The invitation surface (`AUTH-065`).
@@ -61,6 +64,17 @@ export class InvitationController {
             })
     }
 
+    @Implement(invitationResendContract)
+    resend() {
+        return procedure(invitationResendContract)
+            .use(requireAuth())
+            .use(accessRequired(User.can('create')))
+            .effect(function* ({ input }) {
+                const invitations = yield* InvitationService
+                return yield* invitations.resend(input.params.id)
+            })
+    }
+
     @Implement(invitationPreviewContract)
     preview() {
         return procedure(invitationPreviewContract)
@@ -71,6 +85,18 @@ export class InvitationController {
                 )
             )
             .effect(function* ({ input }) {
+                const throttle = yield* AttemptThrottle
+                const attempt = yield* throttle.consume({
+                    key: `invitation-preview:${hashInvitationToken(input.query.token)}`,
+                    limit: 30,
+                    windowMs: 5 * 60_000,
+                })
+                if (!attempt.allowed) {
+                    return yield* new InvitationRateLimited({
+                        retryAfterSeconds: attempt.retryAfterSeconds,
+                        reason: `too many attempts; retry in ${String(attempt.retryAfterSeconds)} seconds`,
+                    })
+                }
                 const invitations = yield* InvitationService
                 const row = yield* invitations.preview(input.query.token)
                 return {
@@ -93,6 +119,18 @@ export class InvitationController {
                 )
             )
             .effect(function* ({ input }) {
+                const throttle = yield* AttemptThrottle
+                const attempt = yield* throttle.consume({
+                    key: `invitation-accept:${hashInvitationToken(input.token)}`,
+                    limit: 10,
+                    windowMs: 5 * 60_000,
+                })
+                if (!attempt.allowed) {
+                    return yield* new InvitationRateLimited({
+                        retryAfterSeconds: attempt.retryAfterSeconds,
+                        reason: `too many attempts; retry in ${String(attempt.retryAfterSeconds)} seconds`,
+                    })
+                }
                 const invitations = yield* InvitationService
                 return yield* invitations.accept(input)
             })

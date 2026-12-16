@@ -22,6 +22,7 @@ import { PasswordInput } from '@/components/forms/password-input'
 import {
     useChangeRole,
     useDeletePerson,
+    useRevokeAllSessions,
     useRoleCatalogue,
     useSetPassword,
     useSuspension,
@@ -31,6 +32,7 @@ import {
     mayAdministerPerson,
     mayImpersonatePerson,
 } from '@/domains/access/models/person-model'
+import { ACCESS_SECURITY_COPY } from '@/domains/access/models/security-actions-copy'
 import { authClient } from '@/lib/auth'
 import {
     generatePassword,
@@ -41,7 +43,7 @@ import {
 import { StepUpNotice, useStepUpBlocked } from './step-up'
 
 export type PersonAction =
-    'role' | 'suspend' | 'password' | 'impersonate' | 'remove'
+    'role' | 'suspend' | 'sessions' | 'password' | 'impersonate' | 'remove'
 
 export interface PersonTarget {
     person: AccessUserRow
@@ -86,6 +88,15 @@ export function personActionItems({
             disabled: blocked,
             onSelect: () => {
                 onAction('suspend')
+            },
+        })
+    }
+    if (caps.can('session:delete')) {
+        items.push({
+            label: ACCESS_SECURITY_COPY.revokeAllSessions,
+            disabled: blocked,
+            onSelect: () => {
+                onAction('sessions')
             },
         })
     }
@@ -317,6 +328,33 @@ function DeleteDialog({
     )
 }
 
+function RevokeAllSessionsDialog({
+    person,
+    onClose,
+}: {
+    person: AccessUserRow
+    onClose: () => void
+}) {
+    const mutation = useRevokeAllSessions(onClose)
+    return (
+        <ConfirmDialog
+            open
+            onOpenChange={(open) => {
+                if (!open) onClose()
+            }}
+            title={ACCESS_SECURITY_COPY.revokeAllTitle}
+            consequence={ACCESS_SECURITY_COPY.revokeAllConsequence}
+            confirmLabel={ACCESS_SECURITY_COPY.revokeAllConfirm}
+            pending={mutation.pending}
+            onConfirm={() =>
+                mutation.mutateAsync({
+                    params: { id: person.id },
+                })
+            }
+        />
+    )
+}
+
 function PasswordSheet({
     person,
     onClose,
@@ -476,6 +514,13 @@ export function PersonActionDialogs({
             return <ChangeRoleSheet person={target.person} onClose={onClose} />
         case 'suspend':
             return <SuspendDialog person={target.person} onClose={onClose} />
+        case 'sessions':
+            return (
+                <RevokeAllSessionsDialog
+                    person={target.person}
+                    onClose={onClose}
+                />
+            )
         case 'password':
             return <PasswordSheet person={target.person} onClose={onClose} />
         case 'impersonate':

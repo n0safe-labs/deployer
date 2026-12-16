@@ -53,6 +53,16 @@ import {
 
 import { RuntimeInvalid } from '../../../core/runtime.errors'
 import {
+    buildWorkloadHardening,
+    swarmHardeningSpec,
+    type WorkloadHardeningSpec,
+} from '../base/workload-hardening'
+import {
+    isRuntimeDoorMountTarget,
+    type WorkloadRuntimeProvisioning,
+} from '../base/workload-runtime.guard'
+import { NODE_AGENT_RUNTIME_DIR } from '../node-agent-runtime.consts'
+import {
     RegistryCredentials,
     type RegistryCredentialsRequirements,
 } from '../registry-credentials.service'
@@ -455,6 +465,11 @@ function topoOrder(services: ComposeServiceModel[]): ComposeServiceModel[] {
     ]
 }
 
+export type ComposeRealizeOptions = {
+    readonly runtimeProvisioning?: WorkloadRuntimeProvisioning | undefined
+    readonly hardening?: WorkloadHardeningSpec | undefined
+}
+
 export type ComposeApplySummary = {
     networks: string[]
     secrets: string[]
@@ -475,7 +490,8 @@ export type SwarmComposeRealizerShape = {
     /** Pure transform: model -> dependency-ordered realization plan. */
     readonly realizeCompose: (
         model: ComposeModel,
-        context: { projectId: string; deploymentId: string }
+        context: { projectId: string; deploymentId: string },
+        options?: ComposeRealizeOptions
     ) => Effect.Effect<ComposeRealizationPlan>
     /** Apply the plan idempotently through the engine: ensure networks, create secrets/configs once, create-or-update services. */
     readonly executeComposePlan: (
@@ -500,8 +516,9 @@ export class SwarmComposeRealizer extends Context.Service<
             Effect.sync(() => validateCompatibility(model))
         realizeCompose = (
             model: ComposeModel,
-            context: { projectId: string; deploymentId: string }
-        ) => Effect.sync(() => realizeCompose(model, context))
+            context: { projectId: string; deploymentId: string },
+            options?: ComposeRealizeOptions
+        ) => Effect.sync(() => realizeCompose(model, context, options))
         executeComposePlan = executeComposePlan
     }
 }
@@ -652,8 +669,11 @@ function validateCompatibility(
 
 function realizeCompose(
     model: ComposeModel,
-    context: { projectId: string; deploymentId: string }
+    context: { projectId: string; deploymentId: string },
+    options?: ComposeRealizeOptions
 ): ComposeRealizationPlan {
+    const provisioning = options?.runtimeProvisioning
+    const hardening = options?.hardening ?? buildWorkloadHardening()
     const managedLabels: Record<string, string> = {
         'deployer.managed': 'true',
         'deployer.managed_by': 'compose_realizer',
@@ -687,7 +707,13 @@ function realizeCompose(
         : []
 
     const services = topoOrder(model.services).map((service) => {
+        const hardeningFields = swarmHardeningSpec(hardening, {
+            ...(provisioning?.enabled === true
+                ? { socketGroups: [provisioning.socketGid] }
+                : {}),
+        }).fields
         const spec: SwarmServiceSpecInput = {
+            ...hardeningFields,
             name: `deployer-${context.projectId}-${service.name}`,
             image: service.image ?? 'busybox:latest',
             mode: 'replicated',
@@ -701,17 +727,32 @@ function realizeCompose(
                 ...service.labels,
             },
             containerLabels: {},
-            mounts: service.mounts.map((mount) => ({
-                type: mount.type,
-                // A named volume is namespaced by project; a bind (a rendered
-                // pod's config file) keeps the host path the runner wrote.
-                source:
-                    mount.type === 'volume'
-                        ? `deployer-${context.projectId}-${mount.source}`
-                        : mount.source,
-                target: mount.target,
-                readOnly: mount.readOnly,
-            })),
+            mounts: [
+                ...service.mounts
+                    .filter((mount) => !isRuntimeDoorMountTarget(mount.target))
+                    .map((mount) => ({
+                        type: mount.type,
+                        // A named volume is namespaced by project; a bind (a
+                        // rendered pod's config file) keeps the host path the
+                        // runner wrote.
+                        source:
+                            mount.type === 'volume'
+                                ? `deployer-${context.projectId}-${mount.source}`
+                                : mount.source,
+                        target: mount.target,
+                        readOnly: mount.readOnly,
+                    })),
+                ...(provisioning?.enabled === true
+                    ? [
+                          {
+                              type: 'volume' as const,
+                              source: provisioning.volumeName,
+                              target: NODE_AGENT_RUNTIME_DIR,
+                              readOnly: false,
+                          },
+                      ]
+                    : []),
+            ],
             placementPreferences: service.deploy.preferences.map(
                 (descriptor) => ({ spreadDescriptor: descriptor })
             ),

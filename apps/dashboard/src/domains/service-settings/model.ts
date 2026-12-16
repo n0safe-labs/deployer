@@ -190,3 +190,58 @@ export function issuesByKey(
     }
     return grouped
 }
+
+/**
+ * The explain read's shape, structurally (the dashboard does not import the
+ * service contract's zod module here). Values are optional because the server
+ * omits them for secret settings; the display helper below enforces the same
+ * boundary client-side.
+ */
+export interface SettingsOriginStep {
+    readonly layer: string
+    readonly action: string
+    readonly value?: unknown
+    readonly why: string
+}
+
+export interface SettingsOriginExplanation {
+    readonly key: string
+    readonly value?: unknown
+    readonly source: string | null
+    readonly steps: readonly SettingsOriginStep[]
+}
+
+export interface SettingsOriginDisplay {
+    readonly key: string
+    readonly source: string | null
+    readonly secret: boolean
+    readonly value?: unknown
+    readonly steps: readonly SettingsOriginStep[]
+}
+
+/**
+ * What the origins popover may render: for a secret setting, neither the
+ * top-level value nor any step's value survives, even if a payload wrongly
+ * carried one. Layer, action and why are always kept.
+ */
+export function originDisplay(
+    explanation: SettingsOriginExplanation,
+    secret: boolean
+): SettingsOriginDisplay {
+    return {
+        key: explanation.key,
+        source: explanation.source,
+        secret,
+        ...(secret || explanation.value === undefined
+            ? {}
+            : { value: explanation.value }),
+        steps: explanation.steps.map((step) => ({
+            layer: step.layer,
+            action: step.action,
+            why: step.why,
+            ...(secret || step.value === undefined
+                ? {}
+                : { value: step.value }),
+        })),
+    }
+}

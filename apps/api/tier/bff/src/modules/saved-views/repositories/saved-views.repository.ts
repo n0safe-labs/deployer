@@ -5,6 +5,7 @@ import type {
     SavedViewFilters,
     SavedViewScope,
 } from '@deployer/bff-contracts/modules/saved-views'
+import { organizationMember } from '@deployer/schema/global/identity/organization'
 import {
     savedViews,
     type SavedViewRow,
@@ -36,12 +37,13 @@ import type { SavedViewRecord } from '../saved-views.model'
  * its own: the service asks, the repository answers yes or no.
  *
  * ── WHY THE UPSERT BRANCHES ON SCOPE ────────────────────────────────────────
- * The table's uniqueness is two partial indexes, one per scope. Postgres
+ * The table's uniqueness is three partial indexes, one per scope. Postgres
  * only fires `ON CONFLICT` against the index whose predicate matches, so a
  * user-scope insert must name the owner index (with its `scope='user'`
- * targetWhere) and a project-scope insert the project index. Branching on
- * the validated scope here is what makes the POST idempotent per name
- * without a read-then-write race.
+ * targetWhere), a project-scope insert the project index, and an
+ * organization-scope insert the organization index. Branching on the validated
+ * scope here is what makes the POST idempotent per name without a
+ * read-then-write race.
  *
  * ── WHY `findById` IS UNSCOPED ──────────────────────────────────────────────
  * Visibility is scope-dependent (own user view, or any project view whose
@@ -54,6 +56,7 @@ const toRecord = (row: SavedViewRow): SavedViewRecord => ({
     id: row.id,
     ownerId: row.ownerId,
     projectId: row.projectId,
+    organizationId: row.organizationId,
     scope: row.scope,
     screen: row.screen,
     name: row.name,
@@ -65,6 +68,7 @@ const toRecord = (row: SavedViewRow): SavedViewRecord => ({
 export type SavedViewUpsertInput = {
     readonly ownerId: string
     readonly projectId: string | null
+    readonly organizationId: string | null
     readonly scope: SavedViewScope
     readonly screen: string
     readonly name: string
@@ -80,17 +84,23 @@ export type SavedViewVisibleList = {
     readonly ownerId: string
     readonly screen?: string
     readonly projectIds: readonly string[]
+    /**
+     * The active tenant whose organization views are visible; null when the
+     * caller is not a member of the active organization (so none are listed).
+     */
+    readonly organizationId: string | null
 }
 
 export type SavedViewScopeRows = {
     readonly scope: SavedViewScope
     readonly ownerId: string
     readonly projectId: string | null
+    readonly organizationId: string | null
     readonly screen: string
 }
 
 export type SavedViewsRepositoryShape = {
-    /** User views of the owner plus project views of every readable project. */
+    /** User views of the owner plus project/organization views visible to them. */
     readonly listVisible: (
         input: SavedViewVisibleList
     ) => Effect.Effect<readonly SavedViewRecord[], StorageFailure, DatabasePort>
@@ -114,14 +124,21 @@ export type SavedViewsRepositoryShape = {
     readonly deleteById: (
         id: string
     ) => Effect.Effect<boolean, StorageFailure, DatabasePort>
-    /** Owner or collaborator — the project tier's own read predicate. */
+    /** Owner or collaborator in this tenant — the project tier's own read predicate. */
     readonly canReadProject: (
         projectId: string,
-        userId: string
+        userId: string,
+        organizationId: string
     ) => Effect.Effect<boolean, StorageFailure, DatabasePort>
     readonly readableProjectIds: (
-        userId: string
+        userId: string,
+        organizationId: string
     ) => Effect.Effect<readonly string[], StorageFailure, DatabasePort>
+    /** Whether the caller belongs to the active organization. */
+    readonly isOrganizationMember: (
+        organizationId: string,
+        userId: string
+    ) => Effect.Effect<boolean, StorageFailure, DatabasePort>
 }
 
 export class SavedViewsRepository extends Context.Service<
@@ -148,6 +165,17 @@ export class SavedViewsRepository extends Context.Service<
                                       inArray(savedViews.projectId, [
                                           ...input.projectIds,
                                       ])
+                                  ),
+                              ]),
+                        ...(input.organizationId === null
+                            ? []
+                            : [
+                                  and(
+                                      eq(savedViews.scope, 'organization'),
+                                      eq(
+                                          savedViews.organizationId,
+                                          input.organizationId
+                                      )
                                   ),
                               ]),
                     ]
@@ -193,7 +221,12 @@ export class SavedViewsRepository extends Context.Service<
                     const ownerClause =
                         input.scope === 'project'
                             ? eq(savedViews.projectId, input.projectId ?? '')
-                            : eq(savedViews.ownerId, input.ownerId)
+                            : input.scope === 'organization'
+                              ? eq(
+                                    savedViews.organizationId,
+                                    input.organizationId ?? ''
+                                )
+                              : eq(savedViews.ownerId, input.ownerId)
                     const rows = await db
                         .select()
                         .from(savedViews)
@@ -219,6 +252,7 @@ export class SavedViewsRepository extends Context.Service<
                     const base = db.insert(savedViews).values({
                         ownerId: input.ownerId,
                         projectId: input.projectId,
+                        organizationId: input.organizationId,
                         scope: input.scope,
                         screen: input.screen,
                         name: input.name,
@@ -242,20 +276,35 @@ export class SavedViewsRepository extends Context.Service<
                                       },
                                   })
                                   .returning()
-                            : await base
-                                  .onConflictDoUpdate({
-                                      target: [
-                                          savedViews.ownerId,
-                                          savedViews.screen,
-                                          savedViews.name,
-                                      ],
-                                      targetWhere: sql`${savedViews.scope} = 'user'`,
-                                      set: {
-                                          filters: input.filters,
-                                          updatedAt: now,
-                                      },
-                                  })
-                                  .returning()
+                            : input.scope === 'organization'
+                              ? await base
+                                    .onConflictDoUpdate({
+                                        target: [
+                                            savedViews.organizationId,
+                                            savedViews.screen,
+                                            savedViews.name,
+                                        ],
+                                        targetWhere: sql`${savedViews.scope} = 'organization'`,
+                                        set: {
+                                            filters: input.filters,
+                                            updatedAt: now,
+                                        },
+                                    })
+                                    .returning()
+                              : await base
+                                    .onConflictDoUpdate({
+                                        target: [
+                                            savedViews.ownerId,
+                                            savedViews.screen,
+                                            savedViews.name,
+                                        ],
+                                        targetWhere: sql`${savedViews.scope} = 'user'`,
+                                        set: {
+                                            filters: input.filters,
+                                            updatedAt: now,
+                                        },
+                                    })
+                                    .returning()
                     if (row === undefined) {
                         throw new Error('saved view upsert returned no row')
                     }
@@ -307,7 +356,8 @@ export class SavedViewsRepository extends Context.Service<
 
         canReadProject(
             projectId: string,
-            userId: string
+            userId: string,
+            organizationId: string
         ): ReturnType<SavedViewsRepositoryShape['canReadProject']> {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
@@ -315,7 +365,12 @@ export class SavedViewsRepository extends Context.Service<
                     const [project] = await db
                         .select({ ownerId: projects.ownerId })
                         .from(projects)
-                        .where(eq(projects.id, projectId))
+                        .where(
+                            and(
+                                eq(projects.id, projectId),
+                                eq(projects.organizationId, organizationId)
+                            )
+                        )
                         .limit(1)
                     if (project === undefined) return false
                     if (project.ownerId === userId) return true
@@ -335,7 +390,8 @@ export class SavedViewsRepository extends Context.Service<
         }
 
         readableProjectIds(
-            userId: string
+            userId: string,
+            organizationId: string
         ): ReturnType<SavedViewsRepositoryShape['readableProjectIds']> {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
@@ -343,17 +399,56 @@ export class SavedViewsRepository extends Context.Service<
                     const owned = await db
                         .select({ id: projects.id })
                         .from(projects)
-                        .where(eq(projects.ownerId, userId))
+                        .where(
+                            and(
+                                eq(projects.ownerId, userId),
+                                eq(projects.organizationId, organizationId)
+                            )
+                        )
                     const shared = await db
                         .select({ id: projectCollaborators.projectId })
                         .from(projectCollaborators)
-                        .where(eq(projectCollaborators.userId, userId))
+                        .innerJoin(
+                            projects,
+                            eq(projects.id, projectCollaborators.projectId)
+                        )
+                        .where(
+                            and(
+                                eq(projectCollaborators.userId, userId),
+                                eq(projects.organizationId, organizationId)
+                            )
+                        )
                     return [
                         ...new Set([
                             ...owned.map((row) => row.id),
                             ...shared.map((row) => row.id),
                         ]),
                     ]
+                })
+            })
+        }
+
+        isOrganizationMember(
+            organizationId: string,
+            userId: string
+        ): ReturnType<SavedViewsRepositoryShape['isOrganizationMember']> {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* storage(database, async (db) => {
+                    const [row] = await db
+                        .select({ id: organizationMember.id })
+                        .from(organizationMember)
+                        .where(
+                            and(
+                                eq(
+                                    organizationMember.organizationId,
+                                    organizationId
+                                ),
+                                eq(organizationMember.userId, userId)
+                            )
+                        )
+                        .limit(1)
+                    return row !== undefined
                 })
             })
         }

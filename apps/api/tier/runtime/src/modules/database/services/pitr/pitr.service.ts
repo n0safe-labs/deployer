@@ -648,6 +648,10 @@ export class PitrServiceImpl {
                     status: 'completed',
                     verification: verificationRecord(restore.verification),
                     error: null,
+                    recoveredVolume: restore.scratchVolume,
+                    previousVolume: database.volumeName,
+                    timeline: restore.verification.timeline,
+                    systemIdentifier: restore.verification.systemIdentifier,
                 })
                 const result: DatabasePitrRestoreResult = {
                     databaseId,
@@ -662,6 +666,157 @@ export class PitrServiceImpl {
                     message: `Restored to ${input.targetTime.toISOString()} on timeline ${String(restore.verification.timeline)}; the previous volume '${database.volumeName}' was kept`,
                 }
                 return result
+            })
+        )
+    }
+
+    /** Persisted restore history, newest first; never carries a credential. */
+    restoreHistory(databaseId: string, limit = 25) {
+        return Effect.gen({ self: this }, function* () {
+            const database = yield* this.loadDatabase(databaseId)
+            const store = yield* PitrStore
+            return {
+                databaseId,
+                engine: database.engine,
+                restores: yield* store.listRestorePoints(databaseId, limit),
+            }
+        })
+    }
+
+    /**
+     * Roll back to the previous volume kept by a completed restore point.
+     *
+     * Requires `confirm: true`; Postgres only (typed `engine_unsupported`
+     * otherwise); the selected restore point must belong to this database,
+     * be completed, and still have a previous volume present in Docker. The
+     * service is reconciled back onto that volume, the database volume pointer
+     * updated, and the restore point marked `rolled_back` with audit fields.
+     */
+    rollback(
+        databaseId: string,
+        input: {
+            readonly restorePointId?: string
+            readonly confirm: boolean
+            readonly actor: string | null
+        }
+    ) {
+        return this.exclusive(
+            databaseId,
+            'roll back a point-in-time restore',
+            Effect.gen({ self: this }, function* () {
+                if (!input.confirm) {
+                    return yield* Effect.fail(
+                        new RuntimeInvalid({
+                            reason: 'confirmation_required: a point-in-time rollback replaces the live volume; pass confirm: true to proceed',
+                        })
+                    )
+                }
+                const database = yield* this.loadDatabase(databaseId)
+                if (database.engine !== 'postgres') {
+                    return yield* Effect.fail(
+                        new RuntimeInvalid({
+                            reason: `engine_unsupported: point-in-time rollback is only available for Postgres databases, not '${database.engine}'`,
+                        })
+                    )
+                }
+                const store = yield* PitrStore
+                const point =
+                    input.restorePointId === undefined
+                        ? yield* store.latestRollbackableRestorePoint(
+                              databaseId
+                          )
+                        : yield* store.findRestorePoint(input.restorePointId)
+                if (point === null) {
+                    return yield* Effect.fail(
+                        new RuntimeNotFound({
+                            reason:
+                                input.restorePointId === undefined
+                                    ? `restore_point_unavailable: database "${database.name}" has no completed restore point with a kept previous volume to roll back to`
+                                    : `restore_point_unavailable: restore point "${input.restorePointId}" was not found`,
+                        })
+                    )
+                }
+                if (point.databaseId !== database.id) {
+                    return yield* Effect.fail(
+                        new RuntimeNotFound({
+                            reason: `restore_point_unavailable: restore point "${point.id}" does not belong to database "${database.name}"`,
+                        })
+                    )
+                }
+                if (point.status !== 'completed') {
+                    return yield* Effect.fail(
+                        new RuntimeConflict({
+                            reason: `restore_point_unavailable: restore point "${point.id}" is ${point.status}; only a completed restore point can be rolled back`,
+                        })
+                    )
+                }
+                const previousVolume = point.previousVolume
+                if (previousVolume === null || previousVolume.length === 0) {
+                    return yield* Effect.fail(
+                        new RuntimeConflict({
+                            reason: `restore_point_unavailable: restore point "${point.id}" recorded no previous volume`,
+                        })
+                    )
+                }
+                const docker = yield* DockerEngine
+                const volumeExists = yield* docker.volumes
+                    .inspect(previousVolume)
+                    .pipe(
+                        Effect.as(true),
+                        Effect.catchTag('DockerNotFound', () =>
+                            Effect.succeed(false)
+                        ),
+                        Effect.catch(() => Effect.succeed(false))
+                    )
+                if (!volumeExists) {
+                    return yield* Effect.fail(
+                        new RuntimeConflict({
+                            reason: `restore_point_unavailable: previous volume "${previousVolume}" no longer exists; the rollback cannot restore it`,
+                        })
+                    )
+                }
+                const config = yield* this.readConfig(databaseId)
+                const leftVolume = database.volumeName
+                const serviceName = managedDatabaseTargetServiceName(database)
+                const applied = yield* Effect.gen({ self: this }, function* () {
+                    yield* docker.swarmServices
+                        .scale(serviceName, 0)
+                        .pipe(Effect.ignore)
+                    yield* this.waitForNoRunningTasks(docker, serviceName)
+                    const next = this.buildSpec(database, {
+                        dataVolume: previousVolume,
+                        ...(config === null
+                            ? {}
+                            : { archiveVolume: config.archiveVolume }),
+                    })
+                    yield* docker.swarmServices.reconcile(next)
+                    yield* store.updateDatabaseVolumeName(
+                        database.id,
+                        previousVolume
+                    )
+                }).pipe(Effect.result)
+                if (Result.isFailure(applied)) {
+                    return yield* Effect.fail(
+                        new RuntimeConflict({
+                            reason: `The point-in-time rollback failed before cutover: ${sourceCause(applied.failure)}`,
+                        })
+                    )
+                }
+                const rolledBackAt = this.now()
+                yield* store.markRestorePointRolledBack({
+                    id: point.id,
+                    rolledBackAt,
+                    rollbackRequestedBy: input.actor,
+                    error: null,
+                })
+                return {
+                    databaseId,
+                    restorePointId: point.id,
+                    restoredVolume: previousVolume,
+                    leftVolume,
+                    rolledBackAt,
+                    message: `Rolled back to volume '${previousVolume}' kept by restore point ${point.id}; volume '${leftVolume}' was left in place`,
+                }
             })
         )
     }

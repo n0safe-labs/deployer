@@ -1,0 +1,33 @@
+{
+    "name": "unary-processes-list",
+    "category": "unary",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/processes",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "application/json"
+        },
+        "json": {
+            "serviceId": "svc_conformance",
+            "deploymentId": "dep_conformance",
+            "environment": "test",
+            "quota": {
+                "maxChildren": 8,
+                "createRateLimitPerMinute": 10,
+                "killSwitch": false,
+                "execEnabled": true,
+                "execRequiresApproval": false
+            },
+            "generatedAt": "2026-01-02T00:00:00.000Z"
+        },
+        "bodyContains": "00000000-0000-4000-8000-0000000000f1"
+    },
+    "requires": "fake-agent"
+}

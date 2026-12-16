@@ -4,6 +4,7 @@ import {
     eq,
     inArray,
     isNotNull,
+    isNull,
     lte,
     max,
     notInArray,
@@ -112,6 +113,7 @@ export type RunbookActionRunCreateInput = {
 export type RunbookApprovalCreateInput = {
     readonly runbookId: string
     readonly runId: string
+    readonly actionRunId?: string | null
     readonly requestedBy: string | null
     readonly approverUserIds: readonly string[]
     readonly expiresAt: Date | null
@@ -297,6 +299,14 @@ export type RunbookRepositoryShape = {
         DbError,
         RunbookRepositoryRequirements
     >
+    /** running → pending_approval, when an `approval` action parks the run. */
+    readonly parkRunForApproval: (
+        id: string
+    ) => Effect.Effect<
+        RunbookRunRow | null,
+        DbError,
+        RunbookRepositoryRequirements
+    >
     readonly attachApproval: (
         id: string,
         approvalId: string
@@ -348,6 +358,27 @@ export type RunbookRepositoryShape = {
         RunbookRepositoryRequirements
     >
     readonly findApprovalForRun: (
+        runId: string
+    ) => Effect.Effect<
+        RunbookApprovalRow | null,
+        DbError,
+        RunbookRepositoryRequirements
+    >
+    readonly findApprovalForActionRun: (
+        actionRunId: string
+    ) => Effect.Effect<
+        RunbookApprovalRow | null,
+        DbError,
+        RunbookRepositoryRequirements
+    >
+    readonly findPendingActionApprovalForRun: (
+        runId: string
+    ) => Effect.Effect<
+        RunbookApprovalRow | null,
+        DbError,
+        RunbookRepositoryRequirements
+    >
+    readonly findLatestApprovalForRun: (
         runId: string
     ) => Effect.Effect<
         RunbookApprovalRow | null,
@@ -500,14 +531,19 @@ export class RunbookRepositoryImpl implements RunbookRepositoryShape {
         >[0]
     ): ReturnType<RunbookRepositoryShape['listEnabledByTriggerDedupe']> {
         return this.use(async (db) => {
+            // Tenant isolation is not optional: a dispatch without an organization
+            // scope must never sweep another tenant's runbooks. The service derives
+            // the organization from the request scope before calling here.
+            if (filter.organizationId === undefined) return []
             const conditions = [
                 eq(runbooks.enabled, true),
                 eq(runbooks.triggerKind, filter.triggerKind),
-                sql`${runbooks.triggerConfig} ->> 'dedupeKey' = ${filter.dedupeKey}`,
-                ...(filter.organizationId === undefined
-                    ? []
-                    : [eq(runbooks.organizationId, filter.organizationId)]),
+                eq(runbooks.organizationId, filter.organizationId),
+                sql`${runbooks.triggerConfig} ->> 'dedupeKey' is not null`,
             ]
+            // Wildcard matching runs in the service over this bounded candidate
+            // set; exact SQL equality would miss `*` patterns and cannot be indexed
+            // safely without regex. The cap bounds any misconfiguration.
             return db
                 .select()
                 .from(runbooks)
@@ -910,6 +946,24 @@ export class RunbookRepositoryImpl implements RunbookRepositoryShape {
         })
     }
 
+    parkRunForApproval(
+        id: string
+    ): ReturnType<RunbookRepositoryShape['parkRunForApproval']> {
+        return this.use(async (db) => {
+            const [row] = await db
+                .update(runbookRuns)
+                .set({ status: 'pending_approval' })
+                .where(
+                    and(
+                        eq(runbookRuns.id, id),
+                        inArray(runbookRuns.status, ['queued', 'running'])
+                    )
+                )
+                .returning()
+            return row ?? null
+        })
+    }
+
     attachApproval(
         id: string,
         approvalId: string
@@ -1036,6 +1090,7 @@ export class RunbookRepositoryImpl implements RunbookRepositoryShape {
                 .values({
                     runbookId: input.runbookId,
                     runId: input.runId,
+                    actionRunId: input.actionRunId ?? null,
                     requestedBy: input.requestedBy,
                     approverUserIds: [...input.approverUserIds],
                     expiresAt: input.expiresAt,
@@ -1055,7 +1110,59 @@ export class RunbookRepositoryImpl implements RunbookRepositoryShape {
             const [row] = await db
                 .select()
                 .from(runbookApprovals)
+                .where(
+                    and(
+                        eq(runbookApprovals.runId, runId),
+                        isNull(runbookApprovals.actionRunId)
+                    )
+                )
+                .limit(1)
+            return row ?? null
+        })
+    }
+
+    findApprovalForActionRun(
+        actionRunId: string
+    ): ReturnType<RunbookRepositoryShape['findApprovalForActionRun']> {
+        return this.use(async (db) => {
+            const [row] = await db
+                .select()
+                .from(runbookApprovals)
+                .where(eq(runbookApprovals.actionRunId, actionRunId))
+                .limit(1)
+            return row ?? null
+        })
+    }
+
+    findPendingActionApprovalForRun(
+        runId: string
+    ): ReturnType<RunbookRepositoryShape['findPendingActionApprovalForRun']> {
+        return this.use(async (db) => {
+            const [row] = await db
+                .select()
+                .from(runbookApprovals)
+                .where(
+                    and(
+                        eq(runbookApprovals.runId, runId),
+                        isNotNull(runbookApprovals.actionRunId),
+                        eq(runbookApprovals.status, 'pending')
+                    )
+                )
+                .orderBy(desc(runbookApprovals.createdAt))
+                .limit(1)
+            return row ?? null
+        })
+    }
+
+    findLatestApprovalForRun(
+        runId: string
+    ): ReturnType<RunbookRepositoryShape['findLatestApprovalForRun']> {
+        return this.use(async (db) => {
+            const [row] = await db
+                .select()
+                .from(runbookApprovals)
                 .where(eq(runbookApprovals.runId, runId))
+                .orderBy(desc(runbookApprovals.createdAt))
                 .limit(1)
             return row ?? null
         })

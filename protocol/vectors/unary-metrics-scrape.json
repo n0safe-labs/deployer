@@ -1,0 +1,40 @@
+{
+    "name": "unary-metrics-scrape",
+    "category": "unary",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/metrics/scrape",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "application/json"
+        },
+        "json": {
+            "serviceId": "svc_conformance",
+            "deploymentId": "dep_conformance",
+            "environment": "test",
+            "configured": true,
+            "source": "service",
+            "descriptor": {
+                "enabled": true,
+                "path": "/metrics",
+                "port": 9090,
+                "scheme": "http",
+                "intervalSeconds": 15,
+                "labels": {
+                    "service": "svc_conformance",
+                    "service_id": "svc_conformance",
+                    "project_id": "prj_conformance",
+                    "environment": "test"
+                }
+            },
+            "generatedAt": "2026-01-02T00:00:00.000Z"
+        }
+    },
+    "requires": "fake-agent"
+}

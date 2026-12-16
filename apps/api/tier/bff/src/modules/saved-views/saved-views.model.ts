@@ -22,11 +22,12 @@ import {
  * the screen can show the operator exactly what no longer applies.
  *
  * ── WHY THE UPSERT AND COLLISION KEYS ARE STRINGS ───────────────────────────
- * The table carries two partial unique indexes (user scope by owner, project
- * scope by project). `savedViewUpsertKey` renders the uniqueness scope as
- * one comparable string, which is what the in-memory spec fake keys on and
- * what `savedViewNameCollision` scans for: the decision "same name, same
- * scope, same screen" is made once, here, instead of in SQL flavours.
+ * The table carries three partial unique indexes (user scope by owner, project
+ * scope by project, organization scope by organization). `savedViewUpsertKey`
+ * renders the uniqueness scope as one comparable string, which is what the
+ * in-memory spec fake keys on and what `savedViewNameCollision` scans for: the
+ * decision "same name, same scope, same screen" is made once, here, instead of
+ * in SQL flavours.
  */
 
 /** The stored saved-view row as the repository returns it. Timestamps are ISO. */
@@ -34,6 +35,7 @@ export type SavedViewRecord = {
     readonly id: string
     readonly ownerId: string
     readonly projectId: string | null
+    readonly organizationId: string | null
     readonly scope: SavedViewScope
     readonly screen: string
     readonly name: string
@@ -111,6 +113,7 @@ export function toSavedView(record: SavedViewRecord): SavedView {
         scope: record.scope,
         screen: record.screen,
         projectId: record.projectId,
+        organizationId: record.organizationId,
         filters: record.filters,
         stale,
         staleKeys,
@@ -168,13 +171,16 @@ export function savedViewUpsertKey(input: {
     readonly scope: SavedViewScope
     readonly ownerId: string
     readonly projectId: string | null
+    readonly organizationId?: string | null
     readonly screen: string
     readonly name: string
 }): string {
     const owner =
         input.scope === 'project'
             ? `project:${input.projectId ?? ''}`
-            : `user:${input.ownerId}`
+            : input.scope === 'organization'
+              ? `organization:${input.organizationId ?? ''}`
+              : `user:${input.ownerId}`
     return `${owner}|${input.screen}|${input.name}`
 }
 
@@ -189,6 +195,7 @@ export function savedViewNameCollision(
         readonly scope: SavedViewScope
         readonly ownerId: string
         readonly projectId: string | null
+        readonly organizationId?: string | null
         readonly screen: string
         readonly name: string
         readonly excludeId: string

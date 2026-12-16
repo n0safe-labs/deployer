@@ -4,8 +4,11 @@ import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
 
 import type {
     OrganizationContext,
+    OrganizationEffectiveAccessQuery,
     OrganizationInvitation,
     OrganizationMember,
+    OrganizationRoleBinding,
+    OrganizationRoleBindingListQuery,
     OrganizationSummary,
 } from '@deployer/bff-contracts/modules/organizations'
 
@@ -87,6 +90,45 @@ export function useOrganizationInvitations(organizationId: string | null) {
         }),
         enabled: organizationId !== null && organizationId !== '',
         placeholderData: keepPreviousData,
+        staleTime: 15_000,
+    })
+}
+
+/** The role bindings of one organization, optionally filtered. */
+export function useOrganizationRoleBindings(
+    organizationId: string | null,
+    query: OrganizationRoleBindingListQuery = {}
+) {
+    return useQuery({
+        ...organizationsEndpoints.roleBindings.queryOptions({
+            input: {
+                params: { organizationId: organizationId ?? '' },
+                query,
+            },
+        }),
+        enabled: organizationId !== null && organizationId !== '',
+        placeholderData: keepPreviousData,
+        staleTime: 15_000,
+    })
+}
+
+/** Effective org role and scoped permissions of one subject at a target scope. */
+export function useEffectiveAccess(
+    organizationId: string | null,
+    query: OrganizationEffectiveAccessQuery = {},
+    options: { enabled?: boolean } = {}
+) {
+    return useQuery({
+        ...organizationsEndpoints.effectiveAccess.queryOptions({
+            input: {
+                params: { organizationId: organizationId ?? '' },
+                query,
+            },
+        }),
+        enabled:
+            organizationId !== null &&
+            organizationId !== '' &&
+            (options.enabled ?? true),
         staleTime: 15_000,
     })
 }
@@ -310,6 +352,31 @@ export function useRevokeInvitation(onRevoked?: () => void) {
     })
 }
 
+export function useResendInvitation(
+    onResent?: (issued: {
+        invitation: OrganizationInvitation
+        token: string
+        emailDelivered: boolean
+        emailReason: string | null
+    }) => void
+) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        organizationsEndpoints,
+        organizationsInvalidations,
+        qc
+    )
+    return useMutationToast({
+        ...enhanced.invitationResend.mutationOptions({
+            onSuccess: (issued) => {
+                onResent?.(issued)
+            },
+        }),
+        label: 'Resend invitation',
+        success: 'Invitation resent',
+    })
+}
+
 export function useAcceptInvitation(
     onAccepted?: (result: {
         accepted: true
@@ -348,5 +415,45 @@ export function useDeclineInvitation(onDeclined?: () => void) {
         }),
         label: 'Decline invitation',
         success: 'Invitation declined',
+    })
+}
+
+// ── Role binding actions ────────────────────────────────────────────────────
+
+export function useCreateRoleBinding(
+    onCreated?: (binding: OrganizationRoleBinding) => void
+) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        organizationsEndpoints,
+        organizationsInvalidations,
+        qc
+    )
+    return useMutationToast({
+        ...enhanced.roleBindingCreate.mutationOptions({
+            onSuccess: (binding) => {
+                onCreated?.(binding)
+            },
+        }),
+        label: 'Add role binding',
+        success: 'Role binding added',
+    })
+}
+
+export function useRemoveRoleBinding(onRemoved?: () => void) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        organizationsEndpoints,
+        organizationsInvalidations,
+        qc
+    )
+    return useMutationToast({
+        ...enhanced.roleBindingRemove.mutationOptions({
+            onSuccess: () => {
+                onRemoved?.()
+            },
+        }),
+        label: 'Remove role binding',
+        success: 'Role binding removed',
     })
 }

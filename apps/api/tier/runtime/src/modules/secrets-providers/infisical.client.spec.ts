@@ -207,4 +207,80 @@ describe('Infisical client', () => {
             /accepted but cannot list secrets at \//
         )
     })
+    it('updates a raw secret with PATCH and returns version metadata', async () => {
+        const { transport, calls } = fakeTransport((request) => {
+            if (request.url.endsWith('/login')) {
+                return response(200, { accessToken: 't', expiresIn: 300 })
+            }
+            expect(request.method).toBe('PATCH')
+            return response(200, { secret: { id: 'sec-1', version: 3 } })
+        })
+        const client = createInfisicalClient(config(), transport)
+        await expect(
+            client.writeSecret(
+                {
+                    provider: 'infisical',
+                    path: '/prod',
+                    key: 'DATABASE_PASSWORD',
+                },
+                'new-value'
+            )
+        ).resolves.toEqual({
+            path: '/prod',
+            key: 'DATABASE_PASSWORD',
+            id: 'sec-1',
+            version: '3',
+        })
+        const patch = calls.find((call) => call.method === 'PATCH')
+        expect(patch?.url).toContain('/api/v3/secrets/raw/DATABASE_PASSWORD?')
+        expect(JSON.parse(patch?.body ?? '{}')).toEqual({
+            workspaceId: 'project-1',
+            environment: 'prod',
+            secretPath: '/prod',
+            secretValue: 'new-value',
+        })
+    })
+
+    it('creates a missing raw secret with POST after a 404 PATCH and names write refusals', async () => {
+        const { transport, calls } = fakeTransport((request) => {
+            if (request.url.endsWith('/login'))
+                return response(200, { accessToken: 't', expiresIn: 300 })
+            if (request.method === 'PATCH') return response(404, {})
+            if (request.method === 'POST')
+                return response(200, { secret: { id: 'sec-2', version: 1 } })
+            return response(403, {})
+        })
+        const client = createInfisicalClient(config(), transport)
+        await expect(
+            client.writeSecret(
+                { provider: 'infisical', path: '/prod', key: 'NEW_KEY' },
+                'value'
+            )
+        ).resolves.toMatchObject({ id: 'sec-2', version: '1' })
+        expect(calls.map((call) => call.method)).toContain('PATCH')
+        expect(calls.map((call) => call.method)).toContain('POST')
+
+        const refused = fakeTransport(() => response(403, {}))
+        const denied = createInfisicalClient(
+            config({
+                authMethod: 'service-token',
+                clientId: null,
+                clientSecret: null,
+                serviceToken: 'svc',
+            }),
+            refused.transport
+        )
+        await expect(
+            denied.writeSecret(
+                { provider: 'infisical', path: '/prod', key: 'K' },
+                'value'
+            )
+        ).rejects.toThrow(/write API refused key 'K'/)
+        await expect(
+            denied.writeSecret(
+                { provider: 'infisical', path: '/prod', key: 'K' },
+                'value'
+            )
+        ).rejects.toThrow(/rotate it manually in Infisical/)
+    })
 })

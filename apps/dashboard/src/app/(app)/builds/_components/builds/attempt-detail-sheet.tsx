@@ -21,6 +21,7 @@ import {
 import { useAttemptArtifact, useBuildAttempt } from '@/domains/builds/hooks'
 import {
     artifactDigestView,
+    attemptBuildLimits,
     attemptDigestView,
     attemptDuration,
     attemptFailure,
@@ -59,6 +60,7 @@ export function AttemptDetailSheet({
     const execution = executionView(view)
     const failure = attemptFailure(view)
     const digest = attemptDigestView(view)
+    const buildLimits = attemptBuildLimits(view)
     const joined = useAttemptArtifact(view)
 
     return (
@@ -226,6 +228,18 @@ export function AttemptDetailSheet({
                             {
                                 label: 'Duration',
                                 value: attemptDuration(view),
+                            },
+                            {
+                                label: 'Build timeout',
+                                value: buildLimits?.timeout ?? null,
+                            },
+                            {
+                                label: 'Build CPU',
+                                value: buildLimits?.cpu ?? null,
+                            },
+                            {
+                                label: 'Build memory',
+                                value: buildLimits?.memory ?? null,
                             },
                         ]}
                     />

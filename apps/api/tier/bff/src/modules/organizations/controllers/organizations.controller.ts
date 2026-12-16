@@ -211,6 +211,20 @@ export class OrganizationsController {
             })
     }
 
+    @Implement(organizations.invitationResend)
+    invitationResend() {
+        return procedure(organizations.invitationResend)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const service = yield* OrganizationsService
+                return yield* service.invitationResend(
+                    input.params.organizationId,
+                    input.params.invitationId
+                )
+            })
+    }
+
     /**
      * PUBLIC: the recipient has no account yet. The single-use, expiring token in the link is the
      * credential, and identity decides what it still allows.
@@ -246,6 +260,64 @@ export class OrganizationsController {
             .effect(function* ({ input }) {
                 const service = yield* OrganizationsService
                 return yield* service.invitationDecline(input.token)
+            })
+    }
+
+    // ── Role bindings and effective access ──────────────────────────────────
+
+    @Implement(organizations.roleBindings)
+    roleBindings() {
+        return procedure(organizations.roleBindings)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const service = yield* OrganizationsService
+                return yield* service.roleBindings(
+                    input.params.organizationId,
+                    input.query ?? {}
+                )
+            })
+    }
+
+    @Implement(organizations.roleBindingCreate)
+    roleBindingCreate() {
+        return procedure(organizations.roleBindingCreate)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const service = yield* OrganizationsService
+                return yield* service.roleBindingCreate(
+                    input.params.organizationId,
+                    input.body
+                )
+            })
+    }
+
+    @Implement(organizations.roleBindingRemove)
+    roleBindingRemove() {
+        return procedure(organizations.roleBindingRemove)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const service = yield* OrganizationsService
+                return yield* service.roleBindingRemove(
+                    input.params.organizationId,
+                    input.params.bindingId
+                )
+            })
+    }
+
+    @Implement(organizations.effectiveAccess)
+    effectiveAccess() {
+        return procedure(organizations.effectiveAccess)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const service = yield* OrganizationsService
+                return yield* service.effectiveAccess(
+                    input.params.organizationId,
+                    input.query ?? {}
+                )
             })
     }
 }

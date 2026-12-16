@@ -84,3 +84,8 @@ export {
 export { projectActivityEvents } from '../../global/project/project-activity'
 export { watchSubscriptions } from '../../global/project/watch-subscription'
 export { templateVerifications } from '../../global/project/template-marketplace'
+export {
+    templateRegistryEvents,
+    templateRegistrySources,
+    templateRollouts,
+} from '../../global/project/template-marketplace'

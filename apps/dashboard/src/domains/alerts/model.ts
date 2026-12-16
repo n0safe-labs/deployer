@@ -34,7 +34,27 @@ export const signalKindValues: readonly AlertRuleSignalKind[] = [
     'slo',
     'budget',
     'engine',
+    'database',
+    'node',
 ]
+
+export const subjectKindValues = [
+    'service',
+    'service_environment',
+    'project',
+    'platform',
+    'platform_alert',
+] as const
+
+export const subjectKindOptions: readonly SelectOption[] =
+    subjectKindValues.map((value) => ({
+        value,
+        label: copy.subjectKind.options[value],
+    }))
+
+export function subjectKindWord(kind: AlertRule['subjectKind']): string {
+    return copy.subjectKind.words[kind]
+}
 
 export const ALERT_HEALTH_SIGNAL_KEYS = [
     'health.healthy',
@@ -126,6 +146,9 @@ export function signalKeyOptions(kind: AlertRuleSignalKind): readonly string[] {
                     (field) => `budget.${objective}.${field}`
                 )
             )
+        case 'database':
+        case 'node':
+            return []
     }
 }
 
@@ -160,6 +183,10 @@ export function signalKeyHint(
                 ? copy.ruleSheet.signalHints.engine(keys)
                 : copy.ruleSheet.signalHints.enginePlatformOnly(keys)
         }
+        case 'database':
+            return copy.ruleSheet.signalHints.database
+        case 'node':
+            return copy.ruleSheet.signalHints.node
     }
 }
 
@@ -169,6 +196,67 @@ export function signalKindWord(kind: AlertRuleSignalKind): string {
 
 export function ruleScopeWord(scope: AlertRuleScope): string {
     return copy.scope.words[scope]
+}
+
+/** Subject kind shown for a rule, falling back to the persisted field. */
+export function ruleSubjectKindWord(
+    rule: Pick<AlertRule, 'subjectKind'>
+): string {
+    return copy.subjectKind.words[rule.subjectKind]
+}
+
+export type DryRunRefusalView = {
+    readonly title: string
+    readonly reason: string
+    readonly manualPath: string
+}
+
+/**
+ * Recognize a typed dry-run refusal from the server error shape (ORPC error
+ * message/data or plain Error) so the screen shows the reason + manual path
+ * instead of a generic failure. Returns null for unrelated errors.
+ */
+export function dryRunRefusalOf(error: unknown): DryRunRefusalView | null {
+    if (error === null || error === undefined) return null
+    const record =
+        typeof error === 'object'
+            ? (error as {
+                  readonly message?: unknown
+                  readonly data?: {
+                      readonly reason?: unknown
+                      readonly manualPath?: unknown
+                      readonly message?: unknown
+                  } | null
+              })
+            : null
+    const message =
+        typeof error === 'string'
+            ? error
+            : typeof record?.message === 'string'
+              ? record.message
+              : typeof record?.data?.message === 'string'
+                ? record.data.message
+                : ''
+    const reason =
+        typeof record?.data?.reason === 'string'
+            ? record.data.reason
+            : message.includes('event_rule_not_dry_runnable')
+              ? 'event_rule_not_dry_runnable'
+              : null
+    if (reason === null && !message.includes('AlertRuleDryRunRefused'))
+        return null
+    const manualPath =
+        typeof record?.data?.manualPath === 'string' &&
+        record.data.manualPath.trim() !== ''
+            ? record.data.manualPath
+            : message.includes('Manual path:')
+              ? message.slice(message.indexOf('Manual path:') + 12).trim()
+              : copy.dryRun.refused.fallback
+    return {
+        title: copy.dryRun.refused.title,
+        reason: reason ?? 'event_rule_not_dry_runnable',
+        manualPath,
+    }
 }
 
 // ─── Rule condition drafts ──────────────────────────────────────────────────

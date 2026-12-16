@@ -76,6 +76,43 @@ export function PreviewAccessPanel({ previewId }: { previewId: string }) {
                                 label: previewCopy.access.enforced,
                                 value: previewAccessEnforcedLabel(access),
                             },
+                            ...(access.authProviderRef == null
+                                ? []
+                                : [
+                                      {
+                                          label: previewCopy.access
+                                              .authProvider,
+                                          value: (
+                                              <span className="font-mono text-xs">
+                                                  {access.authProviderRef}
+                                              </span>
+                                          ),
+                                      },
+                                  ]),
+                            ...(access.middlewareRef == null
+                                ? []
+                                : [
+                                      {
+                                          label: previewCopy.access.middleware,
+                                          value: (
+                                              <span className="font-mono text-xs">
+                                                  {access.middlewareRef}
+                                              </span>
+                                          ),
+                                      },
+                                  ]),
+                            ...(access.routerRef == null
+                                ? []
+                                : [
+                                      {
+                                          label: previewCopy.access.router,
+                                          value: (
+                                              <span className="font-mono text-xs">
+                                                  {access.routerRef}
+                                              </span>
+                                          ),
+                                      },
+                                  ]),
                             {
                                 label: previewCopy.access.reason,
                                 value:
@@ -96,12 +133,16 @@ export function PreviewAccessPanel({ previewId }: { previewId: string }) {
                         >
                             {refusal ?? previewCopy.access.refusedFallback}
                         </InlineAlert>
-                    ) : !access.enforced && access.mode !== 'none' ? (
+                    ) : access.status === 'pending' ||
+                      (!access.enforced && access.mode !== 'none') ? (
                         <InlineAlert
                             tone="warn"
                             title={previewCopy.access.unavailableTitle}
                         >
-                            {refusal ?? previewCopy.access.refusedFallback}
+                            {access.status === 'pending'
+                                ? previewCopy.access.pendingBody
+                                : (refusal ??
+                                  previewCopy.access.refusedFallback)}
                         </InlineAlert>
                     ) : null}
                 </div>

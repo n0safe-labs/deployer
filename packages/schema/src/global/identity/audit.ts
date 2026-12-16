@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm'
 import {
     bigserial,
     index,
@@ -37,6 +38,12 @@ export const authAuditEvents = pgTable(
             .$type<Record<string, unknown>>()
             .notNull()
             .default({}),
+        /** Request correlation identifier; null for historical rows. */
+        correlationId: text('correlation_id'),
+        /** Request identifier; null for historical rows. */
+        requestId: text('request_id'),
+        /** W3C traceparent header value; null when no trace was active. */
+        traceparent: text('traceparent'),
         createdAt: timestamp('created_at').defaultNow().notNull(),
     },
     (table) => [
@@ -44,5 +51,22 @@ export const authAuditEvents = pgTable(
         index('auth_audit_events_actor_idx').on(table.actorId),
         index('auth_audit_events_target_idx').on(table.targetId),
         index('auth_audit_events_created_at_idx').on(table.createdAt),
+        index('auth_audit_events_result_created_idx').on(
+            sql`COALESCE(${table.detail}->>'result', 'success')`,
+            table.createdAt.desc()
+        ),
+        index('auth_audit_events_action_created_idx').on(
+            table.action,
+            table.createdAt.desc()
+        ),
+        index('auth_audit_events_correlation_id_idx')
+            .on(table.correlationId)
+            .where(sql`${table.correlationId} is not null`),
+        index('auth_audit_events_request_id_idx')
+            .on(table.requestId)
+            .where(sql`${table.requestId} is not null`),
+        index('auth_audit_events_traceparent_idx')
+            .on(table.traceparent)
+            .where(sql`${table.traceparent} is not null`),
     ]
 )

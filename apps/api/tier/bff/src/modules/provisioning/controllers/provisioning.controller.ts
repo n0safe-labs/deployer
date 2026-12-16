@@ -102,6 +102,35 @@ export class ProvisioningController {
             })
     }
 
+    @Implement(contract.accountValidations)
+    accountValidations() {
+        return procedure(contract.accountValidations)
+            .use(requireAuth())
+            .use(requirePlatformRole([...PROVISIONING_ROLES]))
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const provisioning = yield* ProvisioningService
+                return {
+                    validations: yield* provisioning.accountValidations(
+                        input.query.accountId,
+                        input.query.limit
+                    ),
+                }
+            })
+    }
+
+    @Implement(contract.adoptServer)
+    adoptServer() {
+        return procedure(contract.adoptServer)
+            .use(requireAuth())
+            .use(requirePlatformRole([...PROVISIONING_ROLES]))
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const provisioning = yield* ProvisioningService
+                return yield* provisioning.adoptServer(input)
+            })
+    }
+
     @Implement(contract.createServer)
     createServer() {
         return procedure(contract.createServer)

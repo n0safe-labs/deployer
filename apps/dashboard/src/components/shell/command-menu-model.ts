@@ -38,7 +38,7 @@ export function matchesPaletteQuery(haystack: string, needle: string): boolean {
 
 /** What a search with no matches anywhere must say, verbatim. */
 export const SEARCH_EMPTY_COPY =
-    'No results — search covers projects, services, releases, databases, domains, and incidents.'
+    'No results — search covers projects, services, releases, databases, domains, incidents, schedules, previews, runbooks, and templates.'
 
 /** The empty-state line for the current mode and whether anything rendered. */
 export function paletteEmptyLabel(mode: PaletteMode): string {

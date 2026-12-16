@@ -1,0 +1,23 @@
+{
+    "name": "error-peer-verify-malformed",
+    "category": "error",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/auth/peer/verify",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json"
+        },
+        "body": "{\"assertion\":\"not-a-token\",\"audience\":\"peer\"}"
+    },
+    "expect": {
+        "status": 401,
+        "errorCode": "UNAUTHENTICATED",
+        "json": {
+            "code": "UNAUTHENTICATED",
+            "reason": "malformed"
+        }
+    },
+    "requires": "fake-agent"
+}

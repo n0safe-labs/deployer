@@ -110,6 +110,21 @@ describe('the provider refusal vocabulary', () => {
         )
     })
 
+    it('names the provider when the refusal has one', () => {
+        expect(refusalLabel('provider_not_connected', 'bitbucket')).toBe(
+            'Bitbucket not connected'
+        )
+        expect(refusalLabel('provider_unauthorized', 'gitea')).toBe(
+            'Gitea refused the credential'
+        )
+        expect(refusalLabel('provider_unsupported', 'gitlab')).toBe(
+            'GitLab cannot post this check'
+        )
+        expect(refusalLabel('provider_not_connected', 'github')).toBe(
+            'GitHub not connected'
+        )
+    })
+
     it('keeps an untyped reason as the server wrote it', () => {
         expect(refusalLabel('missing checks:write scope')).toBe(
             'missing checks:write scope'

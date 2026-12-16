@@ -6,6 +6,7 @@ import { useState } from 'react'
 import {
     Button,
     ConfirmDialog,
+    CopyButton,
     Field,
     InlineAlert,
     PageFrame,
@@ -24,8 +25,22 @@ import {
 import type { SsoProviderView } from '@deployer/bff-contracts/modules/identity-sso'
 
 import { DevicesPanel } from '@/domains/identity-security/components/devices-panel'
+import { SCIM_GROUPS_COPY } from '@/domains/identity-sso/models/scim-groups-model'
+import {
+    attributeMappingOf,
+    attributeMappingToText,
+    canSubmitSsoForm,
+    domainsOf,
+    emailDomainsError,
+    type SsoFormModel,
+} from '@/domains/identity-sso/models/sso-status-model'
+import { useSsoProviders } from '@/domains/identity-sso/hooks'
+
 import { MfaPolicyPanel } from './_components/mfa-policy-panel'
 import { PasswordPanel } from '@/domains/identity-security/components/password-panel'
+import { ScimGroupsPanel } from './_components/scim-groups-panel'
+import { SsoDomainsPanel } from './_components/sso-domains-panel'
+import { SsoRuntimePanel } from './_components/sso-runtime-panel'
 
 import {
     useCreateScimToken,
@@ -34,17 +49,8 @@ import {
     useProbeSsoDiscovery,
     useRevokeScimToken,
     useScimTokens,
-    useSsoProviders,
     useUpdateSsoProvider,
 } from '@/domains/identity-sso/hooks'
-
-/** Comma / newline separated domains, normalized the way the service normalizes them. */
-function domainsOf(value: string): string[] {
-    return value
-        .split(/[\s,]+/)
-        .map((entry) => entry.trim().toLowerCase().replace(/^@/, ''))
-        .filter((entry) => entry !== '')
-}
 
 /** `group=role` lines. */
 function mappingsOf(value: string): { value: string; role: string }[] {
@@ -66,22 +72,8 @@ function messageOf(error: unknown): string {
         : 'The API refused the provider.'
 }
 
-interface FormState {
-    providerId: string
-    name: string
-    kind: 'oidc' | 'oauth2'
-    discoveryUrl: string
-    authorizationUrl: string
-    tokenUrl: string
-    userInfoUrl: string
-    clientId: string
-    clientSecret: string
-    emailDomains: string
-    groupClaim: string
-    roleMappings: string
-    defaultRole: string
-    jitProvisioning: boolean
-    enabled: boolean
+interface FormState extends SsoFormModel {
+    idpCertificatesText: string
 }
 
 const EMPTY: FormState = {
@@ -94,6 +86,20 @@ const EMPTY: FormState = {
     userInfoUrl: '',
     clientId: '',
     clientSecret: '',
+    metadataUrl: '',
+    idpEntityId: '',
+    idpSsoUrl: '',
+    idpSloUrl: '',
+    idpCertificatePem: '',
+    idpCertificates: [],
+    idpCertificatesText: '',
+    spEntityId: '',
+    nameIdFormat: 'urn:oasis:names:tc:SAML:2.0:nameid-format:emailAddress',
+    attributeMapping: '',
+    signRequests: false,
+    spPrivateKey: '',
+    wantAssertionsSigned: true,
+    wantResponseSigned: false,
     emailDomains: '',
     groupClaim: 'groups',
     roleMappings: '',
@@ -111,8 +117,22 @@ function providerToForm(provider: SsoProviderView): FormState {
         authorizationUrl: provider.authorizationUrl ?? '',
         tokenUrl: provider.tokenUrl ?? '',
         userInfoUrl: provider.userInfoUrl ?? '',
-        clientId: provider.clientId,
+        clientId: provider.clientId ?? '',
         clientSecret: '',
+        metadataUrl: provider.metadataUrl ?? '',
+        idpEntityId: provider.idpEntityId ?? '',
+        idpSsoUrl: provider.idpSsoUrl ?? '',
+        idpSloUrl: provider.idpSloUrl ?? '',
+        idpCertificatePem: provider.idpCertificatePem ?? '',
+        idpCertificates: [...provider.idpCertificates],
+        idpCertificatesText: provider.idpCertificates.join('\n\n'),
+        spEntityId: provider.spEntityId ?? '',
+        nameIdFormat: provider.nameIdFormat,
+        attributeMapping: attributeMappingToText(provider.attributeMapping),
+        signRequests: provider.signRequests,
+        spPrivateKey: '',
+        wantAssertionsSigned: provider.wantAssertionsSigned,
+        wantResponseSigned: provider.wantResponseSigned,
         emailDomains: provider.emailDomains.join(', '),
         groupClaim: provider.groupClaim,
         roleMappings: provider.roleMappings
@@ -127,9 +147,10 @@ function providerToForm(provider: SsoProviderView): FormState {
 /**
  * Enterprise authentication settings (`SEC-080`, `SEC-081`).
  *
- * A provider is configuration for the AUTH runtime, which reads it at boot: a save here changes the row and says so
- * (`restartRequired`), rather than pretending the running process re-registered an OAuth client. The client secret is
- * write-only — the form shows `hasClientSecret`, and leaving the field blank keeps the stored one.
+ * A provider is configuration for the AUTH runtime, which reads it at boot. A save changes the persisted row and bumps
+ * the catalogue revision; the runtime panel reports honestly whether a reload applied it or a process restart is
+ * required. Secrets are write-only — the form shows `hasClientSecret` / `hasSpPrivateKey`, and leaving the field blank
+ * keeps the stored one.
  */
 export default function AuthenticationSettingsPage() {
     const providers = useSsoProviders()
@@ -145,6 +166,7 @@ export default function AuthenticationSettingsPage() {
     const [editing, setEditing] = useState<SsoProviderView | null>(null)
     const [deleting, setDeleting] = useState<SsoProviderView | null>(null)
     const [tokenName, setTokenName] = useState('')
+    const [tokenOrganizationId, setTokenOrganizationId] = useState('')
     const [issuedToken, setIssuedToken] = useState<string | null>(null)
     const [revoking, setRevoking] = useState<string | null>(null)
 
@@ -159,26 +181,68 @@ export default function AuthenticationSettingsPage() {
     }
 
     const submit = () => {
+        const isSaml = form.kind === 'saml'
+        const extraCerts = form.idpCertificatesText
+            .split(/\n\s*\n/)
+            .map((entry) => entry.trim())
+            .filter((entry) => entry !== '')
         const body = {
             providerId: form.providerId,
             name: form.name,
             kind: form.kind,
             discoveryUrl:
-                form.discoveryUrl.trim() === ''
+                isSaml || form.discoveryUrl.trim() === ''
                     ? null
                     : form.discoveryUrl.trim(),
             authorizationUrl:
-                form.authorizationUrl.trim() === ''
+                isSaml || form.authorizationUrl.trim() === ''
                     ? null
                     : form.authorizationUrl.trim(),
-            tokenUrl: form.tokenUrl.trim() === '' ? null : form.tokenUrl.trim(),
+            tokenUrl:
+                isSaml || form.tokenUrl.trim() === ''
+                    ? null
+                    : form.tokenUrl.trim(),
             userInfoUrl:
-                form.userInfoUrl.trim() === '' ? null : form.userInfoUrl.trim(),
-            clientId: form.clientId,
-            ...(form.clientSecret === ''
+                isSaml || form.userInfoUrl.trim() === ''
+                    ? null
+                    : form.userInfoUrl.trim(),
+            clientId: isSaml
+                ? null
+                : form.clientId.trim() === ''
+                  ? null
+                  : form.clientId.trim(),
+            ...(isSaml || form.clientSecret === ''
                 ? {}
                 : { clientSecret: form.clientSecret }),
-            emailDomains: domainsOf(form.emailDomains),
+            metadataUrl:
+                form.metadataUrl.trim() === '' ? null : form.metadataUrl.trim(),
+            idpEntityId:
+                form.idpEntityId.trim() === '' ? null : form.idpEntityId.trim(),
+            idpSsoUrl:
+                form.idpSsoUrl.trim() === '' ? null : form.idpSsoUrl.trim(),
+            idpSloUrl:
+                form.idpSloUrl.trim() === '' ? null : form.idpSloUrl.trim(),
+            idpCertificatePem:
+                form.idpCertificatePem.trim() === ''
+                    ? null
+                    : form.idpCertificatePem.trim(),
+            idpCertificates: extraCerts,
+            spEntityId:
+                form.spEntityId.trim() === '' ? null : form.spEntityId.trim(),
+            nameIdFormat:
+                form.nameIdFormat.trim() === ''
+                    ? 'urn:oasis:names:tc:SAML:2.0:nameid-format:emailAddress'
+                    : form.nameIdFormat.trim(),
+            attributeMapping: attributeMappingOf(form.attributeMapping),
+            signRequests: form.signRequests,
+            ...(isSaml && form.spPrivateKey !== ''
+                ? { spPrivateKey: form.spPrivateKey }
+                : {}),
+            wantAssertionsSigned: form.wantAssertionsSigned,
+            wantResponseSigned: form.wantResponseSigned,
+            emailDomains: domainsOf(form.emailDomains).filter(
+                (domain) => domain !== ''
+            ),
             groupClaim: form.groupClaim || 'groups',
             roleMappings: mappingsOf(form.roleMappings),
             defaultRole:
@@ -194,17 +258,52 @@ export default function AuthenticationSettingsPage() {
     }
 
     const data = providers.data
-    const canSubmit =
-        form.providerId.trim() !== '' &&
-        form.name.trim() !== '' &&
-        form.clientId.trim() !== '' &&
-        (editing !== null || form.clientSecret.trim() !== '')
+    const domainError = emailDomainsError(form.emailDomains)
+    const canSubmit = canSubmitSsoForm(
+        form,
+        editing !== null,
+        editing?.hasClientSecret === true
+    )
+    const statusView = data?.status
+
+    const runProbe = () => {
+        const input =
+            form.kind === 'saml'
+                ? {
+                      kind: 'saml' as const,
+                      metadataUrl: form.metadataUrl.trim(),
+                  }
+                : {
+                      kind: form.kind,
+                      discoveryUrl: form.discoveryUrl.trim(),
+                  }
+        probe.mutate(input, {
+            onSuccess: (result) => {
+                if (result.kind === 'saml' && result.metadata !== null) {
+                    const metadata = result.metadata
+                    setForm((current) => ({
+                        ...current,
+                        idpEntityId: metadata.entityId,
+                        idpSsoUrl: metadata.ssoUrl,
+                        idpSloUrl: metadata.sloUrl ?? current.idpSloUrl,
+                        idpCertificatePem:
+                            metadata.certificatePem ??
+                            current.idpCertificatePem,
+                        idpCertificates: metadata.certificates.slice(1),
+                        idpCertificatesText: metadata.certificates
+                            .slice(1)
+                            .join('\n\n'),
+                    }))
+                }
+            },
+        })
+    }
 
     return (
         <PageFrame>
             <PageHeader
                 title="Authentication"
-                description="Single sign-on providers and the SCIM token your identity provider provisions accounts with."
+                description="Single sign-on providers (OIDC, OAuth 2.0 and SAML 2.0), domain ownership proofs, runtime status and the SCIM provisioning token."
                 actions={
                     <Button
                         variant="secondary"
@@ -218,10 +317,11 @@ export default function AuthenticationSettingsPage() {
             />
 
             {data?.restartRequired === true ? (
-                <InlineAlert tone="warn" title="Restart to apply">
-                    Providers are registered when the auth runtime starts. The
-                    saved rows below are used after the API restarts; password,
-                    passkey and two-factor sign-in stay available meanwhile.
+                <InlineAlert tone="warn" title="Restart required">
+                    The saved provider catalogue is newer than the running auth
+                    runtime, or the last reload could not be applied. Restart
+                    the API to apply it; password, passkey and two-factor
+                    sign-in stay available meanwhile.
                 </InlineAlert>
             ) : null}
 
@@ -240,7 +340,7 @@ export default function AuthenticationSettingsPage() {
                     <MfaPolicyPanel />
                     <Panel
                         title="Single sign-on"
-                        description="OIDC discovery or explicit OAuth endpoints. One provider can own an email domain; a provider with no domains is the catch-all."
+                        description="OIDC discovery, explicit OAuth endpoints or SAML 2.0 metadata. One provider can own an email domain; a provider with no domains is the catch-all."
                         padded
                     >
                         <div className="space-y-4">
@@ -260,6 +360,9 @@ export default function AuthenticationSettingsPage() {
                                                 <div className="flex items-center gap-2">
                                                     <span className="font-medium">
                                                         {provider.name}
+                                                    </span>
+                                                    <span className="text-muted-foreground font-mono text-xs uppercase">
+                                                        {provider.kind}
                                                     </span>
                                                     <StatusMark
                                                         tone={
@@ -320,7 +423,7 @@ export default function AuthenticationSettingsPage() {
                                 ? 'Add a provider'
                                 : `Edit ${editing.name}`
                         }
-                        description="The client secret is stored sealed and never read back. Leave it blank when editing to keep the current one."
+                        description="Secrets are stored sealed and never read back. Leave a secret field blank when editing to keep the current one."
                         padded
                     >
                         <div className="space-y-3">
@@ -356,7 +459,7 @@ export default function AuthenticationSettingsPage() {
                                 <Select
                                     value={form.kind}
                                     onValueChange={(value) => {
-                                        set('kind', value as 'oidc' | 'oauth2')
+                                        set('kind', value as FormState['kind'])
                                     }}
                                     options={[
                                         {
@@ -367,120 +470,383 @@ export default function AuthenticationSettingsPage() {
                                             value: 'oauth2',
                                             label: 'OAuth 2.0 (manual endpoints)',
                                         },
+                                        {
+                                            value: 'saml',
+                                            label: 'SAML 2.0',
+                                        },
                                     ]}
                                 />
                             </Field>
-                            <Field
-                                label="Discovery URL"
-                                hint="https only. The API checks it against the platform SSRF guard before fetching."
-                            >
-                                <div className="flex gap-2">
-                                    <TextInput
-                                        value={form.discoveryUrl}
-                                        onChange={(event) => {
-                                            set(
-                                                'discoveryUrl',
-                                                event.target.value
-                                            )
-                                        }}
-                                        placeholder="https://idp.example.com/.well-known/openid-configuration"
-                                    />
-                                    <Button
-                                        variant="secondary"
-                                        loading={probe.isPending}
-                                        disabled={
-                                            form.discoveryUrl.trim() === ''
-                                        }
-                                        onClick={() => {
-                                            probe.mutate(
-                                                form.discoveryUrl.trim()
-                                            )
-                                        }}
+                            {form.kind === 'saml' ? (
+                                <div className="space-y-3">
+                                    <Field
+                                        label="IdP metadata URL"
+                                        hint="https only. The API checks it against the platform SSRF guard and parses the XML."
                                     >
-                                        Check
-                                    </Button>
+                                        <div className="flex gap-2">
+                                            <TextInput
+                                                value={form.metadataUrl}
+                                                onChange={(event) => {
+                                                    set(
+                                                        'metadataUrl',
+                                                        event.target.value
+                                                    )
+                                                }}
+                                                placeholder="https://idp.example.com/metadata"
+                                            />
+                                            <Button
+                                                variant="secondary"
+                                                loading={probe.isPending}
+                                                disabled={
+                                                    form.metadataUrl.trim() ===
+                                                    ''
+                                                }
+                                                onClick={runProbe}
+                                            >
+                                                Probe
+                                            </Button>
+                                        </div>
+                                    </Field>
+                                    <div className="grid gap-3 sm:grid-cols-2">
+                                        <Field label="IdP entity id">
+                                            <TextInput
+                                                value={form.idpEntityId}
+                                                onChange={(event) => {
+                                                    set(
+                                                        'idpEntityId',
+                                                        event.target.value
+                                                    )
+                                                }}
+                                                placeholder="https://idp.example.com"
+                                            />
+                                        </Field>
+                                        <Field label="IdP SSO URL" required>
+                                            <TextInput
+                                                value={form.idpSsoUrl}
+                                                onChange={(event) => {
+                                                    set(
+                                                        'idpSsoUrl',
+                                                        event.target.value
+                                                    )
+                                                }}
+                                                placeholder="https://idp.example.com/sso"
+                                            />
+                                        </Field>
+                                        <Field label="IdP SLO URL">
+                                            <TextInput
+                                                value={form.idpSloUrl}
+                                                onChange={(event) => {
+                                                    set(
+                                                        'idpSloUrl',
+                                                        event.target.value
+                                                    )
+                                                }}
+                                            />
+                                        </Field>
+                                        <Field
+                                            label="SP entity id"
+                                            hint="Leave blank for the deterministic default urn:deployer:sso:sp:<providerId>."
+                                        >
+                                            <TextInput
+                                                value={form.spEntityId}
+                                                onChange={(event) => {
+                                                    set(
+                                                        'spEntityId',
+                                                        event.target.value
+                                                    )
+                                                }}
+                                            />
+                                        </Field>
+                                    </div>
+                                    <Field
+                                        label="IdP signing certificate (PEM)"
+                                        required={
+                                            form.metadataUrl.trim() === ''
+                                        }
+                                        hint="Paste the PEM certificate. The Probe button fills it from metadata."
+                                    >
+                                        <Textarea
+                                            rows={4}
+                                            value={form.idpCertificatePem}
+                                            onChange={(event) => {
+                                                set(
+                                                    'idpCertificatePem',
+                                                    event.target.value
+                                                )
+                                            }}
+                                        />
+                                    </Field>
+                                    <Field
+                                        label="Additional IdP certificates"
+                                        hint="Optional rotation certificates, separated by a blank line."
+                                    >
+                                        <Textarea
+                                            rows={2}
+                                            value={form.idpCertificatesText}
+                                            onChange={(event) => {
+                                                set(
+                                                    'idpCertificatesText',
+                                                    event.target.value
+                                                )
+                                            }}
+                                        />
+                                    </Field>
+                                    <div className="grid gap-3 sm:grid-cols-2">
+                                        <Field label="NameID format">
+                                            <TextInput
+                                                value={form.nameIdFormat}
+                                                onChange={(event) => {
+                                                    set(
+                                                        'nameIdFormat',
+                                                        event.target.value
+                                                    )
+                                                }}
+                                            />
+                                        </Field>
+                                        <Field
+                                            label="Attribute mapping"
+                                            hint="One per line: email=AttributeName, name=..., groups=..."
+                                        >
+                                            <Textarea
+                                                rows={2}
+                                                value={form.attributeMapping}
+                                                onChange={(event) => {
+                                                    set(
+                                                        'attributeMapping',
+                                                        event.target.value
+                                                    )
+                                                }}
+                                                placeholder={
+                                                    'email=mail\nname=displayName\ngroups=groups'
+                                                }
+                                            />
+                                        </Field>
+                                    </div>
+                                    <Field
+                                        label="SP private key"
+                                        hint="Optional, write-only. Required when Sign AuthnRequests is enabled."
+                                    >
+                                        <Textarea
+                                            rows={2}
+                                            value={form.spPrivateKey}
+                                            onChange={(event) => {
+                                                set(
+                                                    'spPrivateKey',
+                                                    event.target.value
+                                                )
+                                            }}
+                                        />
+                                    </Field>
+                                    <div className="flex flex-wrap gap-6">
+                                        <Switch
+                                            checked={form.signRequests}
+                                            onCheckedChange={(value) => {
+                                                set('signRequests', value)
+                                            }}
+                                            label="Sign AuthnRequests"
+                                        />
+                                        <Switch
+                                            checked={form.wantAssertionsSigned}
+                                            onCheckedChange={(value) => {
+                                                set(
+                                                    'wantAssertionsSigned',
+                                                    value
+                                                )
+                                            }}
+                                            label="Require signed assertions"
+                                        />
+                                        <Switch
+                                            checked={form.wantResponseSigned}
+                                            onCheckedChange={(value) => {
+                                                set('wantResponseSigned', value)
+                                            }}
+                                            label="Require signed responses"
+                                        />
+                                    </div>
+                                    {editing !== null &&
+                                    editing.kind === 'saml' ? (
+                                        <div className="space-y-1 rounded-md border p-3 text-xs">
+                                            <p className="font-medium">
+                                                Service provider endpoints
+                                            </p>
+                                            {editing.spMetadataUrl === null ? (
+                                                <p className="text-muted-foreground">
+                                                    SP metadata URL unavailable:
+                                                    set NEXT_PUBLIC_API_URL or
+                                                    BASE_URL.
+                                                </p>
+                                            ) : (
+                                                <div className="flex items-center gap-2">
+                                                    <span className="text-muted-foreground">
+                                                        Metadata:
+                                                    </span>
+                                                    <span className="break-all font-mono">
+                                                        {editing.spMetadataUrl}
+                                                    </span>
+                                                    <CopyButton
+                                                        value={
+                                                            editing.spMetadataUrl
+                                                        }
+                                                        label="SP metadata URL"
+                                                    />
+                                                </div>
+                                            )}
+                                            {editing.acsUrl === null ? (
+                                                <p className="text-muted-foreground">
+                                                    ACS URL unavailable: set
+                                                    NEXT_PUBLIC_API_URL or
+                                                    BASE_URL.
+                                                </p>
+                                            ) : (
+                                                <div className="flex items-center gap-2">
+                                                    <span className="text-muted-foreground">
+                                                        ACS:
+                                                    </span>
+                                                    <span className="break-all font-mono">
+                                                        {editing.acsUrl}
+                                                    </span>
+                                                    <CopyButton
+                                                        value={editing.acsUrl}
+                                                        label="ACS URL"
+                                                    />
+                                                </div>
+                                            )}
+                                        </div>
+                                    ) : null}
                                 </div>
-                            </Field>
+                            ) : (
+                                <>
+                                    <Field
+                                        label="Discovery URL"
+                                        hint="https only. The API checks it against the platform SSRF guard before fetching."
+                                    >
+                                        <div className="flex gap-2">
+                                            <TextInput
+                                                value={form.discoveryUrl}
+                                                onChange={(event) => {
+                                                    set(
+                                                        'discoveryUrl',
+                                                        event.target.value
+                                                    )
+                                                }}
+                                                placeholder="https://idp.example.com/.well-known/openid-configuration"
+                                            />
+                                            <Button
+                                                variant="secondary"
+                                                loading={probe.isPending}
+                                                disabled={
+                                                    form.discoveryUrl.trim() ===
+                                                    ''
+                                                }
+                                                onClick={runProbe}
+                                            >
+                                                Check
+                                            </Button>
+                                        </div>
+                                    </Field>
+                                    {form.kind === 'oauth2' ? (
+                                        <div className="grid gap-3 sm:grid-cols-2">
+                                            <Field label="Authorization URL">
+                                                <TextInput
+                                                    value={
+                                                        form.authorizationUrl
+                                                    }
+                                                    onChange={(event) => {
+                                                        set(
+                                                            'authorizationUrl',
+                                                            event.target.value
+                                                        )
+                                                    }}
+                                                />
+                                            </Field>
+                                            <Field label="Token URL">
+                                                <TextInput
+                                                    value={form.tokenUrl}
+                                                    onChange={(event) => {
+                                                        set(
+                                                            'tokenUrl',
+                                                            event.target.value
+                                                        )
+                                                    }}
+                                                />
+                                            </Field>
+                                        </div>
+                                    ) : null}
+                                    <div className="grid gap-3 sm:grid-cols-2">
+                                        <Field label="Client id" required>
+                                            <TextInput
+                                                value={form.clientId}
+                                                onChange={(event) => {
+                                                    set(
+                                                        'clientId',
+                                                        event.target.value
+                                                    )
+                                                }}
+                                            />
+                                        </Field>
+                                        <Field
+                                            label="Client secret"
+                                            required={
+                                                editing === null ||
+                                                editing.hasClientSecret ===
+                                                    false
+                                            }
+                                            hint={
+                                                editing?.hasClientSecret ===
+                                                true
+                                                    ? 'A secret is stored. Leave blank to keep it.'
+                                                    : undefined
+                                            }
+                                        >
+                                            <TextInput
+                                                type="password"
+                                                value={form.clientSecret}
+                                                onChange={(event) => {
+                                                    set(
+                                                        'clientSecret',
+                                                        event.target.value
+                                                    )
+                                                }}
+                                                autoComplete="new-password"
+                                            />
+                                        </Field>
+                                    </div>
+                                </>
+                            )}
                             {probe.data ? (
                                 <InlineAlert
                                     tone="info"
-                                    title="Discovery looks usable"
+                                    title={
+                                        probe.data.kind === 'saml'
+                                            ? 'SAML metadata parsed'
+                                            : 'Discovery looks usable'
+                                    }
                                 >
-                                    Issuer {probe.data.issuer} · id tokens{' '}
-                                    {probe.data.supportsIdToken
-                                        ? 'verifiable'
-                                        : 'not advertised'}
+                                    {probe.data.kind === 'saml' &&
+                                    probe.data.metadata !== null
+                                        ? `Entity ${probe.data.metadata.entityId} · SSO ${probe.data.metadata.ssoUrl} · ${
+                                              probe.data.metadata.certificates
+                                                  .length
+                                          } certificate(s)`
+                                        : `Issuer ${probe.data.issuer ?? ''} · id tokens ${
+                                              probe.data.supportsIdToken
+                                                  ? 'verifiable'
+                                                  : 'not advertised'
+                                          }`}
                                 </InlineAlert>
                             ) : probe.error ? (
                                 <InlineAlert
                                     tone="danger"
-                                    title="Discovery refused"
+                                    title="Probe refused"
                                 >
                                     {probe.error instanceof Error
                                         ? probe.error.message
-                                        : 'The discovery document could not be read.'}
+                                        : 'The provider could not be probed.'}
                                 </InlineAlert>
                             ) : null}
-                            {form.kind === 'oauth2' ? (
-                                <div className="grid gap-3 sm:grid-cols-2">
-                                    <Field label="Authorization URL">
-                                        <TextInput
-                                            value={form.authorizationUrl}
-                                            onChange={(event) => {
-                                                set(
-                                                    'authorizationUrl',
-                                                    event.target.value
-                                                )
-                                            }}
-                                        />
-                                    </Field>
-                                    <Field label="Token URL">
-                                        <TextInput
-                                            value={form.tokenUrl}
-                                            onChange={(event) => {
-                                                set(
-                                                    'tokenUrl',
-                                                    event.target.value
-                                                )
-                                            }}
-                                        />
-                                    </Field>
-                                </div>
-                            ) : null}
-                            <div className="grid gap-3 sm:grid-cols-2">
-                                <Field label="Client id" required>
-                                    <TextInput
-                                        value={form.clientId}
-                                        onChange={(event) => {
-                                            set('clientId', event.target.value)
-                                        }}
-                                    />
-                                </Field>
-                                <Field
-                                    label="Client secret"
-                                    required={editing === null}
-                                    hint={
-                                        editing?.hasClientSecret === true
-                                            ? 'A secret is stored. Leave blank to keep it.'
-                                            : undefined
-                                    }
-                                >
-                                    <TextInput
-                                        type="password"
-                                        value={form.clientSecret}
-                                        onChange={(event) => {
-                                            set(
-                                                'clientSecret',
-                                                event.target.value
-                                            )
-                                        }}
-                                        autoComplete="new-password"
-                                    />
-                                </Field>
-                            </div>
                             <Field
                                 label="Email domains"
-                                hint="Comma separated. Empty means this provider is the catch-all."
+                                hint="Comma separated bare domains. Empty means catch-all. Domains must be verified below before saving."
                             >
                                 <TextInput
                                     value={form.emailDomains}
@@ -490,6 +856,11 @@ export default function AuthenticationSettingsPage() {
                                     placeholder="acme.com, acme.test"
                                 />
                             </Field>
+                            {domainError === null ? null : (
+                                <InlineAlert tone="warn">
+                                    {domainError}
+                                </InlineAlert>
+                            )}
                             <div className="grid gap-3 sm:grid-cols-2">
                                 <Field
                                     label="Group claim"
@@ -507,7 +878,7 @@ export default function AuthenticationSettingsPage() {
                                 </Field>
                                 <Field
                                     label="Default role"
-                                    hint="Used when no mapping matches."
+                                    hint="Used when no mapping matches. Demotion falls back to user when unset."
                                 >
                                     <TextInput
                                         value={form.defaultRole}
@@ -523,7 +894,7 @@ export default function AuthenticationSettingsPage() {
                             </div>
                             <Field
                                 label="Group → role"
-                                hint="One per line: group=role. First match wins."
+                                hint="One per line: group=role. First match wins. Cannot map superAdmin or a role at/above your own role ceiling."
                             >
                                 <Textarea
                                     rows={3}
@@ -532,7 +903,7 @@ export default function AuthenticationSettingsPage() {
                                         set('roleMappings', event.target.value)
                                     }}
                                     placeholder={
-                                        'acme-ops=operator\nacme-admins=admin'
+                                        'acme-ops=operator\nacme-viewers=viewer'
                                     }
                                 />
                             </Field>
@@ -583,6 +954,10 @@ export default function AuthenticationSettingsPage() {
                         </div>
                     </Panel>
 
+                    <SsoRuntimePanel fallbackStatus={statusView} />
+                    <SsoDomainsPanel />
+                    <ScimGroupsPanel />
+
                     <Panel
                         title="SCIM provisioning"
                         description="A hashed bearer token for /scim/v2. The raw value is shown once; revoke it here when the IdP integration is removed."
@@ -607,13 +982,23 @@ export default function AuthenticationSettingsPage() {
                                         disabled={tokenName.trim() === ''}
                                         onClick={() => {
                                             createToken.mutate(
-                                                tokenName.trim(),
+                                                {
+                                                    name: tokenName.trim(),
+                                                    organizationId:
+                                                        tokenOrganizationId.trim() ===
+                                                        ''
+                                                            ? null
+                                                            : tokenOrganizationId.trim(),
+                                                },
                                                 {
                                                     onSuccess: (issued) => {
                                                         setIssuedToken(
                                                             issued.token
                                                         )
                                                         setTokenName('')
+                                                        setTokenOrganizationId(
+                                                            ''
+                                                        )
                                                     },
                                                 }
                                             )
@@ -623,6 +1008,22 @@ export default function AuthenticationSettingsPage() {
                                         Mint
                                     </Button>
                                 </div>
+                            </Field>
+                            <Field
+                                label={SCIM_GROUPS_COPY.tokenOrgLabel}
+                                hint={SCIM_GROUPS_COPY.tokenOrgHint}
+                            >
+                                <TextInput
+                                    value={tokenOrganizationId}
+                                    onChange={(event) => {
+                                        setTokenOrganizationId(
+                                            event.target.value
+                                        )
+                                    }}
+                                    placeholder={
+                                        SCIM_GROUPS_COPY.tokenOrgPlaceholder
+                                    }
+                                />
                             </Field>
                             {issuedToken === null ? null : (
                                 <InlineAlert
@@ -695,7 +1096,7 @@ export default function AuthenticationSettingsPage() {
                     if (!open) setDeleting(null)
                 }}
                 title={`Delete ${deleting?.name ?? 'this provider'}?`}
-                consequence="Accounts already linked keep their identity, but nobody can sign in through this provider again until it is re-added."
+                consequence="Accounts linked through this provider lose their sessions and API keys; roles granted by its mappings are demoted to user. Nobody can sign in through it again until it is re-added."
                 confirmLabel="Delete provider"
                 pending={remove.isPending}
                 onConfirm={() =>

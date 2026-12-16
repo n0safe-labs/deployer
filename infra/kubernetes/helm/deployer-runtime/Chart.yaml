@@ -1,0 +1,6 @@
+apiVersion: v2
+name: deployer-runtime
+description: Deployer workload runtime socket door and hardened runtime workload chart
+type: application
+version: 0.1.0
+appVersion: '1.0.0'

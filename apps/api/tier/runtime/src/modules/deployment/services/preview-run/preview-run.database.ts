@@ -18,7 +18,7 @@
  * client, and the container is also where the source data is.
  */
 import { readFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 
 import { Context, Effect } from 'effect'
 
@@ -40,7 +40,9 @@ import {
     RuntimeDatabasePort,
 } from '../../../../core/database/runtime-db'
 import { RuntimeInvalid } from '../../../../core/runtime.errors'
+import { DatabaseBackupDestinationNotConfigured } from '../../../database/backup/backup-destination.error'
 import { openBackup } from '../../../database/backup/backup.rules'
+import { requireDatabaseBackupRoot } from '../../../database/services/database-backup.service'
 import {
     databaseConnectionString,
     managedDatabaseServiceName,
@@ -94,9 +96,7 @@ export type PreviewDatabaseServiceShape = {
 }
 
 function backupRoot(): string {
-    // eslint-disable-next-line turbo/no-undeclared-env-vars -- the backup service's own volume, not a build variable
-    const configured = process.env.DATABASE_BACKUP_DIR
-    return resolve(configured ?? join(process.cwd(), 'storage', 'backups'))
+    return requireDatabaseBackupRoot()
 }
 
 const describe = (cause: unknown): string =>
@@ -233,17 +233,22 @@ export class PreviewDatabaseService extends Context.Service<
                             )
                         }
                         const plaintext = yield* Effect.tryPromise({
-                            try: async () =>
-                                openBackup(
-                                    await readFile(
-                                        join(backupRoot(), storageKey)
-                                    ),
-                                    secret
-                                ),
+                            try: async (signal) => {
+                                signal.throwIfAborted()
+                                const sealed = await readFile(
+                                    join(backupRoot(), storageKey),
+                                    { signal }
+                                )
+                                signal.throwIfAborted()
+                                return openBackup(sealed, secret)
+                            },
                             catch: (cause) =>
-                                new RuntimeInvalid({
-                                    reason: `Backup '${artifact.id}' could not be opened: ${describe(cause)}`,
-                                }),
+                                cause instanceof
+                                DatabaseBackupDestinationNotConfigured
+                                    ? cause
+                                    : new RuntimeInvalid({
+                                          reason: `Backup '${artifact.id}' could not be opened: ${describe(cause)}`,
+                                      }),
                         })
                         yield* runCommand(
                             'Restoring the latest backup',

@@ -513,6 +513,36 @@ describe('CertificateIssuanceService', () => {
         expect(h.runtime.createClient).not.toHaveBeenCalled()
     })
 
+    it('persists a refused attempt and names traefik-http-01-solver for non-wildcard HTTP-01', async () => {
+        const h = setup({ challenge: 'http-01' })
+        const failure = await Effect.runPromise(
+            Effect.flip(
+                h.service.issue({ domain: 'example.com', wildcard: false })
+            )
+        )
+        expect(failure).toBeInstanceOf(CertificateIssuanceRefused)
+        const refused = failure as CertificateIssuanceRefused
+        expect(refused.code).toBe('challenge_unavailable')
+        expect(refused.dependency).toBe('traefik-http-01-solver')
+        expect(refused.detail).toContain('manual')
+        expect(refused.attemptId).toBe('attempt-1')
+        expect(h.runtime.createClient).not.toHaveBeenCalled()
+        expect(h.registry.createRecord).not.toHaveBeenCalled()
+        expect(h.custom.upload).not.toHaveBeenCalled()
+        expect(h.repository.finish).toHaveBeenCalledWith(
+            'attempt-1',
+            expect.objectContaining({
+                status: 'refused',
+                failureCode: 'challenge_unavailable',
+                detail: expect.stringContaining(
+                    'traefik-http-01-solver'
+                ) as string,
+            })
+        )
+        expect(h.getAttempt()?.status).toBe('refused')
+        expect(h.getAttempt()?.challenge).toBe('http-01')
+    })
+
     it('refuses with a typed error when no DNS provider is configured', async () => {
         const h = setup({ dnsProviderId: null })
         const failure = await Effect.runPromise(

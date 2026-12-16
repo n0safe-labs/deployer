@@ -13,7 +13,10 @@ import {
     TextInput,
 } from '@deployer/ui/dashboard'
 
-import { useGithubBranches, useGithubRepos } from '@/domains/integrations/hooks'
+import {
+    useConnectionBranches,
+    useConnectionRepositories,
+} from '@/domains/previews/git-connections/hooks'
 import { RegistryBrowserSheet } from '@/domains/registries/components/registry-browser-sheet'
 import { messageOf, splitRepository } from '@/domains/source/models/detect'
 import {
@@ -22,6 +25,7 @@ import {
     connectionsFor,
     imageRefOf,
     providerKind,
+    repositoryLocationFor,
     splitImage,
     providersOf,
     refTypesFor,
@@ -214,14 +218,25 @@ export function SourceEditor({
     const refTypes = refTypesFor(source.provider)
     const family = kind.family
     const image = imageRefOf(source)
-    const github = source.provider === 'github'
+    const browsesRepository =
+        family === 'git' &&
+        kind.connection !== null &&
+        kind.connection !== 'registry'
+    const selectedConnection =
+        accounts.find((entry) => entry.id === source.connectionId) ?? null
+    const connectionRefusal = selectedConnection?.refusal ?? null
+    const browseEnabled =
+        browsesRepository &&
+        source.connectionId !== null &&
+        selectedConnection !== null &&
+        connectionRefusal === null
     const repository = splitRepository(source.location)
-    const repos = useGithubRepos(source.connectionId, github)
-    const branches = useGithubBranches(
+    const repos = useConnectionRepositories(source.connectionId, browseEnabled)
+    const branches = useConnectionBranches(
         source.connectionId,
         repository.owner,
         repository.repo,
-        github && source.refType === 'branch'
+        browseEnabled && source.refType === 'branch'
     )
     const templates = useTemplates()
     const templateOptions = (templates.data ?? []).map((entry) => ({
@@ -245,10 +260,12 @@ export function SourceEditor({
             description: 'Not in the current catalogue',
         })
     }
-    const repoOptions = (repos.data?.repos ?? []).map((entry) => ({
-        value: entry.fullName,
+    const repositoryLocation = (fullName: string) =>
+        repositoryLocationFor(source.provider, fullName, selectedConnection)
+    const repoOptions = (repos.data?.repositories ?? []).map((entry) => ({
+        value: repositoryLocation(entry.fullName),
         label: entry.fullName,
-        description: `${entry.private ? 'Private' : 'Public'} · ${entry.defaultBranch}${entry.language === null ? '' : ` · ${entry.language}`}`,
+        description: `${entry.private ? 'Private' : 'Public'} · ${entry.defaultBranch}${entry.description === null || entry.description === '' ? '' : ` · ${entry.description}`}`,
     }))
     // A saved repository the listing does not contain (the app lost access, or a
     // different account is chosen) is still shown, so the form never silently drops it.
@@ -265,7 +282,7 @@ export function SourceEditor({
     const branchOptions = (branches.data?.branches ?? []).map((entry) => ({
         value: entry.name,
         label: entry.name,
-        ...(entry.protected ? { description: 'Protected' } : {}),
+        ...(entry.isDefault ? { description: 'Default branch' } : {}),
     }))
     if (
         source.refType === 'branch' &&
@@ -279,7 +296,9 @@ export function SourceEditor({
         })
     }
     const repoListReady =
-        github && repos.data !== undefined && repos.data.repos.length > 0
+        browseEnabled &&
+        repos.data !== undefined &&
+        repos.data.repositories.length > 0
 
     /** Keep a release policy's branch in step when the watched branch is the one changed. */
     const changeProvider = (provider: ProviderValue) => {
@@ -336,10 +355,10 @@ export function SourceEditor({
         })
     }
 
-    /** Choosing a repository also chooses its default branch, as GitHub would. */
-    const chooseRepository = (fullName: string) => {
-        const chosen = repos.data?.repos.find(
-            (entry) => entry.fullName === fullName
+    /** Choosing a repository also chooses its default branch, as the provider reports it. */
+    const chooseRepository = (location: string) => {
+        const chosen = repos.data?.repositories.find(
+            (entry) => repositoryLocation(entry.fullName) === location
         )
         const followsBranch = source.refType === 'branch'
         const nextRef =
@@ -348,7 +367,7 @@ export function SourceEditor({
                 : source.ref
         const release = source.release
         set({
-            location: fullName,
+            location,
             ...(followsBranch && chosen !== undefined ? { ref: nextRef } : {}),
             ...(release === undefined
                 ? {}
@@ -513,6 +532,14 @@ export function SourceEditor({
                 </Field>
             ) : null}
 
+            {connectionRefusal !== null ? (
+                <InlineAlert tone="warn" title={connectionRefusal}>
+                    {selectedConnection?.baseUrl === undefined
+                        ? 'The last probe did not prove this account. Open Integrations to probe or replace it.'
+                        : `The last probe did not prove ${selectedConnection.baseUrl}. Open Integrations to probe or replace it.`}
+                </InlineAlert>
+            ) : null}
+
             {family === 'git' ||
             family === 'registry' ||
             source.provider === 'archive-url' ? (
@@ -550,7 +577,7 @@ export function SourceEditor({
                         <Field
                             label={locationCopy.label}
                             hint={
-                                github
+                                browsesRepository
                                     ? 'The repositories the chosen account can read. Choosing one also chooses its default branch.'
                                     : locationCopy.hint
                             }
@@ -593,35 +620,27 @@ export function SourceEditor({
                                     Browse {registryAccount.name}
                                 </Button>
                             ) : null}
-                            {github && repos.isFetching ? (
+                            {browseEnabled && repos.isFetching ? (
                                 <p className="text-muted-foreground text-xs">
                                     Reading the repositories…
                                 </p>
                             ) : null}
-                            {github && repos.error !== null ? (
+                            {browseEnabled && repos.error !== null ? (
                                 <InlineAlert
                                     tone="warn"
                                     title="The repositories could not be listed"
                                 >
                                     {messageOf(
                                         repos.error,
-                                        'GitHub did not answer. You can still type the repository above.'
+                                        `${kind.label} did not answer. You can still type the repository above.`
                                     )}
                                 </InlineAlert>
                             ) : null}
-                            {github &&
-                            repos.data?.message !== null &&
-                            repos.data?.message !== undefined ? (
+                            {browseEnabled &&
+                            repos.data?.repositories.length === 0 ? (
                                 <p className="text-muted-foreground text-xs">
-                                    {repos.data.message}
-                                </p>
-                            ) : null}
-                            {github &&
-                            repos.data?.repos.length === 0 &&
-                            repos.data.message === null ? (
-                                <p className="text-muted-foreground text-xs">
-                                    This account can read no repository. Install
-                                    the app on an account or organisation, then
+                                    This account can read no repository. Check
+                                    the account&apos;s repository access, then
                                     come back.
                                 </p>
                             ) : null}
@@ -661,7 +680,7 @@ export function SourceEditor({
                         }
                         required
                     >
-                        {github &&
+                        {browseEnabled &&
                         source.refType === 'branch' &&
                         branches.data !== undefined &&
                         branches.data.branches.length > 0 ? (
@@ -684,14 +703,14 @@ export function SourceEditor({
                                 autoComplete="off"
                             />
                         )}
-                        {github &&
+                        {browseEnabled &&
                         source.refType === 'branch' &&
                         branches.isFetching ? (
                             <p className="text-muted-foreground text-xs">
                                 Reading the branches…
                             </p>
                         ) : null}
-                        {github &&
+                        {browseEnabled &&
                         source.refType === 'branch' &&
                         branches.error !== null ? (
                             <InlineAlert
@@ -700,7 +719,7 @@ export function SourceEditor({
                             >
                                 {messageOf(
                                     branches.error,
-                                    'GitHub did not answer. You can still type the branch above.'
+                                    `${kind.label} did not answer. You can still type the branch above.`
                                 )}
                             </InlineAlert>
                         ) : null}

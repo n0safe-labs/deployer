@@ -126,7 +126,7 @@ export const integrationGitProvidersSchema = z.object({
     gitlabAccounts: z.array(integrationGitlabAccountSchema),
     giteaAccounts: z.array(integrationGiteaAccountSchema),
     /** Optional until the BFF list implementation reads fleet's Bitbucket accounts. */
-    bitbucketAccounts: z.array(integrationBitbucketAccountSchema).optional(),
+    bitbucketAccounts: z.array(integrationBitbucketAccountSchema),
     /** Sources that did not answer: their blocks are empty, not zero. */
     notChecked: z.array(z.enum(['github', 'gitlab', 'gitea', 'bitbucket'])),
     /** Sources that answered 401/403: readable in principle, not by this caller. */
@@ -142,14 +142,15 @@ export type IntegrationGitProviders = z.output<
  *
  * `notChecked` is the partial-failure signal: when a provider source did not
  * answer, the screen must say "not checked", never "does not exist". Exactly
- * one of the three blocks is non-null when the id resolved.
+ * one of the four blocks is non-null when the id resolved.
  */
 export const integrationGitProviderDetailSchema = z.object({
     githubApp: integrationGithubAppSchema.nullable(),
     gitlabAccount: integrationGitlabAccountSchema.nullable(),
     giteaAccount: integrationGiteaAccountSchema.nullable(),
-    notChecked: z.array(z.enum(['github', 'gitlab', 'gitea'])),
-    denied: z.array(z.enum(['github', 'gitlab', 'gitea'])),
+    bitbucketAccount: integrationBitbucketAccountSchema.nullable(),
+    notChecked: z.array(z.enum(['github', 'gitlab', 'gitea', 'bitbucket'])),
+    denied: z.array(z.enum(['github', 'gitlab', 'gitea', 'bitbucket'])),
     generatedAt: z.string(),
 })
 export type IntegrationGitProviderDetail = z.output<

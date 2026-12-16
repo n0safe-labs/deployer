@@ -13,6 +13,9 @@ import {
     parseHeadersText,
     retrySummary,
     toWebhookBody,
+    webhookRotationGraceActive,
+    webhookRotationGraceLabel,
+    webhookScopeLabel,
     WEBHOOK_EVENT_CHOICES,
     WEBHOOK_EVENT_GROUPS,
     webhookFormIssues,
@@ -34,6 +37,8 @@ const values = (
     maxAttempts: '5',
     backoffBaseMs: '1000',
     backoffMaxMs: '60000',
+    projectId: '',
+    environmentId: '',
     ...overrides,
 })
 
@@ -214,6 +219,83 @@ describe('webhook form', () => {
         expect(isAccessDenied({ code: 'UNAUTHORIZED' })).toBe(true)
         expect(isAccessDenied({ status: 403 })).toBe(true)
         expect(isAccessDenied({ status: 502 })).toBe(false)
+    })
+
+    it('labels persisted webhook scope and rotation grace honestly', () => {
+        const base = {
+            projectId: null,
+            environmentId: null,
+            previousSecretExpiresAt: null,
+        }
+        expect(webhookScopeLabel(base)).toBe('Platform-wide')
+        expect(webhookScopeLabel({ ...base, projectId: 'p' })).toBe('Project')
+        expect(
+            webhookScopeLabel({ ...base, projectId: 'p', environmentId: 'e' })
+        ).toBe('Environment')
+        expect(webhookRotationGraceActive(base, 0)).toBe(false)
+        expect(webhookRotationGraceLabel(base, 0)).toContain('No previous')
+        const grace = {
+            ...base,
+            previousSecretExpiresAt: '2026-12-10T00:00:00.000Z',
+        }
+        expect(
+            webhookRotationGraceActive(
+                grace,
+                Date.parse('2026-12-09T23:59:59.000Z')
+            )
+        ).toBe(true)
+        expect(
+            webhookRotationGraceActive(
+                grace,
+                Date.parse('2026-12-10T00:00:00.000Z')
+            )
+        ).toBe(false)
+        expect(
+            webhookRotationGraceLabel(
+                grace,
+                Date.parse('2026-12-09T23:00:00.000Z')
+            )
+        ).toContain('accepted until')
+    })
+
+    it('validates optional project and environment scope', () => {
+        const valid = '11111111-1111-4111-8111-111111111111'
+        const validEnv = '22222222-2222-4222-8222-222222222222'
+        expect(webhookFormIssues(values({ projectId: valid }))).toEqual({})
+        expect(
+            webhookFormIssues(
+                values({ projectId: valid, environmentId: validEnv })
+            )
+        ).toEqual({})
+        expect(webhookFormIssues(values({ projectId: 'nope' }))).toMatchObject({
+            projectId: expect.any(String),
+        })
+        expect(
+            webhookFormIssues(values({ environmentId: 'nope' }))
+        ).toMatchObject({ environmentId: expect.any(String) })
+        expect(
+            webhookFormIssues(values({ environmentId: validEnv }))
+        ).toMatchObject({ environmentId: expect.any(String) })
+        expect(
+            webhookFormIssues(values({ projectId: valid, environmentId: 'x' }))
+        ).toMatchObject({ environmentId: expect.any(String) })
+    })
+
+    it('maps blank scope fields to null and keeps UUIDs in create and update bodies', () => {
+        const valid = '11111111-1111-4111-8111-111111111111'
+        const validEnv = '22222222-2222-4222-8222-222222222222'
+        expect(toWebhookBody(values(), false)).toMatchObject({
+            projectId: null,
+            environmentId: null,
+        })
+        const scoped = toWebhookBody(
+            values({ projectId: valid, environmentId: validEnv }),
+            true
+        )
+        expect(scoped).toMatchObject({
+            projectId: valid,
+            environmentId: validEnv,
+        })
     })
 
     it('can clear stored headers while editing', () => {

@@ -125,6 +125,12 @@ export function redactActionConfig(
             timeoutSeconds: config.timeoutSeconds,
         }
     }
+    if (kind === 'approval' && typeof config.message === 'string') {
+        return {
+            ...config,
+            message: boundedText(redactText(config.message), 500),
+        }
+    }
     return { ...config }
 }
 
@@ -427,6 +433,51 @@ export function planRunbookScheduleTick(input: {
     return { decisions, nextWakeAt }
 }
 
+/**
+ * Safe glob match for configured runbook dedupe keys: `*` matches any run
+ * sequence, every other character is literal. Linear-time two-pointer
+ * backtracking (no regex compilation, no catastrophic backtracking); exact
+ * keys are just a glob without `*`. Empty/missing configured keys match
+ * nothing — an unconfigured runbook is not a wildcard catch-all.
+ */
+export function matchesRunbookDedupeKey(
+    pattern: string | null | undefined,
+    incoming: string
+): boolean {
+    if (typeof pattern !== 'string' || pattern.length === 0) return false
+    if (incoming.length === 0) return false
+    if (pattern.length > 200 || incoming.length > 200) return false
+    let p = 0
+    let v = 0
+    let star = -1
+    let starMatch = 0
+    while (v < incoming.length) {
+        if (p < pattern.length && pattern[p] === incoming[v]) {
+            p += 1
+            v += 1
+        } else if (p < pattern.length && pattern[p] === '*') {
+            star = p
+            p += 1
+            starMatch = v
+        } else if (star !== -1) {
+            p = star + 1
+            starMatch += 1
+            v = starMatch
+        } else {
+            return false
+        }
+    }
+    while (p < pattern.length && pattern[p] === '*') p += 1
+    return p === pattern.length
+}
+
+export function configuredDedupeKeyMatches(
+    config: RunbookTriggerConfig,
+    incoming: string
+): boolean {
+    return matchesRunbookDedupeKey(config.dedupeKey, incoming)
+}
+
 export type RunbookWebhookMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
 const WEBHOOK_METHODS: readonly RunbookWebhookMethod[] = [
@@ -626,6 +677,76 @@ export function normalizeActionConfig(
                     ...(timeoutSeconds === undefined ? {} : { timeoutSeconds }),
                 },
             }
+        }
+        case 'approval': {
+            const rawApprovers = raw.approverUserIds
+            if (!Array.isArray(rawApprovers)) {
+                return {
+                    ok: false,
+                    reason: 'approval.approverUserIds must list at least one approver; an approval action cannot be auto-approved',
+                }
+            }
+            if (rawApprovers.length === 0) {
+                return {
+                    ok: false,
+                    reason: 'approval_unavailable: approval.approverUserIds must list at least one approver; an approval action cannot be auto-approved',
+                }
+            }
+            if (
+                rawApprovers.length > 50 ||
+                rawApprovers.some(
+                    (entry) =>
+                        typeof entry !== 'string' ||
+                        entry.trim().length === 0 ||
+                        entry.length > 128
+                )
+            ) {
+                return {
+                    ok: false,
+                    reason: 'approval.approverUserIds must be an array of 1–50 non-empty approver ids (at most 128 characters each)',
+                }
+            }
+            const approverUserIds = rawApprovers.map((entry) =>
+                (entry as string).trim()
+            )
+            const ttlSeconds = optionalNumber(raw.ttlSeconds, 1, 86_400)
+            if (ttlSeconds === null) {
+                return {
+                    ok: false,
+                    reason: 'approval.ttlSeconds must be an integer between 1 and 86400',
+                }
+            }
+            let message: string | undefined
+            if (raw.message !== undefined && raw.message !== null) {
+                if (
+                    typeof raw.message !== 'string' ||
+                    raw.message.length > 500
+                ) {
+                    return {
+                        ok: false,
+                        reason: 'approval.message must be a string of at most 500 characters',
+                    }
+                }
+                message = raw.message
+            }
+            return {
+                ok: true,
+                config: {
+                    approverUserIds,
+                    ...(ttlSeconds === undefined ? {} : { ttlSeconds }),
+                    ...(message === undefined ? {} : { message }),
+                },
+            }
+        }
+        case 'wait': {
+            const seconds = optionalNumber(raw.seconds, 1, 3_600)
+            if (seconds === undefined || seconds === null) {
+                return {
+                    ok: false,
+                    reason: 'wait.seconds must be an integer between 1 and 3600',
+                }
+            }
+            return { ok: true, config: { seconds } }
         }
         default:
             return {
@@ -827,6 +948,55 @@ export function planDryRun(
                     target.containerId === null ||
                     target.containerId === undefined
                         ? 'no running container resolved; the live run would fail'
+                        : null,
+            }
+        }
+        case 'approval': {
+            const rawApprovers = Array.isArray(config.approverUserIds)
+                ? config.approverUserIds.filter(
+                      (entry): entry is string => typeof entry === 'string'
+                  )
+                : []
+            const ttlSeconds =
+                typeof config.ttlSeconds === 'number' &&
+                Number.isFinite(config.ttlSeconds)
+                    ? config.ttlSeconds
+                    : 3_600
+            return {
+                status: 'dry_run',
+                summary:
+                    rawApprovers.length === 0
+                        ? 'Would wait for approval, but no approvers are configured'
+                        : `Would wait for approval from ${String(rawApprovers.length)} approver(s) before continuing`,
+                details: {
+                    approverUserIds: rawApprovers,
+                    ttlSeconds,
+                    ...(typeof config.message === 'string'
+                        ? { message: config.message }
+                        : {}),
+                },
+                warning:
+                    rawApprovers.length === 0
+                        ? 'approval has no approvers; the live run would fail as approval_unavailable'
+                        : null,
+            }
+        }
+        case 'wait': {
+            const seconds =
+                typeof config.seconds === 'number' &&
+                Number.isFinite(config.seconds)
+                    ? config.seconds
+                    : null
+            return {
+                status: 'dry_run',
+                summary:
+                    seconds === null
+                        ? 'Would wait, but no duration is configured'
+                        : `Would wait ${String(seconds)} second(s) before continuing`,
+                details: { seconds },
+                warning:
+                    seconds === null || seconds < 1
+                        ? 'no positive wait duration; the live run would fail'
                         : null,
             }
         }

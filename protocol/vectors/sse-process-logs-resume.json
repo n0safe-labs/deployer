@@ -1,0 +1,46 @@
+{
+    "name": "sse-process-logs-resume",
+    "category": "sse",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/processes/00000000-0000-4000-8000-0000000000f1/logs?after=plog_2",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "accept": "text/event-stream",
+            "last-event-id": "plog_1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "text/event-stream"
+        },
+        "sse": {
+            "frames": [
+                {
+                    "event": "message",
+                    "id": "plog_3",
+                    "data": {
+                        "id": "plog_3",
+                        "processId": "00000000-0000-4000-8000-0000000000f1",
+                        "level": "warn"
+                    }
+                },
+                {
+                    "event": "message",
+                    "id": "plog_4",
+                    "data": {
+                        "id": "plog_4",
+                        "processId": "00000000-0000-4000-8000-0000000000f1",
+                        "level": "info"
+                    }
+                },
+                {
+                    "event": "close"
+                }
+            ]
+        }
+    },
+    "requires": "fake-agent"
+}

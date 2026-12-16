@@ -6,9 +6,11 @@ import {
     accessReviewCampaign,
     accessReviewEvent,
     accessReviewItem,
+    accessReviewReminder,
     type AccessReviewCampaignRow,
     type AccessReviewEventRow,
     type AccessReviewItemRow,
+    type AccessReviewReminderRow,
 } from '@deployer/schema/global/identity/access-review'
 import { user } from '@deployer/schema/global/identity/auth'
 import { projectCollaborators } from '@deployer/schema/global/project/deployment'
@@ -18,6 +20,11 @@ import {
     storage,
     type StorageFailure,
 } from '@deployer/shared/core/modules/database/storage'
+
+import {
+    MAX_PROJECT_GROUP_SNAPSHOT_GROUPS,
+    traverseGroupSubtree,
+} from '../services/access-review.rules'
 
 /** The row the service inserts for a new campaign. Ids and timestamps are database-owned. */
 export type NewAccessReviewCampaign = {
@@ -112,6 +119,15 @@ export type NewAccessReviewEvent = {
     readonly detail: Readonly<Record<string, unknown>>
 }
 
+/** One persisted reminder attempt. Ids and timestamps are database-owned. */
+export type NewAccessReviewReminder = {
+    readonly campaignId: string
+    readonly requestedBy: string
+    readonly status: 'sent' | 'refused'
+    readonly dependency: string | null
+    readonly reason: string
+}
+
 /**
  * The persistence port for review campaigns.
  *
@@ -199,6 +215,16 @@ export type AccessReviewRepositoryShape = {
     readonly insertEvent: (
         event: NewAccessReviewEvent
     ) => Effect.Effect<void, StorageFailure, DatabasePort>
+    readonly insertReminder: (
+        row: NewAccessReviewReminder
+    ) => Effect.Effect<AccessReviewReminderRow, StorageFailure, DatabasePort>
+    readonly listReminders: (
+        campaignId: string
+    ) => Effect.Effect<
+        readonly AccessReviewReminderRow[],
+        StorageFailure,
+        DatabasePort
+    >
     /** Project-scope snapshot: legacy collaborator rows, joined to the identity user. */
     readonly listProjectCollaborators: (
         projectId: string
@@ -508,8 +534,46 @@ const insertEvent: AccessReviewRepositoryShape['insertEvent'] = (event) =>
         })
     })
 
-/** The same cap the group store enforces: the root plus seven descendant levels. */
-const MAX_PROJECT_GROUP_DEPTH = 8
+const insertReminder: AccessReviewRepositoryShape['insertReminder'] = (row) =>
+    Effect.gen(function* () {
+        const database = yield* DatabasePort
+        return yield* storage(database, async (db) => {
+            const [inserted] = await db
+                .insert(accessReviewReminder)
+                .values({
+                    campaignId: row.campaignId,
+                    requestedBy: row.requestedBy,
+                    status: row.status,
+                    dependency: row.dependency,
+                    reason: row.reason,
+                })
+                .returning()
+            if (inserted === undefined) {
+                throw new Error('insert access review reminder returned no row')
+            }
+            return inserted
+        })
+    })
+
+const listReminders: AccessReviewRepositoryShape['listReminders'] = (
+    campaignId
+) =>
+    Effect.gen(function* () {
+        const database = yield* DatabasePort
+        return yield* storage(database, async (db) =>
+            db
+                .select()
+                .from(accessReviewReminder)
+                .where(eq(accessReviewReminder.campaignId, campaignId))
+                .orderBy(
+                    asc(accessReviewReminder.createdAt),
+                    asc(accessReviewReminder.id)
+                )
+        )
+    })
+
+/** SQL parameter batches stay well below Postgres' bind limit on deep/wide trees. */
+const GROUP_SNAPSHOT_BATCH = 1_000
 
 const listProjectCollaborators: AccessReviewRepositoryShape['listProjectCollaborators'] =
     (projectId) =>
@@ -543,65 +607,97 @@ const listProjectGroupGrants: AccessReviewRepositoryShape['listProjectGroupGrant
             const database = yield* DatabasePort
             return yield* storage(database, async (db) => {
                 const roots = await db
-                    .select({ id: groups.id, name: groups.name })
+                    .select({
+                        id: groups.id,
+                        name: groups.name,
+                        projectId: groups.projectId,
+                    })
                     .from(groups)
                     .where(eq(groups.projectId, projectId))
                 if (roots.length === 0) return []
-                const rootIds = new Set(roots.map((row) => row.id))
-                const subtree = new Map(
-                    roots.map((row) => [row.id, row.name] as const)
+                const subtree = await traverseGroupSubtree(
+                    roots,
+                    async (parentIds) => {
+                        const children: {
+                            id: string
+                            name: string
+                            projectId: string | null
+                        }[] = []
+                        for (
+                            let offset = 0;
+                            offset < parentIds.length;
+                            offset += GROUP_SNAPSHOT_BATCH
+                        ) {
+                            const batch = parentIds.slice(
+                                offset,
+                                offset + GROUP_SNAPSHOT_BATCH
+                            )
+                            const rows = await db
+                                .select({
+                                    id: groups.id,
+                                    name: groups.name,
+                                    projectId: groups.projectId,
+                                })
+                                .from(groups)
+                                .where(inArray(groups.parentId, batch))
+                            children.push(...rows)
+                        }
+                        return children
+                    },
+                    { projectId }
                 )
-                let frontier = [...rootIds]
-                // Root depth is 1 in the group store, so descendants fill depth 2..8.
-                for (
-                    let depth = 1;
-                    depth < MAX_PROJECT_GROUP_DEPTH && frontier.length > 0;
-                    depth += 1
-                ) {
-                    const children = await db
-                        .select({ id: groups.id, name: groups.name })
-                        .from(groups)
-                        .where(inArray(groups.parentId, frontier))
-                    const next: string[] = []
-                    for (const child of children) {
-                        if (subtree.has(child.id)) continue
-                        subtree.set(child.id, child.name)
-                        next.push(child.id)
-                    }
-                    frontier = next
-                }
-                const grants = await db
-                    .select({
-                        id: groupGrants.id,
-                        groupId: groupGrants.groupId,
-                        groupName: groups.name,
-                        subjectType: groupGrants.subjectType,
-                        subjectId: groupGrants.subjectId,
-                        role: groupGrants.role,
-                        name: user.name,
-                        email: user.email,
-                    })
-                    .from(groupGrants)
-                    .innerJoin(groups, eq(groups.id, groupGrants.groupId))
-                    .leftJoin(
-                        user,
-                        and(
-                            eq(groupGrants.subjectType, 'user'),
-                            eq(user.id, groupGrants.subjectId)
-                        )
+                if (subtree.truncated) {
+                    throw new Error(
+                        `project group snapshot truncated at ${String(MAX_PROJECT_GROUP_SNAPSHOT_GROUPS)} groups for project ${projectId}`
                     )
-                    .where(inArray(groupGrants.groupId, [...subtree.keys()]))
-                return grants.map((row): ProjectGroupGrantAccessRow => ({
-                    id: row.id,
-                    groupId: row.groupId,
-                    groupName: row.groupName,
-                    rootGroup: rootIds.has(row.groupId),
-                    subjectType: row.subjectType,
-                    subjectId: row.subjectId,
-                    role: row.role,
-                    name: row.name ?? null,
-                    email: row.email ?? null,
-                }))
+                }
+                const groupIds = subtree.groups.map((row) => row.id)
+                const grants: ProjectGroupGrantAccessRow[] = []
+                for (
+                    let offset = 0;
+                    offset < groupIds.length;
+                    offset += GROUP_SNAPSHOT_BATCH
+                ) {
+                    const batch = groupIds.slice(
+                        offset,
+                        offset + GROUP_SNAPSHOT_BATCH
+                    )
+                    const rows = await db
+                        .select({
+                            id: groupGrants.id,
+                            groupId: groupGrants.groupId,
+                            groupName: groups.name,
+                            subjectType: groupGrants.subjectType,
+                            subjectId: groupGrants.subjectId,
+                            role: groupGrants.role,
+                            name: user.name,
+                            email: user.email,
+                        })
+                        .from(groupGrants)
+                        .innerJoin(groups, eq(groups.id, groupGrants.groupId))
+                        .leftJoin(
+                            user,
+                            and(
+                                eq(groupGrants.subjectType, 'user'),
+                                eq(user.id, groupGrants.subjectId)
+                            )
+                        )
+                        .where(inArray(groupGrants.groupId, batch))
+                    grants.push(
+                        ...rows.map((row): ProjectGroupGrantAccessRow => ({
+                            id: row.id,
+                            groupId: row.groupId,
+                            groupName: row.groupName,
+                            rootGroup: subtree.rootIds.has(row.groupId),
+                            subjectType: row.subjectType,
+                            subjectId: row.subjectId,
+                            role: row.role,
+                            name: row.name ?? null,
+                            email: row.email ?? null,
+                        }))
+                    )
+                }
+                return grants
             })
         })
 
@@ -630,6 +726,8 @@ export class AccessReviewRepository extends Context.Service<
         markFailed = markFailed
         itemFactsFor = itemFactsFor
         insertEvent = insertEvent
+        insertReminder = insertReminder
+        listReminders = listReminders
         listProjectCollaborators = listProjectCollaborators
         listProjectGroupGrants = listProjectGroupGrants
     }

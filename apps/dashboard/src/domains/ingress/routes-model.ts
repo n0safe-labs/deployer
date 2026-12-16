@@ -7,10 +7,37 @@
  */
 
 import type {
+    IngressEnvKind,
     IngressRoute,
     IngressRouteMatcher,
     IngressUpdateRoute,
 } from '@deployer/bff-contracts'
+
+const ENV_KIND_LABELS: Readonly<Record<IngressEnvKind, string>> = {
+    production: 'Production',
+    staging: 'Staging',
+    development: 'Development',
+    custom: 'Custom',
+}
+
+const ENV_KIND_VALUES: readonly IngressEnvKind[] = [
+    'production',
+    'staging',
+    'development',
+    'custom',
+]
+
+export const INGRESS_ENV_KIND_OPTIONS: readonly {
+    value: IngressEnvKind
+    label: string
+}[] = ENV_KIND_VALUES.map((value) => ({
+    value,
+    label: ENV_KIND_LABELS[value],
+}))
+
+export function parseIngressEnvKind(value: string): IngressEnvKind | null {
+    return ENV_KIND_VALUES.find((kind) => kind === value) ?? null
+}
 
 export const ROUTE_METHODS = [
     'GET',

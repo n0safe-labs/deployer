@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "deployer-runtime.name" . }}-runtime
+  namespace: {{ include "deployer-runtime.namespace" . }}
+  labels:
+    {{- include "deployer-runtime.labels" . | nindent 4 }}
+data:
+  NODE_AGENT_RUNTIME_ENABLED: {{ .Values.runtime.enabled | quote }}
+  NODE_AGENT_RUNTIME_SOCKET: {{ .Values.runtime.socketPath | quote }}
+  NODE_AGENT_RUNTIME_VOLUME: {{ .Values.runtime.volumeName | quote }}
+  NODE_AGENT_RUNTIME_TOKEN_PATH: {{ .Values.runtime.tokenPath | quote }}
+  NODE_AGENT_SOCKET_UID: {{ .Values.runtime.uid | quote }}
+  NODE_AGENT_SOCKET_GID: {{ .Values.runtime.gid | quote }}
+  NODE_AGENT_RUNTIME_HOST_PATH: {{ .Values.runtime.hostPath | quote }}
+  KUBERNETES_RUNTIME_DOOR_HOST_PATH: {{ .Values.runtime.hostPath | quote }}

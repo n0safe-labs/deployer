@@ -35,6 +35,9 @@ import { useUrlState } from '@/lib/url-state/use-search-param'
 import { TemplatesTemplateId } from '@/routes'
 import { usePush } from '@/routes/hooks'
 
+import { RegistrySourcesPanel } from './_components/registry-sources-panel'
+import { TemplateAuthoringPanel } from './_components/template-authoring-panel'
+
 const LIST = {
     q: param.string(),
     category: param.string('all'),
@@ -406,6 +409,9 @@ export default function TemplatesPage() {
                     </Cluster>
                 </>
             )}
+
+            <TemplateAuthoringPanel />
+            <RegistrySourcesPanel />
         </PageFrame>
     )
 }

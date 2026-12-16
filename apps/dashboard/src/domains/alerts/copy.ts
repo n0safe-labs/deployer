@@ -70,6 +70,33 @@ export const copy = {
             label: 'Engine',
             description: 'Platform engine signal; platform scope only.',
         },
+        database: {
+            label: 'Database',
+            description:
+                'Database signal extension; persisted and reported as notChecked until its adapter is available.',
+        },
+        node: {
+            label: 'Node',
+            description:
+                'Node signal extension; persisted and reported as notChecked until its adapter is available.',
+        },
+    },
+    subjectKind: {
+        label: 'Subject kind',
+        options: {
+            service: 'Service',
+            service_environment: 'Service + environment',
+            project: 'Project',
+            platform: 'Platform',
+            platform_alert: 'Platform alert (legacy platform.alert.*)',
+        },
+        words: {
+            service: 'Service',
+            service_environment: 'Service + environment',
+            project: 'Project',
+            platform: 'Platform',
+            platform_alert: 'Platform alert',
+        },
     },
     ruleType: {
         event: {
@@ -177,6 +204,9 @@ export const copy = {
                 `Platform engine signal keys: ${keys}.`,
             enginePlatformOnly: (keys: string): string =>
                 `Engine signals require the platform subject/scope. Platform engine keys: ${keys}.`,
+            database:
+                'Database signal extension: persisted on the rule, reported as typed notChecked until a database adapter is wired.',
+            node: 'Node signal extension: persisted on the rule, reported as typed notChecked until a node adapter is wired.',
         },
         signalPlaceholders: {
             metric: 'container.cpu',
@@ -184,6 +214,8 @@ export const copy = {
             slo: 'slo.availability.burnRate.oneHour',
             budget: 'budget.availability.remainingRatio',
             engine: 'engine.nodes.down',
+            database: 'database.connections.active',
+            node: 'node.ready',
         },
         errors: {
             name: 'Enter a rule name.',
@@ -255,6 +287,13 @@ export const copy = {
         savedButton: 'Test saved rule',
         loading: 'Testing rule…',
         errorTitle: 'The rule could not be tested',
+        refused: {
+            title: 'Event rule cannot be dry-run',
+            reason: (reason: string): string => `Reason: ${reason}`,
+            manualPath: (path: string): string => `Manual path: ${path}`,
+            fallback:
+                'Event rules are delivered from the event dispatcher and have no stored signal series to preview. Save the rule and wait for or trigger its event instead.',
+        },
         savedPreviewFallbackTitle: 'Test preview',
         savedPreviewTitle: (name: string): string => `Test result — ${name}`,
         savedPreviewDescription:

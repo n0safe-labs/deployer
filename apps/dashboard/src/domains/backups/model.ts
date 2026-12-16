@@ -410,6 +410,30 @@ export function runTriggerLabel(trigger: BackupsRun['trigger']): string {
     return trigger === 'scheduled' ? 'Scheduled' : 'Manual'
 }
 
+// ─── Scheduled service-volume backups ───────────────────────────────────────
+
+export function volumeScheduleStatusMark(
+    status: 'running' | 'succeeded' | 'failed' | null
+): BackupStatusMark {
+    if (status === 'succeeded') return { tone: 'live', word: 'Succeeded' }
+    if (status === 'failed') return { tone: 'fault', word: 'Failed' }
+    if (status === 'running') return { tone: 'motion', word: 'Running' }
+    return { tone: 'idle', word: 'Never run' }
+}
+
+export function volumeScheduleNextRun(
+    schedule: Pick<
+        { readonly enabled: boolean; readonly nextRunAt: Date | string | null },
+        'enabled' | 'nextRunAt'
+    >
+): string {
+    if (!schedule.enabled) return 'Disabled'
+    if (schedule.nextRunAt === null) return 'Not scheduled'
+    return typeof schedule.nextRunAt === 'string'
+        ? schedule.nextRunAt
+        : schedule.nextRunAt.toISOString()
+}
+
 /** A drill that was not requested is not a passed drill. */
 export function runDrillMark(
     status: BackupsRun['drillStatus']

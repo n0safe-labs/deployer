@@ -4,6 +4,7 @@ import type {
     IngressChain,
     IngressCompiled,
     IngressCreateRoute,
+    IngressEnvKind,
     IngressPublishResult,
     IngressRoute,
     IngressSnapshot,
@@ -36,6 +37,21 @@ function fleetClient() {
         const clients = yield* IngressClientsPort
         return clients.effectFor('fleet', fleetIngressContract)
     })
+}
+
+function envKindOf(value: string): IngressEnvKind {
+    if (
+        value === 'production' ||
+        value === 'staging' ||
+        value === 'development' ||
+        value === 'custom'
+    )
+        return value
+    throw new Error(`unknown ingress environment kind '${value}'`)
+}
+
+function nullableEnvKindOf(value: string | null): IngressEnvKind | null {
+    return value === null ? null : envKindOf(value)
 }
 
 export type IngressServiceShape = {
@@ -209,9 +225,15 @@ export class IngressService extends Context.Service<
         ): ReturnType<IngressServiceShape['values']> {
             return Effect.gen(function* () {
                 const fleet = yield* fleetClient()
-                return yield* fleet.listValues({
+                const result = yield* fleet.listValues({
                     params: { id: definitionId },
                 })
+                return {
+                    items: result.items.map((item) => ({
+                        ...item,
+                        envKind: nullableEnvKindOf(item.envKind),
+                    })),
+                }
             })
         }
 
@@ -221,10 +243,14 @@ export class IngressService extends Context.Service<
         ): ReturnType<IngressServiceShape['upsertValue']> {
             return Effect.gen(function* () {
                 const fleet = yield* fleetClient()
-                return yield* fleet.upsertValue({
+                const result = yield* fleet.upsertValue({
                     params: { id: definitionId },
                     body: input,
                 })
+                return {
+                    ...result,
+                    envKind: nullableEnvKindOf(result.envKind),
+                }
             })
         }
 
@@ -359,7 +385,8 @@ export class IngressService extends Context.Service<
         compiled(envKind: string): ReturnType<IngressServiceShape['compiled']> {
             return Effect.gen(function* () {
                 const fleet = yield* fleetClient()
-                return yield* fleet.compiled({ query: { envKind } })
+                const result = yield* fleet.compiled({ query: { envKind } })
+                return { ...result, envKind: envKindOf(result.envKind) }
             })
         }
 
@@ -368,7 +395,8 @@ export class IngressService extends Context.Service<
         ): ReturnType<IngressServiceShape['publish']> {
             return Effect.gen(function* () {
                 const fleet = yield* fleetClient()
-                return yield* fleet.publish(input)
+                const result = yield* fleet.publish(input)
+                return { ...result, envKind: envKindOf(result.envKind) }
             })
         }
 
@@ -377,7 +405,13 @@ export class IngressService extends Context.Service<
         ): ReturnType<IngressServiceShape['snapshots']> {
             return Effect.gen(function* () {
                 const fleet = yield* fleetClient()
-                return yield* fleet.snapshots({ query: input })
+                const result = yield* fleet.snapshots({ query: input })
+                return {
+                    items: result.items.map((item) => ({
+                        ...item,
+                        envKind: envKindOf(item.envKind),
+                    })),
+                }
             })
         }
 
@@ -386,7 +420,8 @@ export class IngressService extends Context.Service<
         ): ReturnType<IngressServiceShape['rollback']> {
             return Effect.gen(function* () {
                 const fleet = yield* fleetClient()
-                return yield* fleet.rollback(input)
+                const result = yield* fleet.rollback(input)
+                return { ...result, envKind: envKindOf(result.envKind) }
             })
         }
     }

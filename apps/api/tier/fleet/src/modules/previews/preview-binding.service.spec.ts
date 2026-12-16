@@ -75,6 +75,28 @@ describe('secretBindingProblems', () => {
             'secret binding key must match ^[A-Za-z_][A-Za-z0-9_]*$ and be at most 128 characters',
         ])
     })
+
+    it('accepts explicit classification/inheritance and refuses unknown values', () => {
+        expect(
+            secretBindingProblems({
+                key: 'PUBLIC_URL',
+                source: 'literal',
+                value: 'https://example.com',
+                classification: 'non-secret',
+                inheritFromBaseline: true,
+            })
+        ).toEqual([])
+        expect(
+            secretBindingProblems({
+                key: 'API_TOKEN',
+                source: 'literal',
+                value: 'x',
+                classification: 'plaintext' as never,
+            })
+        ).toEqual([
+            'secret binding classification must be one of secret, non-secret, sealed',
+        ])
+    })
 })
 
 describe('dependencyBindingProblems', () => {
@@ -212,6 +234,8 @@ describe('binding views', () => {
             value: 'top-secret',
             secretRef: null,
             required: true,
+            classification: 'sealed',
+            inheritFromBaseline: true,
             createdBy: 'actor-1',
             updatedBy: null,
             createdAt: now,
@@ -219,6 +243,8 @@ describe('binding views', () => {
         }
         const view = toPreviewSecretBindingView(row)
         expect(view.hasValue).toBe(true)
+        expect(view.classification).toBe('sealed')
+        expect(view.inheritFromBaseline).toBe(true)
         expect('value' in view).toBe(false)
         expect(JSON.stringify(view)).not.toContain('top-secret')
     })

@@ -1,0 +1,24 @@
+{
+    "name": "unary-database-branch-delete",
+    "category": "unary",
+    "request": {
+        "method": "DELETE",
+        "path": "/api/v1/databases/branches/00000000-0000-4000-8000-0000000000b2",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "application/json"
+        },
+        "json": {
+            "deleted": true,
+            "branchId": "00000000-0000-4000-8000-0000000000b2",
+            "message": "Database branch 00000000-0000-4000-8000-0000000000b2 deleted"
+        }
+    },
+    "requires": "fake-agent"
+}

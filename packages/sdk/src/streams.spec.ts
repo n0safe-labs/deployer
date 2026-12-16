@@ -134,6 +134,8 @@ describe('resumable SSE streams', () => {
                     stream: 'stdout',
                     level: 'info',
                     text: 'hello',
+                    nodeId: null,
+                    nodeName: null,
                 } satisfies ServiceLogLine
                 return sseResponse([
                     `event: message\ndata: ${JSON.stringify(value)}\n\n`,

@@ -20,6 +20,7 @@ import {
     errorMessage,
     Field,
     InlineAlert,
+    MonoId,
     ProgressBar,
     ReadError,
     SegmentedControl,
@@ -38,14 +39,22 @@ import {
     useCreateAccessReview,
     useDecideReviewItem,
     useExportAccessReview,
+    useRemindReview,
     useReviewerDirectory,
+    useReviewReminders,
     useRetryAccessReview,
     useReviewProjects,
     useStartAccessReview,
 } from '@/domains/access-extras/hooks'
 import {
+    blockedReviewersOf,
+    canAssignReviewer,
     isRealSubjectUserId,
     recurrenceLabel,
+    reminderDependencyNote,
+    reminderRefusalReason,
+    reminderStatusLabel,
+    reviewerBlockedReason,
     reviewersLabel,
     reviewersOf,
     reviewCampaignScope,
@@ -54,6 +63,7 @@ import {
     reviewProgress,
     reviewStatusLabel,
 } from '@/domains/access-extras/model'
+import { REVIEW_COPY } from '@/domains/access-extras/review-copy'
 import { AppLink } from '@/lib/nav/app-link'
 import { param } from '@/lib/url-state/search-params/search-params'
 import { useUrlState } from '@/lib/url-state/use-search-param'
@@ -179,7 +189,9 @@ function CreateReviewForm({
     )
     const viewerIsReviewer =
         viewerId !== '' &&
-        directoryReviewers.some((entry) => entry.id === viewerId)
+        directoryReviewers.some(
+            (entry) => entry.id === viewerId && canAssignReviewer(entry)
+        )
     const defaultReviewers = viewerIsReviewer ? [viewerId] : []
     const reviewers = pickedReviewers ?? defaultReviewers
     const [name, setName] = useState('')
@@ -335,41 +347,67 @@ function CreateReviewForm({
                         </p>
                     ) : (
                         <div className="border-border max-h-40 space-y-1 overflow-y-auto rounded-lg border p-2">
-                            {directoryReviewers.map((entry) => (
-                                <label
-                                    key={entry.id}
-                                    className="flex items-center gap-2 text-sm"
-                                >
-                                    <input
-                                        type="checkbox"
-                                        checked={reviewers.includes(entry.id)}
-                                        onChange={(event) => {
-                                            const checked = event.target.checked
-                                            setPickedReviewers((current) => {
-                                                const base =
-                                                    current ?? defaultReviewers
-                                                if (checked) {
-                                                    return base.includes(
-                                                        entry.id
-                                                    )
-                                                        ? base
-                                                        : [...base, entry.id]
+                            {directoryReviewers.map((entry) => {
+                                const blockedReason =
+                                    reviewerBlockedReason(entry)
+                                return (
+                                    <label
+                                        key={entry.id}
+                                        className="flex flex-wrap items-center gap-2 text-sm"
+                                    >
+                                        <input
+                                            type="checkbox"
+                                            checked={reviewers.includes(
+                                                entry.id
+                                            )}
+                                            disabled={!canAssignReviewer(entry)}
+                                            onChange={(event) => {
+                                                const checked =
+                                                    event.target.checked
+                                                if (
+                                                    checked &&
+                                                    !canAssignReviewer(entry)
+                                                ) {
+                                                    return
                                                 }
-                                                return base.filter(
-                                                    (id) => id !== entry.id
+                                                setPickedReviewers(
+                                                    (current) => {
+                                                        const base =
+                                                            current ??
+                                                            defaultReviewers
+                                                        if (checked) {
+                                                            return base.includes(
+                                                                entry.id
+                                                            )
+                                                                ? base
+                                                                : [
+                                                                      ...base,
+                                                                      entry.id,
+                                                                  ]
+                                                        }
+                                                        return base.filter(
+                                                            (id) =>
+                                                                id !== entry.id
+                                                        )
+                                                    }
                                                 )
-                                            })
-                                        }}
-                                    />
-                                    <span>{entry.name}</span>
-                                    <span className="text-muted-foreground text-xs">
-                                        {entry.email}
-                                    </span>
-                                    <span className="text-muted-foreground text-xs">
-                                        {entry.roleLabel ?? entry.role}
-                                    </span>
-                                </label>
-                            ))}
+                                            }}
+                                        />
+                                        <span>{entry.name}</span>
+                                        <span className="text-muted-foreground text-xs">
+                                            {entry.email}
+                                        </span>
+                                        <span className="text-muted-foreground text-xs">
+                                            {entry.roleLabel ?? entry.role}
+                                        </span>
+                                        {blockedReason === null ? null : (
+                                            <span className="text-muted-foreground text-xs">
+                                                {blockedReason}
+                                            </span>
+                                        )}
+                                    </label>
+                                )
+                            })}
                         </div>
                     )}
                     <p className="text-muted-foreground text-xs">
@@ -447,6 +485,10 @@ export default function AccessReviewPage() {
     const retry = useRetryAccessReview()
     const cancel = useCancelAccessReview()
     const exportReview = useExportAccessReview()
+    const remindersQuery = useReviewReminders(
+        selectedId === '' ? null : selectedId
+    )
+    const remind = useRemindReview()
     const [creating, setCreating] = useState(false)
     const [completing, setCompleting] = useState(false)
     const [cancelling, setCancelling] = useState(false)
@@ -466,13 +508,29 @@ export default function AccessReviewPage() {
     const isReviewer =
         viewerId !== '' &&
         (campaign?.reviewerUserIds.includes(viewerId) ?? false)
+    const directoryReviewers = reviewerDirectory.data?.reviewers ?? []
+    const viewerEntry = directoryReviewers.find(
+        (entry) => entry.id === viewerId
+    )
+    const viewerCanReview =
+        viewerEntry === undefined || canAssignReviewer(viewerEntry)
     const campaignReviewersLabel =
         campaign === undefined
             ? ''
-            : reviewersLabel(
-                  campaign.reviewerUserIds,
-                  reviewerDirectory.data?.reviewers ?? []
-              )
+            : reviewersLabel(campaign.reviewerUserIds, directoryReviewers)
+    const blockedCampaignReviewers =
+        campaign === undefined
+            ? []
+            : blockedReviewersOf(campaign.reviewerUserIds, directoryReviewers)
+    const reminders = remindersQuery.data?.items ?? []
+    const actionError =
+        remind.error ??
+        start.error ??
+        decide.error ??
+        complete.error ??
+        retry.error ??
+        cancel.error ??
+        exportReview.error
     // The latest action wins: a successful retry must clear the failure panel even while the
     // earlier complete response is still in mutation state.
     const retryForCampaign =
@@ -656,6 +714,22 @@ export default function AccessReviewPage() {
                             </span>
                             {campaignReviewersLabel}
                         </p>
+                        {blockedCampaignReviewers.length === 0 ? null : (
+                            <InlineAlert
+                                tone="warn"
+                                title={REVIEW_COPY.blockedReviewersTitle}
+                            >
+                                <ul className="list-disc space-y-1 pl-5">
+                                    {blockedCampaignReviewers.map((entry) => (
+                                        <li key={entry.id}>
+                                            <span>{entry.name}</span>
+                                            {': '}
+                                            {entry.reason}
+                                        </li>
+                                    ))}
+                                </ul>
+                            </InlineAlert>
+                        )}
                         <ProgressBar
                             value={progress.percent}
                             label="Grants decided"
@@ -717,6 +791,23 @@ export default function AccessReviewPage() {
                                     Retry failed revokes
                                 </Button>
                             ) : null}
+                            {campaign.status === 'active' &&
+                            canWrite &&
+                            isReviewer &&
+                            viewerCanReview ? (
+                                <Button
+                                    variant="quiet"
+                                    loading={remind.pending}
+                                    onClick={() => {
+                                        remind.mutate({
+                                            params: { id: campaign.id },
+                                            body: {},
+                                        })
+                                    }}
+                                >
+                                    {REVIEW_COPY.sendReminder}
+                                </Button>
+                            ) : null}
                             {canWrite &&
                             isReviewer &&
                             (campaign.status === 'draft' ||
@@ -759,6 +850,14 @@ export default function AccessReviewPage() {
                                 </>
                             ) : null}
                         </div>
+                        {actionError ? (
+                            <InlineAlert
+                                tone="danger"
+                                title={REVIEW_COPY.actionFailedTitle}
+                            >
+                                {errorMessage(actionError)}
+                            </InlineAlert>
+                        ) : null}
                         {campaign.status === 'active' &&
                         progress.undecided > 0 ? (
                             <InlineAlert
@@ -778,6 +877,80 @@ export default function AccessReviewPage() {
                                 yet.
                             </InlineAlert>
                         ) : null}
+                        <section
+                            className="space-y-2"
+                            aria-labelledby="review-reminder-attempts"
+                        >
+                            <h3
+                                id="review-reminder-attempts"
+                                className="font-medium"
+                            >
+                                {REVIEW_COPY.remindersTitle}
+                            </h3>
+                            {remindersQuery.isError &&
+                            remindersQuery.data === undefined ? (
+                                <ReadError
+                                    what={REVIEW_COPY.remindersErrorWhat}
+                                    onRetry={() => {
+                                        void remindersQuery.refetch()
+                                    }}
+                                />
+                            ) : remindersQuery.isPending ? (
+                                <p className="text-muted-foreground text-sm">
+                                    {REVIEW_COPY.remindersLoading}
+                                </p>
+                            ) : reminders.length === 0 ? (
+                                <p className="text-muted-foreground text-sm">
+                                    {REVIEW_COPY.remindersEmpty}
+                                </p>
+                            ) : (
+                                <ul className="space-y-2">
+                                    {reminders.map((reminder) => {
+                                        const reason =
+                                            reminderRefusalReason(reminder) ??
+                                            reminder.reason
+                                        return (
+                                            <li
+                                                key={reminder.id}
+                                                className="border-border space-y-1 rounded-lg border p-3 text-sm"
+                                            >
+                                                <div className="flex flex-wrap items-center gap-2">
+                                                    <Badge>
+                                                        {reminderStatusLabel(
+                                                            reminder.status
+                                                        )}
+                                                    </Badge>
+                                                    <span className="text-muted-foreground text-xs">
+                                                        {
+                                                            REVIEW_COPY.reminderRequestedBy
+                                                        }
+                                                    </span>
+                                                    <MonoId
+                                                        value={
+                                                            reminder.requestedBy
+                                                        }
+                                                        short
+                                                    />
+                                                    <Time
+                                                        value={
+                                                            reminder.createdAt
+                                                        }
+                                                    />
+                                                </div>
+                                                <p className="font-mono text-xs">
+                                                    {reminderDependencyNote(
+                                                        reminder
+                                                    )}
+                                                </p>
+                                                {reason === '' ? null : (
+                                                    <p>{reason}</p>
+                                                )}
+                                            </li>
+                                        )
+                                    })}
+                                </ul>
+                            )}
+                        </section>
                     </div>
 
                     {failed.length > 0 ? (

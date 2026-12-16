@@ -26,6 +26,7 @@ const DAY_MS = 86_400_000
 export type StoredAuthAuditRetention = {
     readonly enabled: boolean
     readonly retentionDays: number
+    readonly retentionHours?: number | null
 }
 
 export type AuthAuditRetentionResolution = {
@@ -83,6 +84,11 @@ export function resolveAuthAuditRetention(
     if (days > AUTH_AUDIT_RETENTION_MAX_DAYS) {
         return unusable(
             `retention_policies.auth_audit.retention_days must be at most ${String(AUTH_AUDIT_RETENTION_MAX_DAYS)} days.`
+        )
+    }
+    if (policy.retentionHours !== null && policy.retentionHours !== undefined) {
+        return unusable(
+            'retention_policies.auth_audit.retention_hours is not supported.'
         )
     }
 

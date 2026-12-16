@@ -8,14 +8,20 @@ import type { PlatformAuditActor } from './services/platform-audit.service'
  * is kept separately because retention/hold rows store it as `created_by` /
  * `updated_by`.
  */
-export function platformAuditActor(user: {
-    readonly id: string
-    readonly name?: string | null
-    readonly email?: string | null
-}): PlatformAuditActor {
+export function platformAuditActor(
+    user: {
+        readonly id: string
+        readonly name?: string | null
+        readonly email?: string | null
+        readonly role?: string | null
+    },
+    options?: { readonly organizationIds?: readonly string[] }
+): PlatformAuditActor {
     const name = user.name?.trim() ?? ''
     return {
         userId: user.id,
         label: name !== '' ? name : (user.email ?? user.id),
+        role: user.role ?? null,
+        organizationIds: options?.organizationIds ?? [],
     }
 }

@@ -14,10 +14,10 @@ import { fleetContainerSchema } from '../fleet/fleet'
  * inspect + entity inspect, the container metrics event stream, process list, filesystem
  * list/read/write/delete/mkdir, and terminal open/stream/input/close.
  *
- * ── WHAT IT DELIBERATELY DOES NOT EXPOSE ────────────────────────────────────
- * There is no process-signal procedure, no terminal resize procedure, no file upload endpoint and
- * no metric history store in the runtime contract. The screen renders those as unavailable
- * instead of inventing a payload for them. Adding one is a runtime contract change first.
+ * ── WHAT IT NOW EXPOSES (G10) ──────────────────────────────────────────────
+ * Process signals, terminal resize (honest typed refusal when the runtime transport lacks
+ * docker-exec-resize), base64 file writes for binary uploads, persisted metric history,
+ * and durable terminal session history/replay.
  *
  * ── WHY `notChecked` AND `denied` ARE TWO LISTS ─────────────────────────────
  * A block the runtime could not answer and a block this caller may not read are different facts.
@@ -101,6 +101,22 @@ export const containerMetricSampleSchema = z.object({
 })
 export type ContainerMetricSample = z.output<typeof containerMetricSampleSchema>
 
+export const containerMetricHistoryQuerySchema = z.object({
+    containerId: z.string().min(1),
+    since: z.iso.datetime().optional(),
+    until: z.iso.datetime().optional(),
+    limit: z.coerce.number().int().min(1).max(2_000).optional(),
+})
+
+export const containerMetricHistorySchema = z.object({
+    containerId: z.string(),
+    samples: z.array(containerMetricSampleSchema),
+    generatedAt: z.string(),
+})
+export type ContainerMetricHistory = z.output<
+    typeof containerMetricHistorySchema
+>
+
 // ─── Processes ──────────────────────────────────────────────────────────────
 
 export const containerProcessSchema = z.object({
@@ -121,6 +137,26 @@ export const containerProcessesSchema = z.object({
     generatedAt: z.string(),
 })
 export type ContainerProcesses = z.output<typeof containerProcessesSchema>
+
+export const containerProcessSignalSchema = z.enum([
+    'SIGTERM',
+    'SIGKILL',
+    'SIGHUP',
+    'SIGINT',
+    'SIGUSR1',
+    'SIGUSR2',
+    'SIGSTOP',
+    'SIGCONT',
+])
+export type ContainerProcessSignal = z.output<
+    typeof containerProcessSignalSchema
+>
+
+export const containerProcessSignalBodySchema = z.object({
+    containerId: z.string().min(1),
+    pid: z.number().int().positive(),
+    signal: containerProcessSignalSchema,
+})
 
 // ─── Files ──────────────────────────────────────────────────────────────────
 
@@ -205,6 +241,7 @@ export const containerWriteFileBodySchema = containerIdQuerySchema.extend({
     path: z.string().min(1),
     content: z.string(),
     createParents: z.boolean().optional(),
+    encoding: z.enum(['utf8', 'base64']).optional(),
 })
 
 export const containerPathBodySchema = containerIdQuerySchema.extend({
@@ -229,6 +266,75 @@ export const containerTerminalInputBodySchema =
 export const containerTerminalCloseBodySchema =
     containerTerminalStreamQuerySchema
 
+export const containerTerminalResizeBodySchema =
+    containerTerminalStreamQuerySchema.extend({
+        cols: z.number().int().min(2).max(500),
+        rows: z.number().int().min(1).max(200),
+    })
+
+export const containerTerminalSessionsQuerySchema =
+    containerIdQuerySchema.extend({
+        limit: z.coerce.number().int().min(1).max(100).optional(),
+    })
+
+export const containerTerminalStoredSessionSchema = z.object({
+    sessionId: z.string(),
+    containerId: z.string(),
+    nodeId: z.string().nullable(),
+    shell: z.string(),
+    user: z.string(),
+    workingDir: z.string(),
+    openedByUserId: z.string().nullable(),
+    openedAt: z.string(),
+    closedAt: z.string().nullable(),
+    closeReason: z.string().nullable(),
+    status: z.enum(['open', 'closed']),
+    latestSequence: z.number().int().nonnegative(),
+})
+export type ContainerTerminalStoredSession = z.output<
+    typeof containerTerminalStoredSessionSchema
+>
+
+export const containerTerminalSessionsSchema = z.object({
+    containerId: z.string(),
+    generatedAt: z.string(),
+    sessions: z.array(containerTerminalStoredSessionSchema),
+})
+export type ContainerTerminalSessions = z.output<
+    typeof containerTerminalSessionsSchema
+>
+
+export const containerTerminalHistoryQuerySchema = z.object({
+    sessionId: z.string().min(1),
+    afterSequence: z.coerce.number().int().nonnegative().optional(),
+    limit: z.coerce.number().int().min(1).max(500).optional(),
+})
+
+export const containerTerminalHistoryEventSchema = z.object({
+    sequence: z.number().int().min(1),
+    sessionId: z.string(),
+    at: z.string(),
+    type: z.enum(['output', 'status', 'error', 'input', 'exit']),
+    data: z.string(),
+    truncated: z.boolean(),
+    exitCode: z.number().int().nullable(),
+    redacted: z.boolean(),
+})
+export type ContainerTerminalHistoryEvent = z.output<
+    typeof containerTerminalHistoryEventSchema
+>
+
+export const containerTerminalHistorySchema = z.object({
+    sessionId: z.string(),
+    generatedAt: z.string(),
+    closed: z.boolean(),
+    latestSequence: z.number().int().nonnegative(),
+    events: z.array(containerTerminalHistoryEventSchema),
+})
+export type ContainerTerminalHistory = z.output<
+    typeof containerTerminalHistorySchema
+>
+
 // ─── Procedures ─────────────────────────────────────────────────────────────
 
 export const containerDetailContract = standard
@@ -249,12 +355,30 @@ export const containerMetricsStreamContract = standard
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+export const containerMetricsHistoryContract = standard
+    .zod(containerMetricHistorySchema, 'containerMetricHistory')
+    .list()
+    .path('/containers/metrics/history')
+    .input((b) => b.query(containerMetricHistoryQuerySchema))
+    .output(containerMetricHistorySchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const containerProcessesContract = standard
     .zod(containerProcessesSchema, 'containerProcesses')
     .list()
     .path('/containers/processes')
     .input((b) => b.query(containerIdQuerySchema))
     .output(containerProcessesSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const containerProcessSignalContract = standard
+    .zod(containerOkSchema, 'containerProcessSignal')
+    .create()
+    .path('/containers/processes/signal')
+    .input((b) => b.body(containerProcessSignalBodySchema))
+    .output(containerOkSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
@@ -339,10 +463,39 @@ export const containerTerminalCloseContract = standard
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+export const containerTerminalResizeContract = standard
+    .zod(containerOkSchema, 'containerTerminalResize')
+    .create()
+    .path('/containers/terminal/resize')
+    .input((b) => b.body(containerTerminalResizeBodySchema))
+    .output(containerOkSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const containerTerminalSessionsContract = standard
+    .zod(containerTerminalSessionsSchema, 'containerTerminalSessions')
+    .list()
+    .path('/containers/terminal/sessions')
+    .input((b) => b.query(containerTerminalSessionsQuerySchema))
+    .output(containerTerminalSessionsSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const containerTerminalHistoryContract = standard
+    .zod(containerTerminalHistorySchema, 'containerTerminalHistory')
+    .list()
+    .path('/containers/terminal/history')
+    .input((b) => b.query(containerTerminalHistoryQuerySchema))
+    .output(containerTerminalHistorySchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const containersContract = oc.router({
     detail: containerDetailContract,
     metrics: containerMetricsStreamContract,
+    metricHistory: containerMetricsHistoryContract,
     processes: containerProcessesContract,
+    processSignal: containerProcessSignalContract,
     files: containerFilesContract,
     fileRead: containerReadFileContract,
     fileWrite: containerWriteFileContract,
@@ -352,6 +505,9 @@ export const containersContract = oc.router({
     terminalStream: containerTerminalStreamContract,
     terminalInput: containerTerminalInputContract,
     terminalClose: containerTerminalCloseContract,
+    terminalResize: containerTerminalResizeContract,
+    terminalSessions: containerTerminalSessionsContract,
+    terminalHistory: containerTerminalHistoryContract,
 })
 
 export type ContainersContract = typeof containersContract

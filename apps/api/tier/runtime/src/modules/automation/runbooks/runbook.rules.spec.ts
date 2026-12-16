@@ -6,9 +6,11 @@ import {
     boundedText,
     buildRunSummary,
     canDecideApproval,
+    configuredDedupeKeyMatches,
     effectiveRetries,
     effectiveTimeoutSeconds,
     isRetryable,
+    matchesRunbookDedupeKey,
     nextScheduleSlot,
     normalizeActionConfig,
     planDryRun,
@@ -476,6 +478,114 @@ describe('dry-run plans', () => {
             method: 'POST',
             headers: { authorization: '[redacted]' },
         })
+    })
+})
+
+describe('dedupe key matching', () => {
+    it('matches exact keys and wildcard globs safely', () => {
+        expect(
+            matchesRunbookDedupeKey('service:prod:api', 'service:prod:api')
+        ).toBe(true)
+        expect(
+            matchesRunbookDedupeKey('service:prod:api', 'service:prod:web')
+        ).toBe(false)
+        expect(
+            matchesRunbookDedupeKey('service:prod:*', 'service:prod:api')
+        ).toBe(true)
+        expect(matchesRunbookDedupeKey('alert:*', 'alert:cpu-high')).toBe(true)
+        expect(matchesRunbookDedupeKey('*:critical', 'db:critical')).toBe(true)
+        expect(
+            matchesRunbookDedupeKey('service:*:api', 'service:prod:api')
+        ).toBe(true)
+        expect(
+            matchesRunbookDedupeKey('service:*:api', 'service:prod:web')
+        ).toBe(false)
+        expect(matchesRunbookDedupeKey('*', 'anything:at:all')).toBe(true)
+        expect(matchesRunbookDedupeKey('a*b*c', 'aXbYc')).toBe(true)
+        expect(matchesRunbookDedupeKey('a*b*c', 'aXbYd')).toBe(false)
+    })
+
+    it('treats an empty or missing configured key as no match, never a catch-all', () => {
+        expect(matchesRunbookDedupeKey(undefined, 'cpu-high')).toBe(false)
+        expect(matchesRunbookDedupeKey(null, 'cpu-high')).toBe(false)
+        expect(matchesRunbookDedupeKey('', 'cpu-high')).toBe(false)
+        expect(configuredDedupeKeyMatches({}, 'cpu-high')).toBe(false)
+        expect(
+            configuredDedupeKeyMatches({ dedupeKey: 'alert:*' }, 'alert:x')
+        ).toBe(true)
+    })
+
+    it('handles pathological star patterns without regex runaway', () => {
+        const pattern = '*a*a*a*a*a*a*a*a*a*a*b'
+        const incoming = `${'a'.repeat(200)}c`
+        expect(matchesRunbookDedupeKey(pattern, incoming)).toBe(false)
+    })
+})
+
+describe('approval and wait action configs', () => {
+    it('normalizes a valid approval gate and refuses an empty approver list', () => {
+        expect(
+            normalizeActionConfig('approval', {
+                approverUserIds: [' user-1 ', 'user-2'],
+                ttlSeconds: 600,
+                message: 'check before restart',
+                ignored: true,
+            })
+        ).toEqual({
+            ok: true,
+            config: {
+                approverUserIds: ['user-1', 'user-2'],
+                ttlSeconds: 600,
+                message: 'check before restart',
+            },
+        })
+        const empty = normalizeActionConfig('approval', {
+            approverUserIds: [],
+        })
+        expect(empty.ok).toBe(false)
+        if (!empty.ok) expect(empty.reason).toContain('approval_unavailable')
+        const missing = normalizeActionConfig('approval', {})
+        expect(missing.ok).toBe(false)
+        if (!missing.ok) expect(missing.reason).toContain('approverUserIds')
+        const badTtl = normalizeActionConfig('approval', {
+            approverUserIds: ['user-1'],
+            ttlSeconds: 0,
+        })
+        expect(badTtl.ok).toBe(false)
+    })
+
+    it('normalizes wait and refuses missing/invalid durations', () => {
+        expect(normalizeActionConfig('wait', { seconds: 30 })).toEqual({
+            ok: true,
+            config: { seconds: 30 },
+        })
+        expect(normalizeActionConfig('wait', {}).ok).toBe(false)
+        expect(normalizeActionConfig('wait', { seconds: 0 }).ok).toBe(false)
+        expect(normalizeActionConfig('wait', { seconds: 3601 }).ok).toBe(false)
+    })
+
+    it('plans dry runs for approval and wait without side effects', () => {
+        const approval = planDryRun(
+            'approval',
+            { approverUserIds: ['a', 'b'], ttlSeconds: 60 },
+            {}
+        )
+        expect(approval.status).toBe('dry_run')
+        expect(approval.summary).toContain('2 approver')
+        expect(approval.details).toEqual({
+            approverUserIds: ['a', 'b'],
+            ttlSeconds: 60,
+        })
+        expect(approval.warning).toBeNull()
+
+        const emptyApproval = planDryRun('approval', {}, {})
+        expect(emptyApproval.warning).toContain('no approvers')
+
+        const wait = planDryRun('wait', { seconds: 15 }, {})
+        expect(wait.status).toBe('dry_run')
+        expect(wait.summary).toContain('15 second')
+        expect(wait.details).toEqual({ seconds: 15 })
+        expect(wait.warning).toBeNull()
     })
 })
 

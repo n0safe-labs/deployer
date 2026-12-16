@@ -1,4 +1,5 @@
 import type {
+    IntegrationBitbucketAccount,
     IntegrationChannel,
     IntegrationChannelAttempt,
     IntegrationChannelConfig,
@@ -96,6 +97,33 @@ export function toGiteaAccount(row: GiteaAccountRow): IntegrationGiteaAccount {
         webhookUrl: row.webhookUrl ?? null,
         lastDelivery: row.lastDelivery ?? null,
         lastPreviewUrl: row.lastPreviewUrl ?? null,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+    }
+}
+
+export type BitbucketAccountRow = IntegrationBitbucketAccount
+
+/**
+ * Fleet already answers the screen shape for a Bitbucket account; copy the
+ * public fields explicitly so a future fleet row addition cannot leak through
+ * the view by accident.
+ */
+export function toBitbucketAccount(
+    row: BitbucketAccountRow
+): IntegrationBitbucketAccount {
+    return {
+        id: row.id,
+        name: row.name,
+        workspace: row.workspace,
+        username: row.username,
+        authType: row.authType,
+        isActive: row.isActive,
+        status: row.status,
+        webhookConfigured: row.webhookConfigured,
+        webhookUrl: row.webhookUrl,
+        lastDelivery: row.lastDelivery,
+        lastPreviewUrl: row.lastPreviewUrl,
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
     }

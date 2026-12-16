@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "flagId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "key": {
+      "type": "string"
+    },
+    "kind": {
+      "enum": [
+        "boolean",
+        "string",
+        "number",
+        "json"
+      ],
+      "type": "string"
+    },
+    "reason": {
+      "enum": [
+        "matched",
+        "rollout_excluded",
+        "unknown",
+        "disabled",
+        "kind_mismatch"
+      ],
+      "type": "string"
+    },
+    "scopeKind": {
+      "anyOf": [
+        {
+          "enum": [
+            "platform",
+            "project",
+            "environment",
+            "service"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "source": {
+      "enum": [
+        "flag",
+        "fallback"
+      ],
+      "type": "string"
+    },
+    "value": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "items": {},
+          "type": "array"
+        },
+        {
+          "additionalProperties": {},
+          "propertyNames": {
+            "type": "string"
+          },
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "required": [
+    "key",
+    "value",
+    "kind",
+    "source",
+    "reason",
+    "flagId",
+    "scopeKind"
+  ],
+  "type": "object"
+}

@@ -144,6 +144,10 @@ export function databaseOperationKindLabel(
             return 'Credential rotation'
         case 'delete':
             return 'Delete'
+        case 'drill':
+            return 'Restore drill'
+        case 'import':
+            return 'Dump import'
     }
 }
 
@@ -221,6 +225,12 @@ export function databaseOperationErrorSentence(
             return 'The engine did not accept the new password, or it could not be stored.'
         case 'operation_in_progress':
             return 'Another operation is still running; wait for it to finish.'
+        case 'backup_destination_not_configured':
+            return 'Set DATABASE_BACKUP_DIR to a mounted durable directory before taking, verifying or restoring backups.'
+        case 'operation_interrupted':
+            return 'The operation stopped before it finished and its lease expired; check the reaper cleanup and retry.'
+        case 'import_failed':
+            return 'The dump import failed; read the import row for its safe reason.'
     }
 }
 
@@ -350,6 +360,80 @@ export function backupScheduleEnabled(enabled: boolean): StateMark {
         : { tone: 'idle', word: 'Disabled' }
 }
 
+/** Why the HA policy/topology form must stay closed, or null when it may open. */
+export function haUpdateUnavailableReason(
+    ha: Pick<
+        DatabaseHaStatusResponse,
+        'engine' | 'status' | 'topology' | 'lastError' | 'message'
+    >
+): string | null {
+    if (ha.engine !== 'postgres') {
+        return `engine_unsupported: streaming-replication high availability is not supported for '${ha.engine}' databases`
+    }
+    if (ha.status === 'disabled' || ha.status === 'single-node') {
+        return ha.lastError ?? ha.message
+    }
+    if (ha.topology !== 'replica-set') {
+        return ha.lastError ?? ha.message
+    }
+    return null
+}
+
+/** Typed refusal mirror for logical backup restore; null when supported. */
+export function databaseRestoreUnsupportedReason(
+    engine: ManagedDatabaseEngine
+): string | null {
+    return engine === 'redis'
+        ? "restore_unsupported: restore from backup is not supported for 'redis' databases on this platform"
+        : null
+}
+
+/** Typed refusal mirror for restore drills; null when supported. */
+export function databaseDrillUnsupportedReason(
+    engine: ManagedDatabaseEngine
+): string | null {
+    return engine === 'redis'
+        ? "engine_unsupported: restore drill is not supported for 'redis' databases on this platform"
+        : null
+}
+
+export function pitrRestorePointStatus(
+    status: 'planned' | 'running' | 'completed' | 'failed' | 'rolled_back'
+): StateMark {
+    switch (status) {
+        case 'planned':
+            return { tone: 'idle', word: 'Planned' }
+        case 'running':
+            return { tone: 'motion', word: 'Running' }
+        case 'completed':
+            return { tone: 'live', word: 'Completed' }
+        case 'failed':
+            return { tone: 'fault', word: 'Failed' }
+        case 'rolled_back':
+            return { tone: 'idle', word: 'Rolled back' }
+    }
+}
+
+/** Why a restore point cannot be rolled back, or null when it may be. */
+export function pitrRollbackUnavailableReason(
+    point: {
+        readonly status: string
+        readonly previousVolume: string | null
+    },
+    engine: ManagedDatabaseEngine
+): string | null {
+    if (engine !== 'postgres') {
+        return `engine_unsupported: point-in-time rollback is only available for Postgres databases, not '${engine}'`
+    }
+    if (point.status !== 'completed') {
+        return `restore_point_unavailable: restore point is ${point.status}; only a completed restore point can be rolled back`
+    }
+    if (point.previousVolume === null || point.previousVolume === '') {
+        return 'restore_point_unavailable: no previous volume was recorded for this restore point'
+    }
+    return null
+}
+
 export function pitrStatus(status: DatabasePitrStatus): StateMark {
     switch (status) {
         case 'disabled':
@@ -443,7 +527,7 @@ export function pitrUnsupportedReason(
 ): string | null {
     return engine === 'postgres'
         ? null
-        : `Point-in-time recovery is only available for Postgres databases, not '${engine}'`
+        : `engine_unsupported: point-in-time recovery is only available for Postgres databases, not '${engine}'`
 }
 
 /** The first standby the runtime calls healthy, or null. Failover is never guessed. */
@@ -471,7 +555,7 @@ export function haFailoverUnavailableReason(
     >
 ): string | null {
     if (ha.engine !== 'postgres') {
-        return `Streaming replication is only available for Postgres databases, not '${ha.engine}'`
+        return `engine_unsupported: streaming replication is only available for Postgres databases, not '${ha.engine}'`
     }
     if (ha.status === 'single-node' || ha.topology === 'single-node') {
         return ha.lastError ?? ha.message

@@ -53,7 +53,7 @@ export function ConnectionDetailSheet({
     const unavailable =
         connection === undefined
             ? null
-            : connectionUnavailableLabel(connection.status)
+            : connectionUnavailableLabel(connection.status, connection.provider)
 
     return (
         <Sheet

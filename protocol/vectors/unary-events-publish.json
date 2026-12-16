@@ -1,0 +1,27 @@
+{
+    "name": "unary-events-publish",
+    "category": "unary",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/events",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json",
+            "idempotency-key": "idem-vector-event-publish"
+        },
+        "body": "{\"eventId\":\"evt_vector_publish_1\",\"type\":\"app.deploy.completed\",\"category\":\"lifecycle\",\"payload\":{\"release\":\"2026.12.15\"},\"occurredAt\":\"2026-01-02T00:00:00.000Z\"}"
+    },
+    "expect": {
+        "status": 200,
+        "json": {
+            "eventId": "evt_vector_publish_1",
+            "type": "app.deploy.completed",
+            "category": "lifecycle",
+            "accepted": true,
+            "replayed": false,
+            "publishedAt": "2026-01-02T00:00:00.000Z"
+        }
+    },
+    "requires": "fake-agent"
+}

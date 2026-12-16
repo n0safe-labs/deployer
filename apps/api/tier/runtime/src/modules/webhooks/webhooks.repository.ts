@@ -28,6 +28,8 @@ export type WebhookSubscriptionCreateInput = {
     readonly name: string
     readonly url: string
     readonly eventTypes: readonly string[]
+    readonly projectId: string | null
+    readonly environmentId: string | null
     readonly enabled: boolean
     readonly active: boolean
     readonly headers: Readonly<Record<string, string>> | null
@@ -40,10 +42,14 @@ export type WebhookSubscriptionUpdateInput = {
     readonly name?: string | undefined
     readonly url?: string | undefined
     readonly eventTypes?: readonly string[] | undefined
+    readonly projectId?: string | null | undefined
+    readonly environmentId?: string | null | undefined
     readonly enabled?: boolean | undefined
     readonly active?: boolean | undefined
     readonly headers?: Readonly<Record<string, string>> | null | undefined
     readonly secret?: string | undefined
+    readonly previousSecret?: string | null | undefined
+    readonly previousSecretExpiresAt?: Date | null | undefined
     readonly secretRotatedAt?: Date | undefined
     readonly timeoutMs?: number | undefined
     readonly retry?: WebhookRetryPolicy | undefined
@@ -131,10 +137,14 @@ const toSubscription = (row: SubscriptionRow): WebhookSubscription => ({
     name: row.name,
     url: row.url,
     eventTypes: row.eventTypes,
+    projectId: row.projectId ?? null,
+    environmentId: row.environmentId ?? null,
     enabled: row.enabled,
     active: row.active,
     headers: row.headers,
     secret: row.secret,
+    previousSecret: row.previousSecret ?? null,
+    previousSecretExpiresAt: row.previousSecretExpiresAt ?? null,
     secretRotatedAt: row.secretRotatedAt ?? null,
     timeoutMs: row.timeoutMs,
     retry: {
@@ -224,6 +234,8 @@ export class WebhookRepository implements WebhookStoreShape {
                 name: input.name,
                 url: input.url,
                 eventTypes: input.eventTypes,
+                projectId: input.projectId,
+                environmentId: input.environmentId,
                 enabled: input.enabled,
                 active: input.active,
                 headers: input.headers,
@@ -251,6 +263,14 @@ export class WebhookRepository implements WebhookStoreShape {
                 name: input.name ?? current.name,
                 url: input.url ?? current.url,
                 eventTypes: input.eventTypes ?? current.eventTypes,
+                projectId:
+                    input.projectId === undefined
+                        ? current.projectId
+                        : input.projectId,
+                environmentId:
+                    input.environmentId === undefined
+                        ? current.environmentId
+                        : input.environmentId,
                 enabled: input.enabled ?? current.enabled,
                 active: input.active ?? current.active,
                 headers:
@@ -258,6 +278,14 @@ export class WebhookRepository implements WebhookStoreShape {
                         ? current.headers
                         : input.headers,
                 secret: input.secret ?? current.secret,
+                previousSecret:
+                    input.previousSecret === undefined
+                        ? current.previousSecret
+                        : input.previousSecret,
+                previousSecretExpiresAt:
+                    input.previousSecretExpiresAt === undefined
+                        ? current.previousSecretExpiresAt
+                        : input.previousSecretExpiresAt,
                 ...(input.secretRotatedAt === undefined
                     ? {}
                     : { secretRotatedAt: input.secretRotatedAt }),

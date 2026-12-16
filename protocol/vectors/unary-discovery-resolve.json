@@ -1,0 +1,26 @@
+{
+    "name": "unary-discovery-resolve",
+    "category": "unary",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/discovery/services/api",
+        "headers": {
+            "authorization": "Bearer tok_valid",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "application/json"
+        },
+        "json": {
+            "name": "api",
+            "endpoint": "http://api:3000",
+            "healthy": true,
+            "replicas": 1,
+            "deploymentId": "dep_conformance"
+        }
+    },
+    "requires": "fake-agent"
+}

@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 
 import {
     clampLimitPerKind,
+    clampPageLimit,
+    clampSearchOffset,
     composeSearchResults,
     domainPath,
     emptySearchResponse,
@@ -12,7 +14,11 @@ import {
     scopeForCaller,
     scoreForQuery,
     toIncidentCandidates,
+    toPreviewCandidate,
     toReleaseCandidate,
+    toRunbookCandidate,
+    toScheduleCandidate,
+    toTemplateCandidate,
     type SearchCandidate,
 } from './search.model'
 
@@ -48,6 +54,21 @@ describe('query normalization and limits', () => {
         expect(clampLimitPerKind(-3)).toBe(1)
         expect(clampLimitPerKind(3)).toBe(3)
         expect(clampLimitPerKind(99)).toBe(20)
+    })
+
+    it('defaults the global page limit to 20 and clamps to 1..100', () => {
+        expect(clampPageLimit(undefined)).toBe(20)
+        expect(clampPageLimit(Number.NaN)).toBe(20)
+        expect(clampPageLimit(0)).toBe(1)
+        expect(clampPageLimit(-4)).toBe(1)
+        expect(clampPageLimit(50)).toBe(50)
+        expect(clampPageLimit(999)).toBe(100)
+    })
+
+    it('clamps offsets to a non-negative integer', () => {
+        expect(clampSearchOffset(undefined)).toBe(0)
+        expect(clampSearchOffset(-5)).toBe(0)
+        expect(clampSearchOffset(12.9)).toBe(12)
     })
 })
 
@@ -158,6 +179,140 @@ describe('composeSearchResults', () => {
         expect(result.counts.incident).toBe(0)
     })
 
+    it('filters by kind and project and keeps counts/total on visible filtered rows', () => {
+        const result = composeSearchResults({
+            query: 'api',
+            limitPerKind: 5,
+            kind: 'service',
+            projectId: 'project-1',
+            candidates: [
+                candidate({
+                    id: 'svc-1',
+                    kind: 'service',
+                    projectId: 'project-1',
+                }),
+                candidate({
+                    id: 'svc-2',
+                    kind: 'service',
+                    projectId: 'project-2',
+                }),
+                candidate({
+                    id: 'proj-1',
+                    kind: 'project',
+                    projectId: 'project-1',
+                    name: 'api',
+                    scoreTexts: ['api'],
+                }),
+            ],
+        })
+        expect(result.counts.service).toBe(1)
+        expect(result.counts.project).toBe(0)
+        expect(result.total).toBe(1)
+        expect(result.items.map((item) => item.id)).toEqual(['svc-1'])
+    })
+
+    it('pages the globally ranked list when offset or limit is present', () => {
+        const candidates = Array.from({ length: 5 }, (_, index) =>
+            candidate({
+                id: `svc-${String(index)}`,
+                name: `api-${String(index)}`,
+                path: `/services/svc-${String(index)}`,
+                scoreTexts: [`api-${String(index)}`],
+                projectId: 'project-1',
+            })
+        )
+        const page = composeSearchResults({
+            query: 'api',
+            limitPerKind: 1,
+            offset: 1,
+            limit: 2,
+            candidates,
+        })
+        expect(page.total).toBe(5)
+        expect(page.counts.service).toBe(5)
+        expect(page.items.map((item) => item.id)).toEqual(['svc-1', 'svc-2'])
+        // Either bound opts into pagination; an offset without a limit uses the default page size.
+        const offsetOnly = composeSearchResults({
+            query: 'api',
+            limitPerKind: 1,
+            offset: 3,
+            candidates,
+        })
+        expect(offsetOnly.items.map((item) => item.id)).toEqual([
+            'svc-3',
+            'svc-4',
+        ])
+        const limitOnly = composeSearchResults({
+            query: 'api',
+            limitPerKind: 1,
+            limit: 2,
+            candidates,
+        })
+        expect(limitOnly.items.map((item) => item.id)).toEqual([
+            'svc-0',
+            'svc-1',
+        ])
+    })
+
+    it('maps schedule, preview, runbook and template rows to routes', () => {
+        const schedule = toScheduleCandidate({
+            id: 'sch-1',
+            serviceId: 'svc-1',
+            serviceName: 'api',
+            name: 'nightly',
+            scheduleKind: 'cron',
+            expression: '0 2 * * *',
+            enabled: true,
+            projectId: 'project-1',
+        })
+        expect(schedule).toMatchObject({
+            kind: 'schedule',
+            path: '/services/svc-1/schedules',
+            projectId: 'project-1',
+        })
+        const preview = toPreviewCandidate({
+            id: 'prv-1',
+            serviceName: 'web',
+            pullRequestNumber: 7,
+            repositoryFullName: 'acme/web',
+            previewName: 'pr-7-web',
+            status: 'ready',
+            projectId: 'project-1',
+        })
+        expect(preview).toMatchObject({
+            kind: 'preview',
+            name: 'web #7',
+            path: '/previews/prv-1',
+        })
+        const runbook = toRunbookCandidate({
+            id: 'rb-1',
+            name: 'Restart',
+            description: '',
+            triggerKind: 'manual',
+            enabled: true,
+            projectId: null,
+        })
+        expect(runbook).toMatchObject({
+            kind: 'runbook',
+            path: '/runbooks/rb-1',
+            subtitle: 'manual',
+        })
+        const template = toTemplateCandidate({
+            id: 'tpl-1',
+            key: 'static-site',
+            name: 'Static Site',
+            kind: 'deploy',
+            version: '1.0.0',
+            status: 'active',
+        })
+        expect(template).toMatchObject({
+            kind: 'template',
+            path: '/templates/tpl-1',
+            projectId: null,
+            scoreTexts: ['Static Site', 'static-site'],
+        })
+    })
+
     it('scores a candidate by its best match text', () => {
         const found = toReleaseCandidate({
             id: '22222222-2222-4222-8222-222222222222',
@@ -197,6 +352,10 @@ describe('empty response and paths', () => {
                 database: 0,
                 domain: 0,
                 incident: 0,
+                schedule: 0,
+                preview: 0,
+                runbook: 0,
+                template: 0,
             },
             items: [],
         })

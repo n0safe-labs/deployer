@@ -22,6 +22,7 @@ import {
 
 import type {
     ScheduleContainerPlan,
+    ScheduleExecutionPlan,
     ScheduleStepPlan,
 } from './schedule-executor.plan'
 
@@ -54,7 +55,7 @@ export type ScheduleExecutorShape = {
      * sentence the operator reads.
      */
     readonly execute: (
-        plan: ScheduleContainerPlan
+        plan: ScheduleExecutionPlan
     ) => Effect.Effect<
         ScheduleExecutionResult,
         never,
@@ -693,12 +694,43 @@ export class ScheduleExecutor extends Context.Service<
         }
 
         execute(
-            plan: ScheduleContainerPlan
+            plan: ScheduleExecutionPlan
         ): ReturnType<ScheduleExecutorShape['execute']> {
+            if (plan.provider === 'kubernetes' || plan.provider === 'nomad') {
+                const startedAt = Date.now()
+                const reason =
+                    plan.provider === 'kubernetes'
+                        ? 'kubernetes schedule executor is not available: batch/v1 Job execution over the Kubernetes API client is not wired in this runtime; use placement provider docker or run the job manually'
+                        : 'nomad schedule executor is not available: batch job submission and allocation log capture are not wired in this runtime; use placement provider docker or run the job manually'
+                const steps: ScheduleStepSummary[] = plan.jobs.map((job) => ({
+                    name: job.name,
+                    status: 'failed' as const,
+                    exitCode: null,
+                    containerId: null,
+                    error: reason,
+                    attempts: 0,
+                    startedAt: new Date(startedAt).toISOString(),
+                    finishedAt: new Date(startedAt).toISOString(),
+                    durationMs: 0,
+                }))
+                return Effect.succeed({
+                    exitCode: -1,
+                    containerId: null,
+                    error: reason,
+                    timedOut: false,
+                    attempts: 0,
+                    durationMs: Date.now() - startedAt,
+                    steps,
+                    logExcerpt: null,
+                })
+            }
+
+            const containerPlan = plan as ScheduleContainerPlan
             return Effect.gen({ self: this }, function* () {
                 const startedAt = Date.now()
                 const repository = yield* ServiceScheduleRepository
-                const runId = plan.labels['deployer.schedule_run_id'] ?? null
+                const runId =
+                    containerPlan.labels['deployer.schedule_run_id'] ?? null
                 const budget: RunLogBudget = { bytes: 0, excerpt: '' }
                 // Shared with the TTL branch below: a run cut short still reports every
                 // step it got to, so the operator sees where it stopped.
@@ -707,11 +739,11 @@ export class ScheduleExecutor extends Context.Service<
                     exitCode: null,
                     containerId: null,
                     error: `the run exceeded its ${String(
-                        plan.ttlMs / 1000
+                        containerPlan.ttlMs / 1000
                     )}s TTL and was stopped`,
                     timedOut: true,
                     attempts: 0,
-                    durationMs: plan.ttlMs,
+                    durationMs: containerPlan.ttlMs,
                     steps,
                     logExcerpt: null,
                 }
@@ -722,7 +754,7 @@ export class ScheduleExecutor extends Context.Service<
                     let last: AttemptOutcome | null = null
                     let lastStepName: string | null = null
 
-                    for (const [index, step] of plan.steps.entries()) {
+                    for (const [index, step] of containerPlan.steps.entries()) {
                         const stepStartedAt = new Date()
                         if (failed) {
                             yield* this.ledgerSkippedStep(
@@ -763,7 +795,7 @@ export class ScheduleExecutor extends Context.Service<
                         let outcome: AttemptOutcome | null = null
                         for (
                             let attempt = 1;
-                            attempt <= plan.attempts;
+                            attempt <= containerPlan.attempts;
                             attempt += 1
                         ) {
                             stepAttempts = attempt
@@ -789,7 +821,7 @@ export class ScheduleExecutor extends Context.Service<
                                           )
 
                             outcome = yield* this.runAttempt(
-                                plan,
+                                containerPlan,
                                 step,
                                 index,
                                 attempt
@@ -822,9 +854,9 @@ export class ScheduleExecutor extends Context.Service<
                             }
 
                             if (outcome.exitCode === 0) break
-                            if (attempt < plan.attempts) {
+                            if (attempt < containerPlan.attempts) {
                                 const delayMs = scheduleRetryDelayMs(
-                                    plan.retryBackoffSeconds,
+                                    containerPlan.retryBackoffSeconds,
                                     attempt
                                 )
                                 if (delayMs > 0) {
@@ -874,7 +906,7 @@ export class ScheduleExecutor extends Context.Service<
                     // The TTL bounds every step together: an interrupted attempt is
                     // removed by its own `runAttempt` cleanup, so no container outlives it.
                     Effect.timeoutOrElse({
-                        duration: plan.ttlMs,
+                        duration: containerPlan.ttlMs,
                         orElse: () =>
                             Effect.succeed({
                                 ...ttlExpired,

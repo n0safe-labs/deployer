@@ -1,0 +1,32 @@
+{
+    "name": "unary-schedules-run-now",
+    "category": "unary",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/schedules/00000000-0000-4000-8000-0000000000f4/run-now",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json",
+            "idempotency-key": "idem-vector-schedule-run-now"
+        },
+        "body": "{}"
+    },
+    "expect": {
+        "status": 200,
+        "json": {
+            "scheduleId": "00000000-0000-4000-8000-0000000000f4",
+            "serviceId": "svc_conformance",
+            "deploymentId": "dep_conformance",
+            "environment": "test",
+            "trigger": "manual",
+            "actorType": "workload",
+            "actorId": "wl_conformance",
+            "status": "enqueued",
+            "jobId": null,
+            "error": null,
+            "createdAt": "2026-01-02T00:00:00.000Z"
+        }
+    },
+    "requires": "fake-agent"
+}

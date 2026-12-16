@@ -4,6 +4,8 @@ import type { NetworkLaneRecord, NetworkTunnel } from '@deployer/bff-contracts'
 
 import {
     connectionsLabel,
+    connectorLabel,
+    connectorsSummary,
     groupPathOfRoute,
     healthSentence,
     hostUnderLane,
@@ -14,7 +16,9 @@ import {
     routeHref,
     routesBehind,
     tunnelLabel,
+    tunnelNotCheckedLabels,
     tunnelPhrase,
+    tunnelRouteLabel,
     validateTunnelName,
 } from './tunnel-model'
 
@@ -289,5 +293,59 @@ describe('removalImpact', () => {
             []
         )
         expect(impact.phrase).toBe('abc123')
+    })
+})
+
+describe('tunnel detail model', () => {
+    const connector = {
+        id: 'uuid-1',
+        clientId: 'client-1',
+        coloName: 'AMS',
+        clientVersion: '2026.1',
+        isPendingReconnect: false,
+        openedAt: '2026-12-15T10:00:00.000Z',
+        originIp: '203.0.113.4',
+    }
+    it('labels connectors by client id, then id, then unnamed', () => {
+        expect(connectorLabel(connector)).toBe('client-1')
+        expect(connectorLabel({ ...connector, clientId: null })).toBe('uuid-1')
+        expect(connectorLabel({ ...connector, clientId: null, id: null })).toBe(
+            'Unnamed connector'
+        )
+    })
+    it('summarises connector counts and pending reconnects', () => {
+        expect(connectorsSummary([])).toBe('No connector reported')
+        expect(connectorsSummary([connector])).toBe('1 connector')
+        expect(
+            connectorsSummary([
+                connector,
+                { ...connector, id: 'uuid-2', isPendingReconnect: true },
+            ])
+        ).toBe('2 connectors (1 reconnecting)')
+    })
+    it('formats configured ingress routes and catch-all rules', () => {
+        expect(
+            tunnelRouteLabel({
+                hostname: 'app.example.com',
+                path: '/api',
+                service: 'http://web:3000',
+            })
+        ).toBe('app.example.com/api → http://web:3000')
+        expect(
+            tunnelRouteLabel({
+                hostname: null,
+                path: null,
+                service: 'http_status:404',
+            })
+        ).toBe('All traffic → http_status:404')
+    })
+    it('explains each not-checked source honestly, including traffic', () => {
+        expect(
+            tunnelNotCheckedLabels(['routes', 'connections', 'traffic'])
+        ).toEqual([
+            'Ingress routes could not be read from the provider',
+            'Connector connections could not be read from the provider',
+            'Traffic byte counters are not reported by the provider API',
+        ])
     })
 })

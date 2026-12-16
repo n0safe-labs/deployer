@@ -43,10 +43,20 @@ export const RUNTIME_QUOTA_DEFAULTS: RuntimeQuotaConfig = {
     leaseRetryAfterMs: 1_000,
 }
 
+export type RuntimeQuotaConfigResolver = (
+    input: UnixRateLimitInput
+) => Effect.Effect<RuntimeQuotaConfig | null, RateLimitUnavailableError>
+
 export type RuntimeQuotaOptions = {
     readonly config?: Partial<RuntimeQuotaConfig>
     /** Clock in epoch ms; injectable for deterministic window tests. */
     readonly now?: () => number
+    /**
+     * Resolves the effective per-workload config (e.g. a synced governance
+     * policy). `null` uses the static config; a failure fails closed with the
+     * typed RateLimitUnavailableError and never allows the request.
+     */
+    readonly resolveConfig?: RuntimeQuotaConfigResolver
 }
 
 export type RuntimeQuotaServiceShape = UnixRateLimiterShape & {
@@ -108,7 +118,11 @@ const unavailable = () => new RateLimitUnavailableError()
 export class RuntimeQuotaServiceImpl implements RuntimeQuotaServiceShape {
     private readonly config: RuntimeQuotaConfig
     private readonly now: () => number
-    private readonly requestLimiter: LocalSlidingWindowStore
+    private readonly resolveConfig: RuntimeQuotaConfigResolver
+    private readonly requestLimiters = new Map<
+        string,
+        LocalSlidingWindowStore
+    >()
 
     constructor(
         private readonly store: Pick<
@@ -120,11 +134,21 @@ export class RuntimeQuotaServiceImpl implements RuntimeQuotaServiceShape {
         this.config = { ...RUNTIME_QUOTA_DEFAULTS, ...options.config }
         assertQuotaConfig(this.config)
         this.now = options.now ?? (() => Date.now())
-        this.requestLimiter = new LocalSlidingWindowStore({
-            windowMs: this.config.requestWindowMs,
-            max: this.config.requestMax,
+        this.resolveConfig =
+            options.resolveConfig ?? (() => Effect.succeed(null))
+    }
+
+    private limiterFor(config: RuntimeQuotaConfig): LocalSlidingWindowStore {
+        const key = `${String(config.requestWindowMs)}:${String(config.requestMax)}`
+        const existing = this.requestLimiters.get(key)
+        if (existing !== undefined) return existing
+        const created = new LocalSlidingWindowStore({
+            windowMs: config.requestWindowMs,
+            max: config.requestMax,
             now: this.now,
         })
+        this.requestLimiters.set(key, created)
+        return created
     }
 
     check(
@@ -133,8 +157,22 @@ export class RuntimeQuotaServiceImpl implements RuntimeQuotaServiceShape {
         return Effect.gen({ self: this }, function* () {
             const now = this.now()
             const workloadKey = runtimeQuotaWorkloadKey(input)
+            const configured = yield* this.resolveConfig(input).pipe(
+                Effect.mapError(unavailable)
+            )
+            const effective =
+                configured === null
+                    ? this.config
+                    : yield* Effect.try({
+                          try: () => {
+                              assertQuotaConfig(configured)
+                              return configured
+                          },
+                          catch: unavailable,
+                      })
+            const requestLimiter = this.limiterFor(effective)
             const requestDecision: RateLimitDecision =
-                yield* this.requestLimiter.consume(workloadKey)
+                yield* requestLimiter.consume(workloadKey)
             if (!requestDecision.allowed) {
                 return {
                     allowed: false as const,
@@ -151,14 +189,14 @@ export class RuntimeQuotaServiceImpl implements RuntimeQuotaServiceShape {
                     workloadKey,
                     now,
                     mutation: input.mutation,
-                    mutationWindowMs: this.config.mutationWindowMs,
-                    mutationMax: this.config.mutationMax,
+                    mutationWindowMs: effective.mutationWindowMs,
+                    mutationMax: effective.mutationMax,
                     leaseKind,
                     leaseMax:
                         leaseKind === 'stream'
-                            ? this.config.maxStreams
-                            : this.config.maxConcurrency,
-                    leaseRetryAfterMs: this.config.leaseRetryAfterMs,
+                            ? effective.maxStreams
+                            : effective.maxConcurrency,
+                    leaseRetryAfterMs: effective.leaseRetryAfterMs,
                     leaseId,
                 })
                 .pipe(Effect.mapError(unavailable))
@@ -178,9 +216,10 @@ export class RuntimeQuotaServiceImpl implements RuntimeQuotaServiceShape {
         })
     }
 
-    release(
+    // Bound property: transport extracts `release` unbound and invokes it directly.
+    readonly release = (
         input: UnixRateLimitReleaseInput
-    ): Effect.Effect<void, RateLimitUnavailableError> {
+    ): Effect.Effect<void, RateLimitUnavailableError> => {
         if (input.leaseId === undefined) return Effect.void
         return this.store
             .releaseQuotaLease({

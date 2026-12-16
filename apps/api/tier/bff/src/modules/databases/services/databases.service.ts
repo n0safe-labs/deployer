@@ -350,6 +350,68 @@ class DatabasesServiceImpl {
         })
     }
 
+    pitrRestoreHistory(input: DatabaseInput<'pitrRestoreHistory'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.pitrRestoreHistory(input)
+        })
+    }
+
+    pitrRollback(input: DatabaseInput<'pitrRollback'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.pitrRollback(input)
+        })
+    }
+
+    volumeBackupScheduleList(input: DatabaseInput<'volumeBackupScheduleList'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.volumeBackupScheduleList(input)
+        })
+    }
+
+    volumeBackupScheduleCreate(
+        input: DatabaseInput<'volumeBackupScheduleCreate'>
+    ) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.volumeBackupScheduleCreate(input)
+        })
+    }
+
+    volumeBackupScheduleUpdate(
+        input: DatabaseInput<'volumeBackupScheduleUpdate'>
+    ) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.volumeBackupScheduleUpdate(input)
+        })
+    }
+
+    volumeBackupScheduleDelete(
+        input: DatabaseInput<'volumeBackupScheduleDelete'>
+    ) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.volumeBackupScheduleDelete(input)
+        })
+    }
+
+    volumeBackupScheduleRun(input: DatabaseInput<'volumeBackupScheduleRun'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.volumeBackupScheduleRun(input)
+        })
+    }
+
+    volumeBackupScheduleRuns(input: DatabaseInput<'volumeBackupScheduleRuns'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.volumeBackupScheduleRuns(input)
+        })
+    }
+
     haStatus(input: DatabaseInput<'haStatus'>) {
         return Effect.gen(function* () {
             const runtime = yield* databaseClient()
@@ -375,6 +437,13 @@ class DatabasesServiceImpl {
         return Effect.gen(function* () {
             const runtime = yield* databaseClient()
             return yield* runtime.haFailover(input)
+        })
+    }
+
+    haUpdate(input: DatabaseInput<'haUpdate'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.haUpdate(input)
         })
     }
 

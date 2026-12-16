@@ -279,7 +279,7 @@ export function planHaTopology(input: {
         return {
             ok: false,
             code: 'invalid_engine',
-            reason: `Streaming replication is only available for Postgres databases, not '${input.engine}'`,
+            reason: `engine_unsupported: streaming replication is only available for Postgres databases, not '${input.engine}'`,
         }
     }
     if (
@@ -1196,8 +1196,7 @@ export function buildHaStatus(input: {
             maxLagSeconds: 0,
             lastFailoverAt: null,
             lastError: null,
-            message:
-                'Streaming replication is only available for Postgres; this database is single-node',
+            message: `engine_unsupported: streaming replication is only available for Postgres; this '${input.engine}' database is single-node`,
             lastEvent: null,
         }
     }

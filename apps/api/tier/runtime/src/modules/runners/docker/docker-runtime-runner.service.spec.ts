@@ -594,6 +594,206 @@ describe('DockerRuntimeRunner', () => {
         )
     })
 
+    it('delivers the trusted token-directory mount beside the runtime volume and drops untrusted runtime mounts', async () => {
+        runnerEnv = {
+            NODE_AGENT_RUNTIME_ENABLED: 'true',
+            NODE_AGENT_RUNTIME_SOCKET: '/run/deployer-runtime/runtime.sock',
+            NODE_AGENT_RUNTIME_VOLUME: 'deployer-node-runtime',
+            DEPLOYER_RUNTIME_TOKEN_DIR: '/var/lib/deployer/runtime-tokens',
+        }
+        const tokenSource =
+            '/var/lib/deployer/runtime-tokens/deployment-runtime-1/service-runtime-1'
+        await run(
+            service.executeRuntime({
+                deployment: {
+                    deploymentId: 'deployment-runtime-1',
+                    serviceId: 'service-runtime-1',
+                    deploymentContainerName: null,
+                    deploymentContainerImage: null,
+                    healthCheckUrl: null,
+                    mounts: [
+                        {
+                            type: 'bind',
+                            source: tokenSource,
+                            target: '/run/deployer-runtime-token',
+                            readOnly: true,
+                        },
+                        {
+                            type: 'bind',
+                            source: '/srv/user',
+                            target: '/run/deployer-runtime',
+                            readOnly: true,
+                        },
+                        {
+                            type: 'bind',
+                            source: '/srv/evil',
+                            target: '/run/deployer-runtime-token',
+                            readOnly: true,
+                        },
+                        {
+                            type: 'volume',
+                            source: 'data',
+                            target: '/data',
+                        },
+                    ],
+                },
+                artifact: {
+                    containerImage: 'nginx:alpine',
+                    containerName: 'runtime-container-runtime-1',
+                    artifactDigest: null,
+                    artifactSizeBytes: null,
+                    buildLogsUrl: null,
+                },
+                healthGateConfig: {
+                    maxRetries: 3,
+                    retryIntervalMs: 200,
+                },
+                executorOptions: {
+                    environmentVariables: {
+                        DEPLOYER_RUNTIME_TOKEN: 'minted-token',
+                        DEPLOYER_RUNTIME_TOKEN_FILE:
+                            '/run/deployer-runtime-token/token',
+                        DEPLOYER_RUNTIME_TOKEN_FILE_PREVIOUS:
+                            '/run/deployer-runtime-token/token.previous',
+                        DEPLOYER_RUNTIME_SOCKET:
+                            '/run/deployer-runtime/runtime.sock',
+                    },
+                },
+                storageBinding: null,
+            })
+        )
+        const created = containers.create.mock.calls[0]?.[0] as {
+            Env?: string[]
+            HostConfig?: {
+                Mounts?: {
+                    Type?: string
+                    Source?: string
+                    Target?: string
+                    ReadOnly?: boolean
+                }[]
+            }
+        }
+        expect(created.Env).toEqual(
+            expect.arrayContaining([
+                'DEPLOYER_RUNTIME_TOKEN_FILE=/run/deployer-runtime-token/token',
+                'DEPLOYER_RUNTIME_TOKEN_FILE_PREVIOUS=/run/deployer-runtime-token/token.previous',
+            ])
+        )
+        const mounts = created.HostConfig?.Mounts ?? []
+        expect(mounts).toEqual(
+            expect.arrayContaining([
+                {
+                    Type: 'volume',
+                    Source: 'deployer-node-runtime',
+                    Target: '/run/deployer-runtime',
+                },
+                {
+                    Type: 'bind',
+                    Source: tokenSource,
+                    Target: '/run/deployer-runtime-token',
+                    ReadOnly: true,
+                },
+                {
+                    Type: 'volume',
+                    Source: 'data',
+                    Target: '/data',
+                    ReadOnly: false,
+                },
+            ])
+        )
+        expect(mounts.some((mount) => mount.Source === '/srv/user')).toBe(false)
+        expect(mounts.some((mount) => mount.Source === '/srv/evil')).toBe(false)
+    })
+
+    it('drops the trusted token mount and token env while the runtime door is disabled', async () => {
+        const tokenSource =
+            '/var/lib/deployer/runtime-tokens/deployment-runtime-1/service-runtime-1'
+        await run(
+            service.executeRuntime({
+                deployment: {
+                    deploymentId: 'deployment-runtime-1',
+                    serviceId: 'service-runtime-1',
+                    deploymentContainerName: null,
+                    deploymentContainerImage: null,
+                    healthCheckUrl: null,
+                    mounts: [
+                        {
+                            type: 'bind',
+                            source: tokenSource,
+                            target: '/run/deployer-runtime-token',
+                            readOnly: true,
+                        },
+                    ],
+                },
+                artifact: {
+                    containerImage: 'nginx:alpine',
+                    containerName: 'runtime-container-runtime-1',
+                    artifactDigest: null,
+                    artifactSizeBytes: null,
+                    buildLogsUrl: null,
+                },
+                healthGateConfig: { maxRetries: 3, retryIntervalMs: 200 },
+                executorOptions: {
+                    environmentVariables: {
+                        DEPLOYER_RUNTIME_TOKEN_FILE:
+                            '/run/deployer-runtime-token/token',
+                        DEPLOYER_RUNTIME_SOCKET:
+                            '/run/deployer-runtime/runtime.sock',
+                    },
+                },
+            })
+        )
+        const created = containers.create.mock.calls[0]?.[0] as {
+            Env?: string[]
+            HostConfig?: { Mounts?: { Target?: string }[] }
+        }
+        expect(
+            (created.Env ?? []).some((entry) =>
+                entry.startsWith('DEPLOYER_RUNTIME_TOKEN_FILE=')
+            )
+        ).toBe(false)
+        expect(
+            (created.HostConfig?.Mounts ?? []).some(
+                (mount) => mount.Target === '/run/deployer-runtime-token'
+            )
+        ).toBe(false)
+    })
+
+    it('refuses token-file env delivery when the trusted token mount is missing and the door is enabled', async () => {
+        runnerEnv = {
+            NODE_AGENT_RUNTIME_ENABLED: 'true',
+            NODE_AGENT_RUNTIME_SOCKET: '/run/deployer-runtime/runtime.sock',
+        }
+        await expect(
+            run(
+                service.executeRuntime({
+                    deployment: {
+                        deploymentId: 'deployment-runtime-1',
+                        serviceId: 'service-runtime-1',
+                        deploymentContainerName: null,
+                        deploymentContainerImage: null,
+                        healthCheckUrl: null,
+                    },
+                    artifact: {
+                        containerImage: 'nginx:alpine',
+                        containerName: 'runtime-container-runtime-1',
+                        artifactDigest: null,
+                        artifactSizeBytes: null,
+                        buildLogsUrl: null,
+                    },
+                    healthGateConfig: { maxRetries: 3, retryIntervalMs: 200 },
+                    executorOptions: {
+                        environmentVariables: {
+                            DEPLOYER_RUNTIME_TOKEN_FILE:
+                                '/run/deployer-runtime-token/token',
+                        },
+                    },
+                })
+            )
+        ).rejects.toMatchObject({ code: 'FAILED_PRECONDITION' })
+        expect(containers.create).not.toHaveBeenCalled()
+    })
+
     it.each([
         {
             NODE_AGENT_RUNTIME_ENABLED: 'true',
@@ -1473,6 +1673,76 @@ describe('DockerRuntimeRunner', () => {
                 _tag: 'RuntimeInvalid',
                 reason: expect.stringContaining('node agent link'),
             })
+        })
+    })
+
+    describe('workload hardening (G05 F4)', () => {
+        const deploymentInput = {
+            deployment: {
+                deploymentId: 'deployment-hardening',
+                serviceId: 'service-hardening',
+                deploymentContainerName: null,
+                deploymentContainerImage: null,
+                healthCheckUrl: null,
+            },
+            artifact: {
+                containerImage: 'nginx:alpine',
+                containerName: 'hardening-container',
+                artifactDigest: null,
+                artifactSizeBytes: null,
+                buildLogsUrl: null,
+            },
+            healthGateConfig: { maxRetries: 1, retryIntervalMs: 1 },
+        } satisfies RuntimeExecutionInput
+
+        it('creates containers with non-root hardening, dropped caps, read-only rootfs, tmpfs and bounded logs', async () => {
+            await run(service.executeRuntime(deploymentInput))
+            const spec = containers.create.mock.calls[0]?.[0] as {
+                HostConfig: Record<string, unknown>
+            }
+            expect(spec.HostConfig).toMatchObject({
+                User: '1001:1001',
+                CapDrop: ['ALL'],
+                SecurityOpt: ['no-new-privileges:true'],
+                ReadonlyRootfs: true,
+                Tmpfs: { '/tmp': expect.stringContaining('size=64m') },
+                PidsLimit: 256,
+                Memory: 512 * 1024 * 1024,
+                MemorySwap: 512 * 1024 * 1024,
+                NanoCpus: 1_000_000_000,
+                LogConfig: {
+                    Type: 'json-file',
+                    Config: { 'max-size': '10m', 'max-file': '5' },
+                },
+                StorageOpt: { size: '10g' },
+            })
+        })
+
+        it('aligns group_add and workload user with the enabled runtime socket ownership', async () => {
+            runnerEnv = {
+                NODE_AGENT_RUNTIME_ENABLED: 'true',
+                NODE_AGENT_RUNTIME_SOCKET: '/run/deployer-runtime/runtime.sock',
+                NODE_AGENT_RUNTIME_VOLUME: 'deployer-node-runtime',
+                NODE_AGENT_SOCKET_UID: '1000',
+                NODE_AGENT_SOCKET_GID: '2000',
+            }
+            await run(service.executeRuntime(deploymentInput))
+            const spec = containers.create.mock.calls[0]?.[0] as {
+                HostConfig: Record<string, unknown>
+            }
+            expect(spec.HostConfig).toMatchObject({
+                User: '1000:2000',
+                GroupAdd: ['2000'],
+            })
+            expect(spec.HostConfig['Mounts']).toEqual(
+                expect.arrayContaining([
+                    expect.objectContaining({
+                        Type: 'volume',
+                        Source: 'deployer-node-runtime',
+                        Target: '/run/deployer-runtime',
+                    }),
+                ])
+            )
         })
     })
 })

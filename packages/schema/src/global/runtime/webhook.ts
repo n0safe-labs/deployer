@@ -1,5 +1,7 @@
+import { sql } from 'drizzle-orm'
 import {
     boolean,
+    check,
     index,
     integer,
     jsonb,
@@ -71,8 +73,18 @@ export const webhookSubscriptions = pgTable(
             string,
             string
         > | null>(),
+        /** Null = platform-wide; project-scoped hooks only receive matching events. */
+        projectId: uuid('project_id'),
+        /** Requires `projectId`; null = every environment in the project (or platform). */
+        environmentId: uuid('environment_id'),
         /** Per-subscription HMAC-SHA256 key, sealed. Never returned by a read. */
         secret: encryptedText('secret').notNull(),
+        /** Previous HMAC key kept sealed only until the rotation grace expires. */
+        previousSecret: encryptedText('previous_secret'),
+        /** When the previous secret stops being accepted/emitted; null when no grace. */
+        previousSecretExpiresAt: timestamp('previous_secret_expires_at', {
+            withTimezone: true,
+        }),
         /** When the secret last changed; null before the first rotation. */
         secretRotatedAt: timestamp('secret_rotated_at'),
         /** Per-request deadline. */
@@ -91,6 +103,14 @@ export const webhookSubscriptions = pgTable(
         index('webhook_subscriptions_enabled_idx').on(
             table.enabled,
             table.active
+        ),
+        index('webhook_subscriptions_scope_idx').on(
+            table.projectId,
+            table.environmentId
+        ),
+        check(
+            'webhook_subscriptions_scope_check',
+            sql`${table.environmentId} IS NULL OR ${table.projectId} IS NOT NULL`
         ),
     ]
 )

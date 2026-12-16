@@ -5,12 +5,14 @@ import type { CreateContainerOptions } from '@deployer/docker'
 import { DockerEngine } from '@deployer/docker'
 import type {
     DatabasePitrBaseBackup,
+    DatabasePitrRestorePoint,
     DatabasePitrWalSegment,
 } from '@deployer/runtime-contracts'
 
 import {
     RuntimeConflict,
     RuntimeInvalid,
+    RuntimeNotFound,
 } from '../../../../core/runtime.errors'
 import { provideTo } from '../../../runners/testing'
 import { PitrStore } from '../../repositories/pitr.repository'
@@ -346,6 +348,37 @@ function fakeStore(input: {
         markWalSegmentsPruned: vi.fn(() => Effect.succeed(0)),
         recordRestorePoint: vi.fn(() => Effect.succeed('restore-point-1')),
         finishRestorePoint: vi.fn(() => Effect.void),
+        listRestorePoints: vi.fn(() => Effect.succeed([])),
+        findRestorePoint: vi.fn(
+            (): Effect.Effect<DatabasePitrRestorePoint | null> =>
+                Effect.succeed(null)
+        ),
+        latestRollbackableRestorePoint: vi.fn(
+            (): Effect.Effect<DatabasePitrRestorePoint | null> =>
+                Effect.succeed(null)
+        ),
+        markRestorePointRolledBack: vi.fn((value: Record<string, unknown>) =>
+            Effect.succeed({
+                id: value.id,
+                databaseId: DATABASE_ID,
+                status: 'rolled_back',
+                targetTime: NOW,
+                baseBackupId: null,
+                plan: null,
+                verification: null,
+                error: null,
+                recoveredVolume: 'deployer-pitr-restore-new',
+                previousVolume: DATA_VOLUME,
+                timeline: 2,
+                systemIdentifier: SYSTEM_IDENTIFIER,
+                rolledBackAt: value.rolledBackAt,
+                rollbackOfRestorePointId: null,
+                rollbackRequestedBy: value.rollbackRequestedBy,
+                requestedAt: NOW,
+                finishedAt: NOW,
+                createdAt: NOW,
+            })
+        ),
         findDatabaseVolume: vi.fn(() => Effect.succeed(DATA_VOLUME)),
     }
 
@@ -736,5 +769,171 @@ describe('PITR restore', () => {
             'restore-point-1',
             expect.objectContaining({ status: 'completed' })
         )
+    })
+
+    it('lists persisted restore history and refuses rollback without confirmation', async () => {
+        const docker = fakeDocker()
+        const store = fakeStore({})
+        const service = makeService({ docker, store })
+
+        const history = await Effect.runPromise(
+            service.restoreHistory(DATABASE_ID, 10)
+        )
+        expect(history).toMatchObject({
+            databaseId: DATABASE_ID,
+            engine: 'postgres',
+        })
+        expect(store.listRestorePoints).toHaveBeenCalledWith(DATABASE_ID, 10)
+
+        const error = await Effect.runPromise(
+            Effect.flip(
+                service.rollback(DATABASE_ID, {
+                    confirm: false,
+                    actor: 'user-1',
+                })
+            )
+        )
+        expect(error).toBeInstanceOf(RuntimeInvalid)
+        expect((error as RuntimeInvalid).reason).toContain(
+            'confirmation_required'
+        )
+        expect(docker.reconciled).toEqual([])
+    })
+
+    it('refuses rollback for a non-Postgres engine with typed engine_unsupported', async () => {
+        const docker = fakeDocker()
+        const store = fakeStore({})
+        store.findDatabase.mockReturnValue(
+            Effect.succeed({ ...DATABASE, engine: 'mysql' })
+        )
+        const service = makeService({ docker, store })
+
+        const error = await Effect.runPromise(
+            Effect.flip(
+                service.rollback(DATABASE_ID, {
+                    confirm: true,
+                    actor: 'user-1',
+                })
+            )
+        )
+        expect(error).toBeInstanceOf(RuntimeInvalid)
+        expect((error as RuntimeInvalid).reason).toContain('engine_unsupported')
+        expect((error as RuntimeInvalid).reason).toContain('mysql')
+        expect(docker.reconciled).toEqual([])
+    })
+
+    it('refuses rollback when no completed restore point has a previous volume', async () => {
+        const docker = fakeDocker()
+        const store = fakeStore({})
+        const service = makeService({ docker, store })
+
+        const error = await Effect.runPromise(
+            Effect.flip(
+                service.rollback(DATABASE_ID, {
+                    confirm: true,
+                    actor: 'user-1',
+                })
+            )
+        )
+        expect(error).toBeInstanceOf(RuntimeNotFound)
+        expect((error as RuntimeNotFound).reason).toContain(
+            'restore_point_unavailable'
+        )
+        expect(docker.reconciled).toEqual([])
+    })
+
+    it('rolls back safely to the previous volume and persists rolled_back evidence', async () => {
+        const docker = fakeDocker()
+        const store = fakeStore({})
+        store.latestRollbackableRestorePoint.mockReturnValue(
+            Effect.succeed({
+                id: '11111111-1111-4111-8111-111111111111',
+                databaseId: DATABASE_ID,
+                status: 'completed',
+                targetTime: NOW,
+                baseBackupId: null,
+                plan: null,
+                verification: null,
+                error: null,
+                recoveredVolume: 'deployer-pitr-restore-new',
+                previousVolume: 'deployer-db-previous',
+                timeline: 2,
+                systemIdentifier: SYSTEM_IDENTIFIER,
+                rolledBackAt: null,
+                rollbackOfRestorePointId: null,
+                rollbackRequestedBy: null,
+                requestedAt: NOW,
+                finishedAt: NOW,
+                createdAt: NOW,
+            })
+        )
+        const service = makeService({ docker, store })
+
+        const result = await Effect.runPromise(
+            service.rollback(DATABASE_ID, {
+                confirm: true,
+                actor: 'user-1',
+            })
+        )
+
+        expect(result).toMatchObject({
+            databaseId: DATABASE_ID,
+            restorePointId: '11111111-1111-4111-8111-111111111111',
+            restoredVolume: 'deployer-db-previous',
+            leftVolume: DATA_VOLUME,
+        })
+        expect(store.updateDatabaseVolumeName).toHaveBeenCalledWith(
+            DATABASE_ID,
+            'deployer-db-previous'
+        )
+        expect(docker.reconciled).toHaveLength(1)
+        expect(store.markRestorePointRolledBack).toHaveBeenCalledWith(
+            expect.objectContaining({
+                id: '11111111-1111-4111-8111-111111111111',
+                rollbackRequestedBy: 'user-1',
+                error: null,
+            })
+        )
+    })
+
+    it('refuses rollback when the restore point belongs to another database', async () => {
+        const docker = fakeDocker()
+        const store = fakeStore({})
+        store.findRestorePoint.mockReturnValue(
+            Effect.succeed({
+                id: '22222222-2222-4222-8222-222222222222',
+                databaseId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+                status: 'completed',
+                targetTime: NOW,
+                baseBackupId: null,
+                plan: null,
+                verification: null,
+                error: null,
+                recoveredVolume: null,
+                previousVolume: 'someone-elses-volume',
+                timeline: 2,
+                systemIdentifier: null,
+                rolledBackAt: null,
+                rollbackOfRestorePointId: null,
+                rollbackRequestedBy: null,
+                requestedAt: NOW,
+                finishedAt: NOW,
+                createdAt: NOW,
+            })
+        )
+        const service = makeService({ docker, store })
+
+        const error = await Effect.runPromise(
+            Effect.flip(
+                service.rollback(DATABASE_ID, {
+                    restorePointId: '22222222-2222-4222-8222-222222222222',
+                    confirm: true,
+                    actor: 'user-1',
+                })
+            )
+        )
+        expect(error).toBeInstanceOf(RuntimeNotFound)
+        expect((error as RuntimeNotFound).reason).toContain('does not belong')
+        expect(docker.reconciled).toEqual([])
     })
 })

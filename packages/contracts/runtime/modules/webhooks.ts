@@ -22,7 +22,12 @@ import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
  * Every request carries `X-Deployer-Signature: v1=<hex>`, where the HMAC-SHA256
  * covers `<X-Deployer-Timestamp>.<X-Deployer-Delivery>.<raw body>`,
  * `X-Deployer-Timestamp` is unix seconds, `X-Deployer-Event` is the normalized
- * event type and `X-Deployer-Delivery` is the event id.
+ * event type and `X-Deployer-Delivery` is the event id. After a secret rotation
+ * the previous key remains valid for a bounded grace window, during which the
+ * same request also carries `X-Deployer-Signature-Previous: v1=<hex>` signed
+ * with the previous key. After `previousSecretExpiresAt` passes it is neither
+ * emitted nor accepted. Receivers verify with the current secret and, while
+ * the grace is active, also accept the previous header.
  *
  * ── EVENT VOCABULARY ───────────────────────────────────────────────────────
  * `deployment.succeeded`, `deployment.failed` and `deployment.cancelled` are
@@ -89,6 +94,7 @@ export const WEBHOOK_RESERVED_HEADERS = [
     'content-type',
     'user-agent',
     'x-deployer-signature',
+    'x-deployer-signature-previous',
     'x-deployer-timestamp',
     'x-deployer-event',
     'x-deployer-delivery',
@@ -225,6 +231,10 @@ export const webhookSchema = z.object({
     /** http(s) only, no embedded credentials. */
     url: z.string(),
     eventTypes: z.array(webhookEventTypeSchema),
+    /** Null = platform-wide; a scoped subscription only receives matching events. */
+    projectId: z.string().nullable(),
+    /** Null = every environment in the project (or platform-wide). */
+    environmentId: z.string().nullable(),
     /** The operator's switch. A disabled subscription is never delivered. */
     enabled: z.boolean(),
     /** The platform activation flag. Inactive subscriptions are never delivered. */
@@ -235,6 +245,8 @@ export const webhookSchema = z.object({
     secretConfigured: z.boolean(),
     /** When the secret last changed, or null before the first rotation. */
     secretRotatedAt: z.string().nullable(),
+    /** When the previous rotation secret stops being accepted/emitted; null if none. */
+    previousSecretExpiresAt: z.string().nullable(),
     timeoutMs: z.number().int().positive(),
     retry: webhookRetryPolicySchema,
     createdAt: z.string(),
@@ -267,6 +279,8 @@ export const webhookCreateBodySchema = z.object({
     eventTypes: z.array(webhookEventTypeSchema).min(1).max(30),
     enabled: z.boolean().default(true),
     active: z.boolean().default(true),
+    projectId: z.uuid().nullable().optional(),
+    environmentId: z.uuid().nullable().optional(),
     headers: webhookHeadersSchema.optional(),
     /** Generated when omitted; the resolved value is returned once by create. */
     secret: z.string().trim().min(16).max(256).optional(),
@@ -281,6 +295,8 @@ export const webhookUpdateBodySchema = z.object({
     eventTypes: z.array(webhookEventTypeSchema).min(1).max(30).optional(),
     enabled: z.boolean().optional(),
     active: z.boolean().optional(),
+    projectId: z.uuid().nullable().optional(),
+    environmentId: z.uuid().nullable().optional(),
     /** Omit to keep the stored headers; null clears them. */
     headers: webhookHeadersSchema.nullable().optional(),
     /** Omit to keep the stored secret; a value replaces it. Never returned. */
@@ -293,6 +309,8 @@ export type WebhookUpdateBody = z.output<typeof webhookUpdateBodySchema>
 export const webhookRotateSecretBodySchema = z.object({
     /** Generated when omitted; the resolved value is returned once by rotateSecret. */
     secret: z.string().trim().min(16).max(256).optional(),
+    /** Bounded grace during which the previous secret is still accepted (0 disables). */
+    graceSeconds: z.number().int().min(0).max(604_800).optional(),
 })
 export type WebhookRotateSecretBody = z.output<
     typeof webhookRotateSecretBodySchema

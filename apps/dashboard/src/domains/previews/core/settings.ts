@@ -6,6 +6,8 @@ import type {
     EnvironmentKind,
     NamespaceBy,
     PreviewProvides,
+    SecretClassification,
+    SecretInheritancePolicy,
     TriggerRule,
 } from './types'
 
@@ -40,13 +42,30 @@ const FIELDS = new Set([
     'branch',
     'baseBranch',
     'label',
+    'labels',
     'author',
     'team',
+    'teams',
     'path',
+    'paths',
     'title',
     'draft',
     'fork',
     'comment',
+    'comments',
+])
+const LIST_FIELDS = new Set([
+    'label',
+    'labels',
+    'path',
+    'paths',
+    'team',
+    'teams',
+])
+const CLASSIFICATIONS = new Set<SecretClassification>([
+    'secret',
+    'non-secret',
+    'sealed',
 ])
 const OPS = new Set([
     'is',
@@ -71,19 +90,47 @@ function isCondition(value: unknown): value is Condition {
             return Array.isArray(value.of) && value.of.every(isCondition)
         case 'not':
             return isCondition(value.of)
-        case 'match':
-            return (
-                typeof value.field === 'string' &&
-                FIELDS.has(value.field) &&
-                typeof value.op === 'string' &&
-                OPS.has(value.op) &&
-                (typeof value.value === 'string' ||
-                    typeof value.value === 'boolean' ||
-                    (Array.isArray(value.value) &&
-                        value.value.every(
-                            (entry) => typeof entry === 'string'
-                        )))
-            )
+        case 'match': {
+            if (
+                typeof value.field !== 'string' ||
+                !FIELDS.has(value.field) ||
+                typeof value.op !== 'string' ||
+                !OPS.has(value.op)
+            ) {
+                return false
+            }
+            const validValue =
+                typeof value.value === 'string' ||
+                typeof value.value === 'boolean' ||
+                (Array.isArray(value.value) &&
+                    value.value.every((entry) => typeof entry === 'string'))
+            if (!validValue) return false
+            if (LIST_FIELDS.has(value.field)) {
+                const values = Array.isArray(value.value)
+                    ? value.value
+                    : [value.value]
+                if (
+                    value.op !== 'exists' &&
+                    !values.every((entry) => typeof entry === 'string')
+                ) {
+                    return false
+                }
+            }
+            if (value.op === 'regex') {
+                const patterns = Array.isArray(value.value)
+                    ? value.value
+                    : [value.value]
+                for (const pattern of patterns) {
+                    if (typeof pattern !== 'string') return false
+                    try {
+                        new RegExp(pattern)
+                    } catch {
+                        return false
+                    }
+                }
+            }
+            return true
+        }
         default:
             return false
     }
@@ -218,6 +265,129 @@ export function parseProvides(raw: unknown): ParsedProvides {
 
 export function serializeProvides(provides: PreviewProvides): string {
     return JSON.stringify(provides)
+}
+
+function parseDocumentValue(raw: unknown): {
+    value: unknown
+    error: string | null
+} {
+    if (typeof raw !== 'string') return { value: raw, error: null }
+    try {
+        return { value: JSON.parse(raw), error: null }
+    } catch {
+        return { value: null, error: 'The saved document is not valid JSON.' }
+    }
+}
+
+/** Legacy `previews.secrets` fallback for the explicit inheritance rule. */
+export function defaultSecretInheritance(
+    source: 'preview-scoped' | 'inherit-baseline' | 'none'
+): SecretInheritancePolicy {
+    return {
+        mode: source === 'inherit-baseline' ? 'all' : 'none',
+        allowKeys: [],
+    }
+}
+
+export interface ParsedSecretInheritance {
+    inheritance: SecretInheritancePolicy | null
+    error: string | null
+}
+
+/** Parse `previews.secretInheritance`: `{ mode, allowKeys }`. Strict, never throws. */
+export function parseSecretInheritance(raw: unknown): ParsedSecretInheritance {
+    if (raw === undefined || raw === null || raw === '')
+        return { inheritance: null, error: null }
+    const parsed = parseDocumentValue(raw)
+    if (parsed.error !== null)
+        return {
+            inheritance: null,
+            error: 'The saved secret inheritance document is not valid JSON.',
+        }
+    if (!isRecord(parsed.value))
+        return {
+            inheritance: null,
+            error: 'The saved secret inheritance document must be an object.',
+        }
+    const mode = parsed.value.mode
+    if (mode !== 'none' && mode !== 'allow-list' && mode !== 'all')
+        return {
+            inheritance: null,
+            error: 'Secret inheritance mode must be none, allow-list or all.',
+        }
+    const rawKeys = parsed.value.allowKeys
+    if (
+        rawKeys !== undefined &&
+        (!Array.isArray(rawKeys) ||
+            !rawKeys.every(
+                (entry) => typeof entry === 'string' && entry.length > 0
+            ))
+    )
+        return {
+            inheritance: null,
+            error: 'Secret inheritance allowKeys must be a list of names.',
+        }
+    return {
+        inheritance: {
+            mode,
+            allowKeys: rawKeys === undefined ? [] : [...rawKeys],
+        },
+        error: null,
+    }
+}
+
+export interface ParsedSecretClassification {
+    classification: Record<string, SecretClassification> | null
+    error: string | null
+}
+
+/** Parse `previews.secretClassification`: `{ KEY: 'secret' | 'non-secret' | 'sealed' }`. */
+export function parseSecretClassification(
+    raw: unknown
+): ParsedSecretClassification {
+    if (raw === undefined || raw === null || raw === '')
+        return { classification: null, error: null }
+    const parsed = parseDocumentValue(raw)
+    if (parsed.error !== null)
+        return {
+            classification: null,
+            error: 'The saved secret classification document is not valid JSON.',
+        }
+    if (!isRecord(parsed.value))
+        return {
+            classification: null,
+            error: 'The saved secret classification document must be an object.',
+        }
+    const out: Record<string, SecretClassification> = {}
+    for (const [key, value] of Object.entries(parsed.value)) {
+        if (key.trim() === '')
+            return {
+                classification: null,
+                error: 'Secret classification keys must be non-empty names.',
+            }
+        if (
+            typeof value !== 'string' ||
+            !CLASSIFICATIONS.has(value as SecretClassification)
+        )
+            return {
+                classification: null,
+                error: `Secret classification for ${key} must be secret, non-secret or sealed.`,
+            }
+        out[key] = value as SecretClassification
+    }
+    return { classification: out, error: null }
+}
+
+export function serializeSecretInheritance(
+    inheritance: SecretInheritancePolicy
+): string {
+    return JSON.stringify(inheritance)
+}
+
+export function serializeSecretClassification(
+    classification: Record<string, SecretClassification>
+): string {
+    return JSON.stringify(classification)
 }
 
 /** A non-blocking warning: the document allows a namespace but does not say how to make one. */

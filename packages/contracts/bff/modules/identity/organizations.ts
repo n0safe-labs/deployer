@@ -217,6 +217,142 @@ export const organizationInvitationTokenBodySchema = z.object({
     token: organizationInvitationTokenSchema,
 })
 
+// ─── Role bindings ──────────────────────────────────────────────────────────
+
+export const organizationRoleBindingSubjectTypeSchema = z.enum([
+    'user',
+    'group',
+    'service',
+])
+export type OrganizationRoleBindingSubjectType = z.output<
+    typeof organizationRoleBindingSubjectTypeSchema
+>
+
+export const organizationRoleBindingScopeTypeSchema = z.enum([
+    'organization',
+    'project',
+    'environment',
+    'service',
+])
+export type OrganizationRoleBindingScopeType = z.output<
+    typeof organizationRoleBindingScopeTypeSchema
+>
+
+export const organizationRoleBindingRoleSchema = z.enum([
+    'owner',
+    'admin',
+    'member',
+    'viewer',
+])
+export type OrganizationRoleBindingRole = z.output<
+    typeof organizationRoleBindingRoleSchema
+>
+
+export const organizationRoleBindingSchema = z.object({
+    id: z.string(),
+    organizationId: z.string(),
+    subjectType: organizationRoleBindingSubjectTypeSchema,
+    subjectId: z.string(),
+    role: organizationRoleBindingRoleSchema,
+    roleLabel: z.string(),
+    scopeType: organizationRoleBindingScopeTypeSchema,
+    scopeId: z.string().nullable(),
+    grantedBy: z.string().nullable(),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+})
+export type OrganizationRoleBinding = z.output<
+    typeof organizationRoleBindingSchema
+>
+
+export const organizationRoleBindingsSchema = z.object({
+    items: z.array(organizationRoleBindingSchema),
+    total: z.number().int().nonnegative(),
+})
+export type OrganizationRoleBindings = z.output<
+    typeof organizationRoleBindingsSchema
+>
+
+export const organizationRoleBindingCreateBodySchema = z
+    .object({
+        subjectType: organizationRoleBindingSubjectTypeSchema,
+        subjectId: z.string().trim().min(1).max(256),
+        role: organizationRoleBindingRoleSchema,
+        scopeType:
+            organizationRoleBindingScopeTypeSchema.default('organization'),
+        scopeId: z.string().trim().min(1).max(256).nullable().optional(),
+    })
+    .strict()
+    .superRefine((body, ctx) => {
+        const scopeId = body.scopeId ?? null
+        if (body.scopeType === 'organization' && scopeId !== null) {
+            ctx.addIssue({
+                code: 'custom',
+                path: ['scopeId'],
+                message:
+                    'organization-scoped bindings must not name a scope id',
+            })
+        }
+        if (body.scopeType !== 'organization' && scopeId === null) {
+            ctx.addIssue({
+                code: 'custom',
+                path: ['scopeId'],
+                message: 'a scope id is required for this scope type',
+            })
+        }
+    })
+export type OrganizationRoleBindingCreateBody = z.input<
+    typeof organizationRoleBindingCreateBodySchema
+>
+
+export const organizationRoleBindingListQuerySchema = z.object({
+    subjectType: organizationRoleBindingSubjectTypeSchema.optional(),
+    subjectId: z.string().min(1).optional(),
+    scopeType: organizationRoleBindingScopeTypeSchema.optional(),
+    scopeId: z.string().min(1).optional(),
+})
+export type OrganizationRoleBindingListQuery = z.input<
+    typeof organizationRoleBindingListQuerySchema
+>
+
+export const organizationEffectiveAccessSourceSchema = z.object({
+    kind: z.enum(['membership', 'binding']),
+    bindingId: z.string().nullable(),
+    subjectType: organizationRoleBindingSubjectTypeSchema.nullable(),
+    subjectId: z.string().nullable(),
+    role: organizationRoleBindingRoleSchema,
+    roleLabel: z.string(),
+    scopeType: organizationRoleBindingScopeTypeSchema,
+    scopeId: z.string().nullable(),
+})
+export type OrganizationEffectiveAccessSource = z.output<
+    typeof organizationEffectiveAccessSourceSchema
+>
+
+export const organizationEffectiveAccessSchema = z.object({
+    organizationId: z.string(),
+    subjectId: z.string(),
+    role: organizationRoleBindingRoleSchema.nullable(),
+    roleLabel: z.string().nullable(),
+    roleRank: z.number().int(),
+    scopeType: organizationRoleBindingScopeTypeSchema,
+    scopeId: z.string().nullable(),
+    permissions: z.array(z.string()),
+    sources: z.array(organizationEffectiveAccessSourceSchema),
+})
+export type OrganizationEffectiveAccess = z.output<
+    typeof organizationEffectiveAccessSchema
+>
+
+export const organizationEffectiveAccessQuerySchema = z.object({
+    subjectId: z.string().min(1).optional(),
+    scopeType: organizationRoleBindingScopeTypeSchema.optional(),
+    scopeId: z.string().min(1).optional(),
+})
+export type OrganizationEffectiveAccessQuery = z.input<
+    typeof organizationEffectiveAccessQuerySchema
+>
+
 const organizationParams = z.object({
     organizationId: z.string().min(1),
 })
@@ -225,6 +361,9 @@ const organizationMemberParams = organizationParams.extend({
 })
 const organizationInvitationParams = organizationParams.extend({
     invitationId: z.string().min(1),
+})
+const organizationRoleBindingParams = organizationParams.extend({
+    bindingId: z.string().min(1),
 })
 const organizationTokenParams = z.object({
     token: organizationInvitationTokenSchema,
@@ -269,6 +408,14 @@ const invitationOps = standard.zod(
 const invitationPreviewOps = standard.zod(
     organizationInvitationPreviewSchema,
     'organizationInvitationPreview'
+)
+const roleBindingOps = standard.zod(
+    organizationRoleBindingSchema,
+    'organizationRoleBinding'
+)
+const effectiveAccessOps = standard.zod(
+    organizationEffectiveAccessSchema,
+    'organizationEffectiveAccess'
 )
 
 /** The shell/switcher: the active organization, every membership and the caller's powers. */
@@ -481,6 +628,26 @@ export const organizationInvitationRevokeContract = invitationOps
     ])
     .build()
 
+/** Rotate the token, extend expiry and mail a pending or expired invitation again. */
+export const organizationInvitationResendContract = invitationOps
+    .create()
+    .path('/organizations/{organizationId}/invitations/{invitationId}/resend')
+    .input((b) => b.params(organizationInvitationParams).body(z.object({})))
+    .output(
+        z.object({
+            invitation: organizationInvitationSchema,
+            /** Shown once; nothing can read it back. */
+            token: z.string(),
+            emailDelivered: z.boolean(),
+            emailReason: z.string().nullable(),
+        })
+    )
+    .errors((e) => [
+        ...standardDomainErrorContracts(e),
+        organizationForbidden(e, 'the caller may not resend this invitation'),
+    ])
+    .build()
+
 /**
  * PUBLIC. The recipient has no account yet: the single-use, expiring token in the link is the
  * credential. The answer names only what the accept page greets the person with.
@@ -520,6 +687,67 @@ export const organizationInvitationDeclineContract = invitationOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+// ─── Role binding procedures ────────────────────────────────────────────────
+
+export const organizationRoleBindingsContract = roleBindingOps
+    .list()
+    .path('/organizations/{organizationId}/role-bindings')
+    .input((b) =>
+        b
+            .params(organizationParams)
+            .query(organizationRoleBindingListQuerySchema)
+    )
+    .output(organizationRoleBindingsSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** Bind a role to a subject at a scope. Identity enforces the rank ceiling and scope ownership. */
+export const organizationRoleBindingCreateContract = roleBindingOps
+    .create()
+    .path('/organizations/{organizationId}/role-bindings')
+    .input((b) =>
+        b
+            .params(organizationParams)
+            .body(organizationRoleBindingCreateBodySchema)
+    )
+    .output(organizationRoleBindingSchema)
+    .errors((e) => [
+        ...standardDomainErrorContracts(e),
+        organizationConflict(e, 'an identical role binding already exists'),
+        organizationForbidden(e, 'the caller may not grant this role binding'),
+    ])
+    .build()
+
+export const organizationRoleBindingRemoveContract = roleBindingOps
+    .delete()
+    .path('/organizations/{organizationId}/role-bindings/{bindingId}')
+    .input((b) => b.params(organizationRoleBindingParams))
+    .output(z.object({ removed: z.literal(true) }))
+    .errors((e) => [
+        ...standardDomainErrorContracts(e),
+        organizationForbidden(e, 'the caller may not remove this role binding'),
+    ])
+    .build()
+
+/** Resolve the subject's effective org role and scoped permissions at a target context. */
+export const organizationEffectiveAccessContract = effectiveAccessOps
+    .list()
+    .path('/organizations/{organizationId}/effective-access')
+    .input((b) =>
+        b
+            .params(organizationParams)
+            .query(organizationEffectiveAccessQuerySchema)
+    )
+    .output(organizationEffectiveAccessSchema)
+    .errors((e) => [
+        ...standardDomainErrorContracts(e),
+        organizationForbidden(
+            e,
+            'the caller may not inspect this effective access'
+        ),
+    ])
+    .build()
+
 export const organizationsContract = oc.router({
     context: organizationContextContract,
     list: bffOrganizationListContract,
@@ -535,9 +763,14 @@ export const organizationsContract = oc.router({
     invitations: organizationInvitationsContract,
     invitationCreate: organizationInvitationCreateContract,
     invitationRevoke: organizationInvitationRevokeContract,
+    invitationResend: organizationInvitationResendContract,
     invitationPreview: organizationInvitationPreviewContract,
     invitationAccept: organizationInvitationAcceptContract,
     invitationDecline: organizationInvitationDeclineContract,
+    roleBindings: organizationRoleBindingsContract,
+    roleBindingCreate: organizationRoleBindingCreateContract,
+    roleBindingRemove: organizationRoleBindingRemoveContract,
+    effectiveAccess: organizationEffectiveAccessContract,
 })
 
 export type OrganizationsContract = typeof organizationsContract

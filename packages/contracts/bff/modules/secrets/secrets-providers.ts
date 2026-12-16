@@ -4,6 +4,15 @@ import z from 'zod/v4'
 
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 import {
+    platformSecretCreateSchema,
+    platformSecretDeleteResultSchema,
+    platformSecretHistorySchema,
+    platformSecretListQuerySchema,
+    platformSecretListSchema,
+    platformSecretRevealSchema,
+    platformSecretRotateSchema,
+    platformSecretSchema,
+    platformSecretUpdateSchema,
     secretsProviderDeletedSchema,
     secretsProviderHealthSchema,
     secretsProviderKeyPreviewBodySchema,
@@ -118,11 +127,110 @@ export const bffSecretsProviderRotateContract = viewOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+// ─── Platform named secrets (G09) ───────────────────────────────────────────
+
+const platformSecretOps = standard.zod(platformSecretSchema, 'platformSecret')
+const platformSecretListOps = standard.zod(
+    platformSecretListSchema,
+    'platformSecretList'
+)
+const platformSecretRevealOps = standard.zod(
+    platformSecretRevealSchema,
+    'platformSecretReveal'
+)
+const platformSecretHistoryOps = standard.zod(
+    platformSecretHistorySchema,
+    'platformSecretHistory'
+)
+const platformSecretDeleteOps = standard.zod(
+    platformSecretDeleteResultSchema,
+    'platformSecretDelete'
+)
+const platformSecretPath = z.object({ secretId: z.uuid() })
+
+export const bffPlatformSecretListContract = platformSecretListOps
+    .list()
+    .path('/platform-secrets')
+    .input((b) => b.query(platformSecretListQuerySchema))
+    .output(platformSecretListSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const bffPlatformSecretCreateContract = platformSecretOps
+    .create()
+    .path('/platform-secrets')
+    .input((b) => b.body(platformSecretCreateSchema))
+    .output(platformSecretSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const bffPlatformSecretGetContract = platformSecretOps
+    .read({ idFieldName: 'secretId' })
+    .path('/platform-secrets/{secretId}')
+    .input((b) => b.params(platformSecretPath))
+    .output(platformSecretSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const bffPlatformSecretUpdateContract = platformSecretOps
+    .update({ idFieldName: 'secretId' })
+    .path('/platform-secrets/{secretId}')
+    .input((b) => b.params(platformSecretPath).body(platformSecretUpdateSchema))
+    .output(platformSecretSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const bffPlatformSecretRotateContract = platformSecretOps
+    .create()
+    .path('/platform-secrets/{secretId}/rotate')
+    .input((b) => b.params(platformSecretPath).body(platformSecretRotateSchema))
+    .output(platformSecretSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const bffPlatformSecretRevealContract = platformSecretRevealOps
+    .create()
+    .path('/platform-secrets/{secretId}/reveal')
+    .input((b) => b.params(platformSecretPath).body(z.object({}).optional()))
+    .output(platformSecretRevealSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const bffPlatformSecretHistoryContract = platformSecretHistoryOps
+    .read()
+    .path('/platform-secrets/{secretId}/versions')
+    .input((b) => b.params(platformSecretPath))
+    .output(platformSecretHistorySchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const bffPlatformSecretDeleteContract = platformSecretDeleteOps
+    .delete()
+    .path('/platform-secrets/{secretId}')
+    .input((b) => b.params(platformSecretPath))
+    .output(platformSecretDeleteResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const bffPlatformSecretsContract = oc
+    .meta(openapi({ tags: ['Platform Secrets'], prefix: '/platform-secrets' }))
+    .router({
+        list: bffPlatformSecretListContract,
+        create: bffPlatformSecretCreateContract,
+        get: bffPlatformSecretGetContract,
+        update: bffPlatformSecretUpdateContract,
+        rotate: bffPlatformSecretRotateContract,
+        reveal: bffPlatformSecretRevealContract,
+        history: bffPlatformSecretHistoryContract,
+        delete: bffPlatformSecretDeleteContract,
+    })
+
 export const secretsProvidersContract = oc
     .meta(
         openapi({ tags: ['Secrets Providers'], prefix: '/secrets-providers' })
     )
     .router({
+        platformSecrets: bffPlatformSecretsContract,
         list: bffSecretsProviderListContract,
         get: bffSecretsProviderGetContract,
         upsert: bffSecretsProviderUpsertContract,

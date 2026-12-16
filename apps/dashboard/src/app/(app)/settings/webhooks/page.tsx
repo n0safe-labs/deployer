@@ -17,6 +17,7 @@ import {
     Dialog,
     DialogContent,
     EmptyState,
+    Field,
     InlineAlert,
     Num,
     PageFrame,
@@ -26,6 +27,7 @@ import {
     SearchInput,
     Select,
     StatusMark,
+    TextInput,
     Time,
     type DataTableColumn,
 } from '@deployer/ui/dashboard'
@@ -48,6 +50,9 @@ import {
     hostOfUrl,
     isAccessDenied,
     retrySummary,
+    webhookRotationGraceActive,
+    webhookRotationGraceLabel,
+    webhookScopeLabel,
 } from '@/domains/webhooks/model'
 
 import { WebhookSheet } from './_components/webhook-sheet'
@@ -70,6 +75,7 @@ const STATUSES: readonly {
 interface RevealedSecret {
     name: string
     secret: string
+    previousSecretExpiresAt: string | null
 }
 
 export default function WebhooksPage() {
@@ -96,11 +102,16 @@ export default function WebhooksPage() {
     const [sheet, setSheet] = useState<Webhook | null | undefined>(undefined)
     const [doomed, setDoomed] = useState<Webhook | null>(null)
     const [rotating, setRotating] = useState<Webhook | null>(null)
+    const [rotateGrace, setRotateGrace] = useState('')
     const [revealed, setRevealed] = useState<RevealedSecret | null>(null)
     const [detailId, setDetailId] = useState<string | null>(null)
     const detail = useWebhookDelivery(detailId)
     const rotate = useRotateWebhookSecret((result) => {
-        setRevealed({ name: result.webhook.name, secret: result.secret })
+        setRevealed({
+            name: result.webhook.name,
+            secret: result.secret,
+            previousSecretExpiresAt: result.webhook.previousSecretExpiresAt,
+        })
     })
     const redeliver = useRedeliverWebhook((created) => {
         // Follow the NEW delivery; the original row is unchanged.
@@ -127,7 +138,20 @@ export default function WebhooksPage() {
                         <span className="font-mono">
                             {hostOfUrl(webhook.url)}
                         </span>
+                        {' · '}
+                        {webhookScopeLabel(webhook)}
                     </span>
+                    {webhook.previousSecretExpiresAt !== null ? (
+                        <span
+                            className={
+                                webhookRotationGraceActive(webhook)
+                                    ? 'text-foreground text-xs font-medium'
+                                    : 'text-muted-foreground text-xs'
+                            }
+                        >
+                            {webhookRotationGraceLabel(webhook)}
+                        </span>
+                    ) : null}
                 </span>
             ),
         },
@@ -322,6 +346,12 @@ export default function WebhooksPage() {
         },
     ]
 
+    const graceText = rotateGrace.trim()
+    const grace = Number(graceText)
+    const graceValid =
+        graceText === '' ||
+        (Number.isInteger(grace) && grace >= 0 && grace <= 604_800)
+
     if (denied || nonAdminEmpty) {
         return (
             <PageFrame>
@@ -442,6 +472,7 @@ export default function WebhooksPage() {
                                   {
                                       label: 'Rotate signing secret',
                                       onSelect: () => {
+                                          setRotateGrace('')
                                           setRotating(webhook)
                                       },
                                   },
@@ -562,6 +593,8 @@ export default function WebhooksPage() {
                             setRevealed({
                                 name: saved.webhook.name,
                                 secret: saved.secret,
+                                previousSecretExpiresAt:
+                                    saved.webhook.previousSecretExpiresAt,
                             })
                     }}
                 />
@@ -584,23 +617,85 @@ export default function WebhooksPage() {
                 }}
             />
 
-            <ConfirmDialog
-                open={rotating !== null}
-                onOpenChange={(open) => {
-                    if (!open) setRotating(null)
-                }}
-                title={`Rotate the signing secret for ${
-                    rotating?.name ?? 'this webhook'
-                }?`}
-                consequence="A new secret is generated (or the one you type is used) and shown once after confirmation. Until you update the receiver with it, every delivery fails verification."
-                confirmLabel="Rotate secret"
-                pending={rotate.pending}
-                onConfirm={async () => {
-                    if (rotating === null) return
-                    await rotate.mutateAsync({ id: rotating.id })
-                    setRotating(null)
-                }}
-            />
+            {(() => {
+                return (
+                    <Dialog
+                        open={rotating !== null}
+                        onOpenChange={(open) => {
+                            if (!open) setRotating(null)
+                        }}
+                    >
+                        <DialogContent
+                            title={`Rotate the signing secret for ${
+                                rotating?.name ?? 'this webhook'
+                            }?`}
+                            description="A new secret is generated (or the one you type is used) and shown once after confirmation. Until you update the receiver with it, every delivery fails verification."
+                            footer={
+                                <div className="flex flex-wrap justify-end gap-2">
+                                    <Button
+                                        variant="secondary"
+                                        disabled={rotate.pending}
+                                        onClick={() => {
+                                            setRotating(null)
+                                        }}
+                                    >
+                                        Cancel
+                                    </Button>
+                                    <Button
+                                        variant="primary"
+                                        loading={rotate.pending}
+                                        disabled={!graceValid}
+                                        onClick={() => {
+                                            if (rotating === null) return
+                                            const input = {
+                                                id: rotating.id,
+                                                ...(graceText === ''
+                                                    ? {}
+                                                    : {
+                                                          graceSeconds: grace,
+                                                      }),
+                                            }
+                                            void rotate
+                                                .mutateAsync(input)
+                                                .then(() => {
+                                                    setRotating(null)
+                                                })
+                                                .catch(() => {
+                                                    /* toast reports the failure */
+                                                })
+                                        }}
+                                    >
+                                        Rotate secret
+                                    </Button>
+                                </div>
+                            }
+                        >
+                            <Field
+                                label="Previous secret grace (seconds)"
+                                hint="Optional. The previous secret stays accepted and is also sent as X-Deployer-Signature-Previous for this many seconds (0 disables, maximum 604800). Leave blank for the server default."
+                                error={
+                                    graceValid
+                                        ? undefined
+                                        : 'Grace must be a whole number from 0 to 604800 seconds'
+                                }
+                            >
+                                <TextInput
+                                    type="number"
+                                    inputMode="numeric"
+                                    min={0}
+                                    max={604800}
+                                    value={rotateGrace}
+                                    onChange={(event) => {
+                                        setRotateGrace(event.target.value)
+                                    }}
+                                    placeholder="0"
+                                    autoComplete="off"
+                                />
+                            </Field>
+                        </DialogContent>
+                    </Dialog>
+                )
+            })()}
 
             <Dialog
                 open={revealed !== null}
@@ -635,6 +730,15 @@ export default function WebhooksPage() {
                             value={revealed?.secret ?? ''}
                             label="the signing secret"
                         />
+                        {revealed?.previousSecretExpiresAt !== null &&
+                        revealed?.previousSecretExpiresAt !== undefined ? (
+                            <p className="text-muted-foreground text-sm">
+                                {webhookRotationGraceLabel({
+                                    previousSecretExpiresAt:
+                                        revealed.previousSecretExpiresAt,
+                                })}
+                            </p>
+                        ) : null}
                     </div>
                 </DialogContent>
             </Dialog>

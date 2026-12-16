@@ -1,4 +1,6 @@
 import {
+    boolean,
+    doublePrecision,
     index,
     integer,
     jsonb,
@@ -136,3 +138,46 @@ export const deploymentDeadLetterJobs = pgTable(
         index('deployment_dead_letter_jobs_moved_idx').on(table.movedAt),
     ]
 )
+
+/**
+ * The persisted deployment retry-policy catalogue (DEPLOY-020).
+ *
+ * The queue worker and the enqueue path used hardcoded constants before this
+ * table; an operator now edits the same policies the runtime applies. Each row
+ * is one named policy (`deploy-default`, `health-check-monitor`, …) and the
+ * `revision` column is the optimistic-concurrency token: a write names the
+ * revision it read and a mismatch returns a conflict instead of silently
+ * overwriting another operator's change.
+ *
+ * JSON arrays hold policy error-code lists; `metadata` is free-form and nullable
+ * like the contract's `DeploymentRetryPolicy.metadata`.
+ */
+export const deploymentRetryPolicies = pgTable('deployment_retry_policies', {
+    id: text('id').primaryKey(),
+    label: text('label').notNull(),
+    /** Optional job type the policy applies to (deploy, rollback, retry, …). */
+    jobType: text('job_type'),
+    nodeType: text('node_type'),
+    taskType: text('task_type'),
+    maxAttempts: integer('max_attempts').notNull(),
+    strategy: text('strategy').notNull().default('exponential_jitter'),
+    initialBackoffMs: integer('initial_backoff_ms').notNull(),
+    maxBackoffMs: integer('max_backoff_ms').notNull(),
+    multiplier: doublePrecision('multiplier').notNull().default(2),
+    jitterRatio: doublePrecision('jitter_ratio').notNull().default(0.2),
+    retryableErrorCodes: jsonb('retryable_error_codes')
+        .$type<string[]>()
+        .notNull()
+        .default([]),
+    nonRetryableErrorCodes: jsonb('non_retryable_error_codes')
+        .$type<string[]>()
+        .notNull()
+        .default([]),
+    enabled: boolean('enabled').notNull().default(true),
+    metadata: jsonb('metadata').$type<Record<string, unknown>>(),
+    revision: integer('revision').notNull().default(1),
+    updatedBy: text('updated_by'),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+        .notNull()
+        .defaultNow(),
+})

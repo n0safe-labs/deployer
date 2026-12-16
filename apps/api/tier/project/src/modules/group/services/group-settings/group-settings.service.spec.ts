@@ -79,8 +79,15 @@ function harness(current = tree()) {
                         : { expectedEtag: input.expectedEtag }),
                 })
             ),
-        explain: (key: string) =>
-            run(new GroupSettingsService.live().explain('owner', 'shop', key)),
+        explain: (key: string, envKind?: string | null) =>
+            run(
+                new GroupSettingsService.live().explain(
+                    'owner',
+                    'shop',
+                    key,
+                    envKind
+                )
+            ),
     }
 }
 
@@ -297,5 +304,50 @@ describe('GroupSettingsService', () => {
             'set',
             'set',
         ])
+    })
+
+    it('explains an environment-scoped lens when envKind is given and stays unscoped otherwise', async () => {
+        const scopedRow = (
+            id: string,
+            groupId: string,
+            key: string,
+            value: unknown,
+            envKind: string
+        ) => ({
+            ...row(id, groupId, key, value),
+            envKind,
+        })
+        const service = harness(
+            tree({
+                settings: [
+                    row('r1', 'root', 'runtime.replicas', 2),
+                    scopedRow(
+                        'r2',
+                        'shop',
+                        'runtime.replicas',
+                        4,
+                        'production'
+                    ),
+                    scopedRow('r3', 'root', 'runtime.replicas', 5, 'staging'),
+                ],
+            })
+        )
+
+        const production = await service.explain(
+            'runtime.replicas',
+            'production'
+        )
+        expect(production.sourceGroupId).toBe('shop')
+        expect(production.value).toBe(4)
+        expect(production.steps.map((step) => step.value)).toEqual([4])
+
+        const unscoped = await service.explain('runtime.replicas')
+        expect(unscoped.sourceGroupId).toBe('root')
+        expect(unscoped.value).toBe(2)
+        expect(unscoped.steps.map((step) => step.value)).toEqual([2])
+
+        const staging = await service.explain('runtime.replicas', 'staging')
+        expect(staging.sourceGroupId).toBe('root')
+        expect(staging.value).toBe(5)
     })
 })

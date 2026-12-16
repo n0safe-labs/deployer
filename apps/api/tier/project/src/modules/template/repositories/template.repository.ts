@@ -14,7 +14,13 @@ import type { DbError } from '@deployer/effect-infra'
 import type {
     TemplateInstallInput,
     TemplateListInput,
+    TemplateRegistryEvent,
+    TemplateRegistrySourceRecord,
+    TemplateRollout,
+    TemplateRolloutMode,
+    TemplateRolloutState,
     TemplateVerificationEvidence,
+    TemplateVerificationMode,
     TemplateVerificationRecord,
 } from '@deployer/project-contracts/modules/template/index'
 import { compareTemplateVersions } from '@deployer/project-contracts/modules/template/versioning'
@@ -23,7 +29,12 @@ import {
     templateCatalogueState,
     templateInstallations,
 } from '@deployer/schema/global/project/template'
-import { templateVerifications } from '@deployer/schema/global/project/template-marketplace'
+import {
+    templateRegistryEvents,
+    templateRegistrySources,
+    templateRollouts,
+    templateVerifications,
+} from '@deployer/schema/global/project/template-marketplace'
 import { listBuilder } from '@deployer/shared/core/utils/drizzle-filter/drizzle-filter.utils'
 
 import {
@@ -38,6 +49,9 @@ import { ProjectDb } from '@project/core/database/project-db'
 type TemplateRow = typeof deploymentTemplates.$inferSelect
 type InstallationRow = typeof templateInstallations.$inferSelect
 type VerificationRow = typeof templateVerifications.$inferSelect
+type RegistrySourceRow = typeof templateRegistrySources.$inferSelect
+type RegistryEventRow = typeof templateRegistryEvents.$inferSelect
+type RolloutRow = typeof templateRollouts.$inferSelect
 
 /**
  * Row → verification record. Evidence is written only by the verification
@@ -46,14 +60,114 @@ type VerificationRow = typeof templateVerifications.$inferSelect
 export function toTemplateVerification(
     row: VerificationRow
 ): TemplateVerificationRecord {
+    const mode: TemplateVerificationMode =
+        row.mode === 'deploy-smoke' ? 'deploy-smoke' : 'install-shape'
+    const status =
+        row.status === 'passed'
+            ? 'passed'
+            : row.status === 'refused'
+              ? 'refused'
+              : 'failed'
     return {
         templateId: row.templateId,
         key: row.templateKey,
         version: row.version,
-        status: row.status === 'passed' ? 'passed' : 'failed',
+        status,
+        mode,
+        deploymentId: row.deploymentId ?? null,
+        smokeServiceId: row.smokeServiceId ?? null,
+        dependency: row.dependency ?? null,
         checkedAt: row.checkedAt.toISOString(),
         checkedBy: row.checkedBy ?? null,
         evidence: row.evidence as unknown as TemplateVerificationEvidence,
+    }
+}
+
+export function toRegistrySource(
+    row: RegistrySourceRow
+): TemplateRegistrySourceRecord {
+    return {
+        id: row.id,
+        name: row.name,
+        url: row.url ?? null,
+        trust: row.trust === 'untrusted' ? 'untrusted' : 'trusted',
+        publicKey: row.publicKey ?? null,
+        keyFingerprint: row.keyFingerprint ?? null,
+        lastSyncedAt: row.lastSyncedAt?.toISOString() ?? null,
+        lastSyncStatus:
+            row.lastSyncStatus === 'succeeded' ||
+            row.lastSyncStatus === 'failed' ||
+            row.lastSyncStatus === 'refused'
+                ? row.lastSyncStatus
+                : null,
+        lastSyncError: row.lastSyncError ?? null,
+        createdBy: row.createdBy ?? null,
+        createdAt: row.createdAt.toISOString(),
+        updatedAt: row.updatedAt.toISOString(),
+    }
+}
+
+export function toRegistryEvent(row: RegistryEventRow): TemplateRegistryEvent {
+    return {
+        id: row.id,
+        sourceId: row.sourceId,
+        action:
+            row.action === 'publish'
+                ? 'publish'
+                : row.action === 'verify'
+                  ? 'verify'
+                  : 'sync',
+        status:
+            row.status === 'succeeded'
+                ? 'succeeded'
+                : row.status === 'refused'
+                  ? 'refused'
+                  : 'failed',
+        manifestDigest: row.manifestDigest ?? null,
+        signatureStatus:
+            row.signatureStatus === 'valid' ||
+            row.signatureStatus === 'invalid' ||
+            row.signatureStatus === 'missing' ||
+            row.signatureStatus === 'unavailable'
+                ? row.signatureStatus
+                : null,
+        signer: row.signer ?? null,
+        error: row.error ?? null,
+        evidence: row.evidence ?? null,
+        actor: row.actor ?? null,
+        createdAt: row.createdAt.toISOString(),
+    }
+}
+
+export function toTemplateRollout(row: RolloutRow): TemplateRollout {
+    const mode: TemplateRolloutMode =
+        row.mode === 'record-only' ? 'record-only' : 'apply-service'
+    const state: TemplateRolloutState =
+        row.state === 'applied'
+            ? 'applied'
+            : row.state === 'failed'
+              ? 'failed'
+              : row.state === 'refused'
+                ? 'refused'
+                : 'config-pending'
+    return {
+        id: row.id,
+        installationId: row.installationId,
+        templateId: row.templateId,
+        projectId: row.projectId,
+        serviceId: row.serviceId ?? null,
+        fromVersion: row.fromVersion,
+        toVersion: row.toVersion,
+        transformIds: row.transformIds,
+        mode,
+        state,
+        deploymentId: row.deploymentId ?? null,
+        provenance: row.provenance,
+        error: row.error ?? null,
+        requestedBy: row.requestedBy ?? null,
+        createdAt: row.createdAt.toISOString(),
+        updatedAt: row.updatedAt.toISOString(),
+        appliedAt: row.appliedAt?.toISOString() ?? null,
     }
 }
 
@@ -1190,18 +1304,24 @@ export class TemplateStoreImpl {
         })
     }
 
-    /** Persist one verification run (passed or failed); a run is a record, never an overwrite. */
+    /** Persist one verification run (passed/failed/refused); a run is a record, never an overwrite. */
     recordVerification(input: {
         templateId: string
         key: string
         version: string
-        status: 'passed' | 'failed'
+        status: 'passed' | 'failed' | 'refused'
+        mode?: TemplateVerificationMode
+        deploymentId?: string | null
+        smokeServiceId?: string | null
+        dependency?: string | null
         evidence: TemplateVerificationEvidence
         checkedBy: string | null
+        finishedAt?: Date | null
     }) {
         return Effect.gen(function* () {
             const { db } = yield* DatabasePort
             return yield* attempt(async () => {
+                const now = new Date()
                 const [row] = await db
                     .insert(templateVerifications)
                     .values({
@@ -1210,9 +1330,14 @@ export class TemplateStoreImpl {
                         templateKey: input.key,
                         version: input.version,
                         status: input.status,
+                        mode: input.mode ?? input.evidence.mode,
+                        deploymentId: input.deploymentId ?? null,
+                        smokeServiceId: input.smokeServiceId ?? null,
+                        dependency: input.dependency ?? null,
                         evidence: input.evidence,
                         checkedBy: input.checkedBy,
-                        checkedAt: new Date(),
+                        checkedAt: now,
+                        finishedAt: input.finishedAt ?? now,
                     })
                     .returning()
                 if (row === undefined) {
@@ -1280,6 +1405,278 @@ export class TemplateStoreImpl {
                     found.set(refKey, toTemplateVerification(row))
                 }
                 return [...found.values()]
+            })
+        })
+    }
+    // ── Registry sources & events (G07-F5) ─────────────────────────────────
+
+    listRegistrySources() {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const rows = await db
+                    .select()
+                    .from(templateRegistrySources)
+                    .orderBy(templateRegistrySources.name)
+                return rows.map(toRegistrySource)
+            })
+        })
+    }
+
+    findRegistrySourceById(id: string) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const [row] = await db
+                    .select()
+                    .from(templateRegistrySources)
+                    .where(eq(templateRegistrySources.id, id))
+                    .limit(1)
+                return row === undefined ? null : toRegistrySource(row)
+            })
+        })
+    }
+
+    createRegistrySource(input: {
+        id: string
+        name: string
+        url: string | null
+        trust: 'trusted' | 'untrusted'
+        publicKey: string | null
+        keyFingerprint: string | null
+        createdBy: string | null
+    }) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const now = new Date()
+                const [row] = await db
+                    .insert(templateRegistrySources)
+                    .values({
+                        id: input.id,
+                        name: input.name,
+                        url: input.url,
+                        trust: input.trust,
+                        publicKey: input.publicKey,
+                        keyFingerprint: input.keyFingerprint,
+                        createdBy: input.createdBy,
+                        createdAt: now,
+                        updatedAt: now,
+                    })
+                    .returning()
+                if (row === undefined) {
+                    throw new ProjectConflict({
+                        reason: `Registry source "${input.id}" could not be created`,
+                    })
+                }
+                return toRegistrySource(row)
+            })
+        })
+    }
+
+    updateRegistrySource(
+        id: string,
+        updates: {
+            name?: string
+            url?: string | null
+            trust?: 'trusted' | 'untrusted'
+            publicKey?: string | null
+            keyFingerprint?: string | null
+            lastSyncedAt?: Date | null
+            lastSyncStatus?: 'succeeded' | 'failed' | 'refused' | null
+            lastSyncError?: string | null
+        }
+    ) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const [row] = await db
+                    .update(templateRegistrySources)
+                    .set({ ...updates, updatedAt: new Date() })
+                    .where(eq(templateRegistrySources.id, id))
+                    .returning()
+                return row === undefined ? null : toRegistrySource(row)
+            })
+        })
+    }
+
+    deleteRegistrySource(id: string) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const [row] = await db
+                    .delete(templateRegistrySources)
+                    .where(eq(templateRegistrySources.id, id))
+                    .returning({ id: templateRegistrySources.id })
+                return row !== undefined
+            })
+        })
+    }
+
+    recordRegistryEvent(input: {
+        sourceId: string
+        action: 'sync' | 'publish' | 'verify'
+        status: 'succeeded' | 'failed' | 'refused'
+        manifestDigest?: string | null
+        signatureStatus?: 'valid' | 'invalid' | 'missing' | 'unavailable' | null
+        signer?: string | null
+        error?: string | null
+        evidence?: Record<string, unknown> | null
+        actor: string | null
+    }) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const [row] = await db
+                    .insert(templateRegistryEvents)
+                    .values({
+                        id: randomUUID(),
+                        sourceId: input.sourceId,
+                        action: input.action,
+                        status: input.status,
+                        manifestDigest: input.manifestDigest ?? null,
+                        signatureStatus: input.signatureStatus ?? null,
+                        signer: input.signer ?? null,
+                        error: input.error ?? null,
+                        evidence: input.evidence ?? null,
+                        actor: input.actor,
+                        createdAt: new Date(),
+                    })
+                    .returning()
+                if (row === undefined) {
+                    throw new Error('The registry event could not be recorded')
+                }
+                return toRegistryEvent(row)
+            })
+        })
+    }
+
+    listRegistryEvents(sourceId?: string) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const rows = await db
+                    .select()
+                    .from(templateRegistryEvents)
+                    .where(
+                        sourceId === undefined
+                            ? sql`true`
+                            : eq(templateRegistryEvents.sourceId, sourceId)
+                    )
+                    .orderBy(desc(templateRegistryEvents.createdAt))
+                    .limit(100)
+                return rows.map(toRegistryEvent)
+            })
+        })
+    }
+
+    // ── Rollouts (G07-F5) ──────────────────────────────────────────────────
+
+    createRollout(input: {
+        installationId: string
+        templateId: string
+        projectId: string
+        serviceId: string | null
+        fromVersion: string
+        toVersion: string
+        transformIds: readonly string[]
+        mode: TemplateRolloutMode
+        state: TemplateRolloutState
+        deploymentId?: string | null
+        provenance: Record<string, unknown>
+        error?: string | null
+        requestedBy: string | null
+        appliedAt?: Date | null
+    }) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const now = new Date()
+                const [row] = await db
+                    .insert(templateRollouts)
+                    .values({
+                        id: randomUUID(),
+                        installationId: input.installationId,
+                        templateId: input.templateId,
+                        projectId: input.projectId,
+                        serviceId: input.serviceId,
+                        fromVersion: input.fromVersion,
+                        toVersion: input.toVersion,
+                        transformIds: [...input.transformIds],
+                        mode: input.mode,
+                        state: input.state,
+                        deploymentId: input.deploymentId ?? null,
+                        provenance: input.provenance,
+                        error: input.error ?? null,
+                        requestedBy: input.requestedBy,
+                        createdAt: now,
+                        updatedAt: now,
+                        appliedAt: input.appliedAt ?? null,
+                    })
+                    .returning()
+                if (row === undefined) {
+                    throw new ProjectConflict({
+                        reason: 'The template rollout could not be recorded',
+                    })
+                }
+                return toTemplateRollout(row)
+            })
+        })
+    }
+
+    updateRollout(
+        id: string,
+        updates: {
+            state?: TemplateRolloutState
+            deploymentId?: string | null
+            error?: string | null
+            provenance?: Record<string, unknown>
+            appliedAt?: Date | null
+        }
+    ) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const [row] = await db
+                    .update(templateRollouts)
+                    .set({ ...updates, updatedAt: new Date() })
+                    .where(eq(templateRollouts.id, id))
+                    .returning()
+                if (row === undefined) {
+                    throw new ResourceNotFound({
+                        entity: 'TemplateRollout',
+                        id,
+                    })
+                }
+                return toTemplateRollout(row)
+            })
+        })
+    }
+
+    listRollouts(input: { installationId?: string; projectId?: string }) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const filters: SQL[] = []
+                if (input.installationId !== undefined)
+                    filters.push(
+                        eq(
+                            templateRollouts.installationId,
+                            input.installationId
+                        )
+                    )
+                if (input.projectId !== undefined)
+                    filters.push(
+                        eq(templateRollouts.projectId, input.projectId)
+                    )
+                if (filters.length === 0) return []
+                const rows = await db
+                    .select()
+                    .from(templateRollouts)
+                    .where(and(...filters))
+                    .orderBy(desc(templateRollouts.createdAt))
+                    .limit(100)
+                return rows.map(toTemplateRollout)
             })
         })
     }

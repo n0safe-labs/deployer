@@ -3,9 +3,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { DeploymentTemplate } from '@deployer/contracts-entities'
 
+import { HttpRequest } from '@n0safe-labs/effect-core'
+
 import { ResourceNotFound } from '@/modules/project/domain/project/project.errors'
+import { ServiceStore } from '@/modules/service/repositories/service.repository'
 
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { ProjectAccessRepository } from '@deployer/shared/core/modules/project/repositories/project-access.repository'
+import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
+import { ServiceClient } from '@deployer/shared/server'
 
 import { TemplateStore } from '../repositories/template.repository'
 
@@ -107,6 +113,7 @@ function passedRecord(
         key: 'n8n',
         version: '2.0.0',
         status: 'passed',
+        mode: 'install-shape',
         checkedAt: '2026-12-01T00:00:00.000Z',
         checkedBy: 'operator-1',
         evidence: {
@@ -146,7 +153,8 @@ function harness(
                 templateId: string
                 key: string
                 version: string
-                status: 'passed' | 'failed'
+                status: TemplateVerificationRecord['status']
+                mode: TemplateVerificationRecord['mode']
                 evidence: TemplateVerificationRecord['evidence']
                 checkedBy: string | null
             }) =>
@@ -155,6 +163,7 @@ function harness(
                     key: input.key,
                     version: input.version,
                     status: input.status,
+                    mode: input.mode,
                     checkedAt: '2026-12-08T00:00:00.000Z',
                     checkedBy: input.checkedBy,
                     evidence: input.evidence,
@@ -163,7 +172,17 @@ function harness(
         ...options.store,
     }
     const run = <A, E>(
-        effect: Effect.Effect<A, E, TemplateStore | DatabasePort>
+        effect: Effect.Effect<
+            A,
+            E,
+            | TemplateStore
+            | DatabasePort
+            | ProjectAccessService
+            | ProjectAccessRepository
+            | ServiceClient
+            | ServiceStore
+            | HttpRequest
+        >
     ) =>
         Effect.runPromise(
             effect.pipe(
@@ -171,7 +190,14 @@ function harness(
                     TemplateStore,
                     store as unknown as TemplateStoreShape
                 ),
-                Effect.provideService(DatabasePort, { db: {} } as never)
+                Effect.provideService(DatabasePort, { db: {} } as never),
+                Effect.provideService(ProjectAccessService, {} as never),
+                Effect.provideService(ProjectAccessRepository, {} as never),
+                Effect.provideService(ServiceClient, {} as never),
+                Effect.provideService(ServiceStore, {} as never),
+                Effect.provideService(HttpRequest, {
+                    headers: new Headers(),
+                } as never)
             )
         )
     return { store, run }

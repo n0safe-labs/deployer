@@ -28,6 +28,7 @@ export * from './invite/invite'
 export * from './pushNotifications'
 export * from './agentAuth'
 export * from './securityPlugins'
+export * from './credentialGuard'
 
 // ============================================================================
 // API Key Plugin

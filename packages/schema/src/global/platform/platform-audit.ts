@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm'
 import {
     bigserial,
     index,
@@ -90,6 +91,12 @@ export const platformAuditEvents = pgTable(
         ip: text('ip'),
         /** The request's user agent, truncated. */
         userAgent: text('user_agent'),
+        /** Request correlation identifier; not part of the hashed canonical event. */
+        correlationId: text('correlation_id'),
+        /** Request identifier; not part of the hashed canonical event. */
+        requestId: text('request_id'),
+        /** W3C traceparent header value; not part of the hashed canonical event. */
+        traceparent: text('traceparent'),
         /** The previous row's `hash`; null only for the first event in the chain. */
         prevHash: text('prev_hash'),
         /** SHA-256 hex of the canonical event + `prev_hash`. */
@@ -105,6 +112,15 @@ export const platformAuditEvents = pgTable(
         ),
         index('platform_audit_events_project_idx').on(table.projectId),
         index('platform_audit_events_service_idx').on(table.serviceId),
+        index('platform_audit_events_correlation_id_idx')
+            .on(table.correlationId)
+            .where(sql`${table.correlationId} is not null`),
+        index('platform_audit_events_request_id_idx')
+            .on(table.requestId)
+            .where(sql`${table.requestId} is not null`),
+        index('platform_audit_events_traceparent_idx')
+            .on(table.traceparent)
+            .where(sql`${table.traceparent} is not null`),
         /** Two different events must not share a hash: a duplicate is a broken append. */
         uniqueIndex('platform_audit_events_hash_uniq').on(table.hash),
     ]

@@ -30,6 +30,8 @@ import {
 export const logsExplorerLineSchema = runtimeLogLineSchema.extend({
     /** Null when the service row disappeared after the line was written. */
     serviceName: z.string().nullable(),
+    /** Resolved from the fleet node inventory when available; null when unknown. */
+    nodeName: z.string().nullable(),
 })
 export type LogsExplorerLine = z.output<typeof logsExplorerLineSchema>
 
@@ -58,6 +60,8 @@ export const logsExplorerQuerySchema = z.object({
     projectId: z.uuid().optional(),
     /** Narrow to these services; absent means every visible service. */
     serviceIds: z.array(z.uuid()).max(200).optional(),
+    /** Narrow to lines collected on one node; absent means every node. */
+    nodeId: z.string().trim().min(1).max(128).optional(),
     /** One deployment's replicas across the selected services. */
     deploymentId: z.uuid().optional(),
     environment: z.string().trim().min(1).max(100).optional(),

@@ -32,6 +32,7 @@
         "@deployer/shared": "*",
         "@deployer/schema": "*",
         "@deployer/health-contracts": "*",
+        "@deployer/runtime-app-contracts": "*",
         "@deployer/mesh-client": "*",
         "@deployer/mesh-service": "*",
         "@n0safe-labs/logger": "^1.0.0",

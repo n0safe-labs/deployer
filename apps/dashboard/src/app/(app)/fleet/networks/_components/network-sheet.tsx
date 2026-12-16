@@ -34,10 +34,10 @@ export function NetworkSheet({
                 description={`${network.driver === 'overlay' ? 'Overlay' : network.driver === 'bridge' ? 'Bridge' : 'Host'} network, ${network.scope === 'swarm' ? 'spans the swarm' : 'local to this node'}.`}
             >
                 <div className="space-y-6">
-                    <InlineAlert tone="info" title="Read only">
-                        The API does not serve network writes yet. Creating,
-                        connecting, disconnecting and removing a network are
-                        unavailable from this console.
+                    <InlineAlert tone="info" title="Network actions">
+                        Use the row menu to connect or disconnect a container,
+                        or to remove this network. Built-in networks cannot be
+                        removed.
                     </InlineAlert>
                     <KeyValueList
                         items={[

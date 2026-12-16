@@ -11,9 +11,11 @@ import type {
     RejectPreviewApprovalInput,
     TriggerPullRequestPreviewInput,
     UpsertPreviewDependencyBindingInput,
+    UpsertPreviewProtectionBindingInput,
     UpsertPreviewSecretBindingInput,
 } from '@deployer/bff-contracts/modules/previews'
 import { gitProvidersContract } from '@deployer/fleet-contracts/modules/git-providers/index'
+import { previewProtectionBindingsContract } from '@deployer/fleet-contracts/modules/previews/protection'
 
 import { PreviewsClientsPort } from '../previews.clients.port'
 
@@ -190,6 +192,30 @@ class PreviewsServiceImpl {
         })
     }
 
+    protectionBindings(serviceId: string) {
+        return Effect.gen(function* () {
+            const bindings = yield* fleetProtectionBindings
+            return yield* bindings.list({ query: { serviceId } })
+        })
+    }
+
+    upsertProtectionBinding(body: UpsertPreviewProtectionBindingInput) {
+        return Effect.gen(function* () {
+            const bindings = yield* fleetProtectionBindings
+            return yield* bindings.upsert(body)
+        })
+    }
+
+    removeProtectionBinding(id: string) {
+        return Effect.gen(function* () {
+            const bindings = yield* fleetProtectionBindings
+            return yield* bindings.remove({
+                params: { id },
+                body: { confirm: true },
+            })
+        })
+    }
+
     actions(id: string, query: PreviewOperatorActionsQuery) {
         return Effect.gen(function* () {
             const previews = yield* fleetPreviews
@@ -204,6 +230,11 @@ class PreviewsServiceImpl {
 const fleetPreviews = Effect.gen(function* () {
     const clients = yield* PreviewsClientsPort
     return clients.effectFor('fleet', gitProvidersContract).previews
+})
+
+const fleetProtectionBindings = Effect.gen(function* () {
+    const clients = yield* PreviewsClientsPort
+    return clients.effectFor('fleet', previewProtectionBindingsContract)
 })
 
 export type PreviewsServiceShape = PreviewsServiceImpl

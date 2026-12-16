@@ -241,22 +241,27 @@ describe('TTL and quota', () => {
 })
 
 describe('engine gate', () => {
-    it('accepts Postgres', () => {
-        expect(assertBranchEngine('postgres')).toEqual({
-            ok: true,
-            value: null,
-        })
-    })
-
-    it.each(['mysql', 'mariadb', 'mongodb', 'redis'] as const)(
-        'refuses %s explicitly',
+    it.each(['postgres', 'mysql', 'mariadb', 'mongodb'] as const)(
+        'accepts %s with a real dump/restore adapter',
         (engine) => {
-            expect(assertBranchEngine(engine)).toMatchObject({
-                ok: false,
-                issue: { code: 'engine_unsupported' },
+            expect(assertBranchEngine(engine)).toEqual({
+                ok: true,
+                value: null,
             })
         }
     )
+
+    it('refuses redis explicitly naming the engine and capability', () => {
+        const result = assertBranchEngine('redis')
+        expect(result).toMatchObject({
+            ok: false,
+            issue: { code: 'engine_unsupported' },
+        })
+        if (!result.ok) {
+            expect(result.issue.detail).toContain('redis')
+            expect(result.issue.detail).toContain('branch')
+        }
+    })
 })
 
 describe('source modes', () => {
@@ -507,6 +512,8 @@ describe('the create plan', () => {
             value: {
                 name: 'shop-db-pr-42',
                 databaseName: 'br_shop_db_pr_42',
+                engine: 'postgres',
+                sourceDatabaseName: 'deployer',
                 mode: 'live',
                 expiresAt: null,
                 sourceKind: 'live',
@@ -518,7 +525,46 @@ describe('the create plan', () => {
         })
     })
 
-    it('refuses a non-Postgres engine before deriving anything', () => {
+    it('plans live and backup branches for mysql, mariadb and mongodb', () => {
+        for (const engine of ['mysql', 'mariadb', 'mongodb'] as const) {
+            const live = plan({ engine })
+            expect(live).toMatchObject({
+                ok: true,
+                value: { engine, sourceKind: 'live' },
+            })
+            const artifact = {
+                id: '44444444-4444-4444-8444-444444444444',
+                databaseId: '11111111-1111-4111-8111-111111111111',
+                status: 'succeeded' as const,
+                storageKey: 'db/exec.dbk',
+                checksum: 'a'.repeat(64),
+            }
+            expect(
+                plan({ engine, mode: 'backup', backup: artifact })
+            ).toMatchObject({
+                ok: true,
+                value: { engine, sourceKind: 'backup' },
+            })
+        }
+    })
+
+    it('refuses a PITR branch for a non-Postgres engine with the engine and mode named', () => {
+        const result = plan({
+            engine: 'mysql',
+            mode: 'pitr',
+            pitrTargetAt: NOW,
+        })
+        expect(result).toMatchObject({
+            ok: false,
+            issue: { code: 'branch_source_unsupported' },
+        })
+        if (!result.ok) {
+            expect(result.issue.detail).toContain('mysql')
+            expect(result.issue.detail).toContain('pitr')
+        }
+    })
+
+    it('refuses a Redis engine before deriving anything', () => {
         expect(plan({ engine: 'redis' })).toMatchObject({
             ok: false,
             issue: { code: 'engine_unsupported' },
@@ -554,6 +600,8 @@ describe('the create plan', () => {
             value: {
                 name: 'shop-db-pr-42',
                 databaseName: 'br_shop_db_pr_42',
+                engine: 'postgres',
+                sourceDatabaseName: 'deployer',
                 mode: 'backup',
                 expiresAt: null,
                 sourceKind: 'backup',
@@ -589,6 +637,8 @@ describe('the create plan', () => {
             value: {
                 name: 'shop-db-pr-42',
                 databaseName: 'br_shop_db_pr_42',
+                engine: 'postgres',
+                sourceDatabaseName: 'br_shop_db_parent',
                 mode: 'live',
                 expiresAt: null,
                 sourceKind: 'clone',
@@ -677,6 +727,37 @@ describe('commands', () => {
         expect(verify.at(-1)).toContain('pg_database')
         expect(verify.at(-1)).toContain('pg_database_size')
         expect(verify.at(-1)).toContain('"br_shop_db_pr_42"')
+    })
+
+    it('builds real engine adapters for mysql, mariadb and mongodb', () => {
+        const mysqlCreate = branchCreateCommand('br_shop_db', 'mysql')
+        expect(mysqlCreate.cmd.at(-1)).toContain(
+            'CREATE DATABASE IF NOT EXISTS'
+        )
+        expect(mysqlCreate.cmd.at(-1)).toContain('MYSQL_ROOT_PASSWORD')
+        const mariaDrop = branchDropCommand('br_shop_db', 'mariadb')
+        expect(mariaDrop.cmd.at(-1)).toContain('DROP DATABASE IF EXISTS')
+        expect(mariaDrop.cmd.at(-1)).toContain('mariadb')
+        const mongoLive = branchLiveCopyCommand(
+            'container-default',
+            'br_shop_db',
+            { engine: 'mongodb' }
+        )
+        const mongoScript = mongoLive.at(-1) ?? ''
+        expect(mongoScript).toContain('mongodump')
+        expect(mongoScript).toContain('mongorestore')
+        expect(mongoScript).toContain('MONGO_INITDB_DATABASE')
+        expect(mongoScript).toContain('--nsFrom="$src.*"')
+        const mongoRestore = branchBackupRestoreCommand('br_shop_db', {
+            engine: 'mongodb',
+            sourceDatabaseName: 'shop',
+        })
+        expect(mongoRestore.at(-1)).toContain('mongorestore')
+        expect(mongoRestore.at(-1)).toContain('--nsFrom="shop.*"')
+        const mongoVerify = branchVerifyCommand('br_shop_db', 'mongodb')
+        expect(mongoVerify.at(-1)).toContain('getSiblingDB("br_shop_db")')
+        const mysqlVerify = branchVerifyCommand('br_shop_db', 'mysql')
+        expect(mysqlVerify.at(-1)).toContain('information_schema')
     })
 
     it('parses the size line and never invents a number', () => {

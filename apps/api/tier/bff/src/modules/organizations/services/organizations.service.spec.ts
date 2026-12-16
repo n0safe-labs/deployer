@@ -85,6 +85,14 @@ function fakeClients() {
             Effect.succeed({ invitation: invitationRow })
         ),
         invitationRevoke: vi.fn(() => Effect.succeed({ revoked: true })),
+        invitationResend: vi.fn(() =>
+            Effect.succeed({
+                invitation: invitationRow,
+                token: 'resent-token-1234567890',
+                emailDelivered: false,
+                emailReason: 'smtp_not_configured',
+            })
+        ),
         preview: vi.fn(() =>
             Effect.succeed({
                 organizationName: 'Acme',
@@ -122,6 +130,7 @@ function makeService(overrides: Partial<Fakes> = {}, platformRole = 'user') {
                 list: fakes.invitationsList,
                 create: fakes.invitationCreate,
                 revoke: fakes.invitationRevoke,
+                resend: fakes.invitationResend,
                 preview: fakes.preview,
                 accept: fakes.accept,
                 decline: fakes.decline,
@@ -396,6 +405,29 @@ describe('OrganizationsService invitations', () => {
         })
         expect(decline).toHaveBeenCalledWith({
             token: 'token-1234567890',
+        })
+    })
+
+    it('forwards an invitation resend and returns the rotated token once', async () => {
+        const { service, invitationResend } = makeService()
+
+        const answer = await Effect.runPromise(
+            service.invitationResend('org-1', 'inv-1')
+        )
+
+        expect(invitationResend).toHaveBeenCalledWith({
+            params: { organizationId: 'org-1', invitationId: 'inv-1' },
+        })
+        expect(answer).toMatchObject({
+            token: 'resent-token-1234567890',
+            emailDelivered: false,
+            emailReason: 'smtp_not_configured',
+        })
+        expect(answer.invitation).toMatchObject({
+            id: 'inv-1',
+            email: 'cara@example.com',
+            roleLabel: 'Member',
+            status: 'pending',
         })
     })
 })

@@ -32,13 +32,19 @@ function runWithReads(
         readonly projectServices?: readonly TestService[]
         readonly query?: Partial<LogsExplorerQuery>
         readonly findService?: ReturnType<typeof vi.fn>
+        readonly listNodes?: readonly { nodeId: string; hostname: string }[]
     } = {}
 ) {
     const services = options.services ?? SERVICES
     const projectServices = options.projectServices ?? services
     const findService = options.findService ?? vi.fn(() => Effect.succeed(null))
+    const listNodes = vi.fn(() =>
+        Effect.succeed(
+            options.listNodes ?? [{ nodeId: 'node-b', hostname: 'beta' }]
+        )
+    )
     const clients = {
-        effectFor: vi.fn(() => ({ explore })),
+        effectFor: vi.fn(() => ({ explore, listNodes })),
     } as unknown as never
     const listServices = vi.fn(() =>
         Effect.succeed({
@@ -274,6 +280,63 @@ describe('the log explorer screen read', () => {
         expect(page.services).toEqual([inProject, deep])
         expect(explore.mock.calls[0]?.[0]).toMatchObject({
             query: { serviceIds: [OTHER], projectId },
+        })
+    })
+
+    it('resolves node names for persisted lines and forwards the node filter', async () => {
+        const explore = vi.fn((_input: unknown) =>
+            Effect.succeed({
+                lines: [
+                    {
+                        id: 'line-1',
+                        containerId: 'c-1',
+                        containerName: 'api-1',
+                        nodeId: 'node-b',
+                        serviceId: VISIBLE,
+                        deploymentId: null,
+                        projectId: null,
+                        environment: 'production',
+                        occurredAt: '2026-12-09T10:00:00.000Z',
+                        stream: 'stdout',
+                        level: 'info',
+                        message: 'hello',
+                    },
+                    {
+                        id: 'line-2',
+                        containerId: 'c-2',
+                        containerName: 'api-2',
+                        nodeId: null,
+                        serviceId: VISIBLE,
+                        deploymentId: null,
+                        projectId: null,
+                        environment: 'production',
+                        occurredAt: '2026-12-09T10:00:01.000Z',
+                        stream: 'stdout',
+                        level: 'info',
+                        message: 'unknown node',
+                    },
+                ],
+                nextCursor: null,
+                truncated: false,
+                retentionFrom: '2026-12-02T10:00:00.000Z',
+                generatedAt: '2026-12-09T10:00:01.000Z',
+            })
+        )
+
+        const page = await runWithReads(explore, {
+            query: { nodeId: 'node-b' },
+        }).promise
+
+        expect(explore.mock.calls[0]?.[0]).toMatchObject({
+            query: { serviceIds: [VISIBLE], nodeId: 'node-b' },
+        })
+        expect(page.lines[0]).toMatchObject({
+            nodeId: 'node-b',
+            nodeName: 'beta',
+        })
+        expect(page.lines[1]).toMatchObject({
+            nodeId: null,
+            nodeName: null,
         })
     })
 

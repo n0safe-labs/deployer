@@ -13,7 +13,9 @@ import {
     toExposure,
     toNetworkCertificate,
     toNetworkDnsRecord,
+    toNetworkDockerNetwork,
     toNetworkOverview,
+    toNetworkTunnelDetail,
     unreadOverview,
     type DnsProviderRow,
 } from './network-mappers'
@@ -390,5 +392,135 @@ describe('certificates', () => {
         expect(row.status).toBe('missing')
         expect(row.notAfter).toBeNull()
         expect(row.lastError).toBe('connection refused')
+    })
+})
+
+describe('tunnel detail mapper', () => {
+    it('maps connectors, routes, health, traffic availability and per-source errors', () => {
+        const detail = toNetworkTunnelDetail(
+            {
+                tunnel: {
+                    id: 't1',
+                    name: 'edge',
+                    status: 'healthy',
+                    createdAt: '2026-12-15T09:00:00.000Z',
+                    connections: [
+                        {
+                            id: 'c1',
+                            clientId: 'client-1',
+                            coloName: 'AMS',
+                            clientVersion: '2026.1',
+                            isPendingReconnect: false,
+                            openedAt: '2026-12-15T10:00:00.000Z',
+                            originIp: '203.0.113.4',
+                        },
+                    ],
+                },
+                routes: [
+                    {
+                        hostname: 'app.example.com',
+                        path: '/api',
+                        service: 'http://web:3000',
+                    },
+                    {
+                        hostname: null,
+                        path: null,
+                        service: 'http_status:404',
+                    },
+                ],
+                routesError: null,
+                health: {
+                    status: 'healthy',
+                    checkedAt: '2026-12-15T10:01:00.000Z',
+                    connections: 1,
+                    error: null,
+                },
+                traffic: {
+                    available: false,
+                    detail: 'No traffic counters',
+                },
+                notChecked: ['traffic'],
+                error: null,
+            },
+            new Date('2026-12-15T10:02:00.000Z')
+        )
+
+        expect(detail.tunnel).toMatchObject({
+            id: 't1',
+            name: 'edge',
+            status: 'healthy',
+            connections: 1,
+        })
+        expect(detail.connectors[0]).toMatchObject({
+            clientId: 'client-1',
+            coloName: 'AMS',
+        })
+        expect(detail.routes).toEqual([
+            {
+                hostname: 'app.example.com',
+                path: '/api',
+                service: 'http://web:3000',
+            },
+            { hostname: null, path: null, service: 'http_status:404' },
+        ])
+        expect(detail.health).toMatchObject({
+            status: 'healthy',
+            connections: 1,
+            error: null,
+        })
+        expect(detail.traffic.available).toBe(false)
+        expect(detail.notChecked).toEqual(['traffic'])
+        expect(detail.generatedAt).toBe('2026-12-15T10:02:00.000Z')
+    })
+
+    it('never invents a tunnel when the provider read failed, and carries its error', () => {
+        const detail = toNetworkTunnelDetail({
+            tunnel: null,
+            routes: [],
+            routesError: null,
+            health: {
+                status: 'unknown',
+                checkedAt: '2026-12-15T10:01:00.000Z',
+                connections: 0,
+                error: 'upstream down',
+            },
+            traffic: { available: false, detail: 'No traffic counters' },
+            notChecked: ['routes', 'connections', 'traffic'],
+            error: 'upstream down',
+        })
+        expect(detail.tunnel).toBeNull()
+        expect(detail.connectors).toEqual([])
+        expect(detail.error).toBe('upstream down')
+        expect(detail.health.error).toBe('upstream down')
+    })
+})
+
+describe('docker network mapper', () => {
+    it('projects runtime network fields with nullable subnet/gateway', () => {
+        expect(
+            toNetworkDockerNetwork({
+                id: 'net-1',
+                name: 'app-net',
+                driver: 'bridge',
+                scope: 'local',
+                internal: false,
+                attachable: true,
+                subnet: '172.30.0.0/24',
+                gateway: '172.30.0.1',
+                containerIds: ['c1'],
+                createdAt: '2026-12-15T10:00:00.000Z',
+            })
+        ).toEqual({
+            id: 'net-1',
+            name: 'app-net',
+            driver: 'bridge',
+            scope: 'local',
+            internal: false,
+            attachable: true,
+            subnet: '172.30.0.0/24',
+            gateway: '172.30.0.1',
+            containerIds: ['c1'],
+            createdAt: '2026-12-15T10:00:00.000Z',
+        })
     })
 })

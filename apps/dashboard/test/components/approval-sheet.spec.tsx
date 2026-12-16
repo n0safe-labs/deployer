@@ -13,6 +13,7 @@ const APPROVAL: ReleaseApproval = {
     requestedBy: 'user-1',
     requestedByName: 'Ada Lovelace',
     requestedByYou: false,
+    canApprove: true,
     requiredRole: 'maintainer',
     requiredApprovals: 2,
     approvals: 1,
@@ -149,7 +150,11 @@ describe('approval decision sheet', () => {
         const user = userEvent.setup()
         render(
             <Harness
-                approval={{ ...APPROVAL, requestedByYou: true }}
+                approval={{
+                    ...APPROVAL,
+                    requestedByYou: true,
+                    canApprove: false,
+                }}
                 roleKnown
                 canApprove
             />
@@ -164,6 +169,27 @@ describe('approval decision sheet', () => {
         expect(
             screen.getByText(/a different approver has to decide it/)
         ).not.toBeNull()
+    })
+
+    it('lets a sole project member approve their own request when the runtime allows it', async () => {
+        const user = userEvent.setup()
+        render(
+            <Harness
+                approval={{
+                    ...APPROVAL,
+                    requestedByYou: true,
+                    canApprove: true,
+                }}
+                roleKnown
+                canApprove
+            />
+        )
+        await user.click(screen.getByRole('button', { name: 'Open approval' }))
+
+        const approve = await screen.findByRole('button', {
+            name: 'Approve api in production',
+        })
+        expect((approve as HTMLButtonElement).disabled).toBe(false)
     })
 
     it('refuses every decision offline with the typed code', async () => {

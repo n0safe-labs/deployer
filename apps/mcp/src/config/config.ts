@@ -16,6 +16,12 @@ export type McpConfig = {
     readonly token: string
     /** Default project for the project-scoped list tools. */
     readonly projectId?: string
+    /** Optional local node-agent Unix socket for runtime debug tools. */
+    readonly runtimeSocketPath?: string
+    /** Optional workload token for runtime debug tools. */
+    readonly runtimeToken?: string
+    /** Optional workload token file for runtime debug tools. */
+    readonly runtimeTokenFile?: string
 }
 
 export class McpConfigError extends Error {
@@ -50,10 +56,16 @@ export function readMcpConfig(env: NodeJS.ProcessEnv = process.env): McpConfig {
     }
 
     const projectId = nonEmpty(env.DEPLOYER_PROJECT_ID)
+    const runtimeSocketPath = nonEmpty(env.DEPLOYER_RUNTIME_SOCKET)
+    const runtimeToken = nonEmpty(env.DEPLOYER_RUNTIME_TOKEN)
+    const runtimeTokenFile = nonEmpty(env.DEPLOYER_RUNTIME_TOKEN_FILE)
     return {
         apiUrl,
         token,
         ...(projectId === undefined ? {} : { projectId }),
+        ...(runtimeSocketPath === undefined ? {} : { runtimeSocketPath }),
+        ...(runtimeToken === undefined ? {} : { runtimeToken }),
+        ...(runtimeTokenFile === undefined ? {} : { runtimeTokenFile }),
     }
 }
 

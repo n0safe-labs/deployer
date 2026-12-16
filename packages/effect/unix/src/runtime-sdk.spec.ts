@@ -73,6 +73,19 @@ const router = implement(CONTRACT).router({
             features: ['identity', 'discovery'] as const,
         })),
         whoami: implement(runtimeMetaContract.whoami).handler(() => WHOAMI),
+        deployment: implement(runtimeMetaContract.deployment).handler(() => ({
+            organizationId: '00000000-0000-4000-8000-000000000001',
+            projectId: PRINCIPAL.projectId,
+            environmentId: '00000000-0000-4000-8000-000000000002',
+            environment: PRINCIPAL.environment,
+            deploymentId: PRINCIPAL.deploymentId,
+            serviceId: PRINCIPAL.serviceId,
+            node: PRINCIPAL.node,
+            release: null,
+            image: null,
+            replicas: 1,
+            startedAt: null,
+        })),
     },
     discovery: {
         resolve: implement(runtimeDiscoveryContract.resolve).handler(
@@ -80,6 +93,10 @@ const router = implement(CONTRACT).router({
         ),
         list: implement(runtimeDiscoveryContract.list).handler(() => ({
             services: [WORKER],
+        })),
+        wait: implement(runtimeDiscoveryContract.wait).handler(({ input }) => ({
+            ...WORKER,
+            name: input.params.name,
         })),
     },
 })

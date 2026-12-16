@@ -7,6 +7,7 @@ import {
     organizationInvitationsDeclineContract,
     organizationInvitationsListContract,
     organizationInvitationsPreviewContract,
+    organizationInvitationsResendContract,
     organizationInvitationsRevokeContract,
 } from '@deployer/identity-contracts'
 import { accessDeferred, accessPublic, procedure } from '@deployer/nest-effect'
@@ -70,6 +71,20 @@ export class OrganizationInvitationController {
                     input.params.invitationId
                 )
                 return { revoked: true as const }
+            })
+    }
+
+    @Implement(organizationInvitationsResendContract)
+    resend() {
+        return procedure(organizationInvitationsResendContract)
+            .use(requireAuth())
+            .use(accessDeferred(MEMBERSHIP_REASON))
+            .effect(function* ({ input }) {
+                const invitations = yield* OrganizationInvitationService
+                return yield* invitations.resend(
+                    input.params.organizationId,
+                    input.params.invitationId
+                )
             })
     }
 

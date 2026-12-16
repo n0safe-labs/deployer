@@ -171,6 +171,10 @@ const mapTaskHistoryRow = (
     desiredState: row.desiredState,
     previousState: row.previousState,
     eventKind: row.eventKind === 'state-change' ? 'state-change' : 'observed',
+    source:
+        row.source === 'poll' || row.source === 'docker-event'
+            ? row.source
+            : null,
     error: row.error,
     image: row.image,
     containerId: row.containerId,

@@ -11,6 +11,14 @@ import {
     type SecretsProviderRotate,
     type SecretsProviderUpdate,
     type SecretsProviderView,
+    type PlatformSecretCreate,
+    type PlatformSecretHistory,
+    type PlatformSecretList,
+    type PlatformSecretListQuery,
+    type PlatformSecretReveal,
+    type PlatformSecretRotate,
+    type PlatformSecretUpdate,
+    type PlatformSecretView,
 } from '@deployer/runtime-contracts/modules/secrets-providers'
 import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/database/services/global-database.service'
 
@@ -38,6 +46,8 @@ import {
     SecretsProviderReferenceIndex,
 } from './secrets-provider.reference-index'
 import { SecretsProviderStore } from './secrets-provider.store'
+import { PlatformSecretService } from './platform-secret.service'
+import { PlatformSecretStore } from './platform-secret.store'
 
 type Requirements =
     | SecretsProviderStore
@@ -86,6 +96,38 @@ export type SecretsProvidersShape = {
         kind: SecretsProviderKind,
         path: string
     ) => Effect.Effect<SecretsProviderKeyPreview, RuntimeInvalid, Requirements>
+    readonly listPlatformSecrets: (
+        query: PlatformSecretListQuery
+    ) => Effect.Effect<PlatformSecretList, unknown, Requirements>
+    readonly getPlatformSecret: (
+        id: string
+    ) => Effect.Effect<PlatformSecretView, unknown, Requirements>
+    readonly createPlatformSecret: (
+        input: PlatformSecretCreate,
+        actorId: string | null
+    ) => Effect.Effect<PlatformSecretView, unknown, Requirements>
+    readonly updatePlatformSecret: (
+        id: string,
+        input: PlatformSecretUpdate,
+        actorId: string | null
+    ) => Effect.Effect<PlatformSecretView, unknown, Requirements>
+    readonly rotatePlatformSecret: (
+        id: string,
+        input: PlatformSecretRotate,
+        actorId: string | null
+    ) => Effect.Effect<PlatformSecretView, unknown, Requirements>
+    readonly revealPlatformSecret: (
+        id: string,
+        actorId: string | null,
+        now: Date
+    ) => Effect.Effect<PlatformSecretReveal, unknown, Requirements>
+    readonly historyPlatformSecret: (
+        id: string
+    ) => Effect.Effect<PlatformSecretHistory, unknown, Requirements>
+    readonly removePlatformSecret: (
+        id: string,
+        actorId: string | null
+    ) => Effect.Effect<{ readonly deleted: true }, unknown, Requirements>
 }
 
 const NO_CONFIGURATION_MESSAGE = (kind: SecretsProviderKind): string =>
@@ -413,6 +455,93 @@ export class SecretsProviders extends Context.Service<
                     fetchedAt: new Date().toISOString(),
                 } as const
             })
+        }
+
+        private platform<A, E>(
+            effect: Effect.Effect<
+                A,
+                E,
+                PlatformSecretStore | RuntimeDb | RuntimeDatabasePort
+            >
+        ): Effect.Effect<A, E, Requirements> {
+            return effect.pipe(
+                Effect.provideService(
+                    PlatformSecretStore,
+                    new PlatformSecretStore.live()
+                )
+            ) as Effect.Effect<A, E, Requirements>
+        }
+
+        listPlatformSecrets(
+            query: PlatformSecretListQuery
+        ): ReturnType<SecretsProvidersShape['listPlatformSecrets']> {
+            return this.platform(
+                new PlatformSecretService.live().list(query)
+            ) as ReturnType<SecretsProvidersShape['listPlatformSecrets']>
+        }
+
+        getPlatformSecret(
+            id: string
+        ): ReturnType<SecretsProvidersShape['getPlatformSecret']> {
+            return this.platform(
+                new PlatformSecretService.live().get(id)
+            ) as ReturnType<SecretsProvidersShape['getPlatformSecret']>
+        }
+
+        createPlatformSecret(
+            input: PlatformSecretCreate,
+            actorId: string | null
+        ): ReturnType<SecretsProvidersShape['createPlatformSecret']> {
+            return this.platform(
+                new PlatformSecretService.live().create(input, actorId)
+            ) as ReturnType<SecretsProvidersShape['createPlatformSecret']>
+        }
+
+        updatePlatformSecret(
+            id: string,
+            input: PlatformSecretUpdate,
+            actorId: string | null
+        ): ReturnType<SecretsProvidersShape['updatePlatformSecret']> {
+            return this.platform(
+                new PlatformSecretService.live().update(id, input, actorId)
+            ) as ReturnType<SecretsProvidersShape['updatePlatformSecret']>
+        }
+
+        rotatePlatformSecret(
+            id: string,
+            input: PlatformSecretRotate,
+            actorId: string | null
+        ): ReturnType<SecretsProvidersShape['rotatePlatformSecret']> {
+            return this.platform(
+                new PlatformSecretService.live().rotate(id, input, actorId)
+            ) as ReturnType<SecretsProvidersShape['rotatePlatformSecret']>
+        }
+
+        revealPlatformSecret(
+            id: string,
+            actorId: string | null,
+            now: Date
+        ): ReturnType<SecretsProvidersShape['revealPlatformSecret']> {
+            return this.platform(
+                new PlatformSecretService.live().reveal(id, actorId, now)
+            ) as ReturnType<SecretsProvidersShape['revealPlatformSecret']>
+        }
+
+        historyPlatformSecret(
+            id: string
+        ): ReturnType<SecretsProvidersShape['historyPlatformSecret']> {
+            return this.platform(
+                new PlatformSecretService.live().history(id)
+            ) as ReturnType<SecretsProvidersShape['historyPlatformSecret']>
+        }
+
+        removePlatformSecret(
+            id: string,
+            actorId: string | null
+        ): ReturnType<SecretsProvidersShape['removePlatformSecret']> {
+            return this.platform(
+                new PlatformSecretService.live().remove(id, actorId)
+            ) as ReturnType<SecretsProvidersShape['removePlatformSecret']>
         }
     }
 }

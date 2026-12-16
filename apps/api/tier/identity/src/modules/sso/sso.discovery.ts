@@ -1,12 +1,17 @@
 import { request } from 'node:https'
 
 import {
+    parseSamlMetadata,
+    SamlMetadataError,
+    type SamlIdpMetadata,
+} from '@deployer/auth/server'
+import {
     pinnedAddressLookup,
     resolveNotificationTarget,
     UnsafeNotificationTarget,
 } from '@deployer/shared/core/modules/notifications/ssrf/ssrf'
 
-import { SsoDiscoveryFailed } from './sso.errors'
+import { SsoDiscoveryFailed, SsoSamlConfigInvalid } from './sso.errors'
 
 /** A discovery document is small; anything bigger is refused rather than buffered. */
 const MAX_DISCOVERY_BYTES = 256 * 1024
@@ -189,6 +194,148 @@ export async function probeSsoDiscovery(
         userInfoEndpoint: document.userinfo_endpoint ?? null,
         supportsIdToken:
             (document.id_token_signing_alg_values_supported?.length ?? 0) > 0,
+    }
+}
+
+export type SsoSamlMetadataProbe = {
+    readonly entityId: string
+    readonly ssoUrl: string
+    readonly sloUrl: string | null
+    readonly certificatePem: string | null
+    readonly certificates: readonly string[]
+    readonly nameIdFormats: readonly string[]
+}
+
+/**
+ * Fetch an IdP metadata document through the platform SSRF guard (`SEC-080`).
+ *
+ * Same invariants as OIDC discovery: https only, pinned approved addresses, no redirects, bounded size and timeout.
+ * The XML parser refuses DTDs/entities and unreasonable nesting before the fields are returned.
+ */
+export async function fetchSamlMetadata(
+    metadataUrl: string
+): Promise<SamlIdpMetadata> {
+    let target: Awaited<ReturnType<typeof resolveNotificationTarget>>
+    try {
+        target = await resolveNotificationTarget(metadataUrl)
+    } catch (error) {
+        throw new SsoDiscoveryFailed({
+            reason:
+                error instanceof UnsafeNotificationTarget
+                    ? `metadata URL refused: ${error.message}`
+                    : 'metadata URL could not be validated',
+        })
+    }
+    if (target.url.protocol !== 'https:') {
+        throw new SsoDiscoveryFailed({
+            reason: 'metadata URL must use https',
+        })
+    }
+    const body = await new Promise<string>((resolve, reject) => {
+        const requestUrl = target.url
+        const client = request(
+            {
+                method: 'GET',
+                protocol: requestUrl.protocol,
+                hostname: requestUrl.hostname,
+                port: requestUrl.port === '' ? 443 : Number(requestUrl.port),
+                path: `${requestUrl.pathname}${requestUrl.search}`,
+                headers: {
+                    accept: 'application/samlmetadata+xml, application/xml, text/xml',
+                },
+                lookup: pinnedAddressLookup(target.addresses),
+                servername: requestUrl.hostname,
+                timeout: DISCOVERY_TIMEOUT_MS,
+            },
+            (response) => {
+                const status = response.statusCode
+                if (status !== undefined && status >= 300 && status < 400) {
+                    response.resume()
+                    reject(
+                        new SsoDiscoveryFailed({
+                            reason: `metadata endpoint answered ${String(status)}; redirects are not followed`,
+                        })
+                    )
+                    return
+                }
+                if (status === undefined || status < 200 || status >= 300) {
+                    response.resume()
+                    reject(
+                        new SsoDiscoveryFailed({
+                            reason: `metadata endpoint answered ${String(status ?? 'no status')}`,
+                        })
+                    )
+                    return
+                }
+                const chunks: Buffer[] = []
+                let received = 0
+                response.on('data', (chunk: Buffer) => {
+                    received += chunk.length
+                    if (received > MAX_DISCOVERY_BYTES) {
+                        response.destroy()
+                        reject(
+                            new SsoDiscoveryFailed({
+                                reason: 'SAML metadata document is too large',
+                            })
+                        )
+                        return
+                    }
+                    chunks.push(chunk)
+                })
+                response.on('end', () => {
+                    resolve(Buffer.concat(chunks).toString('utf8'))
+                })
+                response.on('error', () => {
+                    reject(
+                        new SsoDiscoveryFailed({
+                            reason: 'metadata response could not be read',
+                        })
+                    )
+                })
+            }
+        )
+        client.on('timeout', () => {
+            client.destroy()
+            reject(
+                new SsoDiscoveryFailed({
+                    reason: 'metadata endpoint timed out',
+                })
+            )
+        })
+        client.on('error', () => {
+            reject(
+                new SsoDiscoveryFailed({
+                    reason: 'metadata endpoint could not be reached',
+                })
+            )
+        })
+        client.end()
+    })
+    try {
+        return parseSamlMetadata(body)
+    } catch (error) {
+        if (error instanceof SamlMetadataError) {
+            throw new SsoSamlConfigInvalid({
+                reason: `SAML metadata refused: ${error.message}`,
+            })
+        }
+        throw new SsoSamlConfigInvalid({
+            reason: 'SAML metadata could not be parsed',
+        })
+    }
+}
+
+export async function probeSamlMetadata(
+    metadataUrl: string
+): Promise<SsoSamlMetadataProbe> {
+    const metadata = await fetchSamlMetadata(metadataUrl)
+    return {
+        entityId: metadata.entityId,
+        ssoUrl: metadata.ssoUrl,
+        sloUrl: metadata.sloUrl,
+        certificatePem: metadata.certificates[0] ?? null,
+        certificates: [...metadata.certificates],
+        nameIdFormats: [...metadata.nameIdFormats],
     }
 }
 

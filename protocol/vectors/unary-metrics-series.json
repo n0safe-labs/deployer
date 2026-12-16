@@ -1,0 +1,52 @@
+{
+    "name": "unary-metrics-series",
+    "category": "unary",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/metrics/series?metric=container.cpu&range=1h",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "application/json"
+        },
+        "json": {
+            "metric": "container.cpu",
+            "serviceId": "svc_conformance",
+            "deploymentId": "dep_conformance",
+            "environment": "test",
+            "from": "2026-01-01T00:00:00.000Z",
+            "to": "2026-01-01T00:10:00.000Z",
+            "stepSeconds": 60,
+            "aggregation": "avg",
+            "source": "raw",
+            "coverage": "full",
+            "sampleCount": 6,
+            "points": [
+                {
+                    "at": "2026-01-01T00:00:00.000Z",
+                    "min": 0.1,
+                    "max": 0.3,
+                    "avg": 0.2,
+                    "sum": 0.6,
+                    "samples": 3
+                },
+                {
+                    "at": "2026-01-01T00:05:00.000Z",
+                    "min": 0.2,
+                    "max": 0.4,
+                    "avg": 0.3,
+                    "sum": 0.9,
+                    "samples": 3
+                }
+            ],
+            "retentionFrom": "2026-01-01T00:00:00.000Z",
+            "generatedAt": "2026-01-02T00:00:00.000Z"
+        }
+    },
+    "requires": "fake-agent"
+}

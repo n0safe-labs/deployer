@@ -86,12 +86,23 @@ function unresolved(input: {
  * references pass through untouched, and a map with no reference is returned
  * as-is (same object), matching `resolveSecretEnvironment`'s no-op contract.
  */
+export type SecretReferenceClassification = 'secret' | 'non-secret' | 'sealed'
+
+function referenceKeyResolvable(
+    key: string,
+    classification?: Readonly<Record<string, SecretReferenceClassification>>
+): boolean {
+    return classification?.[key] !== 'non-secret'
+}
+
 export function substituteSecretReferences(
     values: Record<string, string>,
-    resolved: ReadonlyMap<string, string>
+    resolved: ReadonlyMap<string, string>,
+    classification?: Readonly<Record<string, SecretReferenceClassification>>
 ): Record<string, string> {
     let out: Record<string, string> | null = null
     for (const [key, value] of Object.entries(values)) {
+        if (!referenceKeyResolvable(key, classification)) continue
         const name = parseSecretReferenceValue(value)
         if (name === null) continue
         const plaintext = resolved.get(name)
@@ -125,10 +136,12 @@ export type SecretReferenceLookup = (name: string) => Promise<string | null>
  */
 export async function resolveSecretReferenceValues(
     values: Record<string, string>,
-    lookup: SecretReferenceLookup
+    lookup: SecretReferenceLookup,
+    classification?: Readonly<Record<string, SecretReferenceClassification>>
 ): Promise<Record<string, string>> {
     const names = new Set<string>()
-    for (const value of Object.values(values)) {
+    for (const [key, value] of Object.entries(values)) {
+        if (!referenceKeyResolvable(key, classification)) continue
         const name = parseSecretReferenceValue(value)
         if (name !== null) names.add(name)
     }
@@ -139,7 +152,7 @@ export async function resolveSecretReferenceValues(
         const plaintext = await lookup(name)
         if (plaintext !== null) resolved.set(name, plaintext)
     }
-    return substituteSecretReferences(values, resolved)
+    return substituteSecretReferences(values, resolved, classification)
 }
 
 /**
@@ -154,7 +167,8 @@ export async function resolveSecretReferenceValues(
  */
 export function resolveSecretReferencesInEnvironment(
     values: Record<string, string>,
-    projectId: string
+    projectId: string,
+    classification?: Readonly<Record<string, SecretReferenceClassification>>
 ): Effect.Effect<
     Record<string, string>,
     DbError | RuntimeInvalid,
@@ -162,7 +176,8 @@ export function resolveSecretReferencesInEnvironment(
 > {
     return Effect.gen(function* () {
         const names = new Set<string>()
-        for (const value of Object.values(values)) {
+        for (const [key, value] of Object.entries(values)) {
+            if (!referenceKeyResolvable(key, classification)) continue
             const name = parseSecretReferenceValue(value)
             if (name !== null) names.add(name)
         }
@@ -191,7 +206,8 @@ export function resolveSecretReferencesInEnvironment(
         for (const row of rows) resolved.set(row.name, row.value)
 
         return yield* Effect.try({
-            try: () => substituteSecretReferences(values, resolved),
+            try: () =>
+                substituteSecretReferences(values, resolved, classification),
             catch: (error) =>
                 error instanceof RuntimeInvalid
                     ? error

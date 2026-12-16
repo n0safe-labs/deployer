@@ -312,6 +312,12 @@ const PLAN_CASES: Readonly<Record<string, () => SavedServiceConfig>> = {
         withStatic('headers', { 'X-Robots-Tag': 'noindex' }),
     'builderConfig.redirects': () =>
         withStatic('redirects', [{ from: '/old', to: '/newer', status: 308 }]),
+    'builderConfig.buildResources': () =>
+        withNested('builderConfig', 'buildResources', {
+            timeoutSeconds: 900,
+            cpuCores: 2,
+            memoryMiB: 1024,
+        }),
 }
 
 /** Fields that must be irrelevant to the plan (their consumer is elsewhere). */

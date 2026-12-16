@@ -10,6 +10,7 @@ import {
     Panel,
     SearchInput,
     SegmentedControl,
+    Select,
     StatusMark,
     type LogLine,
 } from '@deployer/ui/dashboard'
@@ -18,7 +19,12 @@ import {
     useServiceLogStream,
     type ServiceLogWindow,
 } from '@/domains/service-config/hooks/observability-hooks'
-import { logStreamStatus } from '@/domains/service-config/models/observability-logs.model'
+import {
+    filterLogLinesByNode,
+    logLineNodeLabel,
+    logNodeOptions,
+    logStreamStatus,
+} from '@/domains/service-config/models/observability-logs.model'
 import { AppLink } from '@/lib/nav/app-link'
 import { Logs } from '@/routes'
 
@@ -66,17 +72,25 @@ function LogsPanel({
     const logs = useServiceLogStream(serviceId)
     const [level, setLevel] = useState<LevelFilter>('all')
     const [source, setSource] = useState<SourceFilter>('all')
+    const [nodeId, setNodeId] = useState('')
     const [query, setQuery] = useState('')
+    const nodeOptions = useMemo(
+        () => [
+            { value: '', label: 'All nodes' },
+            ...logNodeOptions(logs.lines),
+        ],
+        [logs.lines]
+    )
 
     const filtered = useMemo(() => {
         const needle = query.trim().toLowerCase()
-        return logs.lines.filter(
+        return filterLogLinesByNode(logs.lines, nodeId).filter(
             (line) =>
                 (level === 'all' || line.level === level) &&
                 (source === 'all' || line.stream === source) &&
                 (needle === '' || line.text.toLowerCase().includes(needle))
         )
-    }, [logs.lines, level, source, query])
+    }, [logs.lines, level, source, nodeId, query])
 
     const lines = useMemo<LogLine[]>(
         () =>
@@ -84,15 +98,20 @@ function LogsPanel({
                 id: line.id,
                 at: clock(line.at),
                 level: line.level,
-                text:
-                    logs.containers.length > 1
-                        ? `[${line.containerName}] ${line.text}`
-                        : line.text,
+                text: `${
+                    logLineNodeLabel(line) === null
+                        ? ''
+                        : `[${logLineNodeLabel(line) ?? ''}] `
+                }${logs.containers.length > 1 ? `[${line.containerName}] ` : ''}${line.text}`,
             })),
         [filtered, logs.containers.length]
     )
 
-    const filtering = level !== 'all' || source !== 'all' || query.trim() !== ''
+    const filtering =
+        level !== 'all' ||
+        source !== 'all' ||
+        nodeId !== '' ||
+        query.trim() !== ''
     const unavailable = [...logs.notChecked, ...logs.denied]
     const streamStatus = logStreamStatus({
         paused: logs.paused,
@@ -154,6 +173,13 @@ function LogsPanel({
                     value={query}
                     onValueChange={setQuery}
                     debounceMs={200}
+                />
+                <Select
+                    value={nodeId}
+                    onValueChange={(next) => {
+                        setNodeId(next)
+                    }}
+                    options={nodeOptions}
                 />
                 <SegmentedControl
                     aria-label="Log level"

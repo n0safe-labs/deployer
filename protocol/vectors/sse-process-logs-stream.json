@@ -1,0 +1,71 @@
+{
+    "name": "sse-process-logs-stream",
+    "category": "sse",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/processes/00000000-0000-4000-8000-0000000000f1/logs",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "accept": "text/event-stream"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "text/event-stream"
+        },
+        "sse": {
+            "frames": [
+                {
+                    "event": "message",
+                    "id": "plog_1",
+                    "data": {
+                        "id": "plog_1",
+                        "processId": "00000000-0000-4000-8000-0000000000f1",
+                        "stream": "stdout",
+                        "level": "info",
+                        "message": "child process started"
+                    }
+                },
+                {
+                    "event": "message",
+                    "id": "plog_2",
+                    "data": {
+                        "id": "plog_2",
+                        "processId": "00000000-0000-4000-8000-0000000000f1",
+                        "stream": "stdout",
+                        "level": "info",
+                        "message": "request served"
+                    }
+                },
+                {
+                    "event": "message",
+                    "id": "plog_3",
+                    "data": {
+                        "id": "plog_3",
+                        "processId": "00000000-0000-4000-8000-0000000000f1",
+                        "stream": "stderr",
+                        "level": "warn",
+                        "message": "slow response detected"
+                    }
+                },
+                {
+                    "event": "message",
+                    "id": "plog_4",
+                    "data": {
+                        "id": "plog_4",
+                        "processId": "00000000-0000-4000-8000-0000000000f1",
+                        "stream": "stdout",
+                        "level": "info",
+                        "message": "child process ready"
+                    }
+                },
+                {
+                    "event": "close"
+                }
+            ]
+        }
+    },
+    "requires": "fake-agent"
+}

@@ -104,13 +104,17 @@ export function usePatchGroupSettings(
 /** Why a key has its value: the per-level trace. */
 export function useGroupSettingExplanation(
     groupId: string,
-    settingKey: string | null
+    settingKey: string | null,
+    envKind: string | null = null
 ) {
     return useQuery({
         ...groupSettingsEndpoints.groupSettingsExplain.queryOptions({
             input: {
                 params: { groupId },
-                query: { key: settingKey ?? '' },
+                query: {
+                    key: settingKey ?? '',
+                    ...(envKind === null ? {} : { envKind }),
+                },
             },
         }),
         enabled: settingKey !== null,

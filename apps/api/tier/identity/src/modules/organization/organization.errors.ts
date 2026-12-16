@@ -78,6 +78,22 @@ export class OrganizationInvitationNotFound extends domainError(
     }
 }
 
+/** Too many resends for one invitation or from one inviter inside the bounded window. */
+export class OrganizationInvitationRateLimited extends domainError(
+    'OrganizationInvitationRateLimited',
+    'conflict'
+)<{
+    readonly retryAfterSeconds: number
+    readonly reason: string
+}>() {
+    override publicData() {
+        return { retryAfterSeconds: this.retryAfterSeconds }
+    }
+    override publicMessage() {
+        return this.reason
+    }
+}
+
 export class OrganizationMemberNotFound extends domainError(
     'OrganizationMemberNotFound',
     'not_found'
@@ -89,6 +105,21 @@ export class OrganizationMemberNotFound extends domainError(
     }
     override publicMessage() {
         return `user "${this.userId}" is not a member of this organization`
+    }
+}
+
+/** The binding id does not exist inside the target organization. */
+export class OrganizationRoleBindingNotFound extends domainError(
+    'OrganizationRoleBindingNotFound',
+    'not_found'
+)<{
+    readonly id: string
+}>() {
+    override publicData() {
+        return { id: this.id }
+    }
+    override publicMessage() {
+        return `organization role binding "${this.id}" was not found`
     }
 }
 
@@ -106,5 +137,7 @@ export type OrganizationFailure =
     | OrganizationConflict
     | OrganizationInvitationInvalid
     | OrganizationInvitationNotFound
+    | OrganizationInvitationRateLimited
     | OrganizationMemberNotFound
+    | OrganizationRoleBindingNotFound
     | OrganizationRepositoryFailure

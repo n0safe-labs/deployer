@@ -43,7 +43,10 @@ export function RepositoriesSheet({
     // A connection the last probe did not prove cannot answer this read: show
     // the typed refusal instead of firing the provider call and letting a
     // generic failure stand in for it (never an anonymous fallback read).
-    const unavailable = connectionUnavailableLabel(connection.status)
+    const unavailable = connectionUnavailableLabel(
+        connection.status,
+        connection.provider
+    )
     const query = useConnectionRepositories(
         connection.id,
         open && unavailable === null

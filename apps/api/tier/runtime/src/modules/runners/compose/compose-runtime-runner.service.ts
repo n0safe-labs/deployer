@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 
-import { Context, Effect } from 'effect'
+import { Context, Effect, Option } from 'effect'
 
 import type {
     ComposeModel,
@@ -17,8 +17,28 @@ import {
 
 import { attempt } from '@deployer/shared/core/utils/effects'
 import { RuntimeInvalid } from '../../../core/runtime.errors'
+import { recordRuntimeBindingOptional } from '../../deployment/services/runtime-binding/deployment-runtime-binding.service'
 import { resolveContainerImage } from '../base/container-image.guard'
 import { mountSourceViolation } from '../base/mount-guard/mount-source.guard'
+import {
+    buildWorkloadHardening,
+    swarmHardeningSpec,
+    type WorkloadHardeningSpec,
+} from '../base/workload-hardening'
+import {
+    isRuntimeDoorMountTarget,
+    isTrustedWorkloadTokenFileMount,
+    resolveWorkloadRuntimeProvisioning,
+    selectWorkloadTokenFileMount,
+    WORKLOAD_TOKEN_MOUNT_DIR,
+    workloadRuntimeEnvEntries,
+    workloadRuntimeEnvironment,
+    workloadTokenFileDeliveryViolation,
+    type WorkloadMountLike,
+    type WorkloadRuntimeProvisioning,
+} from '../base/workload-runtime.guard'
+import { NODE_AGENT_RUNTIME_DIR } from '../node-agent-runtime.consts'
+import { RunnerEnvPort } from '../runners.ports'
 import {
     RegistryCredentials,
     type RegistryCredentialsRequirements,
@@ -33,8 +53,10 @@ import {
 import {
     executeLocalCompose,
     isPodConfigMount,
-    localComposeMode,
+    resolveLocalComposeMode,
 } from './local-compose-realizer'
+
+import type { EnvService } from '@deployer/shared/config/env/env.module'
 
 import type {
     DeploymentRuntimeRunner,
@@ -101,12 +123,8 @@ export class ComposeRuntimeRunner extends Context.Service<
                 const info = yield* docker
                     .info()
                     .pipe(Effect.catch(() => Effect.succeed(null)))
-                return yield* this.execute(
-                    docker,
-                    realizer,
-                    input,
-                    localComposeMode(info)
-                )
+                const localMode = yield* resolveLocalComposeMode(info)
+                return yield* this.execute(docker, realizer, input, localMode)
             })
         }
 
@@ -123,6 +141,61 @@ export class ComposeRuntimeRunner extends Context.Service<
             return Effect.gen(function* () {
                 const { deployment, healthGateConfig, convergenceConfig } =
                     input
+                const envOption = yield* Effect.serviceOption(RunnerEnvPort)
+                const runnerEnv = Option.isSome(envOption)
+                    ? envOption.value
+                    : ({
+                          get: (key: string) => process.env[key],
+                      } as unknown as EnvService)
+                const runtimeProvisioning = yield* Effect.try({
+                    try: () => resolveWorkloadRuntimeProvisioning(runnerEnv),
+                    catch: (cause) =>
+                        cause instanceof RuntimeInvalid
+                            ? cause
+                            : new RuntimeInvalid({
+                                  reason: `Invalid workload runtime door configuration: ${String(cause)}`,
+                              }),
+                })
+                const tokenMountContext = {
+                    deploymentId: deployment.deploymentId,
+                    serviceId: deployment.serviceId,
+                    env: runnerEnv,
+                }
+                const trustedTokenMount = selectWorkloadTokenFileMount(
+                    deployment.mounts,
+                    tokenMountContext
+                )
+                const tokenFileMount = runtimeProvisioning.enabled
+                    ? trustedTokenMount
+                    : null
+                const tokenDeliveryViolation =
+                    workloadTokenFileDeliveryViolation({
+                        provisioning: runtimeProvisioning,
+                        environmentVariables:
+                            input.executorOptions?.environmentVariables,
+                        tokenMount: tokenFileMount,
+                        deploymentId: deployment.deploymentId,
+                        serviceId: deployment.serviceId,
+                    })
+                if (tokenDeliveryViolation !== null) {
+                    return yield* Effect.fail(tokenDeliveryViolation)
+                }
+                const runtimeDoorEnvEntries = yield* Effect.try({
+                    try: () =>
+                        composeRuntimeDoorEnvEntries(
+                            runtimeProvisioning,
+                            input.executorOptions?.environmentVariables
+                        ),
+                    catch: (cause) => cause,
+                })
+                const hardening = buildWorkloadHardening({
+                    ...(runtimeProvisioning.enabled
+                        ? {
+                              uid: runtimeProvisioning.socketUid,
+                              gid: runtimeProvisioning.socketGid,
+                          }
+                        : {}),
+                })
                 const projectId = deployment.projectId
                 if (!projectId) {
                     return yield* new RuntimeInvalid({
@@ -179,12 +252,21 @@ export class ComposeRuntimeRunner extends Context.Service<
                         try: () =>
                             buildPodComposeModel({
                                 image,
-                                sidecars,
+                                sidecars: sidecars.map((sidecar) => ({
+                                    ...sidecar,
+                                    env: workloadRuntimeEnvironment(
+                                        runtimeProvisioning,
+                                        sidecar.env
+                                    ),
+                                })),
                                 configSources,
-                                primaryEnvironment: Object.entries(
-                                    input.executorOptions
-                                        ?.environmentVariables ?? {}
-                                ).map(([key, value]) => `${key}=${value}`),
+                                primaryEnvironment: workloadRuntimeEnvEntries(
+                                    runtimeProvisioning,
+                                    Object.entries(
+                                        input.executorOptions
+                                            ?.environmentVariables ?? {}
+                                    ).map(([key, value]) => `${key}=${value}`)
+                                ),
                                 primaryCommand: startupCommand
                                     ? ['sh', '-lc', startupCommand]
                                     : [],
@@ -262,6 +344,13 @@ export class ComposeRuntimeRunner extends Context.Service<
                     ...parsed,
                     services: selectedServices.map((service) => ({
                         ...service,
+                        env: mergeEnvEntries(
+                            workloadRuntimeEnvEntries(
+                                runtimeProvisioning,
+                                service.env
+                            ),
+                            runtimeDoorEnvEntries
+                        ),
                         image:
                             service.image ?? `${projectName}-${service.name}`,
                     })),
@@ -320,12 +409,29 @@ export class ComposeRuntimeRunner extends Context.Service<
                 const userMountViolation = mountSourceViolation(
                     resolved.services.flatMap((service) =>
                         service.mounts.filter(
-                            (mount) => !isPodConfigMount(mount)
+                            (mount) =>
+                                !isPodConfigMount(mount) &&
+                                !isTrustedWorkloadTokenFileMount(
+                                    mount,
+                                    tokenMountContext
+                                )
                         )
                     )
                 )
                 if (userMountViolation !== null) {
                     return yield* Effect.fail(userMountViolation)
+                }
+                // User/compose mounts aimed at the runtime socket/token dirs are
+                // dropped before compatibility validation and realization; the
+                // workflow's trusted token mount is injected only after this.
+                const sanitized = {
+                    ...resolved,
+                    services: resolved.services.map((service) => ({
+                        ...service,
+                        mounts: service.mounts.filter(
+                            (mount) => !isRuntimeDoorMountTarget(mount.target)
+                        ),
+                    })),
                 }
 
                 // A rendered pod is fully controlled by the platform (images,
@@ -333,7 +439,25 @@ export class ComposeRuntimeRunner extends Context.Service<
                 // only meaningful for a compose file written by an operator.
                 const compatibility = podMode
                     ? { issues: [] }
-                    : yield* realizer.validateCompatibility(resolved)
+                    : yield* realizer.validateCompatibility(sanitized)
+                const executable = {
+                    ...sanitized,
+                    services: sanitized.services.map((service) => ({
+                        ...service,
+                        mounts:
+                            tokenFileMount === null
+                                ? service.mounts
+                                : [
+                                      ...service.mounts,
+                                      {
+                                          type: 'bind' as const,
+                                          source: tokenFileMount.source,
+                                          target: WORKLOAD_TOKEN_MOUNT_DIR,
+                                          readOnly: true,
+                                      },
+                                  ],
+                    })),
+                }
                 const blocking = compatibility.issues.filter(
                     (issue) => issue.severity === 'error'
                 )
@@ -371,25 +495,32 @@ export class ComposeRuntimeRunner extends Context.Service<
                             : platformOverlayForPrefix(
                                   process.env.DEPLOYER_PREFIX
                               )
-                    const local = yield* executeLocalCompose(docker, resolved, {
-                        projectId,
-                        deploymentId: deployment.deploymentId,
-                        serviceId: deployment.serviceId,
-                        environment: environmentName,
-                        network,
-                        primaryName: podMode
-                            ? 'primary'
-                            : (resolved.services[0]?.name ?? null),
-                        healthGate: { maxRetries, retryIntervalMs },
-                        ...(input.runtimeRunnerOptions?.deploymentStrategy ===
-                        undefined
-                            ? {}
-                            : {
-                                  strategy:
-                                      input.runtimeRunnerOptions
-                                          .deploymentStrategy,
-                              }),
-                    })
+                    const local = yield* executeLocalCompose(
+                        docker,
+                        executable,
+                        {
+                            projectId,
+                            deploymentId: deployment.deploymentId,
+                            serviceId: deployment.serviceId,
+                            environment: environmentName,
+                            network,
+                            primaryName: podMode
+                                ? 'primary'
+                                : (executable.services[0]?.name ?? null),
+                            healthGate: { maxRetries, retryIntervalMs },
+                            runtimeProvisioning,
+                            hardening,
+                            tokenFileMount,
+                            ...(input.runtimeRunnerOptions
+                                ?.deploymentStrategy === undefined
+                                ? {}
+                                : {
+                                      strategy:
+                                          input.runtimeRunnerOptions
+                                              .deploymentStrategy,
+                                  }),
+                        }
+                    )
                     serviceNames = local.services.map(
                         (service) => service.serviceName
                     )
@@ -399,18 +530,31 @@ export class ComposeRuntimeRunner extends Context.Service<
                         taskIds: [],
                     }))
                     primaryImage =
-                        resolved.services.find(
+                        executable.services.find(
                             (service) =>
                                 service.name === local.services[0]?.serviceName
                         )?.image ?? ''
                     primaryContainerName = local.primary?.containerName ?? ''
                     primaryContainerId = local.primary?.containerId ?? ''
                 } else {
-                    const plan = yield* realizer.realizeCompose(resolved, {
-                        projectId,
-                        deploymentId: deployment.deploymentId,
-                    })
-                    const reachable = yield* attachPlatformOverlay(docker, plan)
+                    const plan = yield* realizer.realizeCompose(
+                        executable,
+                        {
+                            projectId,
+                            deploymentId: deployment.deploymentId,
+                        },
+                        { runtimeProvisioning, hardening }
+                    )
+                    const hardened = applyComposeRuntimeDoor(
+                        plan,
+                        runtimeProvisioning,
+                        hardening,
+                        tokenFileMount
+                    )
+                    const reachable = yield* attachPlatformOverlay(
+                        docker,
+                        hardened
+                    )
                     const applied =
                         yield* realizer.executeComposePlan(reachable)
                     serviceNames = [
@@ -465,6 +609,22 @@ export class ComposeRuntimeRunner extends Context.Service<
                     verifiedAt,
                 }
 
+                yield* recordRuntimeBindingOptional({
+                    organizationId:
+                        (
+                            deployment as unknown as {
+                                organizationId?: string
+                            }
+                        ).organizationId ?? 'unknown',
+                    projectId: deployment.projectId ?? null,
+                    deploymentId: deployment.deploymentId,
+                    serviceId: deployment.serviceId,
+                    workloadId: `${deployment.serviceId}:${deployment.environment ?? 'unknown'}`,
+                    nodeId: process.env.MESH_NODE_ID ?? 'local',
+                    runnerType: RUNNER_TYPE,
+                    provisioning: runtimeProvisioning,
+                    status: 'bound',
+                })
                 return {
                     containerId: primaryContainerId,
                     containerName: primaryContainerName,
@@ -511,6 +671,100 @@ export class ComposeRuntimeRunner extends Context.Service<
             })
         }
     }
+}
+
+/**
+ * Enforce the workload runtime door and hardening on every compose plan spec,
+ * even when a realizer implementation did not receive the options: user
+ * mounts on the dedicated runtime directory are dropped and, when the door is
+ * enabled, the platform runtime volume wins at `/run/deployer-runtime`.
+ */
+function applyComposeRuntimeDoor(
+    plan: ComposeRealizationPlan,
+    provisioning: WorkloadRuntimeProvisioning,
+    hardening: WorkloadHardeningSpec,
+    tokenFileMount: WorkloadMountLike | null
+): ComposeRealizationPlan {
+    const fields = swarmHardeningSpec(hardening, {
+        ...(provisioning.enabled
+            ? { socketGroups: [provisioning.socketGid] }
+            : {}),
+    }).fields
+    return {
+        ...plan,
+        services: plan.services.map(({ serviceName, spec }) => ({
+            serviceName,
+            spec: {
+                ...spec,
+                ...fields,
+                mounts: [
+                    ...spec.mounts.filter(
+                        (mount) => !isRuntimeDoorMountTarget(mount.target)
+                    ),
+                    ...(provisioning.enabled && tokenFileMount !== null
+                        ? [
+                              {
+                                  type: 'bind' as const,
+                                  source: tokenFileMount.source,
+                                  target: WORKLOAD_TOKEN_MOUNT_DIR,
+                                  readOnly: true,
+                              },
+                          ]
+                        : []),
+                    ...(provisioning.enabled
+                        ? [
+                              {
+                                  type: 'volume' as const,
+                                  source: provisioning.volumeName,
+                                  target: NODE_AGENT_RUNTIME_DIR,
+                                  readOnly: false,
+                              },
+                          ]
+                        : []),
+                ],
+            },
+        })),
+    }
+}
+
+/** Runtime-door env keys (`DEPLOYER_RUNTIME_*`, `DEPLOYER_PLATFORM`) from the workflow's env map. */
+function composeRuntimeDoorEnvEntries(
+    provisioning: WorkloadRuntimeProvisioning,
+    environmentVariables: Readonly<Record<string, string>> | undefined
+): string[] {
+    if (!provisioning.enabled) return []
+    const filtered = workloadRuntimeEnvironment(
+        provisioning,
+        environmentVariables
+    )
+    if (filtered === undefined) return []
+    return Object.entries(filtered)
+        .filter(
+            ([key]) =>
+                key.startsWith('DEPLOYER_RUNTIME_') ||
+                key === 'DEPLOYER_PLATFORM'
+        )
+        .map(([key, value]) => `${key}=${value}`)
+}
+
+/** Merge `K=V` env entries: service/compose values win, runtime-door keys fill gaps. */
+function mergeEnvEntries(
+    base: readonly string[],
+    extra: readonly string[]
+): string[] {
+    if (extra.length === 0) return [...base]
+    const byKey = new Map<string, string>()
+    for (const entry of base) {
+        const separator = entry.indexOf('=')
+        const key = separator <= 0 ? entry : entry.slice(0, separator)
+        byKey.set(key, entry)
+    }
+    for (const entry of extra) {
+        const separator = entry.indexOf('=')
+        const key = separator <= 0 ? entry : entry.slice(0, separator)
+        if (!byKey.has(key)) byKey.set(key, entry)
+    }
+    return [...byKey.values()]
 }
 
 /** Where the git service cloned/extracted this deployment's context. */

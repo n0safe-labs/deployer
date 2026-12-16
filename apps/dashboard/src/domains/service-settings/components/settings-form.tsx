@@ -40,6 +40,7 @@ import {
 
 import { JsonLane } from './json-lane'
 import { NumberField } from './number-field'
+import { SettingOriginsPopover } from './setting-origins-popover'
 import {
     ListEditor,
     MapEditor,
@@ -594,11 +595,18 @@ export function ServiceSettingsForm({ serviceId }: { serviceId: string }) {
                                               ) : null}
                                               {row.set &&
                                               row.source !== null ? (
-                                                  <span className="text-muted-foreground text-xs">
-                                                      From{' '}
-                                                      {row.sourceLabel ??
-                                                          row.source}
-                                                  </span>
+                                                  <SettingOriginsPopover
+                                                      serviceId={serviceId}
+                                                      settingKey={row.key}
+                                                      environmentKind={
+                                                          environmentKind
+                                                      }
+                                                      secret={row.secret}
+                                                      label={
+                                                          row.sourceLabel ??
+                                                          row.source
+                                                      }
+                                                  />
                                               ) : null}
                                           </div>
                                       </Field>

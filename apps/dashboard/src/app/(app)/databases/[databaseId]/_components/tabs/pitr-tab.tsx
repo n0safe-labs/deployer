@@ -6,6 +6,7 @@ import { useState } from 'react'
 import type {
     DatabasePitrBaseBackup,
     DatabasePitrRestorePlan,
+    DatabasePitrRestorePoint,
     DatabasePitrWalSegment,
 } from '@deployer/bff-contracts'
 import type { ManagedDatabase } from '@deployer/contracts-entities'
@@ -28,18 +29,23 @@ import {
     type DataTableColumn,
 } from '@deployer/ui/dashboard'
 
+import { databaseCopy } from '@/domains/databases/copy'
 import {
     useDatabasePitr,
+    useDatabasePitrRestoreHistory,
     useDatabasePitrWal,
     useDisableDatabasePitr,
     useEnableDatabasePitr,
     useExecuteDatabaseRestore,
     usePlanDatabaseRestore,
+    useRollbackDatabasePitr,
     useTakeDatabaseBaseBackup,
 } from '@/domains/databases/hooks'
 import {
     baseBackupWalRange,
     pitrBaseBackupStatus,
+    pitrRestorePointStatus,
+    pitrRollbackUnavailableReason,
     pitrStatus,
     pitrUnsupportedReason,
     shortHash,
@@ -187,11 +193,16 @@ export function PitrTab({ database }: { database: ManagedDatabase }) {
     const baseBackup = useTakeDatabaseBaseBackup()
     const plan = usePlanDatabaseRestore(database.id)
     const restore = useExecuteDatabaseRestore(database.id)
+    const history = useDatabasePitrRestoreHistory(database.id, isPostgres)
+    const rollback = useRollbackDatabasePitr(database.id)
     const [target, setTarget] = useState('')
     const [planned, setPlanned] = useState<DatabasePitrRestorePlan | null>(null)
     const [enableOpen, setEnableOpen] = useState(false)
     const [disableOpen, setDisableOpen] = useState(false)
     const [restoreOpen, setRestoreOpen] = useState(false)
+    const [rollbackTarget, setRollbackTarget] =
+        useState<DatabasePitrRestorePoint | null>(null)
+    const pitrCopy = databaseCopy.pitr
 
     const unsupported = pitrUnsupportedReason(database.engine)
     if (unsupported !== null) {
@@ -228,11 +239,13 @@ export function PitrTab({ database }: { database: ManagedDatabase }) {
     const lastError =
         (enable.error !== null ? errorMessage(enable.error) : null) ??
         (disable.error !== null ? errorMessage(disable.error) : null) ??
-        (baseBackup.error !== null ? errorMessage(baseBackup.error) : null)
+        (baseBackup.error !== null ? errorMessage(baseBackup.error) : null) ??
+        (rollback.error !== null ? errorMessage(rollback.error) : null)
     const targetDate = target === '' ? null : new Date(target)
     const targetValid =
         targetDate !== null && !Number.isNaN(targetDate.getTime())
     const restoreResult = restore.data ?? null
+    const restorePoints = history.data?.restores ?? []
 
     function chooseTarget(value: string): void {
         setTarget(value)
@@ -405,6 +418,138 @@ export function PitrTab({ database }: { database: ManagedDatabase }) {
                         {status.lastArchiveFailure}
                     </InlineAlert>
                 )}
+            </Panel>
+
+            {rollback.data === undefined ? null : (
+                <InlineAlert tone="info" title={pitrCopy.rollbackAction}>
+                    {rollback.data.message}
+                </InlineAlert>
+            )}
+
+            <Panel
+                title={pitrCopy.historyTitle}
+                meta={`${String(restorePoints.length)}`}
+                description={pitrCopy.historyDescription}
+            >
+                {history.isError && history.data === undefined ? (
+                    <ReadError
+                        what={pitrCopy.historyReadWhat}
+                        onRetry={() => {
+                            void history.refetch()
+                        }}
+                    />
+                ) : (
+                    <DataTable
+                        caption={pitrCopy.historyTitle}
+                        rows={restorePoints}
+                        getRowId={(point) => point.id}
+                        loading={history.isLoading}
+                        maxHeight="24rem"
+                        columns={[
+                            {
+                                id: 'requestedAt',
+                                header: pitrCopy.columns.requestedAt,
+                                primary: true,
+                                cell: (point) => (
+                                    <Time value={point.requestedAt} />
+                                ),
+                            },
+                            {
+                                id: 'status',
+                                header: pitrCopy.columns.status,
+                                cell: (point) => (
+                                    <StatusMark
+                                        {...pitrRestorePointStatus(
+                                            point.status
+                                        )}
+                                    />
+                                ),
+                            },
+                            {
+                                id: 'targetTime',
+                                header: pitrCopy.columns.targetTime,
+                                hideBelow: 'md',
+                                cell: (point) => (
+                                    <Time
+                                        value={point.targetTime}
+                                        mode="absolute"
+                                    />
+                                ),
+                            },
+                            {
+                                id: 'timeline',
+                                header: pitrCopy.columns.timeline,
+                                hideBelow: 'md',
+                                cell: (point) =>
+                                    point.timeline === null
+                                        ? '—'
+                                        : String(point.timeline),
+                            },
+                            {
+                                id: 'previousVolume',
+                                header: pitrCopy.columns.previousVolume,
+                                hideBelow: 'lg',
+                                cell: (point) => (
+                                    <span className="font-mono text-xs">
+                                        {point.previousVolume ?? '—'}
+                                    </span>
+                                ),
+                            },
+                            {
+                                id: 'rolledBackAt',
+                                header: pitrCopy.columns.rolledBackAt,
+                                hideBelow: 'lg',
+                                cell: (point) =>
+                                    point.rolledBackAt === null ? (
+                                        '—'
+                                    ) : (
+                                        <Time
+                                            value={point.rolledBackAt}
+                                            mode="absolute"
+                                        />
+                                    ),
+                            },
+                            {
+                                id: 'error',
+                                header: pitrCopy.columns.error,
+                                hideBelow: 'sm',
+                                cell: (point) =>
+                                    point.error ?? (
+                                        <span className="text-muted-foreground">
+                                            —
+                                        </span>
+                                    ),
+                            },
+                        ]}
+                        empty={
+                            <EmptyState
+                                title={pitrCopy.noHistoryTitle}
+                                hint={pitrCopy.noHistoryHint}
+                            />
+                        }
+                        rowActions={(point) => [
+                            {
+                                label: pitrCopy.rollbackAction,
+                                disabled:
+                                    rollback.pending ||
+                                    pitrRollbackUnavailableReason(
+                                        point,
+                                        database.engine
+                                    ) !== null,
+                                onSelect: () => {
+                                    rollback.reset()
+                                    setRollbackTarget(point)
+                                },
+                            },
+                        ]}
+                        rowActionsLabel={(point) =>
+                            pitrCopy.rollbackRowLabel(point.id)
+                        }
+                    />
+                )}
+                <p className="text-muted-foreground px-4 pb-3 text-sm">
+                    {pitrCopy.rollbackHint}
+                </p>
             </Panel>
 
             <Panel
@@ -818,18 +963,37 @@ export function PitrTab({ database }: { database: ManagedDatabase }) {
             />
 
             <ConfirmDialog
+                open={rollbackTarget !== null}
+                onOpenChange={(open) => {
+                    if (!open) setRollbackTarget(null)
+                }}
+                title={pitrCopy.rollbackTitle}
+                consequence={pitrCopy.rollbackConsequence}
+                confirmLabel={pitrCopy.rollbackConfirm}
+                confirmPhrase={database.name}
+                pending={rollback.pending}
+                onConfirm={async () => {
+                    if (rollbackTarget === null) return
+                    await rollback.mutateAsync({
+                        restorePointId: rollbackTarget.id,
+                        confirm: true,
+                    })
+                    setRollbackTarget(null)
+                }}
+            />
+
+            <ConfirmDialog
                 open={restoreOpen}
                 onOpenChange={setRestoreOpen}
                 title={`Restore ${database.name} to the planned point?`}
                 consequence={
                     planned === null
-                        ? 'The runtime restores into a scratch volume and then cuts the live service over. The previous data volume is kept, but this build has no rollback procedure and does not list restore history. A restore runs inside the request; if the screen times out, the runtime may still be working; refresh the status before retrying.'
-                        : `The runtime restores base ${planned.baseBackupId.slice(
-                              0,
-                              8
-                          )} and WAL ${planned.firstWalSegment} → ${
+                        ? pitrCopy.restoreConsequencePlanned(database.name)
+                        : pitrCopy.restoreConsequence(
+                              planned.baseBackupId.slice(0, 8),
+                              planned.firstWalSegment,
                               planned.lastWalSegment
-                          } into a scratch volume, verifies it, and cuts the live service over. The previous data volume is kept, but this build has no rollback procedure and does not list restore history. A restore runs inside the request; if the screen times out, the runtime may still be working; refresh the status before retrying.`
+                          )
                 }
                 confirmLabel="Restore database"
                 confirmPhrase={database.name}

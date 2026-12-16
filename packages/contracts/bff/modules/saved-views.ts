@@ -9,7 +9,9 @@ import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
  *
  * ── WHY THE SCREEN VOCABULARY IS CLOSED HERE ────────────────────────────────
  * A saved view is a named filter map for one list screen. The screens are a
- * product list (`services`, `releases`, `incidents`, `logs`, `audit`), and
+ * product list (`services`, `releases`, `incidents`, `logs`, `audit`,
+ * `databases`, `storage`, `builds`, `previews`, `requests`, `schedules`,
+ * `inbox`, plus the auth-audit screen `accessAudit`), and
  * `savedViewAllowedFilterKeys` names the URL parameters each screen actually
  * reads, extracted from the dashboard list pages:
  *
@@ -33,6 +35,13 @@ import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
  * - `audit` — `q`, `action`, `actor`, `resource`, `project`, `service`,
  *   `from`, `to` (`apps/dashboard/src/app/(app)/audit/page.tsx`, `FILTERS`).
  *   The page has no sort or pagination URL parameters.
+ * - `accessAudit` — the auth-audit screen's `FILTERS`:
+ *   `action`, `actorId`, `targetId`, `group`, `resource`, `outcome`, `range`,
+ *   `from`, `to` (`apps/dashboard/src/app/(app)/access/audit/page.tsx`).
+ *   Pagination is not part of a saved view.
+ * - The list screens wired in G07 store their own URL filter keys (pagination
+ *   excluded); `organization` scope is the active tenant and is derived
+ *   server-side, never from the request body.
  *
  * ── WHY A STORED VIEW CAN BE `stale` ────────────────────────────────────────
  * Filters outlive the screens that read them: a screen drops a parameter in
@@ -54,7 +63,7 @@ import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
  * `export *`.
  */
 
-export const savedViewScopes = ['user', 'project'] as const
+export const savedViewScopes = ['user', 'project', 'organization'] as const
 export type SavedViewScope = (typeof savedViewScopes)[number]
 
 export const savedViewScreens = [
@@ -63,6 +72,14 @@ export const savedViewScreens = [
     'incidents',
     'logs',
     'audit',
+    'databases',
+    'storage',
+    'builds',
+    'previews',
+    'requests',
+    'schedules',
+    'inbox',
+    'accessAudit',
 ] as const
 export type SavedViewScreen = (typeof savedViewScreens)[number]
 
@@ -99,6 +116,33 @@ export const savedViewAllowedFilterKeys: Record<
         'from',
         'to',
     ],
+    databases: ['q', 'engine', 'status', 'project', 'sort'],
+    storage: ['q', 'status', 'project'],
+    builds: ['tab', 'project', 'state', 'repository'],
+    previews: ['provider', 'status', 'project', 'service', 'connection'],
+    requests: [
+        'range',
+        'host',
+        'path',
+        'method',
+        'status',
+        'statusClass',
+        'service',
+        'router',
+    ],
+    schedules: ['service', 'schedule'],
+    inbox: ['q', 'state', 'kind', 'source', 'severity', 'owner', 'approval'],
+    accessAudit: [
+        'action',
+        'actorId',
+        'targetId',
+        'group',
+        'resource',
+        'outcome',
+        'range',
+        'from',
+        'to',
+    ],
 }
 
 export const savedViewScopeSchema = z.enum(savedViewScopes)
@@ -123,6 +167,8 @@ export const savedViewSchema = z.object({
     /** Plain string: a screen that left the registry reads back as stale. */
     screen: z.string(),
     projectId: z.uuid().nullable(),
+    /** The organization a `organization`-scope view belongs to; null otherwise. */
+    organizationId: z.string().nullable(),
     filters: savedViewFiltersSchema,
     stale: z.boolean(),
     staleKeys: z.array(z.string()),
@@ -151,7 +197,10 @@ export const savedViewNameSchema = z.string().trim().min(1).max(120)
 
 /**
  * A create body. `scope` decides the owner the server stamps: `user` forces
- * `projectId` null; `project` requires it and the caller's read access.
+ * `projectId` null; `project` requires it and the caller's read access;
+ * `organization` forbids `projectId` and the server derives the organization
+ * from the active tenant (membership is checked server-side, never trusted
+ * from the body).
  * Re-posting the same (owner, screen, name) upserts the filters and returns
  * the existing row — the create is idempotent per name by design.
  */
@@ -160,10 +209,19 @@ export const createSavedViewRequestSchema = z
         name: savedViewNameSchema,
         scope: savedViewScopeSchema,
         projectId: z.uuid().nullable().optional(),
+        /** Ignored by the server for organization views; the active tenant wins. */
+        organizationId: z.string().nullable().optional(),
         screen: savedViewScreenSchema,
         filters: savedViewFiltersSchema,
     })
     .superRefine((value, context) => {
+        if (value.scope === 'organization' && value.projectId != null) {
+            context.addIssue({
+                code: 'custom',
+                message: 'an organization view has no project; omit projectId',
+                path: ['projectId'],
+            })
+        }
         if (value.scope === 'project' && (value.projectId ?? null) === null) {
             context.addIssue({
                 code: 'custom',
@@ -176,6 +234,14 @@ export const createSavedViewRequestSchema = z
                 code: 'custom',
                 message: 'a user view has no project; omit projectId',
                 path: ['projectId'],
+            })
+        }
+        if (value.scope !== 'organization' && value.organizationId != null) {
+            context.addIssue({
+                code: 'custom',
+                message:
+                    'only an organization view names an organization; omit organizationId',
+                path: ['organizationId'],
             })
         }
     })

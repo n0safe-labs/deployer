@@ -454,10 +454,31 @@ export type SourceContainer = {
     createdAt: string
 }
 
-export function toFleetContainer(source: SourceContainer): FleetContainer {
+export type NodeAttribution = {
+    readonly nodeId: string | null
+    readonly nodeName: string | null
+}
+
+export function attributedNode(
+    nodeId: string | null,
+    nodes: readonly NodeMeta[] | null
+): NodeAttribution {
+    if (nodeId === null) return { nodeId: null, nodeName: null }
+    return {
+        nodeId,
+        nodeName: resolveNodeFields(nodeId, nodes).nodeName,
+    }
+}
+
+export function toFleetContainer(
+    source: SourceContainer,
+    attribution: NodeAttribution = { nodeId: null, nodeName: null }
+): FleetContainer {
     return {
         id: source.id,
         name: source.name,
+        nodeId: attribution.nodeId,
+        nodeName: attribution.nodeName,
         status: source.status,
         health: source.health,
         image: source.managedImageRef ?? source.imageId,
@@ -687,11 +708,14 @@ const BUILTIN_NETWORKS = new Set(['bridge', 'host', 'none', 'ingress'])
  */
 export function toFleetNetwork(
     network: DockerNetworkSource,
-    containerNames: ReadonlyMap<string, string>
+    containerNames: ReadonlyMap<string, string>,
+    attribution: NodeAttribution = { nodeId: null, nodeName: null }
 ): FleetNetwork {
     return {
         id: network.id,
         name: network.name,
+        nodeId: attribution.nodeId,
+        nodeName: attribution.nodeName,
         driver: network.driver,
         scope: network.scope,
         attachable: network.attachable,
@@ -843,6 +867,7 @@ export type TaskHistorySource = {
     desiredState: string | null
     previousState: string | null
     eventKind: 'observed' | 'state-change'
+    source: 'poll' | 'docker-event' | null
     error: string | null
     image: string | null
     containerId: string | null
@@ -868,6 +893,7 @@ export function toFleetTaskHistoryItem(
         desiredState: source.desiredState,
         previousState: source.previousState,
         eventKind: source.eventKind,
+        source: source.source,
         error: source.error,
         image: source.image,
         containerId: source.containerId,

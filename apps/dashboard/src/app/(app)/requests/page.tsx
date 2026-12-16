@@ -50,6 +50,9 @@ import {
     sourceNotice,
     sourceSummary,
 } from '@/domains/requests/model'
+import { savedViewAllowedFilterKeys } from '@deployer/bff-contracts/modules/saved-views'
+import { SavedViewControls } from '@/domains/saved-views/components/saved-view-controls'
+import { serialiseFilters } from '@/domains/saved-views/models'
 import { AppLink } from '@/lib/nav/app-link'
 import { param } from '@/lib/url-state/search-params/search-params'
 import { useUrlState } from '@/lib/url-state/use-search-param'
@@ -88,6 +91,10 @@ const TONE_BAR: Record<'live' | 'motion' | 'fault' | 'idle', string> = {
     motion: 'bg-motion',
     fault: 'bg-fault',
     idle: 'bg-muted-foreground',
+}
+
+function savedString(value: unknown): string {
+    return typeof value === 'string' ? value : ''
 }
 
 /** An exact status is a three-digit HTTP code, or no filter at all. */
@@ -885,6 +892,66 @@ export default function RequestsPage() {
                                             ),
                                         ]}
                                         aria-label="Filter by status class"
+                                    />
+                                    <SavedViewControls
+                                        screen="requests"
+                                        currentFilters={serialiseFilters(
+                                            savedViewAllowedFilterKeys.requests,
+                                            {
+                                                range: state.range,
+                                                host: state.host,
+                                                path: state.path,
+                                                method: state.method,
+                                                status: state.status,
+                                                statusClass: state.statusClass,
+                                                service: state.service,
+                                                router: state.router,
+                                            }
+                                        )}
+                                        filtersActive={
+                                            filtering || state.range !== '1h'
+                                        }
+                                        onApply={(view) => {
+                                            const filters = view.filters
+                                            const range = savedString(
+                                                filters.range
+                                            )
+                                            const method = savedString(
+                                                filters.method
+                                            )
+                                            const statusClass = savedString(
+                                                filters.statusClass
+                                            )
+                                            set({
+                                                range: (
+                                                    RANGE_VALUES as readonly string[]
+                                                ).includes(range)
+                                                    ? (range as RequestsRange)
+                                                    : '1h',
+                                                host: savedString(filters.host),
+                                                path: savedString(filters.path),
+                                                method: (
+                                                    METHOD_VALUES as readonly string[]
+                                                ).includes(method)
+                                                    ? method
+                                                    : '',
+                                                status: savedString(
+                                                    filters.status
+                                                ),
+                                                statusClass: (
+                                                    STATUS_VALUES as readonly string[]
+                                                ).includes(statusClass)
+                                                    ? statusClass
+                                                    : '',
+                                                service: savedString(
+                                                    filters.service
+                                                ),
+                                                router: savedString(
+                                                    filters.router
+                                                ),
+                                                request: '',
+                                            })
+                                        }}
                                     />
                                     <Button
                                         variant="quiet"

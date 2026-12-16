@@ -35,6 +35,21 @@ export function normalizeEmailDomain(domain: string): string {
     return domain.trim().toLowerCase().replace(/^@/, '')
 }
 
+/**
+ * Whether the provider is authoritative for the account's platform role.
+ *
+ * A provider with group mappings or a default role defines the role on EVERY sign-in (including a demotion back to
+ * `user` when a group disappears). A provider with neither says nothing about roles and must not rewrite a locally
+ * administered role.
+ */
+export function ssoRoleAuthority(provider: SsoProviderConfig): boolean {
+    return (
+        (provider.roleMappings !== undefined &&
+            provider.roleMappings.length > 0) ||
+        provider.defaultRole !== undefined
+    )
+}
+
 /** `user@example.com` is in `example.com`; the comparison is case-insensitive and exact (no suffix matching). */
 export function emailAllowedForProvider(
     email: string,
@@ -126,7 +141,10 @@ export interface SsoProfileResult {
     readonly name: string
     readonly emailVerified: boolean
     readonly image: string | undefined
-    /** Absent when the claim mapped nothing: Better Auth then leaves the account's role untouched. */
+    /**
+     * Absent when the provider has no role authority: Better Auth then leaves the account's role untouched. When the
+     * provider maps roles and nothing matches, this is `defaultRole ?? 'user'` so a removed group demotes the account.
+     */
     readonly role?: string
     /** The claim values that produced the role, for an audit row. Never the whole profile. */
     readonly matchedGroups: readonly string[]
@@ -135,9 +153,13 @@ export interface SsoProfileResult {
 /**
  * Decide whether a profile may become/continue a local account and which role it holds.
  *
- * `emailVerified === false` is refused rather than silently trusted: an IdP that has not verified the address could let
- * somebody claim another person's account by email. The identity service marks SSO providers as trusted at the
- * configuration level, so a missing flag (not `false`) is accepted.
+ * `emailVerified` is copied from the IdP's explicit claim, never forced true: a missing or false claim leaves the
+ * account unverified unless the provider sets `requireVerifiedEmail`, in which case the sign-in is refused with the
+ * typed `email_unverified` refusal. A validated SAML assertion is trusted because the assertion itself was signed; its
+ * caller passes `emailVerified: true` only after signature, time, Audience and Recipient checks.
+ *
+ * When the provider is authoritative for roles (mappings/defaultRole), no matching group demotes the next sign-in to
+ * `defaultRole` or the baseline `user` role instead of leaving a stale high role behind.
  */
 export function mapSsoProfile(
     provider: SsoProviderConfig,
@@ -153,7 +175,8 @@ export function mapSsoProfile(
             'The identity provider did not return an email address.'
         )
     }
-    if (profile.emailVerified === false) {
+    const emailVerified = profile.emailVerified === true
+    if (!emailVerified && provider.requireVerifiedEmail === true) {
         throw new SsoSignInRefused(
             'email_unverified',
             'The identity provider has not verified this email address.'
@@ -168,11 +191,12 @@ export function mapSsoProfile(
 
     const claimName = provider.groupClaim ?? 'groups'
     const groups = claimValues(profile[claimName])
-    const role = resolveSsoRole(
+    const resolvedRole = resolveSsoRole(
         groups,
         provider.roleMappings,
         provider.defaultRole
     )
+    const role = resolvedRole ?? (ssoRoleAuthority(provider) ? 'user' : null)
 
     const name =
         typeof profile.name === 'string' && profile.name.trim() !== ''
@@ -182,7 +206,7 @@ export function mapSsoProfile(
     return {
         email,
         name,
-        emailVerified: true,
+        emailVerified,
         image: typeof profile.image === 'string' ? profile.image : undefined,
         ...(role === null ? {} : { role }),
         matchedGroups: groups,

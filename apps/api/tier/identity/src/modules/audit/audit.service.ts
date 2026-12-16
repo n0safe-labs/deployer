@@ -5,6 +5,7 @@ import {
     HttpRequest,
     clientAddressOf,
     headerOf,
+    type HttpRequestShape,
 } from '@n0safe-labs/effect-core'
 import { ForbiddenError } from '@n0safe-labs/errors'
 
@@ -24,6 +25,37 @@ export type AuditExport = {
     readonly csv: string
     readonly rows: number
     readonly truncated: boolean
+}
+
+const MAX_CORRELATION_HEADER_LENGTH = 200
+const TRACEPARENT_PATTERN =
+    /^[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$/
+
+function boundHeader(value: string | null | undefined): string | null {
+    if (value === null || value === undefined) return null
+    const trimmed = value.trim()
+    if (trimmed === '') return null
+    return trimmed.slice(0, MAX_CORRELATION_HEADER_LENGTH)
+}
+
+/** W3C traceparent, trimmed; uppercase hex, wrong shape or blank is absent. */
+export function normalizeTraceparent(value: string | undefined): string | null {
+    const trimmed = value?.trim()
+    if (trimmed === undefined || !TRACEPARENT_PATTERN.test(trimmed)) {
+        return null
+    }
+    return trimmed
+}
+
+function safeHeader(
+    request: HttpRequestShape | undefined,
+    name: string
+): string | undefined {
+    try {
+        return headerOf(request, name)
+    } catch {
+        return undefined
+    }
 }
 
 export type AuditServiceShape = {
@@ -178,10 +210,26 @@ export class AuditService extends Context.Service<
                 const request = Option.getOrUndefined(
                     yield* Effect.serviceOption(HttpRequest)
                 )
+                const headerRequestId = boundHeader(
+                    safeHeader(request, 'x-request-id')
+                )
                 const source = {
                     ip: event.ip ?? clientAddressOf(request),
                     userAgent:
-                        event.userAgent ?? headerOf(request, 'user-agent'),
+                        event.userAgent ?? safeHeader(request, 'user-agent'),
+                    correlationId:
+                        boundHeader(event.correlationId) ??
+                        boundHeader(safeHeader(request, 'x-correlation-id')) ??
+                        headerRequestId,
+                    requestId: boundHeader(event.requestId) ?? headerRequestId,
+                    traceparent:
+                        event.traceparent !== undefined
+                            ? normalizeTraceparent(
+                                  event.traceparent ?? undefined
+                              )
+                            : normalizeTraceparent(
+                                  safeHeader(request, 'traceparent')
+                              ),
                 }
                 return yield* repository.append({ ...event, ...source }).pipe(
                     // Fire-and-forget: the row is best effort, the decision it describes is not. A write

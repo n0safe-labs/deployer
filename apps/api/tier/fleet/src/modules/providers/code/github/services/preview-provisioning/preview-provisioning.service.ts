@@ -24,7 +24,7 @@
  */
 import { isIP } from 'node:net'
 
-import { Context, Effect, Schedule, Semaphore } from 'effect'
+import { Context, Effect, Option, Schedule, Semaphore } from 'effect'
 
 import type { RequirementsOf } from '@n0safe-labs/effect-core'
 
@@ -35,6 +35,7 @@ import {
 } from '@deployer/runtime-contracts'
 import { describeFailure, recover } from '@deployer/shared/core/utils/effects'
 
+import { FleetDb } from '@/core/database/fleet-db'
 import {
     DomainRouting,
     type DomainRoutingShape,
@@ -43,6 +44,7 @@ import {
     PublicAccessPoint,
     type PublicAccessPointShape,
 } from '@/core/ports/public-access-point.port'
+import { bindPreviewProtectionRoute } from '@/modules/previews/preview-protection.adapter'
 import {
     CloudflareDnsProviderService,
     type CloudflareDnsProviderServiceShape,
@@ -664,17 +666,61 @@ export class PreviewProvisioningService extends Context.Service<
 
                 // 4. Temporary Traefik route.
                 const routing = yield* DomainRouting
-                const routeApplied = yield* this.step(
+                const route = yield* this.step(
                     'route',
                     () =>
-                        routing
-                            .addPreviewRoute(input.serviceId, host, {
-                                sslEnabled: true,
-                            })
-                            .pipe(Effect.map((route) => route !== null)),
-                    false,
+                        routing.addPreviewRoute(input.serviceId, host, {
+                            sslEnabled: true,
+                        }),
+                    null,
                     failures
                 )
+                const routeApplied = route !== null
+                // G09: attach the persisted auth middleware to the preview
+                // route and flip the recorded access state to active. When the
+                // database is not wired (unit harnesses) this hook is skipped.
+                if (route !== null && plan.policy.protection !== 'none') {
+                    yield* this.step(
+                        'protection',
+                        () =>
+                            Effect.gen(function* () {
+                                const database =
+                                    yield* Effect.serviceOption(FleetDb)
+                                if (Option.isNone(database)) return true
+                                const bound = yield* Effect.tryPromise({
+                                    try: async (signal) => {
+                                        signal.throwIfAborted()
+                                        const result =
+                                            await bindPreviewProtectionRoute(
+                                                database.value as never,
+                                                {
+                                                    serviceId: input.serviceId,
+                                                    host,
+                                                    mode: plan.policy
+                                                        .protection,
+                                                    previewName:
+                                                        input.previewName,
+                                                }
+                                            )
+                                        signal.throwIfAborted()
+                                        return result
+                                    },
+                                    catch: (error) =>
+                                        error instanceof Error
+                                            ? error
+                                            : new Error(String(error)),
+                                })
+                                if (!bound.bound) {
+                                    return yield* Effect.fail(
+                                        new Error(bound.reason)
+                                    )
+                                }
+                                return true
+                            }),
+                        false,
+                        failures
+                    )
+                }
 
                 if (recorded) {
                     yield* this.settleStatus(

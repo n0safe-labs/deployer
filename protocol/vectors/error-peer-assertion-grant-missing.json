@@ -1,0 +1,23 @@
+{
+    "name": "error-peer-assertion-grant-missing",
+    "category": "error",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/auth/peer-assertion",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json"
+        },
+        "body": "{\"audience\":\"peer\",\"targetServiceId\":\"svc_ungranted\",\"scopes\":[\"peer.read\"]}"
+    },
+    "expect": {
+        "status": 403,
+        "errorCode": "PERMISSION_DENIED",
+        "json": {
+            "code": "PERMISSION_DENIED",
+            "reason": "grant_missing"
+        }
+    },
+    "requires": "fake-agent"
+}

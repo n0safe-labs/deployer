@@ -5,7 +5,9 @@ import {
     eq,
     inArray,
     isNull,
+    like,
     lt,
+    lte,
     or,
     sql,
     type SQL,
@@ -20,13 +22,28 @@ import {
     alertRuleMatches,
     alertRuleTestRuns,
 } from '@deployer/schema/global/platform/alert-evaluator'
-import type { AlertEvaluatorNotChecked } from '@deployer/schema/global/platform/alert-evaluator'
+import type {
+    AlertConditionKind,
+    AlertEvaluatorNotChecked,
+} from '@deployer/schema/global/platform/alert-evaluator'
 import {
     alertRules,
+    notificationChannels,
+    notificationDigestQueue,
     notificationEscalationPolicies,
+    notificationIncidents,
 } from '@deployer/schema/global/platform/notifications'
 import type { AlertRuleScope } from '@deployer/schema/global/platform/notifications'
 import { projects, services } from '@deployer/schema/global/project/deployment'
+import {
+    alertDigestRetries,
+    alertEvaluatorCredentialStatus,
+    alertRuleSubjects,
+} from '@deployer/schema/global/runtime/alert-evaluator'
+import type {
+    AlertDigestRetryRow,
+    AlertRuleSubjectKind,
+} from '@deployer/schema/global/runtime/alert-evaluator'
 import {
     DatabasePort,
     storage,
@@ -75,6 +92,32 @@ export type AlertRuleWithConditions = {
     readonly rule: AlertRuleRow
     readonly conditions: readonly AlertRuleConditionRow[]
     readonly escalationPolicyId: string | null
+    /** Persisted pre-0312-compatible subject extension; null when absent. */
+    readonly subjectKind?: AlertRuleSubjectKind | null
+    readonly platformAlertCode?: string | null
+}
+
+/** One persisted background-credential status row. */
+export type AlertEvaluatorCredentialStatusRow =
+    typeof alertEvaluatorCredentialStatus.$inferSelect
+
+/** One queued digest row as the retry wrapper reads it. */
+export type AlertDigestQueueRow = typeof notificationDigestQueue.$inferSelect
+
+/** One persisted digest retry state row. */
+export type AlertDigestRetryStateRow = AlertDigestRetryRow
+
+/** One persisted retry outcome update, applied transactionally. */
+export type AlertDigestRetryOutcomeInput = {
+    readonly queueIds: readonly string[]
+    readonly attempts: number
+    readonly maxAttempts: number
+    readonly status: 'retrying' | 'delivered' | 'dead_letter'
+    readonly nextAttemptAt: Date
+    readonly lastError: string | null
+    readonly queueStatus: 'pending' | 'delivered' | 'failed'
+    readonly queueDueAt?: Date | null | undefined
+    readonly now: Date
 }
 
 /** One condition observation the evaluator persists. */
@@ -126,7 +169,8 @@ export type AlertRuleMatchHistoryInsert = {
 }
 
 /** The signal namespace stored in history (validated by the migration CHECK). */
-type AlertConditionKindValue = 'metric' | 'health' | 'slo' | 'budget' | 'engine'
+type AlertConditionKindValue =
+    'metric' | 'health' | 'slo' | 'budget' | 'engine' | 'database' | 'node'
 
 /** One dry-run/test-run row the service persists. */
 export type AlertRuleTestRunInsert = {
@@ -315,6 +359,58 @@ export type AlertEvaluatorRepositoryShape = {
         StorageFailure,
         DatabasePort
     >
+    /** Persist a rule's subject extension (upsert). */
+    readonly setRuleSubject: (
+        ruleId: string,
+        subjectKind: AlertRuleSubjectKind,
+        platformAlertCode: string | null
+    ) => Effect.Effect<void, StorageFailure, DatabasePort>
+    /** Persist the honest background-credential presence/copy row. */
+    readonly recordCredentialStatus: (input: {
+        readonly envVar: string
+        readonly status: 'configured' | 'notChecked' | 'denied'
+        readonly checked: boolean
+        readonly reason: string | null
+        readonly manualPath: string
+        readonly checkedAt: Date
+    }) => Effect.Effect<void, StorageFailure, DatabasePort>
+    readonly readCredentialStatus: () => Effect.Effect<
+        AlertEvaluatorCredentialStatusRow | null,
+        StorageFailure,
+        DatabasePort
+    >
+    /**
+     * Resolve open notification incidents opened by one metric rule (resource
+     * keys `metric-rule:<ruleId>` / `metric-rule:<ruleId>:<subject>`). Never
+     * touches platform-alert incidents or other rules. Idempotent.
+     */
+    readonly resolveOpenIncidentsForRule: (
+        ruleId: string
+    ) => Effect.Effect<
+        { readonly resolved: number; readonly incidentIds: readonly string[] },
+        StorageFailure,
+        DatabasePort
+    >
+    /** Pending digest queue rows due at `at` (shared queue, read-only here). */
+    readonly listDueDigestQueueRows: (
+        at: Date,
+        limit: number
+    ) => Effect.Effect<AlertDigestQueueRow[], StorageFailure, DatabasePort>
+    /** Persisted retry state rows for the given digest queue rows. */
+    readonly listDigestRetryRows: (
+        queueIds: readonly string[]
+    ) => Effect.Effect<AlertDigestRetryStateRow[], StorageFailure, DatabasePort>
+    readonly findDigestChannel: (
+        channelId: string
+    ) => Effect.Effect<
+        { readonly id: string } | null,
+        StorageFailure,
+        DatabasePort
+    >
+    /** Persist one attempt outcome onto retry rows + the shared digest queue. */
+    readonly persistDigestRetryOutcome: (
+        input: AlertDigestRetryOutcomeInput
+    ) => Effect.Effect<void, StorageFailure, DatabasePort>
 }
 
 const numberOrNull = (value: unknown): number | null => {
@@ -351,7 +447,7 @@ export class AlertEvaluatorRepository extends Context.Service<
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
                 return yield* storage(database, async (db) => {
-                    const [ruleRows, conditionRows, bindingRows] =
+                    const [ruleRows, conditionRows, bindingRows, subjectRows] =
                         await Promise.all([
                             db
                                 .select()
@@ -365,6 +461,7 @@ export class AlertEvaluatorRepository extends Context.Service<
                                     asc(alertRuleConditions.position)
                                 ),
                             db.select().from(alertRuleEscalationBindings),
+                            db.select().from(alertRuleSubjects),
                         ])
                     const conditionsOf = new Map<
                         string,
@@ -379,11 +476,23 @@ export class AlertEvaluatorRepository extends Context.Service<
                     const bindingOf = new Map<string, string>()
                     for (const row of bindingRows)
                         bindingOf.set(row.ruleId, row.escalationPolicyId)
-                    return ruleRows.map((rule) => ({
-                        rule,
-                        conditions: conditionsOf.get(rule.id) ?? [],
-                        escalationPolicyId: bindingOf.get(rule.id) ?? null,
-                    }))
+                    const subjectOf = new Map(
+                        subjectRows.map((row) => [row.ruleId, row])
+                    )
+                    return ruleRows.map((rule) => {
+                        const subject = subjectOf.get(rule.id)
+                        return {
+                            rule,
+                            conditions: conditionsOf.get(rule.id) ?? [],
+                            escalationPolicyId: bindingOf.get(rule.id) ?? null,
+                            subjectKind:
+                                subject === undefined
+                                    ? null
+                                    : (subject.subjectKind as AlertRuleSubjectKind),
+                            platformAlertCode:
+                                subject?.platformAlertCode ?? null,
+                        }
+                    })
                 })
             })
         }
@@ -872,7 +981,7 @@ export class AlertEvaluatorRepository extends Context.Service<
                                     ruleName: match.ruleName,
                                     ruleScope: match.ruleScope,
                                     severity: match.severity,
-                                    source: match.source,
+                                    source: match.source as AlertConditionKind,
                                     condition: match.condition,
                                     subjectKey: match.subjectKey,
                                     resourceKey: match.resourceKey,
@@ -957,7 +1066,10 @@ export class AlertEvaluatorRepository extends Context.Service<
                         )
                     if (filter.source !== undefined)
                         conditions.push(
-                            eq(alertRuleMatches.source, filter.source)
+                            eq(
+                                alertRuleMatches.source,
+                                filter.source as AlertConditionKind
+                            )
                         )
                     const base = database.db
                         .select()
@@ -1016,6 +1128,259 @@ export class AlertEvaluatorRepository extends Context.Service<
                             asc(notificationEscalationPolicies.name)
                         )
                     return rows
+                })
+            })
+        }
+
+        setRuleSubject(
+            ruleId: string,
+            subjectKind: AlertRuleSubjectKind,
+            platformAlertCode: string | null
+        ): ReturnType<AlertEvaluatorRepositoryShape['setRuleSubject']> {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* storage(database, async () => {
+                    await database.db
+                        .insert(alertRuleSubjects)
+                        .values({
+                            ruleId,
+                            subjectKind,
+                            platformAlertCode,
+                        })
+                        .onConflictDoUpdate({
+                            target: alertRuleSubjects.ruleId,
+                            set: {
+                                subjectKind,
+                                platformAlertCode,
+                                updatedAt: new Date(),
+                            },
+                        })
+                })
+            })
+        }
+
+        recordCredentialStatus(
+            input: Parameters<
+                AlertEvaluatorRepositoryShape['recordCredentialStatus']
+            >[0]
+        ): ReturnType<AlertEvaluatorRepositoryShape['recordCredentialStatus']> {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* storage(database, async () => {
+                    const values = {
+                        envVar: input.envVar,
+                        status: input.status,
+                        checked: input.checked ? 1 : 0,
+                        reason: input.reason,
+                        manualPath: input.manualPath,
+                        checkedAt: input.checkedAt,
+                        updatedAt: input.checkedAt,
+                    }
+                    await database.db
+                        .insert(alertEvaluatorCredentialStatus)
+                        .values({ id: 'default', ...values })
+                        .onConflictDoUpdate({
+                            target: alertEvaluatorCredentialStatus.id,
+                            set: values,
+                        })
+                })
+            })
+        }
+
+        readCredentialStatus(): ReturnType<
+            AlertEvaluatorRepositoryShape['readCredentialStatus']
+        > {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* storage(database, async () => {
+                    const [row] = await database.db
+                        .select()
+                        .from(alertEvaluatorCredentialStatus)
+                        .where(eq(alertEvaluatorCredentialStatus.id, 'default'))
+                        .limit(1)
+                    return row ?? null
+                })
+            })
+        }
+
+        resolveOpenIncidentsForRule(
+            ruleId: string
+        ): ReturnType<
+            AlertEvaluatorRepositoryShape['resolveOpenIncidentsForRule']
+        > {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* storage(database, async () => {
+                    const bare = `metric-rule:${ruleId}`
+                    const prefixed = `${bare}:%`
+                    return database.db.transaction(async (tx) => {
+                        const rows = await tx
+                            .update(notificationIncidents)
+                            .set({ state: 'resolved', updatedAt: new Date() })
+                            .where(
+                                and(
+                                    eq(notificationIncidents.state, 'open'),
+                                    or(
+                                        eq(
+                                            notificationIncidents.resourceKey,
+                                            bare
+                                        ),
+                                        like(
+                                            notificationIncidents.resourceKey,
+                                            prefixed
+                                        )
+                                    )
+                                )
+                            )
+                            .returning({ id: notificationIncidents.id })
+                        const incidentIds = rows.map((row) => row.id)
+                        return { resolved: incidentIds.length, incidentIds }
+                    })
+                })
+            })
+        }
+
+        listDueDigestQueueRows(
+            at: Date,
+            limit: number
+        ): ReturnType<AlertEvaluatorRepositoryShape['listDueDigestQueueRows']> {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* storage(database, () =>
+                    database.db
+                        .select()
+                        .from(notificationDigestQueue)
+                        .where(
+                            and(
+                                eq(notificationDigestQueue.status, 'pending'),
+                                lte(notificationDigestQueue.dueAt, at)
+                            )
+                        )
+                        .orderBy(asc(notificationDigestQueue.dueAt))
+                        .limit(Math.min(Math.max(1, limit), 500))
+                )
+            })
+        }
+
+        listDigestRetryRows(
+            queueIds: readonly string[]
+        ): ReturnType<AlertEvaluatorRepositoryShape['listDigestRetryRows']> {
+            return Effect.gen(function* () {
+                if (queueIds.length === 0) return []
+                const database = yield* DatabasePort
+                return yield* storage(database, () =>
+                    database.db
+                        .select()
+                        .from(alertDigestRetries)
+                        .where(
+                            inArray(alertDigestRetries.digestQueueId, [
+                                ...queueIds,
+                            ])
+                        )
+                )
+            })
+        }
+
+        findDigestChannel(
+            channelId: string
+        ): ReturnType<AlertEvaluatorRepositoryShape['findDigestChannel']> {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* storage(database, async () => {
+                    const [row] = await database.db
+                        .select({ id: notificationChannels.id })
+                        .from(notificationChannels)
+                        .where(eq(notificationChannels.id, channelId))
+                        .limit(1)
+                    return row ?? null
+                })
+            })
+        }
+
+        persistDigestRetryOutcome(
+            input: Parameters<
+                AlertEvaluatorRepositoryShape['persistDigestRetryOutcome']
+            >[0]
+        ): ReturnType<
+            AlertEvaluatorRepositoryShape['persistDigestRetryOutcome']
+        > {
+            return Effect.gen(function* () {
+                if (input.queueIds.length === 0) return
+                const database = yield* DatabasePort
+                return yield* storage(database, async () => {
+                    await database.db.transaction(async (tx) => {
+                        const rows = await tx
+                            .select()
+                            .from(notificationDigestQueue)
+                            .where(
+                                inArray(notificationDigestQueue.id, [
+                                    ...input.queueIds,
+                                ])
+                            )
+                        for (const row of rows) {
+                            await tx
+                                .insert(alertDigestRetries)
+                                .values({
+                                    digestQueueId: row.id,
+                                    userId: row.userId,
+                                    channelId: row.channelId,
+                                    eventId: row.eventId,
+                                    attempts: input.attempts,
+                                    maxAttempts: input.maxAttempts,
+                                    status: input.status,
+                                    nextAttemptAt: input.nextAttemptAt,
+                                    lastError: input.lastError,
+                                    deadLetteredAt:
+                                        input.status === 'dead_letter'
+                                            ? input.now
+                                            : null,
+                                    deliveredAt:
+                                        input.status === 'delivered'
+                                            ? input.now
+                                            : null,
+                                    updatedAt: input.now,
+                                })
+                                .onConflictDoUpdate({
+                                    target: alertDigestRetries.digestQueueId,
+                                    set: {
+                                        attempts: input.attempts,
+                                        maxAttempts: input.maxAttempts,
+                                        status: input.status,
+                                        nextAttemptAt: input.nextAttemptAt,
+                                        lastError: input.lastError,
+                                        deadLetteredAt:
+                                            input.status === 'dead_letter'
+                                                ? input.now
+                                                : null,
+                                        deliveredAt:
+                                            input.status === 'delivered'
+                                                ? input.now
+                                                : null,
+                                        updatedAt: input.now,
+                                    },
+                                })
+                        }
+                        await tx
+                            .update(notificationDigestQueue)
+                            .set({
+                                status: input.queueStatus,
+                                attempts: input.attempts,
+                                lastError: input.lastError,
+                                ...(input.queueStatus === 'pending' &&
+                                input.queueDueAt !== undefined &&
+                                input.queueDueAt !== null
+                                    ? { dueAt: input.queueDueAt }
+                                    : {}),
+                                ...(input.queueStatus === 'delivered'
+                                    ? { deliveredAt: input.now }
+                                    : {}),
+                            })
+                            .where(
+                                inArray(notificationDigestQueue.id, [
+                                    ...input.queueIds,
+                                ])
+                            )
+                    })
                 })
             })
         }

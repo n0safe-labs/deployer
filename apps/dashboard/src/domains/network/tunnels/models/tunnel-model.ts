@@ -188,6 +188,68 @@ export function validateTunnelName(
     return undefined
 }
 
+export interface TunnelConnectorLike {
+    id: string | null
+    clientId: string | null
+    coloName: string | null
+    clientVersion: string | null
+    isPendingReconnect: boolean | null
+    openedAt: string | null
+    originIp: string | null
+}
+
+export interface TunnelRouteLike {
+    hostname: string | null
+    path: string | null
+    service: string
+}
+
+/** One connector row's identity in words, or its start id when the provider omits the client id. */
+export function connectorLabel(connector: TunnelConnectorLike): string {
+    const clientId = connector.clientId?.trim() ?? ''
+    if (clientId !== '') return clientId
+    const id = connector.id?.trim() ?? ''
+    return id !== '' ? id : 'Unnamed connector'
+}
+
+/** "1 connector" / "3 connectors", with pending reconnects called out. */
+export function connectorsSummary(
+    connectors: readonly TunnelConnectorLike[]
+): string {
+    if (connectors.length === 0) return 'No connector reported'
+    const reconnecting = connectors.filter(
+        (connector) => connector.isPendingReconnect === true
+    ).length
+    const base = `${String(connectors.length)} ${connectors.length === 1 ? 'connector' : 'connectors'}`
+    return reconnecting === 0
+        ? base
+        : `${base} (${String(reconnecting)} reconnecting)`
+}
+
+/** A configured ingress route: hostname+path or catch-all, pointing at its service. */
+export function tunnelRouteLabel(route: TunnelRouteLike): string {
+    const host = route.hostname?.trim() ?? ''
+    const path = route.path?.trim() ?? ''
+    if (host === '' && path === '') return `All traffic → ${route.service}`
+    return `${host === '' ? '*' : host}${path} → ${route.service}`
+}
+
+/** The sources that did not answer, in words, for the detail panel's "not checked" note. */
+export function tunnelNotCheckedLabels(
+    sources: readonly ('routes' | 'connections' | 'traffic')[]
+): string[] {
+    return sources.map((source) =>
+        source === 'routes'
+            ? 'Ingress routes could not be read from the provider'
+            : source === 'connections'
+              ? 'Connector connections could not be read from the provider'
+              : 'Traffic byte counters are not reported by the provider API'
+    )
+}
+
+/** The legal mutation phrase for a network name removal confirmation. */
+export const NETWORK_DRIVERS = ['bridge', 'overlay'] as const
+
 export interface RemovalImpact<R extends RouteLike = RouteLike> {
     /** The public lane stops answering. */
     takesLaneDown: boolean

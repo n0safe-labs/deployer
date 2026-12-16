@@ -32,6 +32,7 @@ import {
     databaseHaFailoverInputSchema,
     databaseHaFailoverResultSchema,
     databaseHaStatusResponseSchema,
+    databaseHaUpdateInputSchema,
 } from './ha'
 import {
     databaseImportExecutionListSchema,
@@ -52,13 +53,25 @@ import {
 import {
     databasePitrBaseBackupResponseSchema,
     databasePitrEnableInputSchema,
+    databasePitrRestoreHistoryResponseSchema,
     databasePitrRestoreInputSchema,
     databasePitrRestorePlanSchema,
     databasePitrRestoreResultSchema,
     databasePitrRestoreTargetSchema,
+    databasePitrRollbackInputSchema,
+    databasePitrRollbackResultSchema,
     databasePitrStatusResponseSchema,
     databasePitrWalStatusResponseSchema,
 } from './pitr'
+import {
+    serviceVolumeBackupRunListSchema,
+    serviceVolumeBackupScheduleCreateInputSchema,
+    serviceVolumeBackupScheduleDeleteResultSchema,
+    serviceVolumeBackupScheduleListSchema,
+    serviceVolumeBackupScheduleRunResultSchema,
+    serviceVolumeBackupScheduleSchema,
+    serviceVolumeBackupScheduleUpdateInputSchema,
+} from './volume-backup-schedules'
 
 export * from './backups'
 // The branch router carries its own `/databases` prefix. It is exported as a
@@ -71,6 +84,7 @@ export * from './ha'
 export * from './import'
 export * from './lifecycle'
 export * from './pitr'
+export * from './volume-backup-schedules'
 
 const databaseOps = standard.zod(managedDatabaseSchema, 'managedDatabase')
 const backupScheduleOps = standard.zod(
@@ -126,6 +140,34 @@ const connectionHelperOps = standard.zod(
     'databaseConnectionHelper'
 )
 const operationOps = standard.zod(databaseOperationSchema, 'databaseOperation')
+const pitrRestoreHistoryOps = standard.zod(
+    databasePitrRestoreHistoryResponseSchema,
+    'databasePitrRestoreHistory'
+)
+const pitrRollbackOps = standard.zod(
+    databasePitrRollbackResultSchema,
+    'databasePitrRollback'
+)
+const volumeScheduleOps = standard.zod(
+    serviceVolumeBackupScheduleSchema,
+    'serviceVolumeBackupSchedule'
+)
+const volumeScheduleListOps = standard.zod(
+    serviceVolumeBackupScheduleListSchema,
+    'serviceVolumeBackupScheduleList'
+)
+const volumeRunListOps = standard.zod(
+    serviceVolumeBackupRunListSchema,
+    'serviceVolumeBackupRunList'
+)
+const volumeScheduleRunResultOps = standard.zod(
+    serviceVolumeBackupScheduleRunResultSchema,
+    'serviceVolumeBackupScheduleRun'
+)
+const volumeScheduleDeleteOps = standard.zod(
+    serviceVolumeBackupScheduleDeleteResultSchema,
+    'serviceVolumeBackupScheduleDelete'
+)
 
 export const databaseListConfigSchemas = createFilterConfig(databaseOps)
     .withPagination({
@@ -674,6 +716,36 @@ export const databasePitrWalStatusContract = pitrWalOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+/** GET /databases/:id/pitr/restores — persisted restore history, newest first. */
+export const databasePitrRestoreHistoryContract = pitrRestoreHistoryOps
+    .list()
+    .input((b) =>
+        b
+            .params((p) => p`/${p('id', z.uuid())}/pitr/restores`)
+            .query(
+                z
+                    .object({
+                        limit: z.number().int().min(1).max(100).default(25),
+                    })
+                    .default({ limit: 25 })
+            )
+    )
+    .output(databasePitrRestoreHistoryResponseSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** POST /databases/:id/pitr/rollback — return to the previous volume with confirm. */
+export const databasePitrRollbackContract = pitrRollbackOps
+    .create()
+    .input((b) =>
+        b
+            .params((p) => p`/${p('id', z.uuid())}/pitr/rollback`)
+            .body(databasePitrRollbackInputSchema)
+    )
+    .output(databasePitrRollbackResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 // ─── Streaming replication HA (design 44, phase 4) ──────────────────────────
 
 /** GET /databases/:id/ha — topology, roles, lag, lease and the last audit event. */
@@ -726,6 +798,97 @@ export const databaseHaFailoverContract = haFailoverOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+/** POST /databases/:id/ha/update — persist autoFailover / resize standbys. */
+export const databaseHaUpdateContract = haStatusOps
+    .create()
+    .input((b) =>
+        b
+            .params((p) => p`/${p('id', z.uuid())}/ha/update`)
+            .body(databaseHaUpdateInputSchema)
+    )
+    .output(databaseHaStatusResponseSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+// ─── Scheduled service-volume backups (G09 F4) ──────────────────────────────
+
+export const serviceVolumeBackupScheduleListContract = volumeScheduleListOps
+    .list()
+    .path('/volume-backup-schedules')
+    .input((b) =>
+        b.query(
+            z
+                .object({
+                    serviceId: z.uuid().optional(),
+                    limit: z.number().int().min(1).max(200).default(100),
+                })
+                .default({ limit: 100 })
+        )
+    )
+    .output(serviceVolumeBackupScheduleListSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const serviceVolumeBackupScheduleCreateContract = volumeScheduleOps
+    .create()
+    .path('/volume-backup-schedules')
+    .input((b) => b.body(serviceVolumeBackupScheduleCreateInputSchema))
+    .output(serviceVolumeBackupScheduleSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const serviceVolumeBackupScheduleUpdateContract = volumeScheduleOps
+    .update({ idFieldName: 'id' })
+    .method('PATCH')
+    .path('/volume-backup-schedules/{id}')
+    .input((b) =>
+        b
+            .params(z.object({ id: z.uuid() }))
+            .body(serviceVolumeBackupScheduleUpdateInputSchema)
+    )
+    .output(serviceVolumeBackupScheduleSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const serviceVolumeBackupScheduleDeleteContract = volumeScheduleDeleteOps
+    .delete({ idFieldName: 'id', idSchema: z.uuid() })
+    .input((b) =>
+        b.params((p) => p`/volume-backup-schedules/${p('id', z.uuid())}`)
+    )
+    .output(serviceVolumeBackupScheduleDeleteResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const serviceVolumeBackupScheduleRunContract = volumeScheduleRunResultOps
+    .create()
+    .input((b) =>
+        b
+            .params((p) => p`/volume-backup-schedules/${p('id', z.uuid())}/run`)
+            .body(z.object({}))
+    )
+    .output(serviceVolumeBackupScheduleRunResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const serviceVolumeBackupScheduleRunsContract = volumeRunListOps
+    .list()
+    .input((b) =>
+        b
+            .params(
+                (p) => p`/volume-backup-schedules/${p('id', z.uuid())}/runs`
+            )
+            .query(
+                z
+                    .object({
+                        limit: z.number().int().min(1).max(100).default(25),
+                    })
+                    .default({ limit: 25 })
+            )
+    )
+    .output(serviceVolumeBackupRunListSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const databaseContract = oc
     .meta(openapi({ tags: ['Databases'], prefix: '/databases' }))
     .router({
@@ -768,8 +931,17 @@ export const databaseContract = oc
         pitrRestorePlan: databasePitrRestorePlanContract,
         pitrRestore: databasePitrRestoreContract,
         pitrWal: databasePitrWalStatusContract,
+        pitrRestoreHistory: databasePitrRestoreHistoryContract,
+        pitrRollback: databasePitrRollbackContract,
         haStatus: databaseHaStatusContract,
         haEnable: databaseHaEnableContract,
         haDisable: databaseHaDisableContract,
         haFailover: databaseHaFailoverContract,
+        haUpdate: databaseHaUpdateContract,
+        volumeBackupScheduleList: serviceVolumeBackupScheduleListContract,
+        volumeBackupScheduleCreate: serviceVolumeBackupScheduleCreateContract,
+        volumeBackupScheduleUpdate: serviceVolumeBackupScheduleUpdateContract,
+        volumeBackupScheduleDelete: serviceVolumeBackupScheduleDeleteContract,
+        volumeBackupScheduleRun: serviceVolumeBackupScheduleRunContract,
+        volumeBackupScheduleRuns: serviceVolumeBackupScheduleRunsContract,
     })

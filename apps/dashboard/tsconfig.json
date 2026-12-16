@@ -12,7 +12,10 @@
         "plugins": [{ "name": "next" }],
         "paths": {
             "@/*": ["./src/*"],
-            "#/*": ["./*"]
+            "#/*": ["./*"],
+            "@deployer/runtime-app-contracts": [
+                "../../packages/contracts/runtime-app/index.ts"
+            ]
         },
         "target": "ES2017",
         "customConditions": ["react-server"]

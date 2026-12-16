@@ -2,6 +2,7 @@ import { oc } from '@orpc/contract'
 import { openapi } from '@orpc/openapi'
 
 import { dockerContainerProcessesContract } from './list'
+import { dockerContainerProcessSignalContract } from './signal'
 
 export const dockerContainerProcessesNamespaceContract = oc
     .meta(
@@ -9,6 +10,10 @@ export const dockerContainerProcessesNamespaceContract = oc
     )
     .router({
         list: dockerContainerProcessesContract,
+        signal: dockerContainerProcessSignalContract,
     })
 
-export { dockerContainerProcessesContract }
+export {
+    dockerContainerProcessesContract,
+    dockerContainerProcessSignalContract,
+}

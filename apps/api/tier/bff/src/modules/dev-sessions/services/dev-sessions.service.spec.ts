@@ -83,6 +83,13 @@ function makeService(client: Partial<DevSessionsRuntimeClient> = {}) {
             })
         ),
         current: vi.fn(() => Effect.succeed({ session: rawSession() })),
+        history: vi.fn(() =>
+            Effect.succeed({
+                session: rawSession(),
+                events: [],
+                commands: [],
+            })
+        ),
         getCapability: vi.fn(() =>
             Effect.succeed({ capability: rawCapability() })
         ),
@@ -208,6 +215,87 @@ describe('current / stop / heartbeat token discipline', () => {
         const answer = await run(service.stop(SERVICE_ID, 'user-1'))
         expect(answer.state).toBe('stopped')
         expect(JSON.stringify(answer)).not.toContain('leaked')
+    })
+})
+
+describe('history', () => {
+    it('forwards the actor separately, maps the timeline and strips token material', async () => {
+        const { service, runtime, run } = makeService({
+            history: vi.fn(() =>
+                Effect.succeed({
+                    session: rawSession({
+                        token: 'leaked-token',
+                        tokenHash: 'leaked-hash',
+                    }),
+                    events: [
+                        {
+                            id: 'evt-1',
+                            sessionId: SESSION_ID,
+                            eventType: 'command',
+                            actor: 'user-1',
+                            reason: null,
+                            at: '2026-01-01T00:00:01.000Z',
+                            metadata: {
+                                command: 'echo --token=[REDACTED]',
+                                tokenHash: 'leaked-hash',
+                            },
+                        },
+                    ],
+                    commands: [
+                        {
+                            id: 'evt-1',
+                            sessionId: SESSION_ID,
+                            command: 'echo --token=[REDACTED]',
+                            exitCode: 0,
+                            at: '2026-01-01T00:00:01.000Z',
+                        },
+                    ],
+                })
+            ),
+        })
+
+        const answer = await run(
+            service.history(SERVICE_ID, SESSION_ID, 'user-1', 50)
+        )
+        expect(runtime.history).toHaveBeenCalledWith({
+            serviceId: SERVICE_ID,
+            sessionId: SESSION_ID,
+            actor: 'user-1',
+            limit: 50,
+        })
+        expect(answer.session.id).toBe(SESSION_ID)
+        expect(answer.events).toHaveLength(1)
+        expect(answer.events[0]?.metadata).toEqual({
+            command: 'echo --token=[REDACTED]',
+        })
+        expect(answer.commands).toEqual([
+            {
+                id: 'evt-1',
+                sessionId: SESSION_ID,
+                command: 'echo --token=[REDACTED]',
+                exitCode: 0,
+                at: '2026-01-01T00:00:01.000Z',
+            },
+        ])
+        expect(JSON.stringify(answer)).not.toContain('leaked-token')
+        expect(JSON.stringify(answer)).not.toContain('leaked-hash')
+    })
+
+    it('preserves a runtime history refusal through the mapper', async () => {
+        const refusal = Object.assign(new Error('not found'), {
+            code: 'dev_session_not_found',
+            reason: `Dev session '${SESSION_ID}' was not found.`,
+        })
+        const { service, failure } = makeService({
+            history: vi.fn(() => Effect.fail(refusal)),
+        })
+        const error = await failure(
+            service.history(SERVICE_ID, SESSION_ID, 'user-1')
+        )
+        expect(error).toBeInstanceOf(DevSessionNotFoundError)
+        expect((error as DevSessionNotFoundError).code).toBe(
+            'dev_session_not_found'
+        )
     })
 })
 

@@ -166,8 +166,10 @@ function ledger(root: string) {
 /** A job registry that runs the import inline, so the existing success/failure specs can await the row. */
 function inlineJobs(): DatabaseImportJobsShape {
     return {
-        start: (_executionId: string, effect: Effect.Effect<void>) =>
-            effect.pipe(Effect.asVoid),
+        start: <R>(
+            _executionId: string,
+            effect: Effect.Effect<void, never, R>
+        ) => effect.pipe(Effect.asVoid),
         interrupt: () => Effect.void,
         interruptAll: () => Effect.void,
     }

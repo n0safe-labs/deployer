@@ -8,6 +8,7 @@ import {
     organizationInvitationsDeclineContract,
     organizationInvitationsListContract,
     organizationInvitationsPreviewContract,
+    organizationInvitationsResendContract,
     organizationInvitationsRevokeContract,
     organizationListContract,
     organizationMembersLeaveContract,
@@ -16,6 +17,10 @@ import {
     organizationMembersSetRoleContract,
     organizationMembersTransferOwnershipContract,
     organizationRemoveContract,
+    organizationRoleBindingsCreateContract,
+    organizationRoleBindingsEffectiveAccessContract,
+    organizationRoleBindingsListContract,
+    organizationRoleBindingsRemoveContract,
     organizationSwitchContextContract,
     organizationUpdateContract,
 } from './crud'
@@ -39,9 +44,16 @@ export const organizationContract = oc.router({
         list: organizationInvitationsListContract,
         create: organizationInvitationsCreateContract,
         revoke: organizationInvitationsRevokeContract,
+        resend: organizationInvitationsResendContract,
         preview: organizationInvitationsPreviewContract,
         accept: organizationInvitationsAcceptContract,
         decline: organizationInvitationsDeclineContract,
+    }),
+    roleBindings: oc.router({
+        list: organizationRoleBindingsListContract,
+        create: organizationRoleBindingsCreateContract,
+        remove: organizationRoleBindingsRemoveContract,
+        effective: organizationRoleBindingsEffectiveAccessContract,
     }),
 })
 

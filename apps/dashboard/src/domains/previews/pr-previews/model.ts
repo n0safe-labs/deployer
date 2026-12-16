@@ -1,6 +1,7 @@
 import type { Tone } from '@deployer/ui/dashboard'
 
 import type {
+    GitProvider,
     PreviewAccessMode,
     PreviewAccessState,
     PreviewAccessStatus,
@@ -99,15 +100,26 @@ export function checkStateLabel(state: PreviewStatusState): string {
  * An unrecognised reason is returned unchanged: it is a sentence the provider
  * or the server wrote, and replacing it with "refused" would hide what to fix.
  */
-export function refusalLabel(reason: string | null): string | null {
+const PROVIDER_NAME: Record<GitProvider, string> = {
+    github: 'GitHub',
+    gitlab: 'GitLab',
+    bitbucket: 'Bitbucket',
+    gitea: 'Gitea',
+}
+
+export function refusalLabel(
+    reason: string | null,
+    provider?: GitProvider
+): string | null {
     if (reason === null || reason.trim() === '') return null
+    const who = provider === undefined ? 'Provider' : PROVIDER_NAME[provider]
     switch (reason) {
         case 'provider_not_connected':
-            return 'Provider not connected'
+            return `${who} not connected`
         case 'provider_unauthorized':
-            return 'Provider refused the credential'
+            return `${who} refused the credential`
         case 'provider_unsupported':
-            return 'Provider cannot post this check'
+            return `${who} cannot post this check`
         default:
             return reason
     }

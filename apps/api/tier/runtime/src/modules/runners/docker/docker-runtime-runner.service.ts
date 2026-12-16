@@ -18,13 +18,23 @@ import {
 
 import { RuntimeInvalid } from '../../../core/runtime.errors'
 import { DeploymentRepositoryPort } from '../../deployment/ports/deployment.ports'
+import { recordRuntimeBindingOptional } from '../../deployment/services/runtime-binding/deployment-runtime-binding.service'
 import { resolveContainerImage } from '../base/container-image.guard'
 import { mountSourceViolation } from '../base/mount-guard/mount-source.guard'
 import { assertSingleContainerRunnerSupportsPod } from '../base/pod-guard/pod-guard'
 import {
+    isRuntimeDoorMountTarget,
+    isTrustedWorkloadTokenFileMount,
     resolveWorkloadRuntimeProvisioning,
+    selectWorkloadTokenFileMount,
+    WORKLOAD_TOKEN_MOUNT_DIR,
     workloadRuntimeEnvironment,
+    workloadTokenFileDeliveryViolation,
 } from '../base/workload-runtime.guard'
+import {
+    buildWorkloadHardening,
+    dockerHardeningHostConfig,
+} from '../base/workload-hardening'
 import {
     canaryControlAction,
     canaryObservationProblem,
@@ -996,16 +1006,76 @@ export class DockerRuntimeRunner extends Context.Service<
                 })
                 // Layer-2 guard: a user mount naming a host/engine path is
                 // rejected before HostConfig.Mounts is built or the engine sees
-                // it. Platform mounts (storage + the runtime volume) are built
-                // by this runner, not declared by the user, so they bypass it.
+                // it. Platform mounts (storage, the runtime volume and the
+                // workflow's trusted token-directory mount) are built by this
+                // runner / the workflow, not declared by the user, so only the
+                // exact trusted token mount is exempted here; every other mount
+                // targeting the runtime directories is validated and dropped.
+                const tokenMountContext = {
+                    deploymentId: deployment.deploymentId,
+                    serviceId: deployment.serviceId,
+                    env,
+                }
+                const trustedTokenMount = selectWorkloadTokenFileMount(
+                    deployment.mounts,
+                    tokenMountContext
+                )
+                const userDeploymentMounts = (deployment.mounts ?? []).filter(
+                    (mount) =>
+                        !isTrustedWorkloadTokenFileMount(
+                            mount,
+                            tokenMountContext
+                        )
+                )
                 const mountViolation = mountSourceViolation([
-                    ...(deployment.mounts ?? []),
+                    ...userDeploymentMounts,
                     ...(input.runtimeRunnerOptions?.mounts ?? []),
                 ])
                 if (mountViolation !== null) {
                     return yield* Effect.fail(mountViolation)
                 }
+                const tokenFileMount = runtimeProvisioning.enabled
+                    ? trustedTokenMount
+                    : null
+                const tokenDeliveryViolation =
+                    workloadTokenFileDeliveryViolation({
+                        provisioning: runtimeProvisioning,
+                        environmentVariables:
+                            executorOptions?.environmentVariables,
+                        tokenMount: tokenFileMount,
+                        deploymentId: deployment.deploymentId,
+                        serviceId: deployment.serviceId,
+                    })
+                if (tokenDeliveryViolation !== null) {
+                    return yield* Effect.fail(tokenDeliveryViolation)
+                }
+                const hardening = buildWorkloadHardening({
+                    ...(runtimeProvisioning.enabled
+                        ? {
+                              uid: runtimeProvisioning.socketUid,
+                              gid: runtimeProvisioning.socketGid,
+                          }
+                        : {}),
+                    ...(typeof deployment.memoryLimitBytes === 'number' &&
+                    deployment.memoryLimitBytes > 0
+                        ? { memoryLimitBytes: deployment.memoryLimitBytes }
+                        : {}),
+                    ...(typeof deployment.cpuShares === 'number' &&
+                    deployment.cpuShares > 0
+                        ? {
+                              nanoCpus: Math.trunc(
+                                  deployment.cpuShares * 1_000_000_000
+                              ),
+                          }
+                        : {}),
+                })
                 const hostConfig = {
+                    ...dockerHardeningHostConfig(hardening),
+                    ...(runtimeProvisioning.enabled
+                        ? {
+                              GroupAdd: [String(runtimeProvisioning.socketGid)],
+                          }
+                        : {}),
                     NetworkMode: workloadNetworkMode,
                     // DEPLOY-061: a container that crashes was previously left dead — the
                     // engine's default is "no". `unless-stopped` restarts it, and an operator
@@ -1064,18 +1134,19 @@ export class DockerRuntimeRunner extends Context.Service<
                         : {}),
                     // The dedicated runtime volume is mounted ONLY when the
                     // deployment explicitly enabled the workload runtime door.
-                    // Any user/storage mount already targeting the runtime dir
+                    // Any user/storage mount already targeting the runtime dirs
                     // is always dropped so a user cannot inject their own mount
-                    // where the runtime socket lives; when enabled the platform
-                    // runtime volume is appended last and wins.
+                    // where the runtime socket or token files live; the trusted
+                    // platform token mount and runtime volume are appended last
+                    // and win.
                     Mounts: [
                         ...storageMaterialization.mounts.filter(
-                            (mount) => mount.Target !== NODE_AGENT_RUNTIME_DIR
+                            (mount) => !isRuntimeDoorMountTarget(mount.Target)
                         ),
-                        ...(deployment.mounts ?? [])
+                        ...userDeploymentMounts
                             .filter(
                                 (mount) =>
-                                    mount.target !== NODE_AGENT_RUNTIME_DIR
+                                    !isRuntimeDoorMountTarget(mount.target)
                             )
                             .map((mount) => ({
                                 Type: mount.type,
@@ -1083,6 +1154,16 @@ export class DockerRuntimeRunner extends Context.Service<
                                 Target: mount.target,
                                 ReadOnly: mount.readOnly === true,
                             })),
+                        ...(tokenFileMount === null
+                            ? []
+                            : [
+                                  {
+                                      Type: 'bind',
+                                      Source: tokenFileMount.source,
+                                      Target: WORKLOAD_TOKEN_MOUNT_DIR,
+                                      ReadOnly: true,
+                                  },
+                              ]),
                         ...(runtimeProvisioning.enabled
                             ? [
                                   {
@@ -1528,6 +1609,22 @@ export class DockerRuntimeRunner extends Context.Service<
                         webContainers.length > 1
                             ? deployment.serviceId
                             : primaryContainerName
+                    yield* recordRuntimeBindingOptional({
+                        organizationId:
+                            (
+                                deployment as unknown as {
+                                    organizationId?: string
+                                }
+                            ).organizationId ?? 'unknown',
+                        projectId: deployment.projectId ?? null,
+                        deploymentId: deployment.deploymentId,
+                        serviceId: deployment.serviceId,
+                        workloadId: `${deployment.serviceId}:${deployment.environment ?? 'unknown'}`,
+                        nodeId: process.env.MESH_NODE_ID ?? 'local',
+                        runnerType: RUNNER_TYPE,
+                        provisioning: runtimeProvisioning,
+                        status: 'bound',
+                    })
                     return {
                         containerId,
                         containerName: routeContainerName,

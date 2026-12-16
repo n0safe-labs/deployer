@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import type {
     ServiceScheduleListRow,
@@ -37,19 +37,26 @@ import {
     useServiceScheduleRuns,
     useServiceSchedules,
     useUpdateServiceSchedule,
+    useValidateSchedule,
 } from '@/domains/schedules/hooks'
 import {
     emptyScheduleForm,
     emptyStep,
+    emptyValidationPreview,
     expressionHint,
     formIsValid,
     formToCreateInput,
     formToUpdateInput,
     scheduleToForm,
+    validateInputOf,
+    validationErrorPreviewOf,
+    validationPreviewOf,
     type ScheduleForm,
     type ScheduleMode,
     type ScheduleStepForm,
+    type ScheduleValidationPreview,
 } from '@/domains/schedules/schedule-form'
+import type { ServiceSchedulePlacementProvider } from '@deployer/bff-contracts'
 
 import { useServiceRoute } from '../_components/params'
 import { ServiceFrame } from '../_components/service-frame'
@@ -73,6 +80,12 @@ const MODE_OPTIONS = [
 const MISSED_RUN_OPTIONS = [
     { value: 'run_once', label: 'Run the latest missed occurrence once' },
     { value: 'skip', label: 'Skip missed occurrences' },
+]
+
+const PLACEMENT_OPTIONS = [
+    { value: 'docker', label: 'Docker / Swarm' },
+    { value: 'kubernetes', label: 'Kubernetes Job' },
+    { value: 'nomad', label: 'Nomad batch job' },
 ]
 
 function stepCount(schedule: ServiceScheduleListRow): number {
@@ -321,11 +334,29 @@ function ScheduleEditor({
     const [timeoutSeconds, setTimeoutSeconds] = useState(initial.timeoutSeconds)
     const [ttlSeconds, setTtlSeconds] = useState(initial.ttlSeconds)
     const [enabled, setEnabled] = useState(initial.enabled)
+    const [placementProvider, setPlacementProvider] =
+        useState<ServiceSchedulePlacementProvider>(initial.placementProvider)
+    const [placementClusterId, setPlacementClusterId] = useState(
+        initial.placementClusterId
+    )
+    const [placementNamespace, setPlacementNamespace] = useState(
+        initial.placementNamespace
+    )
+    const [placementDatacenter, setPlacementDatacenter] = useState(
+        initial.placementDatacenter
+    )
+    const [placementJobName, setPlacementJobName] = useState(
+        initial.placementJobName
+    )
     const [confirmingDelete, setConfirmingDelete] = useState(false)
+    const [validation, setValidation] = useState<ScheduleValidationPreview>(
+        emptyValidationPreview()
+    )
 
     const create = useCreateServiceSchedule(serviceId, { onDone })
     const update = useUpdateServiceSchedule(serviceId, { onDone })
     const remove = useDeleteServiceSchedule(serviceId, { onDone })
+    const validate = useValidateSchedule(serviceId)
 
     const form: ScheduleForm = {
         name,
@@ -342,7 +373,52 @@ function ScheduleEditor({
         timeoutSeconds,
         ttlSeconds,
         enabled,
+        placementProvider,
+        placementClusterId,
+        placementNamespace,
+        placementDatacenter,
+        placementJobName,
     }
+
+    const requestValidation = () => {
+        const payload = validateInputOf({ kind, expression, timezone })
+        if (payload.expression === '') {
+            setValidation(emptyValidationPreview())
+            return
+        }
+        validate.mutate(payload, {
+            onSuccess: (result) => {
+                setValidation(validationPreviewOf(result))
+            },
+            onError: (error) => {
+                setValidation(validationErrorPreviewOf(error))
+            },
+        })
+    }
+
+    useEffect(() => {
+        if (expression.trim() === '') {
+            setValidation(emptyValidationPreview())
+            return
+        }
+        const handle = setTimeout(() => {
+            validate.mutate(validateInputOf({ kind, expression, timezone }), {
+                onSuccess: (result) => {
+                    setValidation(validationPreviewOf(result))
+                },
+                onError: (error) => {
+                    setValidation(validationErrorPreviewOf(error))
+                },
+            })
+        }, 350)
+        return () => {
+            clearTimeout(handle)
+        }
+        // The mutation object is recreated per render; the fields below are the
+        // only inputs that should trigger a fresh server validation.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [kind, expression, timezone])
+
     const valid = formIsValid(form)
     const pending = create.pending || update.pending
     const failure = create.error ?? update.error ?? remove.error
@@ -413,6 +489,9 @@ function ScheduleEditor({
                             onChange={(event) => {
                                 setExpression(event.target.value)
                             }}
+                            onBlur={() => {
+                                requestValidation()
+                            }}
                             placeholder={kind === 'cron' ? '0 3 * * *' : '15m'}
                             mono
                         />
@@ -426,6 +505,9 @@ function ScheduleEditor({
                             value={timezone}
                             onChange={(event) => {
                                 setTimezone(event.target.value)
+                            }}
+                            onBlur={() => {
+                                requestValidation()
                             }}
                             placeholder="UTC"
                             mono
@@ -449,7 +531,149 @@ function ScheduleEditor({
                             options={MODE_OPTIONS}
                         />
                     </Field>
+                    <Field
+                        label="Placement"
+                        hint="Docker/Swarm runs locally or as a Swarm service; Kubernetes and Nomad build one-shot batch jobs."
+                    >
+                        <Select
+                            value={placementProvider}
+                            onValueChange={(next) => {
+                                setPlacementProvider(
+                                    next as ServiceSchedulePlacementProvider
+                                )
+                            }}
+                            options={PLACEMENT_OPTIONS}
+                        />
+                    </Field>
                 </div>
+
+                <div className="space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <p className="text-sm font-medium">
+                                Expression check
+                            </p>
+                            <p className="text-muted-foreground text-sm">
+                                Validated by the runtime’s own parser and clock.
+                            </p>
+                        </div>
+                        <Button
+                            size="sm"
+                            variant="quiet"
+                            loading={validate.isPending}
+                            disabled={expression.trim() === ''}
+                            onClick={requestValidation}
+                        >
+                            Validate
+                        </Button>
+                    </div>
+                    {validation.status === 'invalid' ? (
+                        <InlineAlert
+                            tone="danger"
+                            title="The runtime refused this expression"
+                        >
+                            {validation.reason ??
+                                'The runtime rejected this schedule expression.'}
+                        </InlineAlert>
+                    ) : validation.status === 'error' ? (
+                        <InlineAlert
+                            tone="danger"
+                            title="Could not validate the expression"
+                        >
+                            {validation.error}
+                        </InlineAlert>
+                    ) : validation.status === 'valid' ? (
+                        <InlineAlert
+                            tone="info"
+                            title="Expression valid — next occurrences"
+                        >
+                            {validation.nextRuns.length === 0 ? (
+                                <p>No upcoming occurrences returned.</p>
+                            ) : (
+                                <ul className="space-y-1">
+                                    {validation.nextRuns.map((next) => (
+                                        <li key={next}>
+                                            <Time value={next} />
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                        </InlineAlert>
+                    ) : null}
+                </div>
+
+                {placementProvider === 'docker' ? null : (
+                    <div className="grid gap-4 sm:grid-cols-4">
+                        <Field
+                            label="Cluster id"
+                            hint={
+                                placementProvider === 'kubernetes'
+                                    ? 'Required for Kubernetes placement.'
+                                    : 'Optional Nomad cluster identifier.'
+                            }
+                            required={placementProvider === 'kubernetes'}
+                        >
+                            <TextInput
+                                value={placementClusterId}
+                                onChange={(event) => {
+                                    setPlacementClusterId(event.target.value)
+                                }}
+                                placeholder="cluster-id"
+                                mono
+                            />
+                        </Field>
+                        <Field
+                            label="Namespace"
+                            hint={
+                                placementProvider === 'kubernetes'
+                                    ? 'Required Kubernetes namespace.'
+                                    : 'Optional Nomad namespace.'
+                            }
+                            required={placementProvider === 'kubernetes'}
+                        >
+                            <TextInput
+                                value={placementNamespace}
+                                onChange={(event) => {
+                                    setPlacementNamespace(event.target.value)
+                                }}
+                                placeholder={
+                                    placementProvider === 'kubernetes'
+                                        ? 'default'
+                                        : 'default'
+                                }
+                                mono
+                            />
+                        </Field>
+                        {placementProvider === 'nomad' ? (
+                            <Field
+                                label="Datacenter"
+                                hint="Required Nomad datacenter."
+                                required
+                            >
+                                <TextInput
+                                    value={placementDatacenter}
+                                    onChange={(event) => {
+                                        setPlacementDatacenter(
+                                            event.target.value
+                                        )
+                                    }}
+                                    placeholder="dc1"
+                                    mono
+                                />
+                            </Field>
+                        ) : null}
+                        <Field label="Job name" hint="Optional override.">
+                            <TextInput
+                                value={placementJobName}
+                                onChange={(event) => {
+                                    setPlacementJobName(event.target.value)
+                                }}
+                                placeholder="nightly-backup"
+                                mono
+                            />
+                        </Field>
+                    </div>
+                )}
 
                 {mode === 'command' ? (
                     <Field

@@ -19,6 +19,8 @@ export const accessExtrasEndpoints = {
     retryReview: orpc.access.review.retry,
     cancelReview: orpc.access.review.cancel,
     exportReview: orpc.access.review.export,
+    reviewReminders: orpc.access.review.reminders,
+    remindReview: orpc.access.review.remind,
     reviewers: orpc.access.review.reviewers,
     projectsList: orpc.projects.list,
 } as const

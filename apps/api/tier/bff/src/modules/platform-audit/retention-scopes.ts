@@ -1,15 +1,16 @@
 import type { RetentionPolicyRow } from '@deployer/schema/global/platform/retention'
 
 /**
- * The retention scopes the BFF itself enforces.
+ * The retention scopes BFF manual/scheduled enforcement covers.
  *
- * `auth_audit` stays with identity and `runtime_logs` with the runtime; this
- * module never prunes either trail. The remaining scopes are BFF-owned targets
- * (platform audit, metric store and the runtime/request/log-drain tables the
- * BFF reads and writes).
+ * The BFF owns platform audit and the store tables; `auth_audit` is delegated to
+ * identity through `IdentityReadsPort`, and `runtime_logs` has no owner port
+ * exposed to the BFF yet, so its run is recorded as degraded with no fake counts.
  */
 export const BFF_RETENTION_SCOPES = [
     'platform_audit',
+    'auth_audit',
+    'runtime_logs',
     'metric_samples',
     'metric_rollups',
     'docker_activity',

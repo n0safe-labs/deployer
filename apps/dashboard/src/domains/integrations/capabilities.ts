@@ -239,6 +239,76 @@ export function gitlabCapabilities(input: {
     ]
 }
 
+/** Shared capability rows for a self-hosted/hosted git account (Gitea, Bitbucket). */
+function gitAccountCapabilities(
+    name: string,
+    input: {
+        url: string
+        active: boolean
+        webhookConfigured: boolean
+        lastDelivery: boolean
+    }
+): Capability[] {
+    return [
+        {
+            id: 'read',
+            label: 'Read repositories',
+            description: `List the repositories the token reaches on this ${name} account.`,
+            state: input.active ? 'not-verified' : 'not-granted',
+            detail: input.active
+                ? `The platform does not run a read-only check against ${input.url}.`
+                : 'The account is switched off.',
+        },
+        {
+            id: 'clone',
+            label: 'Clone private repositories',
+            description: 'Download a repository to build it.',
+            state: input.active ? 'not-verified' : 'not-granted',
+            detail: 'Untested: no private repository has been read through this account.',
+        },
+        {
+            id: 'events',
+            label: 'Receive push and pull-request events',
+            description:
+                'Start a release on a push and build a preview per pull request.',
+            state: !input.active
+                ? 'not-granted'
+                : !input.webhookConfigured
+                  ? 'needs-setup'
+                  : input.lastDelivery
+                    ? 'granted'
+                    : 'not-verified',
+            detail: !input.active
+                ? 'The account is switched off, so its deliveries are ignored.'
+                : !input.webhookConfigured
+                  ? `Add a webhook secret and point the ${name} repository at the webhook URL.`
+                  : input.lastDelivery
+                    ? `A verified ${name} delivery has reached this account.`
+                    : 'The secret is configured; no delivery has arrived yet.',
+        },
+    ]
+}
+
+/** A Gitea account: read, clone, and receive push / pull-request events. */
+export function giteaCapabilities(input: {
+    url: string
+    active: boolean
+    webhookConfigured: boolean
+    lastDelivery: boolean
+}): Capability[] {
+    return gitAccountCapabilities('Gitea', input)
+}
+
+/** A Bitbucket Cloud account: read, clone, and receive push / pull-request events. */
+export function bitbucketCapabilities(input: {
+    url: string
+    active: boolean
+    webhookConfigured: boolean
+    lastDelivery: boolean
+}): Capability[] {
+    return gitAccountCapabilities('Bitbucket', input)
+}
+
 /** A container registry: pull a private image, receive the images the platform builds. */
 export function registryCapabilities(input: {
     /** Fleet's enabled flag on the credential. */

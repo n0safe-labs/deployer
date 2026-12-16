@@ -5,7 +5,10 @@ import type { FetchLike } from './fetch'
 /** The socket the node agent mounts into the workload. */
 export const DEFAULT_SOCKET_PATH = '/run/deployer-runtime/runtime.sock'
 
-/** The file alternative to the injected `DEPLOYER_RUNTIME_TOKEN`. */
+/**
+ * Fallback token file when neither an explicit `tokenFile` option nor
+ * `DEPLOYER_RUNTIME_TOKEN_FILE` is set. Deployments set the env var.
+ */
 export const DEFAULT_TOKEN_FILE = '/run/deployer-runtime/token'
 
 /** The deadline for one unary call; `0` disables it. */
@@ -30,6 +33,10 @@ export type RuntimeCallOptions = {
     readonly timeoutMs?: number | undefined
     /** Adds an `Idempotency-Key` header; required to retry mutations. */
     readonly idempotencyKey?: string | undefined
+    /** Adds an `x-deployer-subject-id` header for subject-scoped reads. */
+    readonly subjectId?: string | undefined
+    /** Adds a W3C `traceparent` header for request trace propagation. */
+    readonly traceparent?: string | undefined
 }
 
 export type RuntimeStreamOptions = RuntimeCallOptions & {
@@ -56,7 +63,7 @@ export type RuntimeClientOptions = {
     readonly socketPath?: string
     /** Overrides `DEPLOYER_RUNTIME_TOKEN`; wins over `tokenFile`. */
     readonly token?: string
-    /** File to read the token from when no explicit token is given. */
+    /** Overrides `DEPLOYER_RUNTIME_TOKEN_FILE`; falls back to `DEFAULT_TOKEN_FILE`. */
     readonly tokenFile?: string
     /** Deadline for one unary call in milliseconds; `0` disables it. */
     readonly timeoutMs?: number
@@ -78,6 +85,7 @@ export type RuntimeEnvironment = {
     readonly platform: string | undefined
     readonly socketPath: string | undefined
     readonly token: string | undefined
+    readonly tokenFile: string | undefined
     readonly protocol: string | undefined
     readonly serviceId: string | undefined
     readonly projectId: string | undefined
@@ -102,6 +110,7 @@ export function readRuntimeEnvironment(
         platform: defined(env.DEPLOYER_PLATFORM),
         socketPath: defined(env.DEPLOYER_RUNTIME_SOCKET),
         token: defined(env.DEPLOYER_RUNTIME_TOKEN),
+        tokenFile: defined(env.DEPLOYER_RUNTIME_TOKEN_FILE),
         protocol: defined(env.DEPLOYER_RUNTIME_PROTOCOL),
         serviceId: defined(env.DEPLOYER_SERVICE_ID),
         projectId: defined(env.DEPLOYER_PROJECT_ID),
@@ -119,6 +128,10 @@ export type ResolvedRuntimeOptions = {
      * here: the file is per-call, so rotation is picked up.
      */
     readonly token: string | undefined
+    /**
+     * The explicit `tokenFile` option, else `DEPLOYER_RUNTIME_TOKEN_FILE`,
+     * else `DEFAULT_TOKEN_FILE`.
+     */
     readonly tokenFile: string
     readonly timeoutMs: number
     /** The raw declared protocol, kept for the mismatch error. */
@@ -209,7 +222,10 @@ export function resolveRuntimeOptions(
     // An explicit empty token means "no token" rather than an error: a caller
     // can pass an optional env lookup through without branching first.
     const token = defined(options.token) ?? environment.token
-    const tokenFile = defined(options.tokenFile) ?? DEFAULT_TOKEN_FILE
+    const tokenFile =
+        defined(options.tokenFile) ??
+        environment.tokenFile ??
+        DEFAULT_TOKEN_FILE
     const protocolDeclared = environment.protocol
     // An absent declaration means "speaks this SDK's version"; a malformed or
     // different one stays as parsed so the client can reject it.
@@ -284,6 +300,12 @@ export function resolveCallOptions(
     }
     if (options.idempotencyKey?.trim() === '') {
         throw new TypeError('RuntimeClient: idempotencyKey must not be empty.')
+    }
+    if (options.subjectId?.trim() === '') {
+        throw new TypeError('RuntimeClient: subjectId must not be empty.')
+    }
+    if (options.traceparent?.trim() === '') {
+        throw new TypeError('RuntimeClient: traceparent must not be empty.')
     }
     return options
 }

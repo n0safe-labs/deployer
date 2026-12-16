@@ -134,6 +134,7 @@ const record = (overrides: Partial<SavedViewRecord> = {}): SavedViewRecord => ({
     id: '11111111-1111-4111-8111-111111111111',
     ownerId: 'user-1',
     projectId: null,
+    organizationId: null,
     scope: 'user',
     screen: 'services',
     name: 'Mine',
@@ -152,6 +153,59 @@ describe('savedViewUpsertKey', () => {
         expect(same).toBe(a)
         expect(otherOwner).not.toBe(a)
         expect(otherScreen).not.toBe(a)
+    })
+
+    it('keys an organization view by organization, not by who saved it', () => {
+        const mine = savedViewUpsertKey(
+            record({
+                scope: 'organization',
+                organizationId: 'org-1',
+                ownerId: 'user-1',
+            })
+        )
+        const theirs = savedViewUpsertKey(
+            record({
+                scope: 'organization',
+                organizationId: 'org-1',
+                ownerId: 'user-2',
+            })
+        )
+        const otherOrg = savedViewUpsertKey(
+            record({
+                scope: 'organization',
+                organizationId: 'org-2',
+                ownerId: 'user-1',
+            })
+        )
+        expect(theirs).toBe(mine)
+        expect(otherOrg).not.toBe(mine)
+    })
+
+    it('accepts the new list screens and rejects unknown keys', () => {
+        expect(
+            staleFor('databases', {
+                q: 'pg',
+                engine: 'postgres',
+                status: 'running',
+                project: 'proj-1',
+                sort: 'name:asc',
+            })
+        ).toEqual({ stale: false, staleKeys: [] })
+        expect(staleFor('requests', { route: '/api', offset: 20 })).toEqual({
+            stale: true,
+            staleKeys: ['offset', 'route'],
+        })
+        expect(
+            staleFor('inbox', {
+                q: 'db',
+                state: 'open',
+                kind: 'approval',
+                source: 'approvals',
+                severity: 'blocking',
+                owner: 'me',
+                approval: 'approval-1',
+            })
+        ).toEqual({ stale: false, staleKeys: [] })
     })
 
     it('keys a project view by project, not by who saved it', () => {

@@ -20,7 +20,12 @@ import {
     type RevokedWorkloadCredentialRecord,
     type WorkloadCredentialRepositoryShape,
 } from './workload-token.repository'
-import { buildWorkloadToken, WorkloadTokenMintError } from './workload-token'
+import {
+    buildWorkloadToken,
+    isWorkloadTokenEnvironmentId,
+    WorkloadTokenIdentityError,
+    WorkloadTokenMintError,
+} from './workload-token'
 import {
     MAX_WORKLOAD_CREDENTIAL_OVERLAP_MS,
     type WorkloadCredentialProjection,
@@ -32,6 +37,7 @@ export type IssueWorkloadCredentialInput = {
     readonly serviceId: string
     readonly projectId: string | null
     readonly environment: string
+    readonly environmentId?: string | null
     readonly createdBy?: string | null
     readonly overlapMs?: number
 }
@@ -113,6 +119,19 @@ export class WorkloadTokenService implements WorkloadTokenServiceShape {
         }
         const projectId = input.projectId
         const environment = input.environment ?? ''
+        const environmentId = input.environmentId ?? null
+        if (environmentId === null || environmentId.trim().length === 0) {
+            throw new WorkloadTokenIdentityError(
+                'Cannot mint a workload runtime token: the deployment has no environment id. ' +
+                    'Refusing to start a workload without its scoped runtime identity.'
+            )
+        }
+        if (!isWorkloadTokenEnvironmentId(environmentId)) {
+            throw new WorkloadTokenIdentityError(
+                'Cannot mint a workload runtime token: the deployment environment id is not a valid UUID. ' +
+                    'Refusing to start a workload without its scoped runtime identity.'
+            )
+        }
         const workloadId = `${input.serviceId}:${environment}`
         const nowMs = this.now()
         const credentialId = this.newCredentialId()
@@ -156,6 +175,7 @@ export class WorkloadTokenService implements WorkloadTokenServiceShape {
                                 organizationId,
                                 projectId,
                                 environment,
+                                environmentId,
                                 serviceId: input.serviceId,
                                 workloadId,
                                 deploymentId: input.deploymentId,

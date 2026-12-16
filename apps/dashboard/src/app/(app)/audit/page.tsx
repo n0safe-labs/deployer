@@ -31,6 +31,7 @@ import {
     usePlatformAudit,
     useVerifyPlatformAudit,
 } from '@/domains/platform-audit/hooks'
+import { AUDIT_COPY } from '@/domains/platform-audit/platform-audit-copy'
 import { SavedViewControls } from '@/domains/saved-views/components/saved-view-controls'
 import { serialiseFilters } from '@/domains/saved-views/models'
 import { AppLink } from '@/lib/nav/app-link'
@@ -51,6 +52,9 @@ const FILTERS = {
     service: param.string(),
     from: param.string(),
     to: param.string(),
+    correlation: param.string(),
+    request: param.string(),
+    trace: param.string(),
 }
 
 function savedString(value: unknown): string {
@@ -88,6 +92,9 @@ export default function PlatformAuditPage() {
         resourceType: state.resource,
         projectId: state.project,
         serviceId: state.service,
+        correlationId: state.correlation,
+        requestId: state.request,
+        traceparent: state.trace,
         text: state.q,
     })
     const verify = useVerifyPlatformAudit()
@@ -105,6 +112,9 @@ export default function PlatformAuditPage() {
                     resourceType: state.resource,
                     projectId: state.project,
                     serviceId: state.service,
+                    correlationId: state.correlation,
+                    requestId: state.request,
+                    traceparent: state.trace,
                     text: state.q,
                 }),
                 format: 'ndjson',
@@ -137,7 +147,10 @@ export default function PlatformAuditPage() {
         state.project !== '' ||
         state.service !== '' ||
         state.from !== '' ||
-        state.to !== ''
+        state.to !== '' ||
+        state.correlation !== '' ||
+        state.request !== '' ||
+        state.trace !== ''
     const retry = () => void query.refetch()
 
     return (
@@ -432,6 +445,43 @@ export default function PlatformAuditPage() {
                                     }}
                                 />
                             </Field>
+                            <Field label={AUDIT_COPY.correlationLabel}>
+                                <SearchInput
+                                    className="w-44"
+                                    value={state.correlation}
+                                    onValueChange={(correlation) => {
+                                        set({ correlation })
+                                    }}
+                                    placeholder={
+                                        AUDIT_COPY.correlationPlaceholder
+                                    }
+                                    debounceMs={300}
+                                />
+                            </Field>
+                            <Field label={AUDIT_COPY.requestLabel}>
+                                <SearchInput
+                                    className="w-44"
+                                    value={state.request}
+                                    onValueChange={(request) => {
+                                        set({ request })
+                                    }}
+                                    placeholder={AUDIT_COPY.requestPlaceholder}
+                                    debounceMs={300}
+                                />
+                            </Field>
+                            <Field label={AUDIT_COPY.traceparentLabel}>
+                                <SearchInput
+                                    className="w-52"
+                                    value={state.trace}
+                                    onValueChange={(trace) => {
+                                        set({ trace })
+                                    }}
+                                    placeholder={
+                                        AUDIT_COPY.traceparentPlaceholder
+                                    }
+                                    debounceMs={300}
+                                />
+                            </Field>
                             <SavedViewControls
                                 screen="audit"
                                 projectId={
@@ -465,6 +515,9 @@ export default function PlatformAuditPage() {
                                         service: savedString(filters.service),
                                         from: savedString(filters.from),
                                         to: savedString(filters.to),
+                                        correlation: '',
+                                        request: '',
+                                        trace: '',
                                     })
                                 }}
                             />
@@ -585,6 +638,33 @@ export default function PlatformAuditPage() {
                                         value: open.serviceId,
                                         mono: true,
                                     },
+                                    ...(open.correlationId === null
+                                        ? []
+                                        : [
+                                              {
+                                                  label: AUDIT_COPY.correlationDetailLabel,
+                                                  value: open.correlationId,
+                                                  mono: true,
+                                              },
+                                          ]),
+                                    ...(open.requestId === null
+                                        ? []
+                                        : [
+                                              {
+                                                  label: AUDIT_COPY.requestDetailLabel,
+                                                  value: open.requestId,
+                                                  mono: true,
+                                              },
+                                          ]),
+                                    ...(open.traceparent === null
+                                        ? []
+                                        : [
+                                              {
+                                                  label: AUDIT_COPY.traceparentDetailLabel,
+                                                  value: open.traceparent,
+                                                  mono: true,
+                                              },
+                                          ]),
                                     { label: 'IP', value: open.ip },
                                     {
                                         label: 'User agent',

@@ -61,6 +61,31 @@ export type ScheduleStepDefinition = {
     readonly timeoutSeconds?: number | null
 }
 
+/**
+ * Where a scheduled one-shot runs. Docker is the default (local container or
+ * one-shot Swarm service); Kubernetes and Nomad carry the placement fields the
+ * runtime needs to build a real one-shot batch job or refuse with a typed reason.
+ */
+export type SchedulePlacement =
+    | { readonly provider: 'docker' }
+    | {
+          readonly provider: 'kubernetes'
+          readonly clusterId?: string
+          readonly namespace?: string
+          readonly jobName?: string
+      }
+    | {
+          readonly provider: 'nomad'
+          readonly clusterId?: string
+          readonly namespace?: string
+          readonly datacenter?: string
+          readonly jobName?: string
+      }
+
+export const DEFAULT_SCHEDULE_PLACEMENT: SchedulePlacement = {
+    provider: 'docker',
+}
+
 export type ScheduleStepStatus = 'success' | 'failed' | 'skipped'
 
 /** What one step did, recorded on the run so a multi-step failure is explainable. */
@@ -103,6 +128,11 @@ export const serviceSchedules = pgTable(
         steps: jsonb('steps').$type<ScheduleStepDefinition[]>(),
         /** Additional attempts after a non-zero exit. */
         retries: integer('retries').default(0).notNull(),
+        /** Where each one-shot step runs; absent means Docker/Swarm. */
+        placement: jsonb('placement')
+            .$type<SchedulePlacement>()
+            .default(sql`'{"provider":"docker"}'::jsonb`)
+            .notNull(),
         /**
          * Clock pauses: set while an operator holds the schedule, cleared on resume.
          * A paused schedule is excluded from the due scan and refuses a manual run.

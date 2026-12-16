@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 
 import { and, asc, desc, eq, inArray, ne, or, sql } from 'drizzle-orm'
+
 import { Context, Effect } from 'effect'
 
 import type { ManagedDatabase } from '@deployer/contracts-entities'
@@ -13,6 +14,7 @@ import {
 } from '@deployer/schema/global/runtime/managed-database'
 import type {
     DatabasePitrBaseBackup,
+    DatabasePitrRestorePoint,
     DatabasePitrWalSegment,
 } from '@deployer/runtime-contracts'
 
@@ -69,6 +71,29 @@ export function toWalSegment(row: WalSegmentRow): DatabasePitrWalSegment {
         sizeBytes: row.sizeBytes,
         archivedAt: row.archivedAt ?? null,
         prunedAt: row.prunedAt ?? null,
+    }
+}
+
+export function toRestorePoint(row: RestorePointRow): DatabasePitrRestorePoint {
+    return {
+        id: row.id,
+        databaseId: row.databaseId,
+        status: row.status,
+        targetTime: row.targetTime,
+        baseBackupId: row.baseBackupId ?? null,
+        plan: row.plan ?? null,
+        verification: row.verification ?? null,
+        error: row.error ?? null,
+        recoveredVolume: row.recoveredVolume ?? null,
+        previousVolume: row.previousVolume ?? null,
+        timeline: row.timeline ?? null,
+        systemIdentifier: row.systemIdentifier ?? null,
+        rolledBackAt: row.rolledBackAt ?? null,
+        rollbackOfRestorePointId: row.rollbackOfRestorePointId ?? null,
+        rollbackRequestedBy: row.rollbackRequestedBy ?? null,
+        requestedAt: row.requestedAt,
+        finishedAt: row.finishedAt ?? null,
+        createdAt: row.createdAt,
     }
 }
 
@@ -670,9 +695,15 @@ export class PitrStoreImpl {
     finishRestorePoint(
         id: string,
         result: {
-            readonly status: 'completed' | 'failed'
+            readonly status: 'completed' | 'failed' | 'rolled_back'
             readonly verification: Record<string, unknown> | null
             readonly error: string | null
+            readonly recoveredVolume?: string | null
+            readonly previousVolume?: string | null
+            readonly timeline?: number | null
+            readonly systemIdentifier?: string | null
+            readonly rolledBackAt?: Date | null
+            readonly rollbackRequestedBy?: string | null
         }
     ) {
         return wrap(
@@ -680,15 +711,144 @@ export class PitrStoreImpl {
             Effect.gen(function* () {
                 const database = yield* RuntimeDb
                 return yield* database.use(async (db) => {
-                    await db
+                    const [updated] = await db
                         .update(databaseRestorePoints)
                         .set({
                             status: result.status,
                             verification: result.verification,
                             error: result.error,
+                            ...(result.recoveredVolume === undefined
+                                ? {}
+                                : { recoveredVolume: result.recoveredVolume }),
+                            ...(result.previousVolume === undefined
+                                ? {}
+                                : { previousVolume: result.previousVolume }),
+                            ...(result.timeline === undefined
+                                ? {}
+                                : { timeline: result.timeline }),
+                            ...(result.systemIdentifier === undefined
+                                ? {}
+                                : {
+                                      systemIdentifier: result.systemIdentifier,
+                                  }),
+                            ...(result.rolledBackAt === undefined
+                                ? {}
+                                : { rolledBackAt: result.rolledBackAt }),
+                            ...(result.rollbackRequestedBy === undefined
+                                ? {}
+                                : {
+                                      rollbackRequestedBy:
+                                          result.rollbackRequestedBy,
+                                  }),
                             finishedAt: new Date(),
                         })
                         .where(eq(databaseRestorePoints.id, id))
+                        .returning()
+                    return updated === undefined
+                        ? null
+                        : toRestorePoint(updated)
+                })
+            })
+        )
+    }
+
+    listRestorePoints(databaseId: string, limit = 25) {
+        return wrap(
+            'Failed to list PITR restore history',
+            Effect.gen(function* () {
+                const database = yield* RuntimeDb
+                return yield* database.use(async (db) => {
+                    const rows = await db
+                        .select()
+                        .from(databaseRestorePoints)
+                        .where(eq(databaseRestorePoints.databaseId, databaseId))
+                        .orderBy(
+                            desc(databaseRestorePoints.requestedAt),
+                            desc(databaseRestorePoints.createdAt)
+                        )
+                        .limit(Math.max(1, Math.min(100, limit)))
+                    return rows.map(toRestorePoint)
+                })
+            })
+        )
+    }
+
+    findRestorePoint(id: string) {
+        return wrap(
+            'Failed to read the PITR restore point',
+            Effect.gen(function* () {
+                const database = yield* RuntimeDb
+                return yield* database.use(async (db) => {
+                    const [row] = await db
+                        .select()
+                        .from(databaseRestorePoints)
+                        .where(eq(databaseRestorePoints.id, id))
+                        .limit(1)
+                    return row === undefined ? null : toRestorePoint(row)
+                })
+            })
+        )
+    }
+
+    latestRollbackableRestorePoint(databaseId: string) {
+        return wrap(
+            'Failed to read the latest restorable point',
+            Effect.gen(function* () {
+                const database = yield* RuntimeDb
+                return yield* database.use(async (db) => {
+                    const rows = await db
+                        .select()
+                        .from(databaseRestorePoints)
+                        .where(
+                            and(
+                                eq(
+                                    databaseRestorePoints.databaseId,
+                                    databaseId
+                                ),
+                                eq(databaseRestorePoints.status, 'completed')
+                            )
+                        )
+                        .orderBy(
+                            desc(databaseRestorePoints.requestedAt),
+                            desc(databaseRestorePoints.createdAt)
+                        )
+                        .limit(20)
+                    const row = rows.find(
+                        (candidate) =>
+                            candidate.previousVolume !== null &&
+                            candidate.previousVolume !== ''
+                    )
+                    return row === undefined ? null : toRestorePoint(row)
+                })
+            })
+        )
+    }
+
+    markRestorePointRolledBack(input: {
+        readonly id: string
+        readonly rolledBackAt: Date
+        readonly rollbackRequestedBy: string | null
+        readonly error: string | null
+    }) {
+        return wrap(
+            'Failed to record the PITR rollback',
+            Effect.gen(function* () {
+                const database = yield* RuntimeDb
+                return yield* database.use(async (db) => {
+                    const [updated] = await db
+                        .update(databaseRestorePoints)
+                        .set({
+                            status: 'rolled_back',
+                            rolledBackAt: input.rolledBackAt,
+                            rollbackRequestedBy: input.rollbackRequestedBy,
+                            error: input.error,
+                            finishedAt: input.rolledBackAt,
+                        })
+                        .where(eq(databaseRestorePoints.id, input.id))
+                        .returning()
+                    return updated === undefined
+                        ? null
+                        : toRestorePoint(updated)
                 })
             })
         )

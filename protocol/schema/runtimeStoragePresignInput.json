@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "contentType": {
+      "maxLength": 255,
+      "minLength": 1,
+      "type": "string"
+    },
+    "expiresSeconds": {
+      "default": 300,
+      "maximum": 3600,
+      "minimum": 10,
+      "type": "integer"
+    },
+    "key": {
+      "maxLength": 1024,
+      "minLength": 1,
+      "type": "string"
+    }
+  },
+  "required": [
+    "key"
+  ],
+  "type": "object"
+}

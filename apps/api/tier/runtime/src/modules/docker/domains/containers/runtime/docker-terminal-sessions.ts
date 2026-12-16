@@ -5,10 +5,14 @@ import type {
     DockerContainerTerminalCloseBodyInput,
     DockerContainerTerminalInputBodyInput,
     DockerContainerTerminalOpenBodyInput,
+    DockerContainerTerminalResizeBodyInput,
     DockerContainerTerminalStreamQueryInput,
 } from '@deployer/runtime-contracts/modules/docker/containers/shared'
 
-import { TerminalSessionManager } from './docker-terminal-session-manager/docker-terminal-session-manager'
+import {
+    TerminalSessionManager,
+    type TerminalHistoryPersistencePort,
+} from './docker-terminal-session-manager/docker-terminal-session-manager'
 
 import type { TerminalSessionEvent } from './container-runtime-helpers/container-runtime-helpers'
 import type { Stream } from 'effect'
@@ -44,6 +48,14 @@ export type DockerTerminalSessionsShape = {
         >,
         unknown
     >
+    readonly resize: (
+        input: DockerContainerTerminalResizeBodyInput
+    ) => Effect.Effect<
+        Awaited<
+            ReturnType<TerminalSessionManager['resizeContainerTerminalSession']>
+        >,
+        unknown
+    >
     readonly close: (
         input: DockerContainerTerminalCloseBodyInput
     ) => Effect.Effect<
@@ -59,6 +71,61 @@ export type DockerTerminalSessionsShape = {
 }
 
 /**
+ * Build the container terminal-session service over one manager. `persistence` is the durable history port; the
+ * default (`live` without an argument) keeps the in-memory behaviour used by isolated tests.
+ */
+export function createDockerTerminalSessions(
+    persistence?: TerminalHistoryPersistencePort
+): DockerTerminalSessionsShape {
+    const manager = new TerminalSessionManager({ persistence })
+    return {
+        open: (input) =>
+            Effect.flatMap(DockerEngine, (engine) =>
+                Effect.try({
+                    try: () =>
+                        manager.openContainerTerminalSession(input, engine),
+                    catch: (error) => error,
+                })
+            ),
+        stream: (input) =>
+            Effect.try({
+                try: () => manager.streamContainerTerminalSession(input),
+                catch: (error) => error,
+            }),
+        events: (input) =>
+            Effect.try({
+                try: () => manager.listContainerTerminalSessionEvents(input),
+                catch: (error) => error,
+            }),
+        sendInput: (input) =>
+            Effect.tryPromise({
+                try: () => manager.sendContainerTerminalInput(input),
+                catch: (error) => error,
+            }),
+        resize: (input) =>
+            Effect.tryPromise({
+                try: async (signal) => {
+                    signal.throwIfAborted()
+                    const result =
+                        await manager.resizeContainerTerminalSession(input)
+                    signal.throwIfAborted()
+                    return result
+                },
+                catch: (error) => error,
+            }),
+        close: (input) =>
+            Effect.try({
+                try: () => manager.closeContainerTerminalSession(input),
+                catch: (error) => error,
+            }),
+        sessionIds: () => manager.sessionIds(),
+        shutdown: Effect.sync(() => {
+            manager.shutdown()
+        }),
+    }
+}
+
+/**
  * The container terminal sessions. A constant whose sessions live in one manager created with it; the docker
  * engine is yielded from the Effect context when a session is opened and kept on the session for its later calls.
  */
@@ -66,42 +133,6 @@ export class DockerTerminalSessions extends Context.Service<
     DockerTerminalSessions,
     DockerTerminalSessionsShape
 >()('runtime/DockerTerminalSessions') {
-    static readonly live: DockerTerminalSessionsShape = (() => {
-        const manager = new TerminalSessionManager()
-        return {
-            open: (input) =>
-                Effect.flatMap(DockerEngine, (engine) =>
-                    Effect.try({
-                        try: () =>
-                            manager.openContainerTerminalSession(input, engine),
-                        catch: (error) => error,
-                    })
-                ),
-            stream: (input) =>
-                Effect.try({
-                    try: () => manager.streamContainerTerminalSession(input),
-                    catch: (error) => error,
-                }),
-            events: (input) =>
-                Effect.try({
-                    try: () =>
-                        manager.listContainerTerminalSessionEvents(input),
-                    catch: (error) => error,
-                }),
-            sendInput: (input) =>
-                Effect.tryPromise({
-                    try: () => manager.sendContainerTerminalInput(input),
-                    catch: (error) => error,
-                }),
-            close: (input) =>
-                Effect.try({
-                    try: () => manager.closeContainerTerminalSession(input),
-                    catch: (error) => error,
-                }),
-            sessionIds: () => manager.sessionIds(),
-            shutdown: Effect.sync(() => {
-                manager.shutdown()
-            }),
-        }
-    })()
+    static readonly live: DockerTerminalSessionsShape =
+        createDockerTerminalSessions()
 }

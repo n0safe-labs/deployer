@@ -52,6 +52,13 @@ export class DevSessionsModule extends createModuleContext({
                     readonly getDevSession: (input: {
                         readonly query: { readonly serviceId: string }
                     }) => ReturnType<DevSessionsRuntimeClient['current']>
+                    readonly getDevSessionHistory: (input: {
+                        readonly query: {
+                            readonly serviceId: string
+                            readonly sessionId: string
+                            readonly limit?: number
+                        }
+                    }) => ReturnType<DevSessionsRuntimeClient['history']>
                     readonly getServiceEnvironmentCapability: (input: {
                         readonly query: {
                             readonly serviceId: string
@@ -88,6 +95,14 @@ export class DevSessionsModule extends createModuleContext({
                         client.heartbeatDevSession({ sessionId, token }),
                     current: ({ actor: _actor, serviceId }) =>
                         client.getDevSession({ query: { serviceId } }),
+                    history: ({ actor: _actor, serviceId, sessionId, limit }) =>
+                        client.getDevSessionHistory({
+                            query: {
+                                serviceId,
+                                sessionId,
+                                ...(limit === undefined ? {} : { limit }),
+                            },
+                        }),
                     getCapability: ({
                         actor: _actor,
                         environment,

@@ -45,10 +45,39 @@ export function toLogLine(
         id: `${container.id}:${entry.id}`,
         containerId: container.id,
         containerName: container.name,
+        nodeId: null,
+        nodeName: null,
         at: entry.timestamp,
         stream: entry.stream,
         level: entry.level,
         text: entry.message,
+    }
+}
+
+/** One persisted store line, with its node attribution resolved by the BFF. */
+export function toPersistedLogLine(
+    line: {
+        readonly id: string
+        readonly containerId: string
+        readonly containerName: string
+        readonly nodeId: string | null
+        readonly occurredAt: string
+        readonly stream: 'stdout' | 'stderr'
+        readonly level: 'info' | 'warn' | 'error'
+        readonly message: string
+    },
+    nodeName: string | null
+): ServiceObservabilityLogLine {
+    return {
+        id: `${line.containerId}:${line.id}`,
+        containerId: line.containerId,
+        containerName: line.containerName,
+        nodeId: line.nodeId,
+        nodeName: line.nodeId === null ? null : nodeName,
+        at: line.occurredAt,
+        stream: line.stream,
+        level: line.level,
+        text: line.message,
     }
 }
 

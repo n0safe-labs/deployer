@@ -136,6 +136,46 @@ export function useAccessReview(campaignId: string | null) {
     })
 }
 
+/** Persisted reminder attempts for one campaign, oldest first. `null` disables the read. */
+export function useReviewReminders(campaignId: string | null) {
+    return useQuery({
+        ...accessExtrasEndpoints.reviewReminders.queryOptions({
+            input: { params: { id: campaignId ?? '' } },
+        }),
+        enabled: campaignId !== null && campaignId !== '',
+        staleTime: 5_000,
+    })
+}
+
+/**
+ * Request a reminder for the campaign's reviewers. The server persists the attempt even when it
+ * refuses for a missing mail transport, so a refusal invalidates the reminder list too.
+ */
+export function useRemindReview() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        accessExtrasEndpoints,
+        accessExtrasInvalidations,
+        qc
+    )
+    return useMutationToast({
+        ...accessExtrasEndpoints.remindReview.mutationOptions(),
+        label: 'Send reminder',
+        success: 'Reminder requested',
+        onSuccess: enhanced.remindReview.withInvalidationOnSuccess(
+            () => undefined
+        ),
+        onError: () => {
+            void qc.invalidateQueries({
+                queryKey: accessExtrasEndpoints.reviewDetail.key(),
+            })
+            void qc.invalidateQueries({
+                queryKey: accessExtrasEndpoints.reviewReminders.key(),
+            })
+        },
+    })
+}
+
 /** The projects a project-scoped campaign can review. Same source as the key-scope picker. */
 export function useReviewProjects() {
     return useQuery({

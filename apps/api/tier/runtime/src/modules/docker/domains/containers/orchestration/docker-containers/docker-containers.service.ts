@@ -16,14 +16,19 @@ import type {
     DockerContainerFilesQueryInput,
     DockerContainerLinkedListQueryInput,
     DockerContainerLogsStreamQueryInput,
+    DockerContainerMetricHistoryQueryInput,
+    DockerContainerProcessSignalBodyInput,
     DockerContainerProcessesQueryInput,
     DockerContainerReadFileQueryInput,
     DockerContainerRenamePathBodyInput,
     DockerContainerRuntimeActionAck,
     DockerContainerRuntimeActionBodyInput,
     DockerContainerTerminalCloseBodyInput,
+    DockerContainerTerminalHistoryQueryInput,
     DockerContainerTerminalInputBodyInput,
     DockerContainerTerminalOpenBodyInput,
+    DockerContainerTerminalResizeBodyInput,
+    DockerContainerTerminalSessionsQueryInput,
     DockerContainerWriteFileBodyInput,
 } from '@deployer/runtime-contracts/modules/docker/containers/shared'
 
@@ -31,6 +36,14 @@ import {
     RuntimeDb,
     RuntimeDatabasePort,
 } from '../../../../../../core/database/runtime-db'
+import {
+    RuntimeConflict,
+    RuntimeNotFound,
+} from '../../../../../../core/runtime.errors'
+import { ContainerMetricHistoryRepository } from '../../events/container-metric-history.repository'
+import { DockerContainerOps } from '../../runtime/docker-container-ops/docker-container-ops'
+import { DockerTerminalSessions } from '../../runtime/docker-terminal-sessions'
+import { TerminalHistoryRepository } from '../../runtime/terminal-history/terminal-history.repository'
 import { DockerContainerLinks } from '../../../../repositories/containers/links/docker-container-links/docker-container-links'
 import { DockerContainerLinksLookup } from '../../../../repositories/containers/links/docker-container-links-lookup.repository'
 import {
@@ -152,6 +165,101 @@ export type DockerContainersShape = {
     readonly runAction: (
         input: DockerContainerRuntimeActionBodyInput
     ) => Effect.Effect<DockerContainerRuntimeActionAck, unknown, DockerEngine>
+    readonly signalProcess: (
+        input: DockerContainerProcessSignalBodyInput
+    ) => Effect.Effect<
+        {
+            readonly ok: true
+            readonly containerId: string
+            readonly pid: number
+            readonly signal: DockerContainerProcessSignalBodyInput['signal']
+            readonly timestamp: string
+        },
+        unknown,
+        DockerContainerOps | DockerEngine
+    >
+    readonly resizeTerminal: (
+        input: DockerContainerTerminalResizeBodyInput
+    ) => Effect.Effect<
+        { readonly ok: true; readonly timestamp: string },
+        unknown,
+        DockerTerminalSessions
+    >
+    readonly metricsHistory: (
+        input: DockerContainerMetricHistoryQueryInput
+    ) => Effect.Effect<
+        {
+            readonly containerId: string
+            readonly generatedAt: Date
+            readonly samples: {
+                readonly at: Date
+                readonly cpu: number
+                readonly memory: number
+                readonly networkRxKb: number
+                readonly networkTxKb: number
+                readonly ioReadKb: number
+                readonly ioWriteKb: number
+            }[]
+        },
+        unknown,
+        ContainerMetricHistoryRepository
+    >
+    readonly terminalSessions: (
+        input: DockerContainerTerminalSessionsQueryInput
+    ) => Effect.Effect<
+        {
+            readonly containerId: string
+            readonly generatedAt: Date
+            readonly sessions: {
+                readonly sessionId: string
+                readonly containerId: string
+                readonly nodeId: string | null
+                readonly shell: string
+                readonly user: string
+                readonly workingDir: string
+                readonly openedByUserId: string | null
+                readonly openedAt: Date
+                readonly closedAt: Date | null
+                readonly closeReason: string | null
+                readonly status: 'open' | 'closed'
+                readonly latestSequence: number
+            }[]
+        },
+        unknown,
+        TerminalHistoryRepository
+    >
+    readonly getTerminalSession: (sessionId: string) => Effect.Effect<
+        {
+            readonly sessionId: string
+            readonly containerId: string
+            readonly status: 'open' | 'closed'
+            readonly latestSequence: number
+        } | null,
+        unknown,
+        TerminalHistoryRepository
+    >
+    readonly terminalHistory: (
+        input: DockerContainerTerminalHistoryQueryInput
+    ) => Effect.Effect<
+        {
+            readonly sessionId: string
+            readonly generatedAt: Date
+            readonly closed: boolean
+            readonly latestSequence: number
+            readonly events: {
+                readonly sequence: number
+                readonly sessionId: string
+                readonly timestamp: Date
+                readonly type: 'output' | 'status' | 'error' | 'input' | 'exit'
+                readonly data: string
+                readonly truncated: boolean
+                readonly exitCode: number | null
+                readonly redacted: boolean
+            }[]
+        },
+        unknown,
+        TerminalHistoryRepository
+    >
 } & AccessOperations
 
 export class DockerContainers extends Context.Service<
@@ -281,6 +389,185 @@ export class DockerContainers extends Context.Service<
                     containerId: input.containerId,
                     action: input.action,
                     timestamp: new Date(),
+                }
+            })
+        }
+
+        signalProcess(
+            input: DockerContainerProcessSignalBodyInput
+        ): ReturnType<DockerContainersShape['signalProcess']> {
+            return Effect.flatMap(DockerContainerOps, (ops) =>
+                ops.signalProcess(input)
+            )
+        }
+
+        resizeTerminal(
+            input: DockerContainerTerminalResizeBodyInput
+        ): ReturnType<DockerContainersShape['resizeTerminal']> {
+            return Effect.flatMap(DockerTerminalSessions, (sessions) =>
+                sessions.resize(input)
+            )
+        }
+
+        metricsHistory(
+            input: DockerContainerMetricHistoryQueryInput
+        ): ReturnType<DockerContainersShape['metricsHistory']> {
+            return Effect.gen(function* () {
+                const repository = yield* ContainerMetricHistoryRepository
+                const rows = yield* repository
+                    .listSamples({
+                        containerId: input.containerId,
+                        ...(input.since === undefined
+                            ? {}
+                            : { since: input.since }),
+                        ...(input.until === undefined
+                            ? {}
+                            : { until: input.until }),
+                        limit: input.limit ?? 300,
+                    })
+                    .pipe(
+                        Effect.mapError(
+                            (error) =>
+                                new RuntimeConflict({
+                                    reason: `Container metric history read failed for '${input.containerId}': ${
+                                        error instanceof Error
+                                            ? error.message
+                                            : String(error)
+                                    }`,
+                                })
+                        )
+                    )
+                return {
+                    containerId: input.containerId,
+                    generatedAt: new Date(),
+                    samples: rows.map((row) => ({
+                        at: row.sampledAt,
+                        cpu: row.cpu,
+                        memory: row.memory,
+                        networkRxKb: row.networkRxKb,
+                        networkTxKb: row.networkTxKb,
+                        ioReadKb: row.ioReadKb,
+                        ioWriteKb: row.ioWriteKb,
+                    })),
+                }
+            })
+        }
+
+        terminalSessions(
+            input: DockerContainerTerminalSessionsQueryInput
+        ): ReturnType<DockerContainersShape['terminalSessions']> {
+            return Effect.gen(function* () {
+                const repository = yield* TerminalHistoryRepository
+                const rows = yield* repository
+                    .listSessions(input.containerId, input.limit ?? 50)
+                    .pipe(
+                        Effect.mapError(
+                            (error) =>
+                                new RuntimeConflict({
+                                    reason: `Terminal history sessions read failed for '${input.containerId}': ${
+                                        error instanceof Error
+                                            ? error.message
+                                            : String(error)
+                                    }`,
+                                })
+                        )
+                    )
+                return {
+                    containerId: input.containerId,
+                    generatedAt: new Date(),
+                    sessions: rows.map((row) => ({
+                        sessionId: row.sessionId,
+                        containerId: row.containerId,
+                        nodeId: row.nodeId,
+                        shell: row.shell,
+                        user: row.user,
+                        workingDir: row.workingDir,
+                        openedByUserId: row.openedByUserId,
+                        openedAt: row.openedAt,
+                        closedAt: row.closedAt,
+                        closeReason: row.closeReason,
+                        status: row.status,
+                        latestSequence: row.latestSequence,
+                    })),
+                }
+            })
+        }
+
+        getTerminalSession(
+            sessionId: string
+        ): ReturnType<DockerContainersShape['getTerminalSession']> {
+            return Effect.gen(function* () {
+                const repository = yield* TerminalHistoryRepository
+                const session = yield* repository.findSession(sessionId).pipe(
+                    Effect.mapError(
+                        (error) =>
+                            new RuntimeConflict({
+                                reason: `Terminal history session read failed for '${sessionId}': ${
+                                    error instanceof Error
+                                        ? error.message
+                                        : String(error)
+                                }`,
+                            })
+                    )
+                )
+                if (session === null) return null
+                return {
+                    sessionId: session.sessionId,
+                    containerId: session.containerId,
+                    status: session.status,
+                    latestSequence: session.latestSequence,
+                }
+            })
+        }
+
+        terminalHistory(
+            input: DockerContainerTerminalHistoryQueryInput
+        ): ReturnType<DockerContainersShape['terminalHistory']> {
+            return Effect.gen(function* () {
+                const repository = yield* TerminalHistoryRepository
+                const failure = (error: unknown) =>
+                    new RuntimeConflict({
+                        reason: `Terminal history read failed for '${input.sessionId}': ${
+                            error instanceof Error
+                                ? error.message
+                                : String(error)
+                        }`,
+                    })
+                const session = yield* repository
+                    .findSession(input.sessionId)
+                    .pipe(Effect.mapError(failure))
+                if (session === null) {
+                    return yield* Effect.fail(
+                        new RuntimeNotFound({
+                            reason: `Terminal session '${input.sessionId}' not found`,
+                        })
+                    )
+                }
+                const events = yield* repository
+                    .listEvents(input.sessionId, {
+                        ...(input.afterSequence === undefined
+                            ? {}
+                            : { afterSequence: input.afterSequence }),
+                        ...(input.limit === undefined
+                            ? {}
+                            : { limit: input.limit }),
+                    })
+                    .pipe(Effect.mapError(failure))
+                return {
+                    sessionId: session.sessionId,
+                    generatedAt: new Date(),
+                    closed: session.status === 'closed',
+                    latestSequence: session.latestSequence,
+                    events: events.map((event) => ({
+                        sequence: event.sequence,
+                        sessionId: event.sessionId,
+                        timestamp: event.timestamp,
+                        type: event.type,
+                        data: event.data,
+                        truncated: event.truncated,
+                        exitCode: event.exitCode,
+                        redacted: event.redacted,
+                    })),
                 }
             })
         }

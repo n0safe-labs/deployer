@@ -1,0 +1,21 @@
+{
+    "name": "unary-logs-history-invalid-cursor",
+    "category": "unary",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/logs/history?cursor=bad",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 400,
+        "errorCode": "INVALID_ARGUMENT",
+        "json": {
+            "code": "INVALID_ARGUMENT",
+            "reason": "invalid_cursor"
+        }
+    },
+    "requires": "fake-agent"
+}

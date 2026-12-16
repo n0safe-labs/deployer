@@ -262,6 +262,96 @@ export function useDeleteGitlabAccount() {
     })
 }
 
+export function useCreateGiteaAccount() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        integrationsEndpoints,
+        integrationsInvalidations,
+        queryClient
+    )
+    return useMutationToast({
+        ...integrationsEndpoints.giteaAccountCreate.mutationOptions(),
+        label: 'Add Gitea account',
+        success: (account) => `Gitea account ${account.name} added`,
+        onSuccess: enhanced.giteaAccountCreate.withInvalidationOnSuccess(),
+    })
+}
+
+export function useUpdateGiteaAccount() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        integrationsEndpoints,
+        integrationsInvalidations,
+        queryClient
+    )
+    return useMutationToast({
+        ...integrationsEndpoints.giteaAccountUpdate.mutationOptions(),
+        label: 'Save Gitea account',
+        success: (account) => `Gitea account ${account.name} saved`,
+        onSuccess: enhanced.giteaAccountUpdate.withInvalidationOnSuccess(),
+    })
+}
+
+export function useDeleteGiteaAccount() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        integrationsEndpoints,
+        integrationsInvalidations,
+        queryClient
+    )
+    return useMutationToast({
+        ...integrationsEndpoints.giteaAccountDelete.mutationOptions(),
+        label: 'Delete Gitea account',
+        success: 'Gitea account deleted',
+        onSuccess: enhanced.giteaAccountDelete.withInvalidationOnSuccess(),
+    })
+}
+
+export function useCreateBitbucketAccount() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        integrationsEndpoints,
+        integrationsInvalidations,
+        queryClient
+    )
+    return useMutationToast({
+        ...integrationsEndpoints.bitbucketAccountCreate.mutationOptions(),
+        label: 'Add Bitbucket account',
+        success: (account) => `Bitbucket account ${account.name} added`,
+        onSuccess: enhanced.bitbucketAccountCreate.withInvalidationOnSuccess(),
+    })
+}
+
+export function useUpdateBitbucketAccount() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        integrationsEndpoints,
+        integrationsInvalidations,
+        queryClient
+    )
+    return useMutationToast({
+        ...integrationsEndpoints.bitbucketAccountUpdate.mutationOptions(),
+        label: 'Save Bitbucket account',
+        success: (account) => `Bitbucket account ${account.name} saved`,
+        onSuccess: enhanced.bitbucketAccountUpdate.withInvalidationOnSuccess(),
+    })
+}
+
+export function useDeleteBitbucketAccount() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        integrationsEndpoints,
+        integrationsInvalidations,
+        queryClient
+    )
+    return useMutationToast({
+        ...integrationsEndpoints.bitbucketAccountDelete.mutationOptions(),
+        label: 'Delete Bitbucket account',
+        success: 'Bitbucket account deleted',
+        onSuccess: enhanced.bitbucketAccountDelete.withInvalidationOnSuccess(),
+    })
+}
+
 // ─── Notification channels ──────────────────────────────────────────────────
 
 export function useChannels() {

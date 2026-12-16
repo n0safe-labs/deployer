@@ -86,8 +86,70 @@ export const authSessionContract = authSessionOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+export const authRecoveryStatusSchema = z.object({
+    mailTransport: z.enum(['configured', 'unavailable']),
+    reason: z.string().nullable(),
+    emailChangeAvailable: z.boolean(),
+})
+export type AuthRecoveryStatus = z.output<typeof authRecoveryStatusSchema>
+
+export const authForgotPasswordContract = standard
+    .zod(
+        z.object({
+            accepted: z.literal(true),
+            delivery: z.enum(['sent', 'queued', 'unavailable']),
+            reason: z.string().nullable(),
+            manualPath: z.string().nullable(),
+        }),
+        'authForgotPassword'
+    )
+    .create()
+    .path('/auth/forgot-password')
+    .input((b) => b.body(z.object({ email: z.email() })))
+    .output(
+        z.object({
+            accepted: z.literal(true),
+            delivery: z.enum(['sent', 'queued', 'unavailable']),
+            reason: z.string().nullable(),
+            manualPath: z.string().nullable(),
+        })
+    )
+    .tags('Auth')
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const authResetPasswordContract = standard
+    .zod(z.object({ reset: z.literal(true) }), 'authResetPassword')
+    .create()
+    .path('/auth/reset-password')
+    .input((b) =>
+        b.body(
+            z.object({
+                token: z.string().min(16).max(512),
+                newPassword: z.string().min(8).max(128),
+            })
+        )
+    )
+    .output(z.object({ reset: z.literal(true) }))
+    .tags('Auth')
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const authRecoveryStatusContract = standard
+    .zod(authRecoveryStatusSchema, 'authRecoveryStatus')
+    .read()
+    .path('/auth/recovery/status')
+    .input(z.object({}))
+    .output(authRecoveryStatusSchema)
+    .tags('Auth')
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const authContract = oc.router({
     session: authSessionContract,
+    recoveryStatus: authRecoveryStatusContract,
+    forgotPassword: authForgotPasswordContract,
+    resetPassword: authResetPasswordContract,
 })
 
 export type AuthContract = typeof authContract

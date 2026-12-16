@@ -7,6 +7,7 @@ import type {
     NetworkDnsRecordCheck,
     NetworkDnsRecords,
     NetworkDnsZones,
+    NetworkDockerNetworks,
     NetworkDomainQuery,
     NetworkDomainState,
     NetworkOverview,
@@ -17,6 +18,8 @@ import type {
     NetworkTlsCertificates,
     NetworkTlsSettings,
     NetworkTunnelAccount,
+    NetworkTunnelDetail,
+    NetworkTunnelDetailQuery,
     NetworkTunnels,
 } from '@deployer/bff-contracts'
 import {
@@ -37,11 +40,13 @@ import {
     toNetworkCertificateRenewalAttempt,
     toNetworkDnsProvider,
     toNetworkDnsRecord,
+    toNetworkDockerNetwork,
     toNetworkOverview,
     toNetworkTlsCertificate,
     toNetworkTlsCertificateAssignment,
     toNetworkTlsSettings,
     toNetworkTunnel,
+    toNetworkTunnelDetail,
     unreadOverview,
 } from '../network-mappers'
 import { NetworkClientsPort } from '../network.clients.port'
@@ -183,6 +188,60 @@ class NetworkReadServiceImpl {
                         ? []
                         : [section.name as NetworkTunnels['notChecked'][number]]
                 ),
+                generatedAt: new Date().toISOString(),
+            }
+        })
+    }
+
+    /** One tunnel's real connectors, ingress routes and health, with per-source errors. */
+    tunnelDetail(
+        query: NetworkTunnelDetailQuery
+    ): Effect.Effect<NetworkTunnelDetail, unknown, NetworkClientsPort> {
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const cloudflare = clients.effectFor(
+                'fleet',
+                cloudflareProviderContract
+            )
+            const detail = yield* cloudflare.getTunnel({
+                params: {
+                    providerId: query.providerId,
+                    id: query.tunnelId,
+                },
+            })
+            return toNetworkTunnelDetail(detail)
+        })
+    }
+
+    /** Docker networks reported by the runtime, for the edge network surface. */
+    dockerNetworks(): Effect.Effect<
+        NetworkDockerNetworks,
+        never,
+        NetworkClientsPort
+    > {
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const runtime = clients.effectFor('runtime', dockerContract)
+            const sections: Section[] = []
+            const listed = yield* optional(
+                sections,
+                'dockerNetworks',
+                runtime.networks.list({
+                    query: {
+                        limit: 500,
+                        offset: 0,
+                        sortBy: 'name',
+                        sortDirection: 'asc',
+                    },
+                })
+            )
+            return {
+                networks: (listed?.data ?? []).map((network) =>
+                    toNetworkDockerNetwork(network)
+                ),
+                total: listed?.meta.total ?? null,
+                notChecked: listed === null ? ['dockerNetworks' as const] : [],
+                detail: firstFailure(sections),
                 generatedAt: new Date().toISOString(),
             }
         })

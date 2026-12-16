@@ -12,6 +12,7 @@ import { RuntimeDatabasePort } from '../../core/database/runtime-db'
 
 import { DockerCatalogModule } from './catalog/docker-catalog.module'
 import { DockerCommonModule } from './common/docker-common.module'
+import { DockerNetworksController } from './controllers/docker-networks.controller'
 import { DockerSwarmDataController } from './controllers/docker-swarm-data.controller'
 import { DockerController } from './controllers/docker.controller'
 import { DockerCleanupModule } from './domains/cleanup/docker-cleanup.module'
@@ -19,6 +20,7 @@ import { DockerContainersModule } from './domains/containers/docker-containers.m
 import { ContainerTenancy } from './domains/containers/runtime/container-tenancy/container-tenancy'
 import { DockerEntityModule } from './domains/entity/docker-entity.module'
 import { DockerImagesModule } from './domains/images/docker-images.module'
+import { DockerNetworkOpsService } from './domains/networks/docker-networks-ops.service'
 import { DockerRuntimeModule } from './domains/runtime/docker-runtime.module'
 import { DockerSwarmDataModule } from './domains/swarm/docker-swarm-data.module'
 import { DockerRepositoriesModule } from './repositories/docker-repositories.module'
@@ -39,7 +41,11 @@ export class DockerDomainModule extends createModuleContext(
             DockerEntityModule,
             DockerSwarmDataModule,
         ],
-        controllers: [DockerController, DockerSwarmDataController],
+        controllers: [
+            DockerController,
+            DockerNetworksController,
+            DockerSwarmDataController,
+        ],
         providers: [
             // Opening a shell in a container is destructive-adjacent: `container:exec` may need a second person (`SEC-072`).
             {
@@ -51,6 +57,10 @@ export class DockerDomainModule extends createModuleContext(
                 inject: [ServiceClient, PlatformSecret],
             },
             { provide: ContainerTenancy, useClass: ContainerTenancy.live },
+            {
+                provide: DockerNetworkOpsService,
+                useClass: DockerNetworkOpsService.live,
+            },
         ],
         exports: [
             DockerCommonModule,
@@ -63,6 +73,7 @@ export class DockerDomainModule extends createModuleContext(
             DockerEntityModule,
             DockerSwarmDataModule,
             ContainerTenancy,
+            DockerNetworkOpsService,
         ],
     },
     ApprovalGuard,

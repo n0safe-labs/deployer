@@ -30,6 +30,7 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { DeclarativeMatrixPanel } from '@/domains/declarative/components/declarative-matrix-panel'
+import { DeclarativePlanPanel } from '@/domains/declarative/components/declarative-plan-panel'
 import { EnvironmentActions } from '@/domains/declarative/components/environment-actions'
 import type { EnvironmentActionTarget } from '@/domains/declarative/components/environment-actions'
 import {
@@ -180,6 +181,15 @@ export function DeclarativeEnvironmentsView() {
                                     matrix.isError && matrix.data === undefined
                                 }
                                 onRetry={() => void matrix.refetch()}
+                            />
+
+                            <DeclarativePlanPanel
+                                key={projectId}
+                                projectId={projectId}
+                                environmentNames={targets.map(
+                                    (entry) => entry.name
+                                )}
+                                onApplied={refreshAll}
                             />
 
                             <EnvironmentActions

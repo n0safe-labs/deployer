@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest'
 
 import { DEFAULT_SECURITY_SCAN_POLICY } from '../../../deployment/services/deployment-security-scan/deployment-security-scan.policy'
 
-import { buildScheduleContainerPlan } from './schedule-executor.plan'
+import {
+    buildScheduleContainerPlan,
+    type ScheduleContainerPlan,
+    type ScheduleExecutionPlan,
+    type SchedulePlanResult,
+} from './schedule-executor.plan'
 
 import type { ResolvedDeploymentSettings } from '../../../deployment/services/deployment-request-resolution/deployment-request-resolution'
 
@@ -17,6 +22,7 @@ const settings = (
     runner: 'docker',
     runtimeRunnerOptions: { runner: 'docker' },
     lifecycleCommands: null,
+    buildResources: null,
     securityScan: DEFAULT_SECURITY_SCAN_POLICY,
     patches: [],
     effectiveConfig: {},
@@ -59,11 +65,31 @@ const build = (
         ...overrides,
     })
 
+function isContainerPlan(
+    plan: ScheduleExecutionPlan
+): plan is ScheduleContainerPlan {
+    return plan.provider !== 'kubernetes' && plan.provider !== 'nomad'
+}
+
+function containerPlanOf(
+    result: SchedulePlanResult
+): ScheduleContainerPlan | null {
+    if (!result.ok) return null
+    if (!isContainerPlan(result.plan)) {
+        throw new Error(
+            `expected a container plan, got ${result.plan.provider}`
+        )
+    }
+    return result.plan
+}
+
 describe('buildScheduleContainerPlan', () => {
     it('treats a single command as one implicit step', () => {
         const result = build()
         expect(result.ok).toBe(true)
         if (!result.ok) return
+        if (!isContainerPlan(result.plan))
+            throw new Error('expected container plan')
 
         expect(result.plan.steps).toHaveLength(1)
         expect(result.plan.steps[0]).toMatchObject({
@@ -102,6 +128,8 @@ describe('buildScheduleContainerPlan', () => {
         })
         expect(result.ok).toBe(true)
         if (!result.ok) return
+        if (!isContainerPlan(result.plan))
+            throw new Error('expected container plan')
 
         expect(result.plan.steps).toEqual([
             {
@@ -123,7 +151,7 @@ describe('buildScheduleContainerPlan', () => {
 
     it('publishes no host ports unless the service declares them', () => {
         const noPorts = build()
-        expect(noPorts.ok && noPorts.plan.ports).toEqual([])
+        expect(containerPlanOf(noPorts)?.ports).toEqual([])
 
         const withPorts = build({
             settings: settings({
@@ -140,7 +168,7 @@ describe('buildScheduleContainerPlan', () => {
                 },
             }),
         })
-        expect(withPorts.ok && withPorts.plan.ports).toEqual([
+        expect(containerPlanOf(withPorts)?.ports).toEqual([
             { containerPort: 8080, hostPort: 18080, protocol: 'tcp' },
             { containerPort: 9090, protocol: 'tcp' },
         ])
@@ -150,6 +178,8 @@ describe('buildScheduleContainerPlan', () => {
         const result = build()
         expect(result.ok).toBe(true)
         if (!result.ok) return
+        if (!isContainerPlan(result.plan))
+            throw new Error('expected container plan')
 
         expect(result.plan.labels).toMatchObject({
             'deployer.managed': 'true',
@@ -178,7 +208,7 @@ describe('buildScheduleContainerPlan', () => {
                 },
             }),
         })
-        expect(result.ok && result.plan.mounts).toEqual([
+        expect(containerPlanOf(result)?.mounts).toEqual([
             {
                 type: 'volume',
                 source: 'api-uploads',
@@ -212,7 +242,9 @@ describe('buildScheduleContainerPlan', () => {
             }),
         })
         expect(result.ok).toBe(true)
-        if (result.ok) expect(result.plan.steps[0]?.command).toBeNull()
+        if (result.ok) {
+            expect(containerPlanOf(result)?.steps[0]?.command).toBeNull()
+        }
     })
 
     it('refuses when neither the workload nor the provider names an image', () => {
@@ -226,10 +258,198 @@ describe('buildScheduleContainerPlan', () => {
 
     it('marks the plan for the Swarm executor on an active swarm instead of refusing', () => {
         const local = build()
-        expect(local.ok && local.plan.swarm).toBe(false)
+        expect(containerPlanOf(local)?.swarm).toBe(false)
 
         const swarm = build({ swarmActive: true })
         expect(swarm.ok).toBe(true)
-        if (swarm.ok) expect(swarm.plan.swarm).toBe(true)
+        expect(containerPlanOf(swarm)?.swarm).toBe(true)
+    })
+})
+
+describe('schedule placement plans', () => {
+    it('keeps the Docker container plan as the default placement', () => {
+        const result = build()
+        expect(result.ok).toBe(true)
+        if (!result.ok) return
+        expect(result.plan.provider).toBe('docker')
+        if (result.plan.provider !== 'docker') return
+        expect(result.plan.containerName).toContain('444444444444')
+    })
+
+    it('refuses Kubernetes placement when clusterId is missing', () => {
+        const result = build({
+            schedule: job({
+                placement: {
+                    provider: 'kubernetes',
+                    namespace: 'jobs',
+                },
+            }),
+        })
+        expect(result).toEqual({
+            ok: false,
+            reason: expect.stringContaining('clusterId'),
+        })
+    })
+
+    it('refuses Kubernetes placement when namespace is missing', () => {
+        const result = build({
+            schedule: job({
+                placement: {
+                    provider: 'kubernetes',
+                    clusterId: 'cluster-a',
+                },
+            }),
+        })
+        expect(result).toEqual({
+            ok: false,
+            reason: expect.stringContaining('namespace'),
+        })
+    })
+
+    it('builds a real batch/v1 Job per step for Kubernetes placement', () => {
+        const result = build({
+            schedule: job({
+                placement: {
+                    provider: 'kubernetes',
+                    clusterId: 'cluster-a',
+                    namespace: 'jobs',
+                    jobName: 'Nightly_Backup',
+                },
+                command: null,
+                steps: [
+                    {
+                        name: 'fetch',
+                        image: 'postgres:17',
+                        command: 'pg_dump app',
+                        env: { FETCH_ONLY: '1' },
+                        timeoutSeconds: 30,
+                    },
+                    {
+                        name: 'upload',
+                        image: null,
+                        command: 'rclone copy /backup remote',
+                        env: {},
+                        timeoutSeconds: null,
+                    },
+                ],
+            }),
+        })
+        expect(result.ok).toBe(true)
+        if (!result.ok) return
+        expect(result.plan.provider).toBe('kubernetes')
+        if (result.plan.provider !== 'kubernetes') return
+        expect(result.plan.clusterId).toBe('cluster-a')
+        expect(result.plan.namespace).toBe('jobs')
+        expect(result.plan.jobs).toHaveLength(2)
+        const first = result.plan.jobs[0]
+        expect(first).toMatchObject({
+            name: 'nightly-backup-s1',
+            namespace: 'jobs',
+            spec: {
+                apiVersion: 'batch/v1',
+                kind: 'Job',
+                metadata: { name: 'nightly-backup-s1', namespace: 'jobs' },
+                spec: {
+                    backoffLimit: 3,
+                    activeDeadlineSeconds: 30,
+                    template: {
+                        spec: {
+                            restartPolicy: 'Never',
+                            containers: [
+                                {
+                                    name: 'step',
+                                    image: 'postgres:17',
+                                    command: ['/bin/sh', '-lc', 'pg_dump app'],
+                                    env: [
+                                        {
+                                            name: 'DATABASE_URL',
+                                            value: 'postgres://db',
+                                        },
+                                        { name: 'FETCH_ONLY', value: '1' },
+                                    ],
+                                },
+                            ],
+                        },
+                    },
+                },
+            },
+        })
+        expect(result.plan.jobs[1]).toMatchObject({
+            name: 'nightly-backup-s2',
+            spec: {
+                spec: {
+                    template: {
+                        spec: {
+                            containers: [{ image: 'ghcr.io/acme/api:abc123' }],
+                        },
+                    },
+                },
+            },
+        })
+    })
+
+    it('refuses Nomad placement when datacenter is missing', () => {
+        const result = build({
+            schedule: job({
+                placement: {
+                    provider: 'nomad',
+                    namespace: 'batch',
+                },
+            }),
+        })
+        expect(result).toEqual({
+            ok: false,
+            reason: expect.stringContaining('datacenter'),
+        })
+    })
+
+    it('builds a real batch job spec for Nomad placement', () => {
+        const result = build({
+            schedule: job({
+                placement: {
+                    provider: 'nomad',
+                    clusterId: 'nomad-a',
+                    namespace: 'batch',
+                    datacenter: 'dc2',
+                    jobName: 'nightly-backup',
+                },
+            }),
+        })
+        expect(result.ok).toBe(true)
+        if (!result.ok) return
+        expect(result.plan.provider).toBe('nomad')
+        if (result.plan.provider !== 'nomad') return
+        expect(result.plan.clusterId).toBe('nomad-a')
+        expect(result.plan.namespace).toBe('batch')
+        expect(result.plan.datacenter).toBe('dc2')
+        expect(result.plan.jobs).toHaveLength(1)
+        expect(result.plan.jobs[0]).toMatchObject({
+            name: 'nightly-backup',
+            namespace: 'batch',
+            datacenter: 'dc2',
+            spec: {
+                ID: 'nightly-backup',
+                Type: 'batch',
+                Datacenters: ['dc2'],
+                TaskGroups: [
+                    {
+                        Name: 'schedule',
+                        Count: 1,
+                        Tasks: [
+                            {
+                                Name: 'step',
+                                Driver: 'docker',
+                                Config: {
+                                    image: 'ghcr.io/acme/api:abc123',
+                                    command: '/bin/sh',
+                                    args: ['-lc', 'bun run backup'],
+                                },
+                                Env: { DATABASE_URL: 'postgres://db' },
+                            },
+                        ],
+                    },
+                ],
+            },
+        })
     })
 })

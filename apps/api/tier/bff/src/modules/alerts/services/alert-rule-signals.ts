@@ -622,6 +622,17 @@ export function evaluateConditionSignal(input: {
     const { condition, subject, data } = input
     const environmentId = input.environmentId ?? null
     if (!condition.enabled) return { reading: null, notChecked: null }
+    const rawKind = condition.kind as string
+    if (rawKind === 'database')
+        return notChecked(
+            'database',
+            'database signal adapter is not available for this condition'
+        )
+    if (rawKind === 'node')
+        return notChecked(
+            'node',
+            'node signal adapter is not available for this condition'
+        )
     const kind = signalKindOfCondition(condition)
     switch (kind) {
         case 'metric':
@@ -759,12 +770,14 @@ export function alertRuleConditionText(
 
 export function alertRuleHistorySource(
     kind: string
-): 'metric' | 'health' | 'slo' | 'budget' | 'engine' {
+): 'metric' | 'health' | 'slo' | 'budget' | 'engine' | 'database' | 'node' {
     switch (kind) {
         case 'health':
         case 'slo':
         case 'budget':
         case 'engine':
+        case 'database':
+        case 'node':
             return kind
         default:
             return 'metric'

@@ -64,10 +64,10 @@ describe('rotation target validation', () => {
         )
     })
 
-    it('names provider credentials as unsupported with a reason', () => {
-        const reason = unsupportedKindReason('provider_credential')
-        expect(reason).toContain('provider console')
+    it('does not blanket-mark provider credentials unsupported: the adapter decides', () => {
+        expect(unsupportedKindReason('provider_credential')).toBeNull()
         expect(unsupportedKindReason('api_key')).toBeNull()
+        expect(unsupportedKindReason('managed_database_user')).toBeNull()
     })
 })
 
@@ -254,15 +254,43 @@ describe('managed database password commands', () => {
         }
     })
 
-    it('reports redis and an unsafe password as unsupported, never faked', () => {
+    it('builds a redis CONFIG SET requirepass command with old and new auth', () => {
+        const previousPassword = 'b'.repeat(48)
         const redis = managedDatabasePasswordCommand({
             engine: 'redis',
             username: 'default',
             databaseName: '0',
             password,
+            previousPassword,
         })
-        expect(redis.supported).toBe(false)
-        if (!redis.supported) expect(redis.reason).toContain('redis')
+        expect(redis.supported).toBe(true)
+        if (redis.supported) {
+            const script = redis.command.join(' ')
+            expect(script).toContain('redis-cli')
+            expect(script).toContain('CONFIG SET requirepass')
+            expect(script).toContain(previousPassword)
+            expect(script).toContain(password)
+        }
+        const withoutOld = managedDatabasePasswordCommand({
+            engine: 'redis',
+            username: 'default',
+            databaseName: '0',
+            password,
+        })
+        expect(withoutOld.supported).toBe(false)
+        if (!withoutOld.supported) expect(withoutOld.reason).toContain('redis')
+    })
+
+    it('reports an unsupported engine and an unsafe password as unsupported, never faked', () => {
+        const unsupported = managedDatabasePasswordCommand({
+            engine: 'cassandra',
+            username: 'deployer_user',
+            databaseName: 'app',
+            password,
+        })
+        expect(unsupported.supported).toBe(false)
+        if (!unsupported.supported)
+            expect(unsupported.reason).toContain('cassandra')
 
         const unsafe = managedDatabasePasswordCommand({
             engine: 'postgres',

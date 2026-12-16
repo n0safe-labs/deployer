@@ -21,6 +21,8 @@ import {
     secretContract,
     statusChecksContract,
 } from '@deployer/fleet-contracts'
+import { previewProtectionBindingsContract } from '@deployer/fleet-contracts/modules/previews/protection'
+import { fleetDomainAppContract } from '@deployer/runtime-app-contracts'
 import {
     collectControllerRoutes,
     collectContractRoutes,
@@ -50,6 +52,8 @@ const contract = oc.router({
     secrets: secretContract,
     statusChecks: statusChecksContract,
     events: eventSyncContract,
+    previewProtection: previewProtectionBindingsContract,
+    runtimeAppDomain: fleetDomainAppContract,
 })
 
 /**

@@ -10,12 +10,17 @@ import {
     databaseStatus,
     engineLabel,
     formatOperationPayload,
+    databaseDrillUnsupportedReason,
+    databaseRestoreUnsupportedReason,
     haFailoverUnavailableReason,
     haMemberStatus,
     haStatus,
+    haUpdateUnavailableReason,
     healthyStandby,
     normalizeDatabaseSort,
     pitrBaseBackupStatus,
+    pitrRestorePointStatus,
+    pitrRollbackUnavailableReason,
     pitrStatus,
     pitrUnsupportedReason,
     shortHash,
@@ -145,9 +150,75 @@ describe('the managed database screen model', () => {
         expect(pitrBaseBackupStatus('pruned').tone).toBe('idle')
         expect(walSegmentStatus('missing').tone).toBe('fault')
         expect(pitrUnsupportedReason('mysql')).toBe(
-            "Point-in-time recovery is only available for Postgres databases, not 'mysql'"
+            "engine_unsupported: point-in-time recovery is only available for Postgres databases, not 'mysql'"
         )
         expect(pitrUnsupportedReason('postgres')).toBeNull()
+    })
+
+    it('maps HA update availability and engine capability refusals honestly', () => {
+        expect(
+            haUpdateUnavailableReason({
+                engine: 'postgres',
+                status: 'active',
+                topology: 'replica-set',
+                lastError: null,
+                message: 'Replica set active',
+            })
+        ).toBeNull()
+        expect(
+            haUpdateUnavailableReason({
+                engine: 'mysql',
+                status: 'single-node',
+                topology: 'single-node',
+                lastError: null,
+                message: 'single node',
+            })
+        ).toContain('engine_unsupported')
+        expect(
+            haUpdateUnavailableReason({
+                engine: 'postgres',
+                status: 'disabled',
+                topology: 'replica-set',
+                lastError: null,
+                message: 'High availability is disabled',
+            })
+        ).toContain('disabled')
+
+        expect(databaseRestoreUnsupportedReason('redis')).toContain(
+            'restore_unsupported'
+        )
+        expect(databaseRestoreUnsupportedReason('mysql')).toBeNull()
+        expect(databaseDrillUnsupportedReason('redis')).toContain('redis')
+        expect(databaseDrillUnsupportedReason('mongodb')).toBeNull()
+    })
+
+    it('keeps PITR restore history and rollback states honest', () => {
+        expect(pitrRestorePointStatus('completed')).toEqual({
+            tone: 'live',
+            word: 'Completed',
+        })
+        expect(pitrRestorePointStatus('rolled_back')).toEqual({
+            tone: 'idle',
+            word: 'Rolled back',
+        })
+        expect(
+            pitrRollbackUnavailableReason(
+                { status: 'completed', previousVolume: 'vol-old' },
+                'postgres'
+            )
+        ).toBeNull()
+        expect(
+            pitrRollbackUnavailableReason(
+                { status: 'completed', previousVolume: null },
+                'postgres'
+            )
+        ).toContain('restore_point_unavailable')
+        expect(
+            pitrRollbackUnavailableReason(
+                { status: 'completed', previousVolume: 'vol-old' },
+                'mysql'
+            )
+        ).toContain('engine_unsupported')
     })
 
     it('mirrors the HA words and only offers failover with a healthy standby', () => {
@@ -193,7 +264,7 @@ describe('the managed database screen model', () => {
                 })
             )
         ).toBe(
-            "Streaming replication is only available for Postgres databases, not 'redis'"
+            "engine_unsupported: streaming replication is only available for Postgres databases, not 'redis'"
         )
     })
 

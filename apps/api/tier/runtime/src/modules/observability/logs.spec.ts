@@ -32,6 +32,7 @@ function line(overrides: Partial<ParsedRuntimeLog> = {}): ParsedRuntimeLog {
         ),
         containerId: CONTAINER.id,
         containerName: CONTAINER.name,
+        nodeId: null,
         serviceId: CONTAINER.serviceId,
         projectId: CONTAINER.projectId,
         deploymentId: CONTAINER.deploymentId,

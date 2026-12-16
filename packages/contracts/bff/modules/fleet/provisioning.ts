@@ -1,8 +1,10 @@
 import z from 'zod/v4'
 
 import {
+    adoptCloudServerInputSchema,
     cloudAccountSchema,
     cloudAccountValidationSchema,
+    cloudAccountValidationsSchema,
     cloudImageSchema,
     cloudJoinReadinessSchema,
     cloudReconcileResultSchema,
@@ -61,6 +63,14 @@ const provisioningServerOps = standard.zod(
 const provisioningValidationOps = standard.zod(
     cloudAccountValidationSchema,
     'provisioningValidation'
+)
+const provisioningValidationsOps = standard.zod(
+    cloudAccountValidationsSchema,
+    'provisioningValidations'
+)
+const provisioningAdoptServerOps = standard.zod(
+    cloudServerSchema,
+    'provisioningAdoptServer'
 )
 const provisioningReconcileOps = standard.zod(
     cloudReconcileResultSchema,
@@ -124,6 +134,29 @@ export const provisioningValidateAccountContract = provisioningValidationOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+export const provisioningAccountValidationsContract = provisioningValidationsOps
+    .list()
+    .path('/fleet/provision/accounts/validations')
+    .input((b) =>
+        b.query(
+            z.object({
+                accountId: z.uuid(),
+                limit: z.coerce.number().int().min(1).max(200).optional(),
+            })
+        )
+    )
+    .output(cloudAccountValidationsSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const provisioningAdoptServerContract = provisioningAdoptServerOps
+    .create()
+    .path('/fleet/provision/servers/adopt')
+    .input((b) => b.body(adoptCloudServerInputSchema))
+    .output(cloudServerSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const provisioningCreateServerContract = provisioningServerOps
     .create()
     .path('/fleet/provision/servers')
@@ -155,7 +188,9 @@ export const provisioningContract = {
     updateAccount: provisioningUpdateAccountContract,
     deleteAccount: provisioningDeleteAccountContract,
     validateAccount: provisioningValidateAccountContract,
+    accountValidations: provisioningAccountValidationsContract,
     createServer: provisioningCreateServerContract,
+    adoptServer: provisioningAdoptServerContract,
     destroyServer: provisioningDestroyServerContract,
     reconcile: provisioningReconcileContract,
 }
@@ -165,7 +200,10 @@ export type ProvisioningContract = typeof provisioningContract
 // The dashboard consumes the screen contract package only; these are the service-owned types
 // the screen renders, re-exported here so the web app never imports a service contract directly.
 export type {
+    AdoptCloudServerInput,
     CloudAccountValidation,
+    CloudAccountValidationRecord,
+    CloudAccountValidations,
     CloudAccountView,
     CloudJoinReadiness,
     CloudProvider,

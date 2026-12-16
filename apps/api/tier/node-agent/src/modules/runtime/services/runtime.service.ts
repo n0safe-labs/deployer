@@ -4,7 +4,7 @@ import { fromAbortable } from '@n0safe-labs/effect-core'
 
 import type { WorkloadPrincipal } from '@deployer/effect-unix'
 import {
-    runtimeFeatureSchema,
+    RUNTIME_SERVED_FEATURES,
     runtimeMaxProtocolVersion,
     runtimeMinProtocolVersion,
     runtimeProtocolVersion,
@@ -23,8 +23,14 @@ import {
     type ContainerLogSummary,
     type DockerEngineShape,
 } from '../../../network/doors/docker-engine/docker-engine'
+import { MeshNoReplica } from '../../mesh/mesh.errors'
 import { MeshDirectory } from '../../mesh/services/directory/directory.service'
 
+import {
+    RuntimeDiscoveryHealth,
+    RuntimeDiscoveryWaitTimeoutError,
+    waitForDiscoveryService,
+} from './runtime-discovery-health.service'
 import {
     compareRuntimeLogCursors,
     formatRuntimeLogCursor,
@@ -38,7 +44,6 @@ import {
 } from './runtime-logs.parse'
 
 import type { LogFrame } from '../../../network/doors/log-frames/log-frames'
-import type { MeshNoReplica } from '../../mesh/mesh.errors'
 import type { MeshDirectoryRepository } from '../../mesh/repositories/directory.repository'
 import type { ReplicaRecord } from '../../mesh/rules/replica-record'
 import type { MeshClock } from '../../mesh/services/mesh-clock.service'
@@ -68,11 +73,9 @@ export type RuntimeLogsInput = {
 /** What a live stream asks for, before the effective cursor is resolved. */
 export type RuntimeLogStreamInput = RuntimeLogStreamQuery
 
-/** The default advertised feature set: the three procedures this agent serves. */
+/** The default advertised feature set: the features this runtime slice serves. */
 export const RUNTIME_DEFAULT_FEATURES = [
-    'identity',
-    'discovery',
-    'logs',
+    ...RUNTIME_SERVED_FEATURES,
 ] as const satisfies readonly RuntimeFeature[]
 
 export class RuntimeFeatureConfigError extends Error {
@@ -81,7 +84,7 @@ export class RuntimeFeatureConfigError extends Error {
 
     constructor(readonly feature: string) {
         super(
-            `NODE_AGENT_RUNTIME_FEATURES contains unknown runtime feature "${feature}"; expected a comma-separated subset of: ${runtimeFeatureSchema.options.join(', ')}`
+            `NODE_AGENT_RUNTIME_FEATURES contains unknown runtime feature "${feature}"; expected a comma-separated subset of: ${RUNTIME_SERVED_FEATURES.join(', ')}`
         )
         this.name = 'RuntimeFeatureConfigError'
     }
@@ -98,7 +101,7 @@ export function resolveRuntimeFeatures(
     if (raw === undefined || raw.trim() === '') {
         return [...RUNTIME_DEFAULT_FEATURES]
     }
-    const known = new Set<string>(runtimeFeatureSchema.options)
+    const known = new Set<string>(RUNTIME_SERVED_FEATURES)
     const features: RuntimeFeature[] = []
     for (const entry of raw.split(',')) {
         const name = entry.trim().toLowerCase()
@@ -394,12 +397,34 @@ export type RuntimeServiceShape = {
     ) => Effect.Effect<
         RuntimeServiceRecord,
         MeshNoReplica,
-        MeshDirectory | MeshDirectoryRepository | NodeIdentity | MeshClock
+        | MeshDirectory
+        | MeshDirectoryRepository
+        | NodeIdentity
+        | MeshClock
+        | RuntimeDiscoveryHealth
     >
     readonly list: () => Effect.Effect<
         { services: RuntimeServiceRecord[] },
         never,
-        MeshDirectory | MeshDirectoryRepository | MeshClock
+        | MeshDirectory
+        | MeshDirectoryRepository
+        | MeshClock
+        | RuntimeDiscoveryHealth
+    >
+    readonly wait: (
+        name: string,
+        input: {
+            readonly timeoutMs?: number
+            readonly pollIntervalMs?: number
+        }
+    ) => Effect.Effect<
+        RuntimeServiceRecord,
+        RuntimeDiscoveryWaitTimeoutError,
+        | MeshDirectory
+        | MeshDirectoryRepository
+        | NodeIdentity
+        | MeshClock
+        | RuntimeDiscoveryHealth
     >
     /**
      * The tail of one deployment's containers on THIS node. An empty answer is
@@ -459,6 +484,8 @@ export class RuntimeService extends Context.Service<
         whoami(
             workload: WorkloadPrincipal
         ): ReturnType<RuntimeServiceShape['whoami']> {
+            const organizationId = workload.organizationId
+            const environmentId = workload.environmentId
             return Effect.succeed({
                 workloadId: workload.workloadId,
                 serviceId: workload.serviceId,
@@ -468,20 +495,28 @@ export class RuntimeService extends Context.Service<
                 node: workload.node,
                 scopes: [...workload.scopes],
                 protocolVersion: runtimeProtocolVersion,
+                ...(typeof organizationId === 'string' && organizationId !== ''
+                    ? { organizationId }
+                    : {}),
+                ...(typeof environmentId === 'string' && environmentId !== ''
+                    ? { environmentId }
+                    : {}),
             })
         }
 
         resolve(name: string): ReturnType<RuntimeServiceShape['resolve']> {
             return Effect.gen(function* () {
                 const directory = yield* MeshDirectory
+                const health = yield* RuntimeDiscoveryHealth
                 const resolution = yield* directory.resolve({
                     service: name,
                 })
                 const snapshot = yield* directory.snapshot()
+                const healthy = yield* health.probe(resolution.replica.address)
                 return {
                     name,
                     endpoint: resolution.replica.address,
-                    healthy: true,
+                    healthy,
                     replicas: snapshot.filter(
                         (record) => record.service === name
                     ).length,
@@ -496,9 +531,10 @@ export class RuntimeService extends Context.Service<
         list(): ReturnType<RuntimeServiceShape['list']> {
             return Effect.gen(function* () {
                 const directory = yield* MeshDirectory
+                const health = yield* RuntimeDiscoveryHealth
                 // The directory snapshot already drops expired records
-                // (the repository evicts `expiresAt <= now`), so every
-                // record below is a live replica and `healthy` is true.
+                // (the repository evicts `expiresAt <= now`); liveness is
+                // additionally confirmed by probing each selected replica.
                 const snapshot = yield* directory.snapshot()
 
                 const byService = new Map<string, ReplicaRecord[]>()
@@ -513,25 +549,76 @@ export class RuntimeService extends Context.Service<
 
                 // Sorted by name so the answer is deterministic regardless
                 // of registration or gossip order.
-                const services: RuntimeServiceRecord[] = [...byService.keys()]
-                    .sort()
-                    .map((name) => {
-                        const group = byService.get(name) ?? []
-                        const best = group.reduce((a, b) =>
-                            b.load < a.load ||
-                            (b.load === a.load && b.replicaId < a.replicaId)
-                                ? b
-                                : a
-                        )
-                        return {
-                            name,
-                            endpoint: best.address,
-                            healthy: true,
-                            replicas: group.length,
-                            deploymentId: null,
-                        }
-                    })
+                const services = yield* Effect.forEach(
+                    [...byService.keys()].sort(),
+                    (name) =>
+                        Effect.gen(function* () {
+                            const group = byService.get(name) ?? []
+                            const best = group.reduce((a, b) =>
+                                b.load < a.load ||
+                                (b.load === a.load && b.replicaId < a.replicaId)
+                                    ? b
+                                    : a
+                            )
+                            const healthy = yield* health.probe(best.address)
+                            return {
+                                name,
+                                endpoint: best.address,
+                                healthy,
+                                replicas: group.length,
+                                deploymentId: null,
+                            } satisfies RuntimeServiceRecord
+                        }),
+                    { concurrency: 'unbounded' }
+                )
                 return { services }
+            })
+        }
+
+        wait(
+            name: string,
+            input: {
+                readonly timeoutMs?: number
+                readonly pollIntervalMs?: number
+            }
+        ): ReturnType<RuntimeServiceShape['wait']> {
+            return Effect.gen(function* () {
+                const directory = yield* MeshDirectory
+                const health = yield* RuntimeDiscoveryHealth
+                const timeoutMs = input.timeoutMs ?? 5_000
+                const pollIntervalMs = input.pollIntervalMs ?? 100
+                return yield* waitForDiscoveryService({
+                    service: name,
+                    timeoutMs,
+                    pollIntervalMs,
+                    attempt: () =>
+                        Effect.gen(function* () {
+                            const resolution = yield* directory
+                                .resolve({ service: name })
+                                .pipe(
+                                    Effect.catchIf(
+                                        (error): error is MeshNoReplica =>
+                                            error instanceof MeshNoReplica,
+                                        () => Effect.succeed(undefined)
+                                    )
+                                )
+                            if (resolution === undefined) return null
+                            const healthy = yield* health.probe(
+                                resolution.replica.address
+                            )
+                            if (!healthy) return null
+                            const snapshot = yield* directory.snapshot()
+                            return {
+                                name,
+                                endpoint: resolution.replica.address,
+                                healthy: true,
+                                replicas: snapshot.filter(
+                                    (record) => record.service === name
+                                ).length,
+                                deploymentId: null,
+                            } satisfies RuntimeServiceRecord
+                        }),
+                })
             })
         }
 

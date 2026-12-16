@@ -27,3 +27,20 @@ export class AlertSilenceNotFoundError extends domainError(
         return 'alert silence was not found'
     }
 }
+
+/**
+ * Event rules cannot be dry-run: they are delivered from the event
+ * dispatcher, not from a stored signal series. Refused with the named reason
+ * and manual path instead of returning a fabricated empty preview.
+ */
+export class AlertRuleDryRunRefusedError extends domainError(
+    'AlertRuleDryRunRefused',
+    'validation'
+)<{
+    readonly reason: 'event_rule_not_dry_runnable'
+    readonly manualPath: string
+}>() {
+    override publicMessage() {
+        return `AlertRuleDryRunRefused (${this.reason}). Manual path: ${this.manualPath}`
+    }
+}

@@ -174,6 +174,11 @@ import { RegistryImageDigest } from './services/registry-image-digest/registry-i
 import { ServiceTeardownService } from './services/service-teardown.service'
 import { VolumeBackupConfig } from './services/volume-backup/volume-backup.config'
 import { VolumeBackupConfigPort } from './services/volume-backup/volume-backup.ports'
+import { ServiceVolumeBackupScheduleStore } from './services/volume-backup/volume-backup-schedule.store'
+import {
+    VolumeBackupScheduleScheduler,
+    VolumeBackupScheduleService,
+} from './services/volume-backup/volume-backup-schedule.service'
 import { VolumeBackupService } from './services/volume-backup/volume-backup.service'
 import { StorageBucketsModule } from './storage/buckets/storage-buckets.module'
 import { StoragePolicyResolverRegistry } from './storage/policy/storage-policy-resolver-registry.service'
@@ -868,6 +873,19 @@ export class DeploymentDomainModule extends createModuleContext({
             provide: VolumeBackupService,
             useClass: VolumeBackupService.live,
         },
+        {
+            provide: ServiceVolumeBackupScheduleStore,
+            useValue: ServiceVolumeBackupScheduleStore.live,
+        },
+        {
+            provide: VolumeBackupScheduleService,
+            useValue: VolumeBackupScheduleService.live,
+        },
+        {
+            provide: VolumeBackupScheduleScheduler,
+            useValue: VolumeBackupScheduleScheduler.live,
+        },
+        serviceLifecycle(VolumeBackupScheduleScheduler),
         {
             provide: SERVICE_DELETION_CONSUMER,
             useFactory: (

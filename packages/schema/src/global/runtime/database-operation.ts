@@ -36,6 +36,8 @@ export const databaseOperationKindEnum = pgEnum('database_operation_kind', [
     'restore',
     'rotate_credentials',
     'delete',
+    'drill',
+    'import',
 ])
 
 export const databaseOperationStatusEnum = pgEnum('database_operation_status', [
@@ -63,6 +65,17 @@ export const databaseOperations = pgTable(
         status: databaseOperationStatusEnum('status')
             .notNull()
             .default('pending'),
+        /**
+         * Durable lifecycle state for leases/reaper: pending | running |
+         * succeeded | failed | refused | interrupted. `status` remains the
+         * coarse public enum; `state` records the interrupted outcome.
+         */
+        state: text('state').notNull().default('pending'),
+        /** Replica/worker that currently owns the lease for this operation. */
+        leaseOwner: text('lease_owner'),
+        leaseExpiresAt: timestamp('lease_expires_at', { withTimezone: true }),
+        heartbeatAt: timestamp('heartbeat_at', { withTimezone: true }),
+        interruptedAt: timestamp('interrupted_at', { withTimezone: true }),
         /** Who asked; null for a system actor (provisioning, scheduler). */
         actor: text('actor'),
         /** Client-chosen retry key for an action that accepts one. */

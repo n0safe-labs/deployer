@@ -154,6 +154,8 @@ export const databaseBranchSchema = z.object({
     sourceDatabaseId: z.uuid(),
     name: z.string().min(1),
     databaseName: z.string().min(1),
+    /** The source engine persisted with the branch row. */
+    engine: managedDatabaseEngineSchema,
     mode: databaseBranchModeSchema,
     status: databaseBranchStatusSchema,
     sourceBackupExecutionId: z.uuid().nullable(),

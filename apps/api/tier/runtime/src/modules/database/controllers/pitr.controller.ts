@@ -157,4 +157,37 @@ export class PitrController {
                 return yield* pitr.walStatus(input.params.id)
             })
     }
+
+    @Implement(databaseContract.pitrRestoreHistory)
+    restoreHistory() {
+        return procedure(databaseContract.pitrRestoreHistory)
+            .use(requireAuth())
+            .use(accessDeferred(READ_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                yield* assertReadAccess(input.params.id, context)
+                const pitr = yield* PitrService
+                return yield* pitr.restoreHistory(
+                    input.params.id,
+                    input.query.limit
+                )
+            })
+    }
+
+    @Implement(databaseContract.pitrRollback)
+    rollback() {
+        return procedure(databaseContract.pitrRollback)
+            .use(requireAuth())
+            .use(accessDeferred(MANAGE_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                yield* assertManageAccess(input.params.id, context)
+                const pitr = yield* PitrService
+                return yield* pitr.rollback(input.params.id, {
+                    ...(input.body.restorePointId === undefined
+                        ? {}
+                        : { restorePointId: input.body.restorePointId }),
+                    confirm: input.body.confirm,
+                    actor: callerId(context),
+                })
+            })
+    }
 }

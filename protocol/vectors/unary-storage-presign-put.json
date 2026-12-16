@@ -1,0 +1,28 @@
+{
+    "name": "unary-storage-presign-put",
+    "category": "unary",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/storage/presign/put",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json"
+        },
+        "body": "{\"key\":\"uploads/new.txt\",\"expiresSeconds\":600,\"contentType\":\"text/plain\"}"
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "application/json"
+        },
+        "json": {
+            "url": "https://objects.example.test/bucket/uploads/new.txt?X-Amz-Expires=600",
+            "method": "PUT",
+            "key": "uploads/new.txt",
+            "ttlSeconds": 600,
+            "expiresAt": "2026-01-02T00:10:00.000Z"
+        }
+    },
+    "requires": "fake-agent"
+}

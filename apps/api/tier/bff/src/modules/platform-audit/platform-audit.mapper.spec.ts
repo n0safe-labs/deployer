@@ -117,6 +117,18 @@ describe('the request → audit event mapper', () => {
             )
         ).toBe(true)
         expect(
+            isExplicitlyRecorded(
+                'POST',
+                '/audit/holds/11111111-1111-4111-8111-111111111111/approve'
+            )
+        ).toBe(true)
+        expect(
+            isExplicitlyRecorded(
+                'POST',
+                '/audit/holds/11111111-1111-4111-8111-111111111111/reject'
+            )
+        ).toBe(true)
+        expect(
             mapAuditRequest({
                 method: 'PUT',
                 path: '/audit/retention',

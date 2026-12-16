@@ -1,0 +1,28 @@
+{
+    "name": "unary-schedules-run-get",
+    "category": "unary",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/schedules/00000000-0000-4000-8000-0000000000f4/runs/00000000-0000-4000-8000-0000000000f5",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "json": {
+            "id": "00000000-0000-4000-8000-0000000000f5",
+            "scheduleId": "00000000-0000-4000-8000-0000000000f4",
+            "serviceId": "svc_conformance",
+            "trigger": "schedule",
+            "actorType": "scheduler",
+            "actorId": null,
+            "status": "succeeded",
+            "jobId": null,
+            "error": null,
+            "createdAt": "2026-01-02T00:00:00.000Z"
+        }
+    },
+    "requires": "fake-agent"
+}

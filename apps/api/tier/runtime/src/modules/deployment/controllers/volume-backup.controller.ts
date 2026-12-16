@@ -2,9 +2,13 @@ import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
 import { accessDeferred, procedure } from '@deployer/nest-effect'
-import { serviceVolumeContract } from '@deployer/runtime-contracts'
+import {
+    databaseContract,
+    serviceVolumeContract,
+} from '@deployer/runtime-contracts'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
+import { VolumeBackupScheduleService } from '../services/volume-backup/volume-backup-schedule.service'
 import { VolumeBackupService } from '../services/volume-backup/volume-backup.service'
 
 import { callerId, platformRoleOf } from './requester'
@@ -139,6 +143,103 @@ export class VolumeBackupController {
                 return yield* volumes.deleteBackup({
                     serviceId: input.params.serviceId,
                     backupId: input.params.backupId,
+                    requesterId: callerId(context),
+                    requesterPlatformRole: platformRoleOf(context),
+                })
+            })
+    }
+
+    // ── Persisted service-volume backup schedules (G09 F4) ─────────────────
+
+    @Implement(databaseContract.volumeBackupScheduleList)
+    listSchedules() {
+        return procedure(databaseContract.volumeBackupScheduleList)
+            .use(requireAuth())
+            .use(accessDeferred(READ_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                const schedules = yield* VolumeBackupScheduleService
+                return yield* schedules.list({
+                    ...(input.query.serviceId === undefined
+                        ? {}
+                        : { serviceId: input.query.serviceId }),
+                    limit: input.query.limit,
+                    requesterId: callerId(context),
+                    requesterPlatformRole: platformRoleOf(context),
+                })
+            })
+    }
+
+    @Implement(databaseContract.volumeBackupScheduleCreate)
+    createSchedule() {
+        return procedure(databaseContract.volumeBackupScheduleCreate)
+            .use(requireAuth())
+            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                const schedules = yield* VolumeBackupScheduleService
+                return yield* schedules.create({
+                    ...input,
+                    actor: callerId(context),
+                    requesterPlatformRole: platformRoleOf(context),
+                })
+            })
+    }
+
+    @Implement(databaseContract.volumeBackupScheduleUpdate)
+    updateSchedule() {
+        return procedure(databaseContract.volumeBackupScheduleUpdate)
+            .use(requireAuth())
+            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                const schedules = yield* VolumeBackupScheduleService
+                return yield* schedules.update({
+                    id: input.params.id,
+                    patch: input.body ?? {},
+                    actor: callerId(context),
+                    requesterPlatformRole: platformRoleOf(context),
+                })
+            })
+    }
+
+    @Implement(databaseContract.volumeBackupScheduleDelete)
+    deleteSchedule() {
+        return procedure(databaseContract.volumeBackupScheduleDelete)
+            .use(requireAuth())
+            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                const schedules = yield* VolumeBackupScheduleService
+                return yield* schedules.delete({
+                    id: input.params.id,
+                    actor: callerId(context),
+                    requesterPlatformRole: platformRoleOf(context),
+                })
+            })
+    }
+
+    @Implement(databaseContract.volumeBackupScheduleRun)
+    runSchedule() {
+        return procedure(databaseContract.volumeBackupScheduleRun)
+            .use(requireAuth())
+            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                const schedules = yield* VolumeBackupScheduleService
+                return yield* schedules.runNow({
+                    scheduleId: input.params.id,
+                    requesterId: callerId(context),
+                    requesterPlatformRole: platformRoleOf(context),
+                })
+            })
+    }
+
+    @Implement(databaseContract.volumeBackupScheduleRuns)
+    scheduleRuns() {
+        return procedure(databaseContract.volumeBackupScheduleRuns)
+            .use(requireAuth())
+            .use(accessDeferred(READ_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                const schedules = yield* VolumeBackupScheduleService
+                return yield* schedules.runs({
+                    scheduleId: input.params.id,
+                    limit: input.query.limit,
                     requesterId: callerId(context),
                     requesterPlatformRole: platformRoleOf(context),
                 })

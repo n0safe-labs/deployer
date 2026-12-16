@@ -7,7 +7,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { BadRequestError } from '@n0safe-labs/errors'
 
-import type { DeploymentQueueJob } from '@deployer/contracts-entities'
+import type {
+    DeploymentQueueJob,
+    DeploymentRetryPolicy,
+} from '@deployer/contracts-entities'
 import type { GitServiceShape } from '@deployer/shared/core/modules/git/services/git.service'
 import { GitService } from '@deployer/shared/core/modules/git/services/git.service'
 
@@ -35,6 +38,7 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
         heartbeatQueueJob: ReturnType<typeof vi.fn>
         completeQueueJob: ReturnType<typeof vi.fn>
         failQueueJob: ReturnType<typeof vi.fn>
+        getProjectConcurrencyLimit: ReturnType<typeof vi.fn>
     }
     let deploymentArtifactBuilderService: {
         buildContainerizedArtifact: ReturnType<typeof vi.fn>
@@ -46,6 +50,9 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
     let queueLifecycle: {
         jobQueued: Stream.Stream<DeploymentQueueJob>
         jobCancelled: Stream.Stream<DeploymentQueueJob>
+        resolveRetryPolicy?: (
+            jobType: string | undefined
+        ) => Effect.Effect<DeploymentRetryPolicy, unknown>
     }
     let deploymentEvents: { emit: ReturnType<typeof vi.fn> }
     let worker: DeploymentQueueWorkerShape
@@ -134,6 +141,7 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
             heartbeatQueueJob: vi.fn().mockReturnValue({ acknowledged: true }),
             completeQueueJob: vi.fn().mockResolvedValue({ updated: true }),
             failQueueJob: vi.fn(),
+            getProjectConcurrencyLimit: vi.fn().mockResolvedValue(undefined),
         }
         deploymentArtifactBuilderService = {
             buildContainerizedArtifact: vi.fn().mockResolvedValue(null),
@@ -329,6 +337,51 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
             new Date(String(failInput.retryAt)).getTime() - Date.now()
         expect(retryDelayMs).toBeGreaterThan(0)
         expect(retryDelayMs).toBeLessThanOrEqual(1_200)
+    })
+
+    it('uses the persisted retry policy cap and backoff on a failure', async () => {
+        deploymentService.claimQueueJobByIdempotencyKey.mockResolvedValue(
+            claimedJob
+        )
+        deploymentService.completeQueueJob.mockRejectedValue({
+            code: 'ECONNRESET',
+            message: 'socket hang up',
+        })
+        queueLifecycle.resolveRetryPolicy = vi.fn(() =>
+            Effect.succeed({
+                id: 'deploy-default',
+                label: 'Persisted',
+                jobType: 'deploy' as const,
+                taskType: 'execute' as const,
+                maxAttempts: 2,
+                strategy: 'fixed' as const,
+                initialBackoffMs: 150,
+                maxBackoffMs: 150,
+                multiplier: 1,
+                jitterRatio: 0,
+                retryableErrorCodes: [],
+                nonRetryableErrorCodes: [],
+                enabled: true,
+                metadata: null,
+                revision: 2,
+            })
+        )
+        worker = makeWorker()
+        await expect(
+            run(
+                worker.processQueueJob(
+                    createQueueJob('job-persisted-policy', 'deploy:job:1')
+                )
+            )
+        ).rejects.toMatchObject({ code: 'ECONNRESET' })
+        const [, failInput] = deploymentService.failQueueJob.mock.calls[0] ?? []
+        expect(failInput).toMatchObject({
+            retryable: true,
+            maxAttempts: 2,
+        })
+        const delay = new Date(String(failInput.retryAt)).getTime() - Date.now()
+        expect(delay).toBeGreaterThanOrEqual(100)
+        expect(delay).toBeLessThanOrEqual(250)
     })
 
     it('forwards storageBinding from the typed payload context into completion result', async () => {
@@ -1156,7 +1209,9 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
             options: {
                 concurrency?: number
                 projectConcurrency?: number
+                savedProjectLimit?: number
                 sameService?: boolean
+                releaseConcurrency?: 'allow' | 'queue' | 'cancel'
             } = {}
         ): Promise<number> => {
             const jobs = Effect.runSync(Queue.unbounded<DeploymentQueueJob>())
@@ -1178,6 +1233,9 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
                     options.projectConcurrency
                 )
             }
+            deploymentService.getProjectConcurrencyLimit.mockResolvedValue(
+                options.savedProjectLimit
+            )
             const instance = makeWorker()
             let running = 0
             let peak = 0
@@ -1189,12 +1247,15 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
                 releaseBuilds = resolve
             })
             const expectedPeak =
-                options.sameService === true
+                options.sameService === true &&
+                options.releaseConcurrency !== 'allow'
                     ? 1
                     : Math.min(
                           3,
                           options.concurrency ?? 1,
-                          options.projectConcurrency ?? Number.POSITIVE_INFINITY
+                          options.projectConcurrency ??
+                              Number.POSITIVE_INFINITY,
+                          options.savedProjectLimit ?? Number.POSITIVE_INFINITY
                       )
             let enoughStarted: () => void = () => undefined
             const concurrentSlotFilled = new Promise<void>((resolve) => {
@@ -1233,18 +1294,24 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
             await Effect.runPromise(Effect.yieldNow)
             for (const id of ['a', 'b', 'c']) {
                 const job = createQueueJob(`job-${id}`, `key-${id}`)
-                Queue.offerUnsafe(
-                    jobs,
-                    options.sameService === true
-                        ? {
-                              ...job,
-                              payload: {
-                                  ...job.payload,
-                                  serviceId: 'service-shared',
-                              },
-                          }
-                        : job
-                )
+                Queue.offerUnsafe(jobs, {
+                    ...job,
+                    payload: {
+                        ...job.payload,
+                        ...(options.sameService === true
+                            ? { serviceId: 'service-shared' }
+                            : {}),
+                        ...(options.releaseConcurrency === undefined
+                            ? {}
+                            : {
+                                  context: {
+                                      ...job.payload.context,
+                                      releaseConcurrency:
+                                          options.releaseConcurrency,
+                                  },
+                              }),
+                    },
+                })
             }
 
             // Every runnable build starts and blocks on `releases`; one macrotask
@@ -1299,6 +1366,25 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
                     projectConcurrency: 1,
                 })
             ).toBe(1)
+        })
+
+        it('honours the saved project limit instead of the env default', async () => {
+            expect(
+                await peakParallelBuilds({
+                    concurrency: 2,
+                    savedProjectLimit: 1,
+                })
+            ).toBe(1)
+        })
+
+        it('allows same-service concurrency when the release policy says allow', async () => {
+            expect(
+                await peakParallelBuilds({
+                    concurrency: 2,
+                    sameService: true,
+                    releaseConcurrency: 'allow',
+                })
+            ).toBe(2)
         })
     })
 

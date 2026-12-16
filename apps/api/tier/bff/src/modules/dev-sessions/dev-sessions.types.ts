@@ -113,3 +113,27 @@ export type CurrentDevSessionResult = {
     readonly session: DevSessionView | null
     readonly capability: ServiceEnvironmentCapabilityView | null
 }
+
+export type DevSessionHistoryEventView = {
+    readonly id: string
+    readonly sessionId: string
+    readonly eventType: string
+    readonly actor: string
+    readonly reason: string | null
+    readonly at: string
+    readonly metadata: Record<string, unknown> | null
+}
+
+export type DevSessionHistoryCommandView = {
+    readonly id: string
+    readonly sessionId: string
+    readonly command: string | null
+    readonly exitCode: number | null
+    readonly at: string
+}
+
+export type DevSessionHistoryResult = {
+    readonly session: DevSessionView
+    readonly events: DevSessionHistoryEventView[]
+    readonly commands: DevSessionHistoryCommandView[]
+}

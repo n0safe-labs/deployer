@@ -8,7 +8,7 @@ import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares
 import { SavedViewsService } from '../services/saved-views.service'
 
 const VIEWS_REASON =
-    'the caller may only see their own user views and the project views of projects they can read; the module enforces that predicate before any row is read, written or deleted'
+    'the caller may only see their own user views, the project views of projects they can read in the active tenant, and the organization views of the active tenant when they are a member; the module enforces that predicate before any row is read, written or deleted'
 
 const SHORTCUTS_REASON =
     'the caller may only read and write their own recent and favourite resources; the rows are keyed by the session user id, never by a request field'
@@ -22,9 +22,10 @@ const SHORTCUTS_REASON =
  * body or a query, so there is no way to spell "someone else's views".
  *
  * Every procedure declares exactly one access middleware: the read/write
- * rule is ownership (plus project readability for project views), which the
- * service enforces row by row, so the declaration is `accessDelegated` to
- * this module's own predicate.
+ * rule is ownership (plus project readability for project views and active
+ * tenant membership for organization views), which the service enforces row
+ * by row, so the declaration is `accessDelegated` to this module's own
+ * predicate.
  */
 @Controller()
 export class SavedViewsController {

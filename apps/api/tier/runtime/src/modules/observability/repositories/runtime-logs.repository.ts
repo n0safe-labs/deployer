@@ -1,7 +1,9 @@
 import {
     and,
+    asc,
     desc,
     eq,
+    gt,
     gte,
     ilike,
     inArray,
@@ -17,6 +19,7 @@ import {
     parseLogSearchQuery,
     type LogsExplorerQuery,
 } from '@deployer/runtime-contracts/modules/logs'
+import type { LogsStreamQuery } from '@deployer/runtime-contracts/modules/logs'
 import type { RuntimeLogsQuery } from '@deployer/runtime-contracts/modules/observability/index'
 import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/database/services/global-database.service'
 
@@ -39,6 +42,7 @@ function toRecord(row: typeof runtimeLogs.$inferSelect): RuntimeLogRecord {
         id: row.id,
         containerId: row.containerId,
         containerName: row.containerName,
+        nodeId: row.nodeId ?? null,
         serviceId: row.serviceId,
         projectId: row.projectId,
         deploymentId: row.deploymentId,
@@ -67,6 +71,9 @@ export class RuntimeLogsRepository {
     ): Promise<{ lines: RuntimeLogRecord[]; truncated: boolean }> {
         signal?.throwIfAborted()
         const conditions = [eq(runtimeLogs.serviceId, query.serviceId)]
+        if (query.nodeId !== undefined) {
+            conditions.push(eq(runtimeLogs.nodeId, query.nodeId))
+        }
         if (query.deploymentId !== undefined) {
             conditions.push(eq(runtimeLogs.deploymentId, query.deploymentId))
         }
@@ -134,6 +141,9 @@ export class RuntimeLogsRepository {
         if (query.projectId !== undefined) {
             conditions.push(eq(runtimeLogs.projectId, query.projectId))
         }
+        if (query.nodeId !== undefined) {
+            conditions.push(eq(runtimeLogs.nodeId, query.nodeId))
+        }
         if (query.deploymentId !== undefined) {
             conditions.push(eq(runtimeLogs.deploymentId, query.deploymentId))
         }
@@ -176,6 +186,75 @@ export class RuntimeLogsRepository {
         }
     }
 
+    /**
+     * Ascending keyset batch across the selected services and filters for the durable stream.
+     * `after`/`afterId` make reconnects resume strictly after the last emitted line.
+     */
+    async streamPage(
+        query: LogsStreamQuery
+    ): Promise<readonly RuntimeLogRecord[]> {
+        const conditions = [
+            inArray(runtimeLogs.serviceId, [...query.serviceIds]),
+        ]
+        if (query.deploymentId !== undefined) {
+            conditions.push(eq(runtimeLogs.deploymentId, query.deploymentId))
+        }
+        if (query.environment !== undefined) {
+            conditions.push(eq(runtimeLogs.environment, query.environment))
+        }
+        if (query.nodeId !== undefined) {
+            conditions.push(eq(runtimeLogs.nodeId, query.nodeId))
+        }
+        if (query.containers !== undefined && query.containers.length > 0) {
+            const wanted = query.containers.map((value) => value.toLowerCase())
+            conditions.push(
+                or(
+                    inArray(sql`lower(${runtimeLogs.containerId})`, wanted),
+                    inArray(sql`lower(${runtimeLogs.containerName})`, wanted)
+                ) ?? sql`false`
+            )
+        }
+        if (query.streams !== undefined && query.streams.length > 0) {
+            conditions.push(inArray(runtimeLogs.stream, [...query.streams]))
+        }
+        if (query.levels !== undefined && query.levels.length > 0) {
+            conditions.push(inArray(runtimeLogs.level, [...query.levels]))
+        }
+        if (query.search !== undefined) {
+            conditions.push(
+                ...runtimeLogSearchConditions(parseLogSearchQuery(query.search))
+            )
+        }
+        if (query.since !== undefined) {
+            conditions.push(gte(runtimeLogs.occurredAt, query.since))
+        }
+        if (query.until !== undefined) {
+            conditions.push(lte(runtimeLogs.occurredAt, query.until))
+        }
+        if (query.after !== undefined) {
+            if (query.afterId !== undefined) {
+                conditions.push(
+                    or(
+                        gt(runtimeLogs.occurredAt, query.after),
+                        and(
+                            eq(runtimeLogs.occurredAt, query.after),
+                            gt(runtimeLogs.id, query.afterId)
+                        )
+                    ) ?? sql`false`
+                )
+            } else {
+                conditions.push(gt(runtimeLogs.occurredAt, query.after))
+            }
+        }
+        const rows = await this.databaseService.db
+            .select()
+            .from(runtimeLogs)
+            .where(and(...conditions))
+            .orderBy(asc(runtimeLogs.occurredAt), asc(runtimeLogs.id))
+            .limit(query.limit)
+        return rows.map(toRecord)
+    }
+
     /** The newest persisted instant per container, so a restart resumes instead of re-reading. */
     async latestByContainer(
         containerIds: readonly string[]
@@ -201,6 +280,7 @@ export class RuntimeLogsRepository {
                     fingerprint: line.fingerprint,
                     containerId: line.containerId,
                     containerName: line.containerName,
+                    nodeId: line.nodeId ?? null,
                     serviceId: line.serviceId,
                     projectId: line.projectId,
                     deploymentId: line.deploymentId,
@@ -232,6 +312,7 @@ export class RuntimeLogsRepository {
                     fingerprint: line.fingerprint,
                     containerId: line.containerId,
                     containerName: line.containerName,
+                    nodeId: line.nodeId ?? null,
                     serviceId: line.serviceId,
                     projectId: line.projectId,
                     deploymentId: line.deploymentId,

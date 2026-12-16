@@ -1,0 +1,31 @@
+{
+    "name": "unary-processes-get",
+    "category": "unary",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/processes/00000000-0000-4000-8000-0000000000f1",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "json": {
+            "id": "00000000-0000-4000-8000-0000000000f1",
+            "name": "web",
+            "image": "ghcr.io/deployer/conformance@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "imageDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "command": ["node", "server.js"],
+            "status": "running",
+            "containerId": "ctr_0000000000f1",
+            "restartCount": 0,
+            "logConfig": {
+                "driver": "json-file",
+                "maxSize": "10m",
+                "maxFile": 5
+            }
+        }
+    },
+    "requires": "fake-agent"
+}

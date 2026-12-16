@@ -1,6 +1,10 @@
 import { Context } from 'effect'
 
 import type {
+    RequestRetentionResolution,
+    StoredRequestRetentionPolicy,
+} from './requests.retention'
+import type {
     ParsedRequestEvent,
     RequestCaptureRecord,
     RequestEventFilters,
@@ -53,8 +57,17 @@ export type RequestsRepositoryShape = {
         eventId: string,
         signal?: AbortSignal
     ) => Promise<RequestCaptureRecord | null>
-    /** Delete rows outside the age window, then rows beyond the hard row cap. */
-    readonly prune: (now: Date) => Promise<void>
+    /** The stored `request_events` policy row, or null when absent; a read failure rejects. */
+    readonly readRetentionPolicy: () => Promise<StoredRequestRetentionPolicy | null>
+    /**
+     * Delete rows outside the resolved age window, then rows beyond the row cap.
+     * When no resolution is passed, the repository reads and resolves the policy
+     * itself. A disabled or unusable policy deletes nothing.
+     */
+    readonly prune: (
+        now: Date,
+        resolution?: RequestRetentionResolution
+    ) => Promise<void>
 }
 
 export class RequestsRepositoryPort extends Context.Service<

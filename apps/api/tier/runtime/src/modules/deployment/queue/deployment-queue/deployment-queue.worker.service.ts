@@ -32,7 +32,10 @@ import {
     type ServicePatch,
 } from '@deployer/contracts-entities'
 import { deploymentSourceCheckoutContextSchema } from '@deployer/contracts-entities'
-import type { DeploymentQueueJob } from '@deployer/contracts-entities'
+import type {
+    DeploymentQueueJob,
+    DeploymentRetryPolicy,
+} from '@deployer/contracts-entities'
 import type {
     EffectHostShape,
     ServiceLifecycleShape,
@@ -95,6 +98,7 @@ import {
 import {
     classifyDeploymentFailure,
     deploymentRetryPolicyFor,
+    resolveReleaseConcurrency,
     retryDelayMs,
 } from '../deployment-queue-policy/deployment-queue-policy'
 import { evaluateReleaseRollbackGate } from '../release-rollback/release-rollback.gate'
@@ -170,6 +174,21 @@ const executionPlanSchema = z.object({
     buildArgs: z.record(z.string(), z.string()).nullable().optional(),
     /** DEPLOY-048: BuildKit secrets, name → value; mounted per RUN, never a build arg. */
     buildSecrets: z.record(z.string(), z.string()).nullable().optional(),
+    /** Saved build timeout/CPU/memory metadata carried from the service config. */
+    buildResources: z
+        .object({
+            timeoutSeconds: z
+                .number()
+                .int()
+                .min(60)
+                .max(7200)
+                .nullable()
+                .optional(),
+            cpuCores: z.number().positive().nullable().optional(),
+            memoryMiB: z.number().int().min(256).nullable().optional(),
+        })
+        .nullable()
+        .optional(),
     /**
      * DEPLOY-054: the release phase resolved from the saved service. The executor runs these in
      * one-shot containers around the rollout; only the command text and a budget travel here.
@@ -289,11 +308,17 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
     >
 
     constructor(
-        deployments: Context.Service.Shape<typeof QueueDeploymentsPort>,
+        private readonly deployments: Context.Service.Shape<
+            typeof QueueDeploymentsPort
+        >,
         private readonly lifecycle: Pick<
             DeploymentQueueLifecycleShape,
             'jobQueued' | 'jobCancelled'
-        >,
+        > & {
+            readonly resolveRetryPolicy?: (
+                jobType: string | undefined
+            ) => Effect.Effect<DeploymentRetryPolicy, unknown>
+        },
         /** The app-wide Effect context the jobs run in (it holds the artifact builder and what it reads). */
         private readonly host: Pick<EffectHostShape, 'context'>,
         /**
@@ -387,41 +412,47 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
                     Effect.suspend(() => {
                         // Kept so `processQueueJob` can fail with the original error, as callers expect.
                         failures.set(claimed.deliveredJobId, error)
-                        // DEPLOY-020: the policy decides whether this failure may ever succeed again,
-                        // and how long to wait before the next attempt.
-                        const policy = deploymentRetryPolicyFor(claimed.jobType)
-                        const { code, retryable } = classifyDeploymentFailure(
-                            error,
-                            policy
-                        )
-                        const attempt = claimed.attempts + 1
-                        return deployments
-                            .failQueueJob(claimed.id, {
-                                workerId,
-                                lockToken: claimed.lockToken,
-                                error:
-                                    error instanceof Error
-                                        ? error.message
-                                        : String(error),
-                                retryable,
-                                ...(retryable
-                                    ? {
-                                          retryAt: new Date(
-                                              Date.now() +
-                                                  retryDelayMs(policy, attempt)
-                                          ).toISOString(),
-                                      }
-                                    : {}),
-                            })
-                            .pipe(
-                                Effect.tap(() =>
-                                    code === null || retryable
-                                        ? Effect.void
-                                        : Effect.logWarning(
-                                              `Queue job '${claimed.id}' failed permanently (${code}); not retrying`
-                                          )
-                                )
+                        return Effect.gen({ self: this }, function* () {
+                            // DEPLOY-020: the persisted policy decides whether this
+                            // failure may ever succeed again, the cap, and the backoff.
+                            const policy = yield* this.retryPolicyFor(
+                                claimed.jobType
                             )
+                            const { code, retryable } =
+                                classifyDeploymentFailure(error, policy)
+                            const attempt = claimed.attempts + 1
+                            return yield* deployments
+                                .failQueueJob(claimed.id, {
+                                    workerId,
+                                    lockToken: claimed.lockToken,
+                                    error:
+                                        error instanceof Error
+                                            ? error.message
+                                            : String(error),
+                                    retryable,
+                                    maxAttempts: policy.maxAttempts,
+                                    ...(retryable
+                                        ? {
+                                              retryAt: new Date(
+                                                  Date.now() +
+                                                      retryDelayMs(
+                                                          policy,
+                                                          attempt
+                                                      )
+                                              ).toISOString(),
+                                          }
+                                        : {}),
+                                })
+                                .pipe(
+                                    Effect.tap(() =>
+                                        code === null || retryable
+                                            ? Effect.void
+                                            : Effect.logWarning(
+                                                  `Queue job '${claimed.id}' failed permanently (${code}); not retrying`
+                                              )
+                                    )
+                                )
+                        })
                     }).pipe(
                         Effect.as(true),
                         Effect.catch((cause) =>
@@ -452,19 +483,75 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
         )
     }
 
+    /** The persisted retry policy for a job type, falling back to the built-in default only when unavailable. */
+    private retryPolicyFor(
+        jobType: string | undefined
+    ): Effect.Effect<DeploymentRetryPolicy> {
+        const resolve = this.lifecycle.resolveRetryPolicy
+        if (typeof resolve !== 'function') {
+            return Effect.succeed(deploymentRetryPolicyFor(jobType))
+        }
+        return resolve
+            .call(this.lifecycle, jobType)
+            .pipe(
+                Effect.catchCause(() =>
+                    Effect.succeed(deploymentRetryPolicyFor(jobType))
+                )
+            )
+    }
+
     /**
-     * The per-project permit: the safety net behind the enqueue gate, never the job id. Jobs without
-     * a project share one lane so the map cannot grow with the queue.
+     * The per-project permit: the safety net behind the enqueue gate, never the job id. The
+     * saved project limit is read through the deployment port; an absent/failed read keeps the
+     * env/default fallback. Jobs without a project share one lane.
      */
-    private projectSlot(job: DeploymentQueueJob): Semaphore.Semaphore {
+    private projectSlotFor(
+        job: DeploymentQueueJob
+    ): Effect.Effect<Semaphore.Semaphore> {
         const key = job.payload.projectId ?? UNOWNED_PROJECT_KEY
         const existing = this.projectSlots.get(key)
-        if (existing !== undefined) return existing
-        const created = Semaphore.makeUnsafe(
-            resolveProjectConcurrencyLimit(undefined)
+        if (existing !== undefined) return Effect.succeed(existing)
+        const fallback = resolveProjectConcurrencyLimit(undefined)
+        const serviceId = job.payload.serviceId
+        const deployments = this.deployments as {
+            getProjectConcurrencyLimit?: (
+                id: string
+            ) => Effect.Effect<number, unknown>
+        }
+        const limitEffect =
+            serviceId === undefined ||
+            typeof deployments.getProjectConcurrencyLimit !== 'function'
+                ? Effect.succeed(fallback)
+                : deployments.getProjectConcurrencyLimit(serviceId).pipe(
+                      Effect.map((limit) =>
+                          typeof limit === 'number' &&
+                          Number.isInteger(limit) &&
+                          limit > 0
+                              ? limit
+                              : fallback
+                      ),
+                      Effect.catchCause(() => Effect.succeed(fallback))
+                  )
+        return limitEffect.pipe(
+            Effect.map((limit) => {
+                const cached = this.projectSlots.get(key)
+                if (cached !== undefined) return cached
+                const created = Semaphore.makeUnsafe(limit)
+                this.projectSlots.set(key, created)
+                return created
+            })
         )
-        this.projectSlots.set(key, created)
-        return created
+    }
+
+    /** Same-service permits follow the release policy's concurrency mode. */
+    private serviceSlotEffect(
+        job: DeploymentQueueJob,
+        run: Effect.Effect<void, unknown, DeploymentArtifactBuilder>
+    ): Effect.Effect<void, unknown, DeploymentArtifactBuilder> {
+        const mode = resolveReleaseConcurrency({
+            'releases.concurrency': job.payload.context.releaseConcurrency,
+        })
+        return mode === 'allow' ? run : this.keySlot(job).withPermits(1)(run)
     }
 
     /** The per-service permit: the resource a deployment mutates, never the job id. */
@@ -495,19 +582,19 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
         return Effect.suspend(() => {
             if (this.scheduled.has(job.id)) return Effect.void
             this.scheduled.add(job.id)
-            return this.projectSlot(job)
-                .withPermits(1)(
-                    this.keySlot(job).withPermits(1)(
-                        this.slots.withPermits(1)(this.processQueueJob(job))
+            const runJob = this.slots.withPermits(1)(this.processQueueJob(job))
+            return this.projectSlotFor(job).pipe(
+                Effect.flatMap((projectSlot) =>
+                    projectSlot.withPermits(1)(
+                        this.serviceSlotEffect(job, runJob)
                     )
+                ),
+                Effect.ensuring(
+                    Effect.sync(() => {
+                        this.scheduled.delete(job.id)
+                    })
                 )
-                .pipe(
-                    Effect.ensuring(
-                        Effect.sync(() => {
-                            this.scheduled.delete(job.id)
-                        })
-                    )
-                )
+            )
         })
     }
 
@@ -1005,6 +1092,7 @@ function resolveContainerImageWithPolicy(
                     : null,
             buildArgs: input.executionPlan?.buildArgs ?? null,
             buildSecrets: input.executionPlan?.buildSecrets ?? null,
+            buildResources: input.executionPlan?.buildResources ?? null,
             supplyChain:
                 input.executionPlan?.runtimeRunnerOptions?.supplyChain ?? null,
             onProgressLine: input.onProgressLine,

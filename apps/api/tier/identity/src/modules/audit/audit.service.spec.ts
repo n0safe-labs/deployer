@@ -33,6 +33,9 @@ const row = (overrides: Partial<AuditRow> = {}): AuditRow => ({
     ip: '10.0.0.1',
     userAgent: 'vitest, with a comma',
     detail: { role: 'admin' },
+    correlationId: null,
+    requestId: null,
+    traceparent: null,
     createdAt: new Date('2026-11-03T10:00:00.000Z'),
     ...overrides,
 })
@@ -231,5 +234,149 @@ describe('AuditService', () => {
         expect(csv).toContain('"vitest, with a comma"')
         // The detail is JSON, so its quotes are doubled rather than ending the cell.
         expect(csv).toContain('"{""role"":""admin""}"')
+    })
+
+    it('forwards every auth-audit filter to list and export', async () => {
+        const filters = {
+            action: 'role-change',
+            actorId: 'admin-1',
+            targetId: 'user-1',
+            group: 'changed',
+            resource: 'roles',
+            outcome: 'refused',
+            from: '2026-11-01T00:00:00.000Z',
+            to: '2026-11-30T23:59:59.000Z',
+            correlationId: 'corr-1',
+            requestId: 'req-1',
+            traceparent:
+                '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01',
+        } as const
+
+        await Effect.runPromise(
+            run({ userId: 'a1', role: 'admin' }, (audit) =>
+                audit.list({ ...filters, limit: 50 })
+            )
+        )
+        expect(list).toHaveBeenCalledWith({ ...filters, limit: 50 })
+
+        await Effect.runPromise(
+            run({ userId: 'a1', role: 'admin' }, (audit) =>
+                audit.export({ ...filters, limit: 1000 })
+            )
+        )
+        expect(listAll).toHaveBeenCalledWith(
+            { ...filters, limit: 1000 },
+            AUDIT_EXPORT_ROW_LIMIT + 1
+        )
+    })
+
+    it('records correlation headers and validates traceparent', async () => {
+        const append = vi.fn((_event: unknown) => Effect.void)
+        const service = new AuditService.live({
+            list,
+            listAll,
+            append,
+        } satisfies AuditRepositoryShape)
+        const traceparent =
+            '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01'
+
+        await Effect.runPromise(
+            Effect.gen(function* () {
+                const audit = yield* AuditService
+                yield* audit.record({ action: 'user-updated' })
+            }).pipe(
+                Effect.provideService(AuditService, service),
+                Effect.provideService(DatabasePort, {} as never),
+                Effect.provideService(HttpRequest, {
+                    method: 'POST',
+                    url: '/user',
+                    headers: {
+                        'x-correlation-id': ' corr-1 ',
+                        'x-request-id': ' req-1 ',
+                        traceparent: ` ${traceparent} `,
+                    },
+                })
+            )
+        )
+
+        expect(append).toHaveBeenCalledWith(
+            expect.objectContaining({
+                correlationId: 'corr-1',
+                requestId: 'req-1',
+                traceparent,
+            })
+        )
+    })
+
+    it('falls back to x-request-id and refuses a malformed traceparent', async () => {
+        const append = vi.fn((_event: unknown) => Effect.void)
+        const service = new AuditService.live({
+            list,
+            listAll,
+            append,
+        } satisfies AuditRepositoryShape)
+
+        await Effect.runPromise(
+            Effect.gen(function* () {
+                const audit = yield* AuditService
+                yield* audit.record({ action: 'user-updated' })
+            }).pipe(
+                Effect.provideService(AuditService, service),
+                Effect.provideService(DatabasePort, {} as never),
+                Effect.provideService(HttpRequest, {
+                    method: 'POST',
+                    url: '/user',
+                    headers: {
+                        'x-request-id': 'req-only',
+                        traceparent:
+                            '00-4BF92F3577B34DA6A3CE929D0E0E4736-00F067AA0BA902B7-01',
+                    },
+                })
+            )
+        )
+
+        expect(append).toHaveBeenCalledWith(
+            expect.objectContaining({
+                correlationId: 'req-only',
+                requestId: 'req-only',
+                traceparent: null,
+            })
+        )
+    })
+
+    it('bounds correlation headers without throwing', async () => {
+        const append = vi.fn((_event: unknown) => Effect.void)
+        const service = new AuditService.live({
+            list,
+            listAll,
+            append,
+        } satisfies AuditRepositoryShape)
+
+        await Effect.runPromise(
+            Effect.gen(function* () {
+                const audit = yield* AuditService
+                yield* audit.record({ action: 'user-updated' })
+            }).pipe(
+                Effect.provideService(AuditService, service),
+                Effect.provideService(DatabasePort, {} as never),
+                Effect.provideService(HttpRequest, {
+                    method: 'POST',
+                    url: '/user',
+                    headers: {
+                        'x-correlation-id': 'c'.repeat(250),
+                        'x-request-id': '   ',
+                        traceparent: 'not-a-traceparent',
+                    },
+                })
+            )
+        )
+
+        expect(append).toHaveBeenCalledWith(
+            expect.objectContaining({
+                correlationId: 'c'.repeat(200),
+                requestId: null,
+                traceparent: null,
+            })
+        )
     })
 })

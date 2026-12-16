@@ -1,0 +1,76 @@
+{{- if .Values.deployment.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Values.deployment.name }}
+  namespace: {{ include "deployer-runtime.namespace" . }}
+  labels:
+    {{- include "deployer-runtime.labels" . | nindent 4 }}
+    app.kubernetes.io/component: runtime
+spec:
+  replicas: {{ .Values.deployment.replicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "deployer-runtime.name" . }}
+      app.kubernetes.io/component: runtime
+  template:
+    metadata:
+      labels:
+        {{- include "deployer-runtime.labels" . | nindent 8 }}
+        app.kubernetes.io/component: runtime
+    spec:
+      serviceAccountName: {{ include "deployer-runtime.serviceAccountName" . }}
+      securityContext:
+        runAsNonRoot: {{ .Values.securityContext.runAsNonRoot }}
+        runAsUser: {{ .Values.runtime.uid }}
+        runAsGroup: {{ .Values.runtime.gid }}
+        fsGroup: {{ .Values.runtime.gid }}
+        seccompProfile:
+          type: {{ .Values.securityContext.seccompProfile.type }}
+      containers:
+        - name: runtime
+          image: {{ .Values.deployment.image | quote }}
+          imagePullPolicy: Always
+          securityContext:
+            runAsNonRoot: {{ .Values.securityContext.runAsNonRoot }}
+            runAsUser: {{ .Values.runtime.uid }}
+            runAsGroup: {{ .Values.runtime.gid }}
+            allowPrivilegeEscalation: {{ .Values.securityContext.allowPrivilegeEscalation }}
+            readOnlyRootFilesystem: {{ .Values.securityContext.readOnlyRootFilesystem }}
+            capabilities:
+              drop:
+                {{- toYaml .Values.securityContext.capabilities.drop | nindent 16 }}
+            seccompProfile:
+              type: {{ .Values.securityContext.seccompProfile.type }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.deployment.port }}
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: {{ include "deployer-runtime.name" . }}-runtime
+          resources:
+            {{- toYaml .Values.deployment.resources | nindent 12 }}
+          volumeMounts:
+            - name: runtime-door
+              mountPath: /run/deployer-runtime
+            - name: tmp
+              mountPath: /tmp
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: {{ .Values.deployment.port }}
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: {{ .Values.deployment.port }}
+      volumes:
+        - name: runtime-door
+          hostPath:
+            path: {{ .Values.runtime.hostPath | quote }}
+            type: Directory
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 64Mi
+{{- end }}

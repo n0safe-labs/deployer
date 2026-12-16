@@ -1459,6 +1459,22 @@ export class DeploymentController {
             })
     }
 
+    @Implement(deploymentContract.updateRetryPolicy)
+    updateRetryPolicy() {
+        return procedure(deploymentContract.updateRetryPolicy)
+            .use(requireAuth())
+            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .use(requirePlatformRole(['superAdmin', 'admin', 'operator']))
+            .effect(function* ({ input, context }) {
+                const deployments = yield* DeploymentService
+                return yield* deployments.updateRetryPolicy(
+                    input.params.policyId,
+                    input.body,
+                    callerId(context)
+                )
+            })
+    }
+
     @Implement(deploymentContract.cancelExecution)
     cancelExecution() {
         return procedure(deploymentContract.cancelExecution)

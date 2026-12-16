@@ -3,18 +3,77 @@
 import { RefreshCw } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
-import type { ContainerProcess } from '@deployer/bff-contracts'
+import type {
+    ContainerProcess,
+    ContainerProcessSignal,
+} from '@deployer/bff-contracts'
 import {
     Button,
     DataTable,
     EmptyState,
+    errorMessage,
     InlineAlert,
     Panel,
     ReadError,
     type SortState,
 } from '@deployer/ui/dashboard'
 
-import { useContainerProcesses } from '@/domains/containers/hooks'
+import {
+    useContainerProcesses,
+    useContainerProcessSignal,
+} from '@/domains/containers/hooks'
+
+const SIGNALS: readonly ContainerProcessSignal[] = [
+    'SIGTERM',
+    'SIGKILL',
+    'SIGHUP',
+    'SIGINT',
+    'SIGUSR1',
+    'SIGUSR2',
+    'SIGSTOP',
+    'SIGCONT',
+]
+
+function ProcessSignalControl({
+    pid,
+    pending,
+    onSend,
+}: {
+    pid: number
+    pending: boolean
+    onSend: (signal: ContainerProcessSignal) => void
+}) {
+    const [signal, setSignal] = useState<ContainerProcessSignal>('SIGTERM')
+    return (
+        <span className="flex items-center gap-1.5">
+            <select
+                aria-label={`Signal to send to process ${String(pid)}`}
+                className="border-border bg-background rounded border px-1.5 py-1 font-mono text-xs"
+                value={signal}
+                disabled={pending}
+                onChange={(event) => {
+                    setSignal(event.target.value as ContainerProcessSignal)
+                }}
+            >
+                {SIGNALS.map((option) => (
+                    <option key={option} value={option}>
+                        {option}
+                    </option>
+                ))}
+            </select>
+            <Button
+                size="sm"
+                variant="secondary"
+                loading={pending}
+                onClick={() => {
+                    onSend(signal)
+                }}
+            >
+                Send
+            </Button>
+        </span>
+    )
+}
 
 function sortRows(
     rows: readonly ContainerProcess[],
@@ -55,6 +114,7 @@ export function ProcessesTab({
     running: boolean
 }) {
     const query = useContainerProcesses(containerId, running)
+    const signalMutation = useContainerProcessSignal(containerId)
     const [sort, setSort] = useState<SortState | null>({
         id: 'cpu',
         direction: 'desc',
@@ -70,12 +130,11 @@ export function ProcessesTab({
 
     return (
         <div className="space-y-4">
-            <InlineAlert tone="info" title="Sending signals is not available">
-                <p>
-                    The runtime exposes the process list but no procedure to
-                    send a signal. Restart or stop the container instead.
-                </p>
-            </InlineAlert>
+            {signalMutation.error !== null ? (
+                <InlineAlert tone="warn" title="Signal could not be sent">
+                    <p>{errorMessage(signalMutation.error)}</p>
+                </InlineAlert>
+            ) : null}
             {!running ? (
                 <EmptyState
                     title="No processes while the container is stopped"
@@ -158,6 +217,22 @@ export function ProcessesTab({
                                         <span className="font-mono text-xs break-all">
                                             {row.command}
                                         </span>
+                                    ),
+                                },
+                                {
+                                    id: 'signal',
+                                    header: 'Signal',
+                                    cell: (row) => (
+                                        <ProcessSignalControl
+                                            pid={row.pid}
+                                            pending={signalMutation.pending}
+                                            onSend={(signal) => {
+                                                signalMutation.mutate({
+                                                    pid: row.pid,
+                                                    signal,
+                                                })
+                                            }}
+                                        />
                                     ),
                                 },
                             ]}

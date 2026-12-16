@@ -6,11 +6,17 @@ import type {
     RetentionEnforcementRun,
 } from '@deployer/bff-contracts'
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
-import type { RetentionEnforcementRunRow } from '@deployer/schema/global/platform/retention'
+import type {
+    RetentionEnforcementRunRow,
+    RetentionPolicyRow,
+    RetentionEnforcementTrigger,
+} from '@deployer/schema/global/platform/retention'
 import type {
     DatabasePort,
     StorageFailure,
 } from '@deployer/shared/core/modules/database/storage'
+
+import { IdentityReadsPort } from '@/clients/service-clients.clients.port'
 
 import {
     METRIC_ROLLUPS_RETENTION_SCOPE,
@@ -57,19 +63,29 @@ export type PlatformAuditRetentionEnforcementRequirements =
     | PlatformAuditRepository
     | PlatformAuditRetentionRepository
     | PlatformAuditService
+    | IdentityReadsPort
     | DatabasePort
+
+/** Input accepted by enforce/enforceAll; `dryRun` switches the ledger trigger to `dry_run`. */
+type EnforcementInput = {
+    readonly trigger: 'scheduled' | 'manual'
+    readonly actor: PlatformAuditActor
+    readonly dryRun?: boolean
+}
 
 export type PlatformAuditRetentionEnforcementShape =
     ServiceLifecycleShape<PlatformAuditRetentionEnforcementRequirements> & {
         /**
-         * Run one BFF-owned scope. Defaults to `platform_audit` so the existing
-         * manual endpoint keeps its behaviour. A degraded run (missing target
-         * table) is returned as a ledger row, never as a clean success.
+         * Run one scope. Defaults to `platform_audit` so the existing manual
+         * endpoint keeps its behaviour. A degraded run (missing target table or
+         * missing owner dependency) is returned as a ledger row, never as a clean
+         * success. `dryRun` counts eligible rows and deletes nothing.
          */
         readonly enforce: (input: {
             readonly trigger: 'scheduled' | 'manual'
             readonly actor: PlatformAuditActor
             readonly scope?: BffRetentionScope
+            readonly dryRun?: boolean
         }) => Effect.Effect<
             RetentionEnforcementRun | null,
             PlatformAuditEnforcementFailedError | StorageFailure,
@@ -77,13 +93,15 @@ export type PlatformAuditRetentionEnforcementShape =
         >
 
         /**
-         * Run every BFF-owned scope sequentially and return one ledger row per
-         * scope, including failed/degraded rows. Never touches `auth_audit` or
-         * `runtime_logs` (identity/runtime owned).
+         * Run every scope sequentially and return one ledger row per scope,
+         * including failed/degraded rows. `auth_audit` delegates to identity;
+         * `runtime_logs` records a degraded typed refusal until its owner port
+         * is exposed.
          */
         readonly enforceAll: (input: {
             readonly trigger: 'scheduled' | 'manual'
             readonly actor: PlatformAuditActor
+            readonly dryRun?: boolean
         }) => Effect.Effect<
             { readonly runs: RetentionEnforcementRun[] },
             StorageFailure,
@@ -131,23 +149,96 @@ function messageOf(cause: unknown): string {
     return text.length > 1000 ? `${text.slice(0, 1000)}…` : text
 }
 
-function toRun(row: RetentionEnforcementRunRow): RetentionEnforcementRun {
+/** Identity returns row timestamps as dates or ISO strings depending on transport decode. */
+type LooseRunRow = Omit<
+    RetentionEnforcementRunRow,
+    'cutoff' | 'startedAt' | 'finishedAt'
+> & {
+    readonly cutoff: Date | string | null
+    readonly startedAt: Date | string
+    readonly finishedAt: Date | string | null
+}
+
+function toIso(value: Date | string | null): string | null {
+    return value === null ? null : new Date(value).toISOString()
+}
+
+function toRun(
+    row: RetentionEnforcementRunRow | LooseRunRow
+): RetentionEnforcementRun {
     return {
         id: row.id,
         scope: row.scope,
         trigger: row.trigger,
         status: row.status,
-        cutoff: row.cutoff === null ? null : row.cutoff.toISOString(),
+        cutoff: toIso(row.cutoff),
         eligible: row.eligible,
         deleted: row.deleted,
         blockedByHold: row.blockedByHold,
         checkpointId: row.checkpointId,
         error: row.error,
         notChecked: [...row.notChecked],
-        startedAt: row.startedAt.toISOString(),
-        finishedAt:
-            row.finishedAt === null ? null : row.finishedAt.toISOString(),
+        startedAt: new Date(row.startedAt).toISOString(),
+        finishedAt: toIso(row.finishedAt),
     }
+}
+
+/** AUTH_AUDIT policy bounds mirror identity's resolver; the BFF validates before delegating. */
+const AUTH_AUDIT_MIN_DAYS = 7
+const AUTH_AUDIT_MAX_DAYS = 3_650
+
+type AuthAuditPolicyResolution =
+    | { readonly enabled: false }
+    | { readonly enabled: true; readonly usable: false; readonly error: string }
+    | {
+          readonly enabled: true
+          readonly usable: true
+          readonly cutoff: Date
+      }
+
+function resolveAuthAuditPolicy(
+    policy: RetentionPolicyRow | null,
+    now: Date
+): AuthAuditPolicyResolution {
+    if (!policy?.enabled) return { enabled: false }
+    const days = policy.retentionDays
+    if (!Number.isSafeInteger(days)) {
+        return {
+            enabled: true,
+            usable: false,
+            error: 'retention_policies.auth_audit.retention_days must be a whole number of days.',
+        }
+    }
+    if (days < AUTH_AUDIT_MIN_DAYS) {
+        return {
+            enabled: true,
+            usable: false,
+            error: `retention_policies.auth_audit.retention_days must be at least ${String(AUTH_AUDIT_MIN_DAYS)} days.`,
+        }
+    }
+    if (days > AUTH_AUDIT_MAX_DAYS) {
+        return {
+            enabled: true,
+            usable: false,
+            error: `retention_policies.auth_audit.retention_days must be at most ${String(AUTH_AUDIT_MAX_DAYS)} days.`,
+        }
+    }
+    if (policy.retentionHours !== null) {
+        return {
+            enabled: true,
+            usable: false,
+            error: 'retention_policies.auth_audit.retention_hours is not supported.',
+        }
+    }
+    return {
+        enabled: true,
+        usable: true,
+        cutoff: new Date(now.getTime() - days * DAY_MS),
+    }
+}
+
+function triggerOf(input: EnforcementInput): RetentionEnforcementTrigger {
+    return input.dryRun === true ? 'dry_run' : input.trigger
 }
 
 /** The summary sentence carries the counts; metadata is the closed request shape. */
@@ -229,6 +320,7 @@ export class PlatformAuditRetentionEnforcement extends Context.Service<
             readonly trigger: 'scheduled' | 'manual'
             readonly actor: PlatformAuditActor
             readonly scope?: BffRetentionScope
+            readonly dryRun?: boolean
         }): ReturnType<PlatformAuditRetentionEnforcementShape['enforce']> {
             const scope = input.scope ?? PLATFORM_AUDIT_RETENTION_SCOPE
             return Effect.gen({ self: this }, function* () {
@@ -247,6 +339,7 @@ export class PlatformAuditRetentionEnforcement extends Context.Service<
         enforceAll(input: {
             readonly trigger: 'scheduled' | 'manual'
             readonly actor: PlatformAuditActor
+            readonly dryRun?: boolean
         }): ReturnType<PlatformAuditRetentionEnforcementShape['enforceAll']> {
             return Effect.gen({ self: this }, function* () {
                 const runs: RetentionEnforcementRun[] = []
@@ -275,26 +368,27 @@ export class PlatformAuditRetentionEnforcement extends Context.Service<
 
         private enforceScope(
             scope: BffRetentionScope,
-            input: {
-                readonly trigger: 'scheduled' | 'manual'
-                readonly actor: PlatformAuditActor
-            }
+            input: EnforcementInput
         ): Effect.Effect<
             ScopeOutcome,
             StorageFailure,
             PlatformAuditRetentionEnforcementRequirements
         > {
-            return scope === PLATFORM_AUDIT_RETENTION_SCOPE
-                ? this.enforcePlatformAudit(input)
-                : this.enforcePrunableScope(scope, input)
+            if (scope === PLATFORM_AUDIT_RETENTION_SCOPE) {
+                return this.enforcePlatformAudit(input)
+            }
+            if (scope === 'auth_audit') {
+                return this.enforceAuthAudit(input)
+            }
+            if (scope === 'runtime_logs') {
+                return this.enforceRuntimeLogs(input)
+            }
+            return this.enforcePrunableScope(scope, input)
         }
 
         private recordFailed(
             scope: BffRetentionScope,
-            input: {
-                readonly trigger: 'scheduled' | 'manual'
-                readonly actor: PlatformAuditActor
-            },
+            input: EnforcementInput,
             facts: {
                 readonly cutoff: Date | null
                 readonly eligible: number | null
@@ -318,7 +412,7 @@ export class PlatformAuditRetentionEnforcement extends Context.Service<
                 const reason = facts.error.slice(0, 1000)
                 const run = yield* retentionRepository.recordRun({
                     scope,
-                    trigger: input.trigger,
+                    trigger: triggerOf(input),
                     status: 'failed',
                     cutoff: facts.cutoff,
                     eligible: facts.eligible,
@@ -347,10 +441,58 @@ export class PlatformAuditRetentionEnforcement extends Context.Service<
             })
         }
 
-        private enforcePlatformAudit(input: {
-            readonly trigger: 'scheduled' | 'manual'
-            readonly actor: PlatformAuditActor
-        }): Effect.Effect<
+        private recordDegraded(
+            scope: BffRetentionScope,
+            input: EnforcementInput,
+            facts: {
+                readonly cutoff: Date | null
+                readonly error: string
+                readonly notChecked: readonly string[]
+            },
+            startedAt: Date
+        ): Effect.Effect<
+            ScopeOutcome,
+            StorageFailure,
+            | PlatformAuditRepository
+            | PlatformAuditRetentionRepository
+            | PlatformAuditService
+            | DatabasePort
+        > {
+            return Effect.gen({ self: this }, function* () {
+                const retentionRepository =
+                    yield* PlatformAuditRetentionRepository
+                const audit = yield* PlatformAuditService
+                const error = facts.error.slice(0, 1000)
+                const run = yield* retentionRepository.recordRun({
+                    scope,
+                    trigger: triggerOf(input),
+                    status: 'degraded',
+                    cutoff: facts.cutoff,
+                    eligible: null,
+                    deleted: null,
+                    blockedByHold: null,
+                    checkpointId: null,
+                    error,
+                    notChecked: [...facts.notChecked],
+                    startedAt,
+                    finishedAt: this.now(),
+                })
+                yield* audit.recordQuietly({
+                    actorUserId: input.actor.userId,
+                    actorLabel: input.actor.label,
+                    action: 'retention.enforcement-degraded',
+                    resourceType: 'retention_policy',
+                    resourceId: null,
+                    summary: `Retention enforcement degraded for ${scope}: ${error}`,
+                    metadata: { status: 503 },
+                })
+                return { kind: 'run' as const, run: toRun(run) }
+            })
+        }
+
+        private enforcePlatformAudit(
+            input: EnforcementInput
+        ): Effect.Effect<
             ScopeOutcome,
             StorageFailure,
             PlatformAuditRetentionEnforcementRequirements
@@ -361,6 +503,7 @@ export class PlatformAuditRetentionEnforcement extends Context.Service<
                 const audit = yield* PlatformAuditService
                 const startedAt = this.now()
                 const scope = PLATFORM_AUDIT_RETENTION_SCOPE
+                const dryRun = input.dryRun === true
 
                 // Resolve the policy before taking the prune lock: a disabled or
                 // invalid window is a decision that must be recorded even when
@@ -392,7 +535,7 @@ export class PlatformAuditRetentionEnforcement extends Context.Service<
                 if (!config.enabled) {
                     const run = yield* retentionRepository.recordRun({
                         scope,
-                        trigger: input.trigger,
+                        trigger: triggerOf(input),
                         status: 'succeeded',
                         cutoff: null,
                         eligible: 0,
@@ -430,8 +573,13 @@ export class PlatformAuditRetentionEnforcement extends Context.Service<
 
                 const attempted = yield* Effect.result(
                     audit.prune(
-                        { dryRun: false, confirm: true },
-                        { skipIfLocked: input.trigger === 'scheduled' }
+                        dryRun
+                            ? { dryRun: true, confirm: false }
+                            : { dryRun: false, confirm: true },
+                        {
+                            skipIfLocked:
+                                !dryRun && input.trigger === 'scheduled',
+                        }
                     )
                 )
 
@@ -459,7 +607,7 @@ export class PlatformAuditRetentionEnforcement extends Context.Service<
                         : ('succeeded' as const)
                 const run = yield* retentionRepository.recordRun({
                     scope,
-                    trigger: input.trigger,
+                    trigger: triggerOf(input),
                     status,
                     cutoff: new Date(result.cutoff),
                     eligible: result.eligible,
@@ -477,19 +625,17 @@ export class PlatformAuditRetentionEnforcement extends Context.Service<
                     action: 'retention.enforced',
                     resourceType: 'retention_policy',
                     resourceId: null,
-                    summary: enforcedSummary(result),
+                    summary: dryRun
+                        ? `Dry run: ${String(result.eligible)} platform audit events eligible (${String(result.blockedByHold)} blocked by a legal hold)`
+                        : enforcedSummary(result),
                     metadata: { status: 200 },
                 })
                 return { kind: 'run' as const, run: toRun(run) }
             })
         }
 
-        private enforcePrunableScope(
-            scope: PrunableRetentionScope,
-            input: {
-                readonly trigger: 'scheduled' | 'manual'
-                readonly actor: PlatformAuditActor
-            }
+        private enforceAuthAudit(
+            input: EnforcementInput
         ): Effect.Effect<
             ScopeOutcome,
             StorageFailure,
@@ -500,6 +646,200 @@ export class PlatformAuditRetentionEnforcement extends Context.Service<
                     yield* PlatformAuditRetentionRepository
                 const audit = yield* PlatformAuditService
                 const startedAt = this.now()
+                const scope = 'auth_audit' as const
+                const dryRun = input.dryRun === true
+
+                const loaded = yield* Effect.result(
+                    retentionRepository.policy(scope)
+                )
+                if (Result.isFailure(loaded)) {
+                    return yield* this.recordFailed(
+                        scope,
+                        input,
+                        {
+                            cutoff: null,
+                            eligible: null,
+                            deleted: null,
+                            blockedByHold: null,
+                            error: messageOf(loaded.failure),
+                        },
+                        startedAt
+                    )
+                }
+                const resolution = resolveAuthAuditPolicy(
+                    loaded.success,
+                    startedAt
+                )
+                if (!resolution.enabled) {
+                    const run = yield* retentionRepository.recordRun({
+                        scope,
+                        trigger: triggerOf(input),
+                        status: 'succeeded',
+                        cutoff: null,
+                        eligible: 0,
+                        deleted: 0,
+                        blockedByHold: 0,
+                        checkpointId: null,
+                        error: null,
+                        notChecked: [],
+                        startedAt,
+                        finishedAt: this.now(),
+                    })
+                    yield* audit.recordQuietly({
+                        actorUserId: input.actor.userId,
+                        actorLabel: input.actor.label,
+                        action: 'retention.enforced',
+                        resourceType: 'retention_policy',
+                        resourceId: null,
+                        summary:
+                            'auth_audit retention is disabled; prune parked',
+                        metadata: { status: 200 },
+                    })
+                    return { kind: 'run' as const, run: toRun(run) }
+                }
+                if (!resolution.usable) {
+                    return yield* this.recordFailed(
+                        scope,
+                        input,
+                        {
+                            cutoff: null,
+                            eligible: 0,
+                            deleted: 0,
+                            blockedByHold: 0,
+                            error: resolution.error,
+                        },
+                        startedAt
+                    )
+                }
+
+                const identity = yield* IdentityReadsPort
+                const attempted = yield* Effect.result(
+                    identity.effect.audit.retentionEnforce({ dryRun })
+                )
+                if (Result.isFailure(attempted)) {
+                    return yield* this.recordDegraded(
+                        scope,
+                        input,
+                        {
+                            cutoff: resolution.cutoff,
+                            error: `identity dependency unavailable: ${messageOf(attempted.failure)}`,
+                            notChecked: ['auth_audit:auth_audit_events'],
+                        },
+                        startedAt
+                    )
+                }
+                const run = attempted.success.run
+                yield* audit.recordQuietly({
+                    actorUserId: input.actor.userId,
+                    actorLabel: input.actor.label,
+                    action: 'retention.enforced',
+                    resourceType: 'retention_policy',
+                    resourceId: null,
+                    summary: dryRun
+                        ? 'Identity completed the auth_audit retention dry run'
+                        : `Identity enforced auth_audit retention (${run.status})`,
+                    metadata: { status: 200 },
+                })
+                return { kind: 'run' as const, run: toRun(run) }
+            })
+        }
+
+        private enforceRuntimeLogs(
+            input: EnforcementInput
+        ): Effect.Effect<
+            ScopeOutcome,
+            StorageFailure,
+            PlatformAuditRetentionEnforcementRequirements
+        > {
+            return Effect.gen({ self: this }, function* () {
+                const retentionRepository =
+                    yield* PlatformAuditRetentionRepository
+                const audit = yield* PlatformAuditService
+                const startedAt = this.now()
+                const scope = 'runtime_logs' as const
+
+                const loaded = yield* Effect.result(
+                    retentionRepository.policy(scope)
+                )
+                if (Result.isFailure(loaded)) {
+                    return yield* this.recordFailed(
+                        scope,
+                        input,
+                        {
+                            cutoff: null,
+                            eligible: null,
+                            deleted: null,
+                            blockedByHold: null,
+                            error: messageOf(loaded.failure),
+                        },
+                        startedAt
+                    )
+                }
+                const policy = loaded.success
+                const days = policy?.retentionDays ?? null
+                const cutoff =
+                    policy !== null &&
+                    policy.enabled &&
+                    days !== null &&
+                    Number.isSafeInteger(days) &&
+                    days >= 7 &&
+                    days <= 3_650
+                        ? new Date(startedAt.getTime() - days * DAY_MS)
+                        : null
+                if (policy !== null && !policy.enabled) {
+                    const run = yield* retentionRepository.recordRun({
+                        scope,
+                        trigger: triggerOf(input),
+                        status: 'succeeded',
+                        cutoff: null,
+                        eligible: 0,
+                        deleted: 0,
+                        blockedByHold: 0,
+                        checkpointId: null,
+                        error: null,
+                        notChecked: [],
+                        startedAt,
+                        finishedAt: this.now(),
+                    })
+                    yield* audit.recordQuietly({
+                        actorUserId: input.actor.userId,
+                        actorLabel: input.actor.label,
+                        action: 'retention.enforced',
+                        resourceType: 'retention_policy',
+                        resourceId: null,
+                        summary:
+                            'runtime_logs retention is disabled; prune parked',
+                        metadata: { status: 200 },
+                    })
+                    return { kind: 'run' as const, run: toRun(run) }
+                }
+                return yield* this.recordDegraded(
+                    scope,
+                    input,
+                    {
+                        cutoff,
+                        error: 'runtime_logs_owner_unavailable: the runtime observability retention service is not exposed to the BFF; runtime_logs was not checked.',
+                        notChecked: ['runtime_logs:runtime_logs'],
+                    },
+                    startedAt
+                )
+            })
+        }
+
+        private enforcePrunableScope(
+            scope: PrunableRetentionScope,
+            input: EnforcementInput
+        ): Effect.Effect<
+            ScopeOutcome,
+            StorageFailure,
+            PlatformAuditRetentionEnforcementRequirements
+        > {
+            return Effect.gen({ self: this }, function* () {
+                const retentionRepository =
+                    yield* PlatformAuditRetentionRepository
+                const audit = yield* PlatformAuditService
+                const startedAt = this.now()
+                const dryRun = input.dryRun === true
 
                 const loaded = yield* Effect.result(
                     retentionRepository.policy(scope)
@@ -565,7 +905,7 @@ export class PlatformAuditRetentionEnforcement extends Context.Service<
                 if (!enabled) {
                     const run = yield* retentionRepository.recordRun({
                         scope,
-                        trigger: input.trigger,
+                        trigger: triggerOf(input),
                         status: 'succeeded',
                         cutoff: null,
                         eligible: 0,
@@ -606,41 +946,85 @@ export class PlatformAuditRetentionEnforcement extends Context.Service<
                     )
                 }
 
+                if (dryRun) {
+                    const attemptedCount = yield* Effect.result(
+                        retentionRepository.countScopeBefore({ scope, cutoff })
+                    )
+                    if (Result.isFailure(attemptedCount)) {
+                        const table = RETENTION_SCOPE_TARGET_TABLE[scope]
+                        if (
+                            isMissingRelationFailure(
+                                attemptedCount.failure,
+                                table
+                            )
+                        ) {
+                            return yield* this.recordDegraded(
+                                scope,
+                                input,
+                                {
+                                    cutoff,
+                                    error: `Retention target table ${table} is missing; ${scope} was not checked: ${messageOf(attemptedCount.failure)}`,
+                                    notChecked: [`${scope}:${table}`],
+                                },
+                                startedAt
+                            )
+                        }
+                        return yield* this.recordFailed(
+                            scope,
+                            input,
+                            {
+                                cutoff,
+                                eligible: null,
+                                deleted: null,
+                                blockedByHold: null,
+                                error: messageOf(attemptedCount.failure),
+                            },
+                            startedAt
+                        )
+                    }
+                    const eligible = attemptedCount.success.eligible
+                    const run = yield* retentionRepository.recordRun({
+                        scope,
+                        trigger: triggerOf(input),
+                        status: 'succeeded',
+                        cutoff,
+                        eligible,
+                        deleted: 0,
+                        blockedByHold: 0,
+                        checkpointId: null,
+                        error: null,
+                        notChecked: [],
+                        startedAt,
+                        finishedAt: this.now(),
+                    })
+                    yield* audit.recordQuietly({
+                        actorUserId: input.actor.userId,
+                        actorLabel: input.actor.label,
+                        action: 'retention.enforced',
+                        resourceType: 'retention_policy',
+                        resourceId: null,
+                        summary: `Dry run: ${String(eligible)} ${scope} rows eligible; deleted 0`,
+                        metadata: { status: 200 },
+                    })
+                    return { kind: 'run' as const, run: toRun(run) }
+                }
+
                 const attempted = yield* Effect.result(
                     retentionRepository.pruneScope({ scope, cutoff })
                 )
                 if (Result.isFailure(attempted)) {
                     const table = RETENTION_SCOPE_TARGET_TABLE[scope]
                     if (isMissingRelationFailure(attempted.failure, table)) {
-                        const error =
-                            `Retention target table ${table} is missing; ${scope} was not checked: ${messageOf(attempted.failure)}`.slice(
-                                0,
-                                1000
-                            )
-                        const run = yield* retentionRepository.recordRun({
+                        return yield* this.recordDegraded(
                             scope,
-                            trigger: input.trigger,
-                            status: 'degraded',
-                            cutoff,
-                            eligible: null,
-                            deleted: null,
-                            blockedByHold: null,
-                            checkpointId: null,
-                            error,
-                            notChecked: [`${scope}:${table}`],
-                            startedAt,
-                            finishedAt: this.now(),
-                        })
-                        yield* audit.recordQuietly({
-                            actorUserId: input.actor.userId,
-                            actorLabel: input.actor.label,
-                            action: 'retention.enforcement-degraded',
-                            resourceType: 'retention_policy',
-                            resourceId: null,
-                            summary: `Retention enforcement degraded for ${scope}: ${table} is missing`,
-                            metadata: { status: 503 },
-                        })
-                        return { kind: 'run' as const, run: toRun(run) }
+                            input,
+                            {
+                                cutoff,
+                                error: `Retention target table ${table} is missing; ${scope} was not checked: ${messageOf(attempted.failure)}`,
+                                notChecked: [`${scope}:${table}`],
+                            },
+                            startedAt
+                        )
                     }
                     return yield* this.recordFailed(
                         scope,
@@ -659,7 +1043,7 @@ export class PlatformAuditRetentionEnforcement extends Context.Service<
                 const deleted = attempted.success.deleted
                 const run = yield* retentionRepository.recordRun({
                     scope,
-                    trigger: input.trigger,
+                    trigger: triggerOf(input),
                     status: 'succeeded',
                     cutoff,
                     eligible: deleted,

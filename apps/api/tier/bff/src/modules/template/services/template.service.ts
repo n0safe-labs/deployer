@@ -29,7 +29,15 @@ import {
 } from '@deployer/project-contracts/modules/template/index'
 import type {
     TemplateInstallInput,
+    TemplateListRolloutsInput,
+    TemplateRegistryCreateSourceInput,
+    TemplateRegistryEventListInput,
     TemplateRegistryManifestImportInput,
+    TemplateRegistryPublishInput,
+    TemplateRegistrySyncSourceInput,
+    TemplateRegistryUpdateSourceInput,
+    TemplateRegistryVerifyInput,
+    TemplateRolloutInput,
 } from '@deployer/project-contracts/modules/template/index'
 
 import {
@@ -354,6 +362,113 @@ class TemplateServiceImpl {
             return yield* clients
                 .effectFor('project', templateContract)
                 .importRegistryManifest(input)
+        })
+    }
+
+    // ── G07-F5: registry trust + rollout forwarding ────────────────────────
+
+    listRegistryManifests() {
+        return Effect.gen(function* () {
+            const clients = yield* TemplateClientsPort
+            return yield* clients
+                .effectFor('project', templateContract)
+                .listRegistryManifests()
+        })
+    }
+
+    listRegistrySources() {
+        return Effect.gen(function* () {
+            const clients = yield* TemplateClientsPort
+            return yield* clients
+                .effectFor('project', templateContract)
+                .listRegistrySources()
+        })
+    }
+
+    createRegistrySource(input: TemplateRegistryCreateSourceInput) {
+        return Effect.gen(function* () {
+            const clients = yield* TemplateClientsPort
+            return yield* clients
+                .effectFor('project', templateContract)
+                .createRegistrySource(input)
+        })
+    }
+
+    updateRegistrySource(input: {
+        params: { id: string }
+        body: TemplateRegistryUpdateSourceInput
+    }) {
+        return Effect.gen(function* () {
+            const clients = yield* TemplateClientsPort
+            return yield* clients
+                .effectFor('project', templateContract)
+                .updateRegistrySource(input)
+        })
+    }
+
+    deleteRegistrySource(input: {
+        params: { id: string }
+        body: { sourceId: string }
+    }) {
+        return Effect.gen(function* () {
+            const clients = yield* TemplateClientsPort
+            return yield* clients
+                .effectFor('project', templateContract)
+                .deleteRegistrySource(input)
+        })
+    }
+
+    listRegistryEvents(input: { query?: TemplateRegistryEventListInput }) {
+        return Effect.gen(function* () {
+            const clients = yield* TemplateClientsPort
+            return yield* clients
+                .effectFor('project', templateContract)
+                .listRegistryEvents(input)
+        })
+    }
+
+    syncRegistrySource(input: TemplateRegistrySyncSourceInput) {
+        return Effect.gen(function* () {
+            const clients = yield* TemplateClientsPort
+            return yield* clients
+                .effectFor('project', templateContract)
+                .syncRegistrySource(input)
+        })
+    }
+
+    publishRegistryManifest(input: TemplateRegistryPublishInput) {
+        return Effect.gen(function* () {
+            const clients = yield* TemplateClientsPort
+            return yield* clients
+                .effectFor('project', templateContract)
+                .publishRegistryManifest(input)
+        })
+    }
+
+    verifyRegistrySignature(input: TemplateRegistryVerifyInput) {
+        return Effect.gen(function* () {
+            const clients = yield* TemplateClientsPort
+            return yield* clients
+                .effectFor('project', templateContract)
+                .verifyRegistrySignature(input)
+        })
+    }
+
+    rolloutVersion(input: TemplateRolloutInput) {
+        return Effect.gen(function* () {
+            const clients = yield* TemplateClientsPort
+            return yield* clients
+                .effectFor('project', templateContract)
+                .rolloutVersion(input)
+        })
+    }
+
+    listRollouts(input: { query?: TemplateListRolloutsInput }) {
+        return Effect.gen(function* () {
+            const clients = yield* TemplateClientsPort
+            return yield* clients
+                .effectFor('project', templateContract)
+                .listRollouts(input)
         })
     }
 }

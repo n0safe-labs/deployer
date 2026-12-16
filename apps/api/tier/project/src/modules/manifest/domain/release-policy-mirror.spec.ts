@@ -28,6 +28,9 @@ describe('releasePolicyMirror', () => {
             releasePattern: null,
         })
         expect(mirror.settings[RELEASE_POLICY_SETTING_KEYS.mode]).toBe('manual')
+        expect(mirror.settings[RELEASE_POLICY_SETTING_KEYS.concurrency]).toBe(
+            'queue'
+        )
         expect(mirror.settings[RELEASE_POLICY_SETTING_KEYS.approvals]).toBe(
             false
         )
@@ -100,6 +103,7 @@ describe('releasePolicyMirror', () => {
         const policy = releasePolicySchema.parse({
             requireApproval: true,
             approvalsRequired: 2,
+            concurrency: 'cancel',
             windows: [
                 {
                     id: 'freeze',
@@ -133,6 +137,9 @@ describe('releasePolicyMirror', () => {
         expect(mirror.settings[RELEASE_POLICY_SETTING_KEYS.approvers]).toBe(2)
         expect(mirror.settings[RELEASE_POLICY_SETTING_KEYS.rollback]).toEqual(
             policy.rollback
+        )
+        expect(mirror.settings[RELEASE_POLICY_SETTING_KEYS.concurrency]).toBe(
+            'cancel'
         )
     })
 

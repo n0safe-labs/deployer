@@ -7,6 +7,8 @@ import type {
     RunbookActionKind,
     RunbookActionOutcome,
     RunbookActionRow,
+    RunbookActionRunRow,
+    RunbookApprovalRow,
     RunbookRow,
 } from '@deployer/schema/global/runtime/runbook'
 import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules/deployment/crud'
@@ -16,8 +18,13 @@ import {
     RunbookRepository,
     type RunbookDeploymentSummary,
     type RunbookRepositoryRequirements,
+    type RunbookRepositoryShape,
 } from '../../repositories/runbook.repository'
 import { RunbookDeploymentPort } from '../../runbook.ports'
+import {
+    getRunbookActionHandler,
+    type RunbookHandlerRuntime,
+} from '../../runbook.handlers'
 import {
     aggregateRunStatus,
     boundedText,
@@ -389,11 +396,14 @@ export class RunbookExecutor extends Context.Service<
                     }
                 }
 
-                const plan = planDryRun(
-                    action.kind as RunbookActionKind,
-                    config,
-                    target
-                )
+                const handler = getRunbookActionHandler(action.kind)
+                if (handler === null) {
+                    return unsupported(
+                        `Action kind '${action.kind}' is not supported`,
+                        `No adapter exists for action kind '${action.kind}'`
+                    )
+                }
+                const plan = handler.planDryRun(config, target)
                 return {
                     status: 'dry_run',
                     summary: plan.summary,
@@ -804,32 +814,85 @@ export class RunbookExecutor extends Context.Service<
             })
         }
 
+        private handlerRuntime(runbook: RunbookRow): RunbookHandlerRuntime {
+            return {
+                restart: () =>
+                    this.runRestart(runbook) as Effect.Effect<
+                        ActionExecution,
+                        never,
+                        never
+                    >,
+                redeploy: (config) =>
+                    this.runRedeploy(runbook, config) as Effect.Effect<
+                        ActionExecution,
+                        never,
+                        never
+                    >,
+                scale: (config) =>
+                    this.runScale(runbook, config) as Effect.Effect<
+                        ActionExecution,
+                        never,
+                        never
+                    >,
+                rollback: (config) =>
+                    this.runRollback(runbook, config) as Effect.Effect<
+                        ActionExecution,
+                        never,
+                        never
+                    >,
+                runCommand: (config) =>
+                    this.runCommand(runbook, config) as Effect.Effect<
+                        ActionExecution,
+                        never,
+                        never
+                    >,
+                webhook: (config) =>
+                    this.runWebhook(config) as Effect.Effect<
+                        ActionExecution,
+                        never,
+                        never
+                    >,
+            }
+        }
+
         private runOnce(
             runbook: RunbookRow,
             action: RunbookActionRow,
             config: Readonly<Record<string, unknown>>
         ): Effect.Effect<ActionExecution, never, Requirements> {
-            switch (action.kind) {
-                case 'restart':
-                    return this.runRestart(runbook)
-                case 'redeploy':
-                    return this.runRedeploy(runbook, config)
-                case 'scale':
-                    return this.runScale(runbook, config)
-                case 'rollback':
-                    return this.runRollback(runbook, config)
-                case 'run_command':
-                    return this.runCommand(runbook, config)
-                case 'webhook':
-                    return this.runWebhook(config)
-                default:
-                    return Effect.succeed(
-                        unsupported(
-                            `Action kind '${action.kind}' is not supported`,
-                            `No adapter exists for action kind '${action.kind}'`
-                        )
+            const handler = getRunbookActionHandler(action.kind)
+            if (handler === null) {
+                return Effect.succeed(
+                    unsupported(
+                        `Action kind '${action.kind}' is not supported`,
+                        `No adapter exists for action kind '${action.kind}'`
                     )
+                )
             }
+            return handler.execute({
+                runbook,
+                action,
+                config,
+                runtime: this.handlerRuntime(runbook),
+            })
+        }
+
+        private existingActionRuns(
+            repository: RunbookRepositoryShape,
+            runId: string
+        ): Effect.Effect<RunbookActionRunRow[], never, Requirements> {
+            return repository
+                .listActionRuns(runId)
+                .pipe(Effect.orElseSucceed(() => []))
+        }
+
+        private actionApproval(
+            repository: RunbookRepositoryShape,
+            actionRunId: string
+        ): Effect.Effect<RunbookApprovalRow | null, never, Requirements> {
+            return repository
+                .findApprovalForActionRun(actionRunId)
+                .pipe(Effect.orElseSucceed(() => null))
         }
 
         private outcome(
@@ -947,6 +1010,20 @@ export class RunbookExecutor extends Context.Service<
                     })
                     .pipe(Effect.orDie)
 
+                const existingActionRuns = yield* this.existingActionRuns(
+                    repository,
+                    runId
+                )
+                const existingByPosition = new Map<
+                    number,
+                    RunbookActionRunRow
+                >()
+                for (const row of existingActionRuns) {
+                    if (!existingByPosition.has(row.position)) {
+                        existingByPosition.set(row.position, row)
+                    }
+                }
+
                 const statuses: RunbookActionStatus[] = []
                 let cancelled = false
                 let firstError: string | null = null
@@ -989,6 +1066,179 @@ export class RunbookExecutor extends Context.Service<
                             })
                             .pipe(Effect.orDie)
                         statuses.push('skipped')
+                        continue
+                    }
+
+                    const existing = existingByPosition.get(position)
+                    if (existing !== undefined) {
+                        if (
+                            existing.kind === 'approval' &&
+                            existing.status === 'pending'
+                        ) {
+                            const approval = yield* this.actionApproval(
+                                repository,
+                                existing.id
+                            )
+                            if (
+                                approval === null ||
+                                approval.status === 'pending'
+                            ) {
+                                yield* repository
+                                    .parkRunForApproval(runId)
+                                    .pipe(Effect.orDie)
+                                return
+                            }
+                            const kind = action.kind as RunbookActionKind
+                            const finishedAt = yield* this.now()
+                            if (approval.status === 'approved') {
+                                const execution = succeeded(
+                                    `Approved by ${approval.decidedBy ?? 'an approver'}`,
+                                    {
+                                        approvalId: approval.id,
+                                        actionRunId: existing.id,
+                                        decidedBy: approval.decidedBy,
+                                        decidedAt:
+                                            approval.decidedAt?.toISOString() ??
+                                            null,
+                                    }
+                                )
+                                const startedAtAction =
+                                    existing.startedAt ?? finishedAt
+                                const attempt: AttemptResult = {
+                                    attempt: 1,
+                                    status: 'succeeded',
+                                    error: null,
+                                    durationMs: Math.max(
+                                        0,
+                                        finishedAt.getTime() -
+                                            startedAtAction.getTime()
+                                    ),
+                                }
+                                const outcome = this.outcome(
+                                    kind,
+                                    execution,
+                                    startedAtAction,
+                                    [attempt]
+                                )
+                                yield* repository
+                                    .updateActionRun(existing.id, {
+                                        status: 'succeeded',
+                                        attempts: 1,
+                                        outcome,
+                                        error: null,
+                                        finishedAt,
+                                    })
+                                    .pipe(Effect.orDie)
+                                yield* repository
+                                    .appendEvent({
+                                        runId,
+                                        runbookId: runbook.id,
+                                        kind: 'runbook.action-finished',
+                                        actor: approval.decidedBy,
+                                        detail: {
+                                            position,
+                                            kind: action.kind,
+                                            status: 'succeeded',
+                                            attempts: 1,
+                                            approvalId: approval.id,
+                                        },
+                                    })
+                                    .pipe(Effect.orDie)
+                                statuses.push('succeeded')
+                                continue
+                            }
+                            const reason = `Approval action was ${approval.status} and did not execute`
+                            const execution = failed(
+                                'Approval was not granted',
+                                reason,
+                                {
+                                    approvalId: approval.id,
+                                    actionRunId: existing.id,
+                                    status: approval.status,
+                                }
+                            )
+                            const attempt: AttemptResult = {
+                                attempt: 1,
+                                status: 'failed',
+                                error: reason,
+                                durationMs: Math.max(
+                                    0,
+                                    finishedAt.getTime() -
+                                        (
+                                            existing.startedAt ?? finishedAt
+                                        ).getTime()
+                                ),
+                            }
+                            const outcome = this.outcome(
+                                kind,
+                                execution,
+                                existing.startedAt ?? finishedAt,
+                                [attempt]
+                            )
+                            yield* repository
+                                .updateActionRun(existing.id, {
+                                    status: 'failed',
+                                    attempts: 1,
+                                    outcome,
+                                    error: reason,
+                                    finishedAt,
+                                })
+                                .pipe(Effect.orDie)
+                            yield* repository
+                                .appendEvent({
+                                    runId,
+                                    runbookId: runbook.id,
+                                    kind: 'runbook.action-finished',
+                                    actor: approval.decidedBy,
+                                    detail: {
+                                        position,
+                                        kind: action.kind,
+                                        status: 'failed',
+                                        attempts: 1,
+                                        error: reason,
+                                    },
+                                })
+                                .pipe(Effect.orDie)
+                            statuses.push('failed')
+                            firstError = reason
+                            if (!action.continueOnFailure) break
+                            continue
+                        }
+
+                        if (
+                            existing.status === 'succeeded' ||
+                            existing.status === 'failed' ||
+                            existing.status === 'skipped' ||
+                            existing.status === 'dry_run' ||
+                            existing.status === 'unsupported'
+                        ) {
+                            statuses.push(existing.status)
+                            if (existing.error !== null) {
+                                firstError = existing.error
+                            }
+                            if (
+                                (existing.status === 'failed' ||
+                                    existing.status === 'unsupported' ||
+                                    existing.status === 'skipped') &&
+                                !action.continueOnFailure
+                            ) {
+                                break
+                            }
+                            continue
+                        }
+
+                        const finishedAt = yield* this.now()
+                        const reason = `action '${action.kind}' was interrupted before finishing`
+                        yield* repository
+                            .updateActionRun(existing.id, {
+                                status: 'failed',
+                                error: reason,
+                                finishedAt,
+                            })
+                            .pipe(Effect.orDie)
+                        statuses.push('failed')
+                        firstError = reason
+                        if (!action.continueOnFailure) break
                         continue
                     }
 
@@ -1080,6 +1330,113 @@ export class RunbookExecutor extends Context.Service<
                             break
                         }
                         continue
+                    }
+
+                    if (kind === 'approval' && !run.dryRun) {
+                        const rawApprovers = normalized.config.approverUserIds
+                        const approvers = Array.isArray(rawApprovers)
+                            ? rawApprovers.filter(
+                                  (entry): entry is string =>
+                                      typeof entry === 'string' &&
+                                      entry.trim().length > 0
+                              )
+                            : []
+                        if (approvers.length === 0) {
+                            const reason =
+                                'approval_unavailable: approval action has no approvers and cannot be auto-approved'
+                            const execution = failed(
+                                'Approval has no approvers',
+                                reason
+                            )
+                            const attempt: AttemptResult = {
+                                attempt: 1,
+                                status: 'failed',
+                                error: reason,
+                                durationMs: 0,
+                            }
+                            const finishedAt = yield* this.now()
+                            const outcome = this.outcome(
+                                kind,
+                                execution,
+                                actionStartedAt,
+                                [attempt]
+                            )
+                            yield* repository
+                                .updateActionRun(actionRun.id, {
+                                    status: 'failed',
+                                    attempts: 1,
+                                    outcome,
+                                    error: reason,
+                                    finishedAt,
+                                })
+                                .pipe(Effect.orDie)
+                            statuses.push('failed')
+                            firstError = reason
+                            if (!action.continueOnFailure) break
+                            continue
+                        }
+                        const ttlSeconds =
+                            typeof normalized.config.ttlSeconds === 'number'
+                                ? normalized.config.ttlSeconds
+                                : 3_600
+                        const now = yield* this.now()
+                        const expiresAt = new Date(
+                            now.getTime() + ttlSeconds * 1_000
+                        )
+                        yield* repository
+                            .updateActionRun(actionRun.id, {
+                                status: 'pending',
+                                error: null,
+                                outcome: null,
+                                startedAt: actionStartedAt,
+                            })
+                            .pipe(Effect.orDie)
+                        const approval = yield* repository
+                            .createApproval({
+                                runbookId: runbook.id,
+                                runId,
+                                actionRunId: actionRun.id,
+                                requestedBy: run.actor?.userId ?? null,
+                                approverUserIds: approvers,
+                                expiresAt,
+                            })
+                            .pipe(Effect.orDie)
+                        yield* repository
+                            .appendEvent({
+                                runId,
+                                runbookId: runbook.id,
+                                kind: 'runbook.approval-requested',
+                                actor: null,
+                                detail: {
+                                    approvalId: approval.id,
+                                    actionRunId: actionRun.id,
+                                    position,
+                                    kind: action.kind,
+                                    approvers: approval.approverUserIds,
+                                    expiresAt:
+                                        approval.expiresAt?.toISOString() ??
+                                        expiresAt.toISOString(),
+                                },
+                            })
+                            .pipe(Effect.orDie)
+                        yield* repository
+                            .parkRunForApproval(runId)
+                            .pipe(Effect.orDie)
+                        yield* repository
+                            .appendEvent({
+                                runId,
+                                runbookId: runbook.id,
+                                kind: 'runbook.status-changed',
+                                actor: null,
+                                detail: {
+                                    status: 'pending_approval',
+                                    reason: 'action-approval',
+                                    position,
+                                    actionRunId: actionRun.id,
+                                },
+                            })
+                            .pipe(Effect.orDie)
+                        return
                     }
 
                     const configuredTimeout = numberConfig(

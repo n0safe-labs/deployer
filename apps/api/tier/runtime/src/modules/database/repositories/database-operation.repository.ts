@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-import { and, desc, eq, sql } from 'drizzle-orm'
+import { and, desc, eq, isNull, lte, or, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import { databaseOperations } from '@deployer/schema/global/runtime/database-operation'
@@ -35,6 +35,11 @@ const operationColumns = {
     result: databaseOperations.result,
     errorCode: databaseOperations.errorCode,
     error: databaseOperations.error,
+    state: databaseOperations.state,
+    leaseOwner: databaseOperations.leaseOwner,
+    leaseExpiresAt: databaseOperations.leaseExpiresAt,
+    heartbeatAt: databaseOperations.heartbeatAt,
+    interruptedAt: databaseOperations.interruptedAt,
     startedAt: databaseOperations.startedAt,
     finishedAt: databaseOperations.finishedAt,
     createdAt: databaseOperations.createdAt,
@@ -64,6 +69,11 @@ export function toDatabaseOperation(
         result: row.result ?? null,
         errorCode: toErrorCode(row.errorCode),
         error: row.error,
+        state: row.state,
+        leaseOwner: row.leaseOwner ?? null,
+        leaseExpiresAt: row.leaseExpiresAt ?? null,
+        heartbeatAt: row.heartbeatAt ?? null,
+        interruptedAt: row.interruptedAt ?? null,
         startedAt: row.startedAt,
         finishedAt: row.finishedAt,
         createdAt: row.createdAt,
@@ -117,6 +127,7 @@ export class DatabaseOperationStoreImpl {
                             databaseName: input.databaseName,
                             kind: input.kind,
                             status: 'pending',
+                            state: 'pending',
                             actor: input.actor,
                             idempotencyKey: input.idempotencyKey ?? null,
                             attempt: 0,
@@ -133,8 +144,32 @@ export class DatabaseOperationStoreImpl {
                             createdAt: new Date(),
                             updatedAt: new Date(),
                         })
+                        .onConflictDoNothing()
                         .returning(operationColumns)
-                    return created ?? null
+                    if (created !== undefined) return created
+                    if (
+                        input.idempotencyKey === undefined ||
+                        input.idempotencyKey === null
+                    ) {
+                        return null
+                    }
+                    const [existing] = await db
+                        .select(operationColumns)
+                        .from(databaseOperations)
+                        .where(
+                            and(
+                                eq(
+                                    databaseOperations.databaseId,
+                                    input.databaseId
+                                ),
+                                eq(
+                                    databaseOperations.idempotencyKey,
+                                    input.idempotencyKey
+                                )
+                            )
+                        )
+                        .limit(1)
+                    return existing ?? null
                 })
                 if (row === null) {
                     return yield* Effect.fail(
@@ -148,20 +183,30 @@ export class DatabaseOperationStoreImpl {
         )
     }
 
-    /** The side effect starts here: `running`, `startedAt`, one more attempt. */
-    markRunning(id: string) {
+    /**
+     * The side effect starts here: `running`, `startedAt`, one more attempt,
+     * and a durable lease so a crashed replica's operation can be reaped.
+     */
+    markRunning(id: string, owner = 'runtime', ttlMs = 60 * 60 * 1_000) {
         return wrap(
             'Failed to start the database operation',
             Effect.gen({ self: this }, function* () {
                 const database = yield* RuntimeDb
                 const row = yield* database.use(async (db) => {
+                    const now = new Date()
                     const [updated] = await db
                         .update(databaseOperations)
                         .set({
                             status: 'running',
-                            startedAt: new Date(),
+                            state: 'running',
+                            startedAt: now,
                             attempt: sql`${databaseOperations.attempt} + 1`,
-                            updatedAt: new Date(),
+                            leaseOwner: owner,
+                            leaseExpiresAt: new Date(
+                                now.getTime() + Math.max(1, ttlMs)
+                            ),
+                            heartbeatAt: now,
+                            updatedAt: now,
                         })
                         .where(eq(databaseOperations.id, id))
                         .returning(operationColumns)
@@ -236,9 +281,12 @@ export class DatabaseOperationStoreImpl {
                         .update(databaseOperations)
                         .set({
                             status: input.status,
+                            state: input.status,
                             result: input.result,
                             errorCode: input.errorCode,
                             error: input.error,
+                            leaseOwner: null,
+                            leaseExpiresAt: null,
                             finishedAt: input.finishedAt,
                             updatedAt: new Date(),
                         })
@@ -317,6 +365,247 @@ export class DatabaseOperationStoreImpl {
                         .limit(1)
                     return row ?? null
                 })
+            })
+        )
+    }
+
+    /**
+     * Atomic claim of a pending operation for one worker/replica. Returns null
+     * when another replica already claimed or completed the row.
+     */
+    claim(id: string, owner: string, ttlMs: number, now = new Date()) {
+        return wrap(
+            'Failed to claim the database operation',
+            Effect.gen(function* () {
+                const database = yield* RuntimeDb
+                const row = yield* database.use(async (db) => {
+                    const [updated] = await db
+                        .update(databaseOperations)
+                        .set({
+                            status: 'running',
+                            state: 'running',
+                            startedAt: sql`coalesce(${databaseOperations.startedAt}, ${now})`,
+                            attempt: sql`${databaseOperations.attempt} + 1`,
+                            leaseOwner: owner,
+                            leaseExpiresAt: new Date(
+                                now.getTime() + Math.max(1, ttlMs)
+                            ),
+                            heartbeatAt: now,
+                            updatedAt: now,
+                        })
+                        .where(
+                            and(
+                                eq(databaseOperations.id, id),
+                                eq(databaseOperations.status, 'pending')
+                            )
+                        )
+                        .returning(operationColumns)
+                    return updated ?? null
+                })
+                return row === null ? null : toDatabaseOperation(row)
+            })
+        )
+    }
+
+    /**
+     * Durable cross-replica lease for a restore drill: the partial unique index
+     * (`database_operations_drill_active_uidx`) admits one active drill row per
+     * database. Returns null when another replica holds the active drill.
+     */
+    acquireDrillLease(input: {
+        readonly databaseId: string
+        readonly projectId: string
+        readonly serviceId: string | null
+        readonly databaseName: string
+        readonly params?: Record<string, unknown> | null
+        readonly owner: string
+        readonly ttlMs: number
+        readonly now?: Date
+    }) {
+        return wrap(
+            'Failed to acquire the restore-drill lease',
+            Effect.gen(function* () {
+                const database = yield* RuntimeDb
+                const now = input.now ?? new Date()
+                const row = yield* database.use(async (db) => {
+                    const [created] = await db
+                        .insert(databaseOperations)
+                        .values({
+                            id: randomUUID(),
+                            projectId: input.projectId,
+                            databaseId: input.databaseId,
+                            serviceId: input.serviceId,
+                            databaseName: input.databaseName,
+                            kind: 'drill',
+                            status: 'running',
+                            state: 'running',
+                            actor: null,
+                            idempotencyKey: null,
+                            attempt: 1,
+                            confirmationTokenHash: null,
+                            confirmationExpiresAt: null,
+                            params: input.params ?? null,
+                            result: null,
+                            errorCode: null,
+                            error: null,
+                            startedAt: now,
+                            finishedAt: null,
+                            leaseOwner: input.owner,
+                            leaseExpiresAt: new Date(
+                                now.getTime() + Math.max(1, input.ttlMs)
+                            ),
+                            heartbeatAt: now,
+                            createdAt: now,
+                            updatedAt: now,
+                        })
+                        .onConflictDoNothing()
+                        .returning(operationColumns)
+                    return created ?? null
+                })
+                return row === null ? null : toDatabaseOperation(row)
+            })
+        )
+    }
+
+    /** Extend a live lease; null when the owner no longer holds it. */
+    heartbeat(id: string, owner: string, ttlMs: number, now = new Date()) {
+        return wrap(
+            'Failed to renew the database operation lease',
+            Effect.gen(function* () {
+                const database = yield* RuntimeDb
+                const row = yield* database.use(async (db) => {
+                    const [updated] = await db
+                        .update(databaseOperations)
+                        .set({
+                            heartbeatAt: now,
+                            leaseExpiresAt: new Date(
+                                now.getTime() + Math.max(1, ttlMs)
+                            ),
+                            updatedAt: now,
+                        })
+                        .where(
+                            and(
+                                eq(databaseOperations.id, id),
+                                eq(databaseOperations.leaseOwner, owner),
+                                eq(databaseOperations.status, 'running')
+                            )
+                        )
+                        .returning(operationColumns)
+                    return updated ?? null
+                })
+                return row === null ? null : toDatabaseOperation(row)
+            })
+        )
+    }
+
+    /** Explicit lease release; the operation stays whatever status it has. */
+    releaseLease(id: string, owner: string) {
+        return wrap(
+            'Failed to release the database operation lease',
+            Effect.gen(function* () {
+                const database = yield* RuntimeDb
+                yield* database.use(async (db) => {
+                    await db
+                        .update(databaseOperations)
+                        .set({
+                            leaseOwner: null,
+                            leaseExpiresAt: null,
+                            updatedAt: new Date(),
+                        })
+                        .where(
+                            and(
+                                eq(databaseOperations.id, id),
+                                eq(databaseOperations.leaseOwner, owner)
+                            )
+                        )
+                })
+            })
+        )
+    }
+
+    /**
+     * Reap stale pending/running operations. A running row whose lease has
+     * expired (or which never had one and has not been updated within
+     * `staleMs`) becomes failed/interrupted with code `operation_interrupted`.
+     * A pending row older than `staleMs` (or an expired pending delete plan) is
+     * reaped too; a live delete confirmation is left alone.
+     */
+    reapStale(now = new Date(), staleMs = 5 * 60 * 1000) {
+        return wrap(
+            'Failed to reap stale database operations',
+            Effect.gen(function* () {
+                const database = yield* RuntimeDb
+                const cutoff = new Date(now.getTime() - Math.max(1, staleMs))
+                const rows = yield* database.use(async (db) => {
+                    const [updated] = await Promise.all([
+                        db
+                            .update(databaseOperations)
+                            .set({
+                                status: 'failed',
+                                state: 'interrupted',
+                                errorCode: 'operation_interrupted',
+                                error: 'operation_interrupted: the operation stopped before it finished and its lease expired',
+                                interruptedAt: now,
+                                finishedAt: now,
+                                leaseOwner: null,
+                                leaseExpiresAt: null,
+                                updatedAt: now,
+                            })
+                            .where(
+                                or(
+                                    and(
+                                        eq(
+                                            databaseOperations.status,
+                                            'running'
+                                        ),
+                                        or(
+                                            lte(
+                                                databaseOperations.leaseExpiresAt,
+                                                now
+                                            ),
+                                            and(
+                                                isNull(
+                                                    databaseOperations.leaseExpiresAt
+                                                ),
+                                                lte(
+                                                    databaseOperations.updatedAt,
+                                                    cutoff
+                                                )
+                                            )
+                                        )
+                                    ),
+                                    and(
+                                        eq(
+                                            databaseOperations.status,
+                                            'pending'
+                                        ),
+                                        or(
+                                            and(
+                                                sql`${databaseOperations.kind}::text <> 'delete'`,
+                                                lte(
+                                                    databaseOperations.updatedAt,
+                                                    cutoff
+                                                )
+                                            ),
+                                            and(
+                                                eq(
+                                                    databaseOperations.kind,
+                                                    'delete'
+                                                ),
+                                                lte(
+                                                    databaseOperations.confirmationExpiresAt,
+                                                    now
+                                                )
+                                            )
+                                        )
+                                    )
+                                )
+                            )
+                            .returning(operationColumns),
+                    ])
+                    return updated ?? []
+                })
+                return rows.map(toDatabaseOperation)
             })
         )
     }

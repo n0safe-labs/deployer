@@ -1,3 +1,5 @@
+import { parse as parseYaml, YAMLParseError } from 'yaml'
+
 import type {
     DeclarativeDrift,
     DeclarativeEnvironmentCloneChange,
@@ -789,6 +791,241 @@ export function isStaleHashError(error: unknown): boolean {
 
 export type DeclarativeErrorKind =
     'environment_paused' | 'stale_hash' | 'unknown'
+
+// ─── Declarative plan / apply (names, hashes and counts only) ───────────────
+
+export const PLAN_ENVIRONMENT_NONE = '__all__'
+
+/**
+ * Parse a deployer.yaml or JSON document without throwing. Mirrors the
+ * deployer-config parser's diagnostics (`yaml_syntax`, `empty_document`) so a
+ * malformed edit is answered inline before anything is sent to plan.
+ */
+export function parseDeclarativeSource(source: string): {
+    value: unknown
+    diagnostics: PlanDiagnostic[]
+} {
+    if (source.trim() === '') {
+        return {
+            value: null,
+            diagnostics: [
+                {
+                    path: '$',
+                    code: 'empty_document',
+                    message:
+                        'the file is empty; expected a deployer.yaml document',
+                    severity: 'error',
+                },
+            ],
+        }
+    }
+    let value: unknown
+    try {
+        value = parseYaml(source, { prettyErrors: true, strict: true })
+    } catch (error: unknown) {
+        return {
+            value: null,
+            diagnostics: [
+                {
+                    path: '$',
+                    code: 'yaml_syntax',
+                    message:
+                        error instanceof YAMLParseError
+                            ? error.message
+                            : error instanceof Error
+                              ? error.message
+                              : 'the file is not valid YAML',
+                    severity: 'error',
+                },
+            ],
+        }
+    }
+    if (value === null || value === undefined) {
+        return {
+            value: null,
+            diagnostics: [
+                {
+                    path: '$',
+                    code: 'empty_document',
+                    message:
+                        'the file is empty; expected a deployer.yaml document',
+                    severity: 'error',
+                },
+            ],
+        }
+    }
+    return { value, diagnostics: [] }
+}
+
+export interface PlanRequestBody {
+    document: unknown
+    environment?: string
+}
+
+export function planRequestBody(
+    document: unknown,
+    environment?: string
+): PlanRequestBody {
+    const trimmed = environment?.trim() ?? ''
+    return trimmed === '' ? { document } : { document, environment: trimmed }
+}
+
+export function applyRequestBody(
+    document: unknown,
+    expectedPlanHash: string,
+    environment?: string
+): PlanRequestBody & { expectedPlanHash: string } {
+    return {
+        ...planRequestBody(document, environment),
+        expectedPlanHash,
+    }
+}
+
+/** Editor text + chosen environment: a plan is stale as soon as either changes. */
+export function planFingerprint(
+    source: string,
+    environment?: string | null
+): string {
+    return `${environment ?? ''}\u0000${source}`
+}
+
+export interface PlanChangeView {
+    entity: string
+    name: string
+    action: string
+    /** Field NAMES only: from/to values never cross this boundary. */
+    fields: string[]
+}
+
+export interface PlanDiagnostic {
+    path: string
+    code: string
+    message: string
+    severity: 'error' | 'warning' | 'info'
+}
+
+export interface PlanReport {
+    planHash: string
+    shortPlanHash: string
+    manifestHash: string
+    shortManifestHash: string
+    noop: boolean
+    summaryText: string
+    changes: PlanChangeView[]
+    changeLines: string[]
+    issues: { path: string; message: string; severity: string }[]
+    diagnostics: PlanDiagnostic[]
+    secretRefs: PlanSecretRefSummary[]
+    /** Why apply is disabled for this plan, or null when it may be confirmed. */
+    applyBlockedReason: string | null
+}
+
+/** One line per change: entity, name, action and field NAMES only. */
+export function planChangeLines(changes: DeclarativePlan['changes']): string[] {
+    return changes.map((change) => {
+        const fields = change.fields.map((entry) => entry.field)
+        return `${change.entity} ${change.name} — ${change.action}${
+            fields.length > 0 ? ` (${fields.join(', ')})` : ''
+        }`
+    })
+}
+
+function pluralCount(count: number, word: string): string {
+    return `${String(count)} ${word}${count === 1 ? '' : 's'}`
+}
+
+/** "2 creates · 1 update · 3 unchanged" — counts only, never a value. */
+export function planSummaryText(
+    plan: Pick<DeclarativePlan, 'summary'>
+): string {
+    const parts: string[] = []
+    const { create, update, unchanged, remove, manual, errors } = plan.summary
+    if (create > 0) parts.push(pluralCount(create, 'create'))
+    if (update > 0) parts.push(pluralCount(update, 'update'))
+    if (remove > 0) parts.push(pluralCount(remove, 'remove'))
+    if (manual > 0) parts.push(pluralCount(manual, 'manual'))
+    if (unchanged > 0) parts.push(`${String(unchanged)} unchanged`)
+    if (errors > 0) parts.push(pluralCount(errors, 'error'))
+    return parts.length === 0 ? 'No changes' : parts.join(' · ')
+}
+
+/** Why applying this plan is refused before any request is made, or null. */
+export function planApplyBlockedReason(
+    plan: Pick<DeclarativePlan, 'noop' | 'summary' | 'issues' | 'diagnostics'>
+): string | null {
+    if (plan.diagnostics.some((entry) => entry.severity === 'error'))
+        return 'Fix the plan diagnostics before applying.'
+    if (plan.summary.errors > 0)
+        return 'The plan reported errors; fix them and plan again.'
+    if (plan.issues.length > 0)
+        return 'Resolve the plan issues before applying.'
+    if (plan.noop) return 'Nothing to apply: this plan is a no-op.'
+    return null
+}
+
+/**
+ * The safe view of a plan for the screen: summary, change names/fields,
+ * diagnostics, issues, secret reference names/presence and hashes. Resolved
+ * config, preview values and change from/to values are never read here.
+ */
+export function planReport(plan: DeclarativePlan): PlanReport {
+    const changes: PlanChangeView[] = plan.changes.map((change) => ({
+        entity: change.entity,
+        name: change.name,
+        action: change.action,
+        fields: change.fields.map((entry) => entry.field),
+    }))
+    return {
+        planHash: plan.planHash,
+        shortPlanHash: shortHash(plan.planHash),
+        manifestHash: plan.manifestHash,
+        shortManifestHash: shortHash(plan.manifestHash),
+        noop: plan.noop,
+        summaryText: planSummaryText(plan),
+        changes,
+        changeLines: planChangeLines(plan.changes),
+        issues: plan.issues.map((issue) => ({
+            path: issue.path,
+            message: issue.message,
+            severity: issue.severity,
+        })),
+        diagnostics: plan.diagnostics,
+        secretRefs: planSecretRefs(plan),
+        applyBlockedReason: planApplyBlockedReason(plan),
+    }
+}
+
+/**
+ * A stale plan is the server's typed refusal when live state moved between
+ * plan and apply: the screen must require a fresh plan, never retry this hash.
+ */
+export function isStalePlanHashError(error: unknown): boolean {
+    const code = errorCodeOf(error)
+    if (code !== null && /plan/i.test(code) && /hash|stale/i.test(code))
+        return true
+    return /plan changed since it was approved|expectedPlanHash|approved plan|re-run plan/i.test(
+        errorText(error)
+    )
+}
+
+export function declarativeErrorMessage(
+    error: unknown,
+    fallback: string
+): string {
+    if (error instanceof Error && error.message.trim() !== '')
+        return error.message
+    if (typeof error === 'object' && error !== null) {
+        const candidate = error as {
+            data?: { message?: unknown } | null
+            message?: unknown
+        }
+        if (typeof candidate.data?.message === 'string')
+            return candidate.data.message
+        if (typeof candidate.message === 'string' && candidate.message !== '')
+            return candidate.message
+    }
+    return fallback
+}
 
 /** Which refusal this was, so the panel can answer each one differently. */
 export function declarativeErrorKind(error: unknown): DeclarativeErrorKind {

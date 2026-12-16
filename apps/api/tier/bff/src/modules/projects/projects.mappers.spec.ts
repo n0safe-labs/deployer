@@ -293,6 +293,27 @@ describe('buildServiceCreate', () => {
         expect(configString(input.providerConfig, 'image')).toBe('redis:7')
     })
 
+    it('persists the chosen git provider and keeps the github default', () => {
+        for (const provider of [
+            'github',
+            'gitlab',
+            'bitbucket',
+            'gitea',
+        ] as const) {
+            const input = buildServiceCreate('p1', {
+                name: 'api',
+                source: 'git',
+                provider,
+                providerAppId: 'legacy-1',
+                repositoryUrl: 'https://example.com/r.git',
+            })
+            expect(input.providerId).toBe(provider)
+            expect(
+                (input.providerConfig as Record<string, unknown>).providerAppId
+            ).toBe('legacy-1')
+        }
+    })
+
     it('forwards the service file overlays (FEAT-046)', () => {
         const patches = [{ path: 'default.conf', content: 'server {}\n' }]
         const input = buildServiceCreate('p1', {

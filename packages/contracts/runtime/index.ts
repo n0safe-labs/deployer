@@ -28,6 +28,7 @@ export * from './modules/automation'
 export * from './modules/secret-rotation'
 export * from './modules/edge'
 export * from './modules/cdn'
+export * from './modules/runtime-app/governance'
 
 import { oc } from '@orpc/contract'
 
@@ -54,9 +55,16 @@ import {
     projectRegistryContract,
 } from './modules/registry'
 import { requestsContract } from './modules/requests'
+import {
+    runtimeGovernanceContract,
+    runtimeQuotaPolicyResolutionContract,
+} from './modules/runtime-app/governance'
 import { scheduleContract } from './modules/schedule'
 import { secretRotationContract } from './modules/secret-rotation'
-import { secretsProviderContract } from './modules/secrets-providers'
+import {
+    platformSecretsContract,
+    secretsProviderContract,
+} from './modules/secrets-providers'
 import { storageProductContract } from './modules/storage'
 import { webhookContract } from './modules/webhooks'
 
@@ -88,6 +96,7 @@ export const runtimeContract: {
     requests: typeof requestsContract
     webhooks: typeof webhookContract
     secretsProviders: typeof secretsProviderContract
+    platformSecrets: typeof platformSecretsContract
     docker: typeof dockerContract
     observability: typeof observabilityContract
     logs: typeof logsContract
@@ -99,6 +108,8 @@ export const runtimeContract: {
     secretRotation: typeof secretRotationContract
     edgeFunctions: typeof edgeFunctionContract
     cdn: typeof cdnContract
+    runtimeGovernance: typeof runtimeGovernanceContract
+    quotaPolicyResolution: typeof runtimeQuotaPolicyResolutionContract
 } = oc.router({
     deployment: deploymentContract,
     metering: meteringContract,
@@ -112,6 +123,7 @@ export const runtimeContract: {
     requests: requestsContract,
     webhooks: webhookContract,
     secretsProviders: secretsProviderContract,
+    platformSecrets: platformSecretsContract,
     docker: dockerContract,
     observability: observabilityContract,
     logs: logsContract,
@@ -123,6 +135,8 @@ export const runtimeContract: {
     secretRotation: secretRotationContract,
     edgeFunctions: edgeFunctionContract,
     cdn: cdnContract,
+    runtimeGovernance: runtimeGovernanceContract,
+    quotaPolicyResolution: runtimeQuotaPolicyResolutionContract,
 })
 
 /** A tiny router for clients that bind one procedure (the full router hits TS7056). */

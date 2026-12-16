@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
+import type { GitProviderConnection } from '@deployer/bff-contracts/modules/previews'
+
 import {
     apiSourceOf,
     buildProblems,
@@ -10,6 +12,8 @@ import {
     needsBuild,
     pipeline,
     providerFromHost,
+    repositoryLocationFor,
+    sourceConnectionFromGit,
     sourceFromImage,
     sourceProblems,
     splitImage,
@@ -23,6 +27,23 @@ const ACCOUNTS: SourceConnection[] = [
         name: 'acme',
         detail: 'GitHub app',
         active: true,
+    },
+    {
+        id: 'bb',
+        kind: 'bitbucket',
+        name: 'Acme Bitbucket',
+        detail: 'acme',
+        active: true,
+        legacyAppId: 'legacy-bb',
+    },
+    {
+        id: 'gt',
+        kind: 'gitea',
+        name: 'Acme Gitea',
+        detail: 'gitea.example.com',
+        active: true,
+        legacyAppId: 'legacy-gt',
+        baseUrl: 'https://gitea.example.com',
     },
     {
         id: 'dh',
@@ -224,6 +245,43 @@ describe('checking a source', () => {
             []
         )
         expect(problems.join(' ')).toMatch(/connected GitHub account/)
+        expect(
+            sourceProblems(
+                { ...emptySource('bitbucket'), location: 'acme/api' },
+                []
+            ).join(' ')
+        ).toMatch(/connected Bitbucket account/)
+        expect(
+            sourceProblems(
+                {
+                    ...emptySource('gitea'),
+                    location: 'https://gitea.example.com/acme/api',
+                },
+                []
+            ).join(' ')
+        ).toMatch(/connected Gitea/)
+    })
+
+    it('refuses a chosen connection whose last probe did not prove it, naming the provider', () => {
+        const problems = sourceProblems(
+            {
+                ...emptySource('bitbucket'),
+                connectionId: 'bb',
+                location: 'acme/api',
+            },
+            [
+                ...ACCOUNTS.filter((entry) => entry.id !== 'bb'),
+                {
+                    id: 'bb',
+                    kind: 'bitbucket',
+                    name: 'Acme Bitbucket',
+                    detail: 'acme',
+                    active: false,
+                    refusal: 'Bitbucket refused the credential',
+                },
+            ]
+        )
+        expect(problems.join(' ')).toContain('Bitbucket refused the credential')
     })
 
     it('needs no account for a public Docker Hub image', () => {
@@ -310,11 +368,120 @@ describe('checking a source', () => {
     })
 })
 
+const gitConnection = (
+    provider: 'github' | 'gitlab' | 'bitbucket' | 'gitea',
+    overrides: Partial<GitProviderConnection> = {}
+): GitProviderConnection => ({
+    id: `${provider}-conn`,
+    name: `${provider} account`,
+    provider,
+    baseUrl:
+        provider === 'bitbucket'
+            ? 'https://api.bitbucket.org/2.0'
+            : provider === 'gitea'
+              ? 'https://gitea.example.com'
+              : provider === 'gitlab'
+                ? 'https://gitlab.com'
+                : 'https://api.github.com',
+    authKind: 'token',
+    accountLogin: 'acme',
+    username: null,
+    appId: null,
+    clientId: null,
+    installationId: null,
+    legacyAppId: `legacy-${provider}`,
+    capabilities: {
+        repositoryRead: true,
+        branchRead: true,
+        webhookRegistration: true,
+        statusWrite: true,
+        checkRuns: false,
+    },
+    status: 'connected',
+    statusDetail: null,
+    lastProbedAt: null,
+    webhookConfigured: false,
+    webhookUrl: null,
+    isActive: true,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    ...overrides,
+})
+
+describe('unified git connection mapping', () => {
+    it('maps all four providers with their legacy mirror id and refusal state', () => {
+        for (const provider of [
+            'github',
+            'gitlab',
+            'bitbucket',
+            'gitea',
+        ] as const) {
+            const mapped = sourceConnectionFromGit(gitConnection(provider))
+            expect(mapped).toMatchObject({
+                id: `${provider}-conn`,
+                kind: provider,
+                name: `${provider} account`,
+                detail: 'acme',
+                active: true,
+                legacyAppId: `legacy-${provider}`,
+                refusal: null,
+            })
+        }
+        expect(
+            sourceConnectionFromGit(
+                gitConnection('gitea', {
+                    status: 'not_configured',
+                    accountLogin: null,
+                    username: null,
+                })
+            )
+        ).toMatchObject({
+            active: false,
+            refusal: 'Gitea not connected',
+        })
+        expect(
+            sourceConnectionFromGit(
+                gitConnection('bitbucket', { status: 'unauthorized' })
+            )
+        ).toMatchObject({
+            active: false,
+            refusal: 'Bitbucket refused the credential',
+        })
+        expect(
+            sourceConnectionFromGit(gitConnection('gitea', { isActive: false }))
+        ).toMatchObject({
+            active: false,
+            refusal: 'Gitea connection is switched off',
+        })
+    })
+
+    it('builds a Gitea repository URL from the connection base URL', () => {
+        expect(
+            repositoryLocationFor('gitea', 'acme/api', {
+                baseUrl: 'https://gitea.example.com',
+            })
+        ).toBe('https://gitea.example.com/acme/api')
+        expect(
+            repositoryLocationFor(
+                'bitbucket',
+                'acme/api',
+                ACCOUNTS.find((entry) => entry.id === 'bb')
+            )
+        ).toBe('acme/api')
+    })
+})
+
 describe('connected accounts', () => {
     it('offers each provider only its own accounts', () => {
         expect(
             connectionsFor('github', ACCOUNTS).map((entry) => entry.id)
         ).toEqual(['gh'])
+        expect(
+            connectionsFor('bitbucket', ACCOUNTS).map((entry) => entry.id)
+        ).toEqual(['bb'])
+        expect(
+            connectionsFor('gitea', ACCOUNTS).map((entry) => entry.id)
+        ).toEqual(['gt'])
         expect(
             connectionsFor('docker-hub', ACCOUNTS).map((entry) => entry.id)
         ).toEqual(['dh'])
@@ -343,6 +510,37 @@ describe('what the project API can hold', () => {
             source: 'git',
             repositoryUrl: 'https://github.com/acme/api',
             branch: 'dev',
+            provider: 'github',
+            native: true,
+        })
+        expect(
+            apiSourceOf(
+                {
+                    ...emptySource('bitbucket'),
+                    connectionId: 'bb',
+                    location: 'acme/api',
+                },
+                'api'
+            )
+        ).toMatchObject({
+            source: 'git',
+            repositoryUrl: 'https://bitbucket.org/acme/api',
+            provider: 'bitbucket',
+            native: true,
+        })
+        expect(
+            apiSourceOf(
+                {
+                    ...emptySource('gitea'),
+                    connectionId: 'gt',
+                    location: 'https://gitea.example.com/acme/api',
+                },
+                'api'
+            )
+        ).toMatchObject({
+            source: 'git',
+            repositoryUrl: 'https://gitea.example.com/acme/api',
+            provider: 'gitea',
             native: true,
         })
         expect(

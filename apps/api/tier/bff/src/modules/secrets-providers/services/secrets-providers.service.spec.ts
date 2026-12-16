@@ -152,3 +152,138 @@ describe('the secrets-provider forwarding surface', () => {
         })
     })
 })
+
+describe('platform named-secret forwarding surface', () => {
+    const SECRET = {
+        id: '11111111-1111-4111-8111-111111111111',
+        organizationId: 'org-default',
+        projectId: null,
+        environmentId: null,
+        key: 'DATABASE_PASSWORD',
+        kind: 'secret' as const,
+        description: null,
+        currentVersion: 1,
+        metadata: {},
+        createdBy: 'user-1',
+        updatedBy: 'user-1',
+        createdAt: '2026-12-09T12:00:00.000Z',
+        updatedAt: '2026-12-09T12:00:00.000Z',
+        rowVersion: 1,
+    }
+
+    it('forwards list/create/get/update/rotate/history/delete to the runtime contract', async () => {
+        const runtime = {
+            list: vi.fn(() => Effect.succeed({ secrets: [SECRET], total: 1 })),
+            create: vi.fn(() => Effect.succeed(SECRET)),
+            get: vi.fn(() => Effect.succeed(SECRET)),
+            update: vi.fn(() => Effect.succeed(SECRET)),
+            rotate: vi.fn(() => Effect.succeed(SECRET)),
+            history: vi.fn(() =>
+                Effect.succeed({ secretId: SECRET.id, versions: [] })
+            ),
+            delete: vi.fn(() => Effect.succeed({ deleted: true })),
+        }
+        const effectFor = vi.fn(() => runtime)
+        const service = provideTo(
+            new SecretsProvidersService.live(),
+            (effect) =>
+                effect.pipe(
+                    Effect.provideService(SecretsProvidersClientsPort, {
+                        effectFor,
+                    } as never)
+                )
+        )
+
+        await expect(
+            Effect.runPromise(
+                service.listPlatformSecrets({ limit: 50, offset: 0 })
+            )
+        ).resolves.toEqual({ secrets: [SECRET], total: 1 })
+        await expect(
+            Effect.runPromise(
+                service.createPlatformSecret({
+                    key: 'DATABASE_PASSWORD',
+                    kind: 'secret',
+                    value: 'v',
+                })
+            )
+        ).resolves.toEqual(SECRET)
+        await expect(
+            Effect.runPromise(service.getPlatformSecret(SECRET.id))
+        ).resolves.toEqual(SECRET)
+        await expect(
+            Effect.runPromise(
+                service.updatePlatformSecret(SECRET.id, { value: 'next' })
+            )
+        ).resolves.toEqual(SECRET)
+        await expect(
+            Effect.runPromise(
+                service.rotatePlatformSecret(SECRET.id, { value: 'rotated' })
+            )
+        ).resolves.toEqual(SECRET)
+        await expect(
+            Effect.runPromise(service.historyPlatformSecret(SECRET.id))
+        ).resolves.toEqual({ secretId: SECRET.id, versions: [] })
+        await expect(
+            Effect.runPromise(service.removePlatformSecret(SECRET.id))
+        ).resolves.toEqual({ deleted: true })
+
+        expect(runtime.get).toHaveBeenCalledWith({
+            params: { secretId: SECRET.id },
+        })
+        expect(runtime.rotate).toHaveBeenCalledWith({
+            params: { secretId: SECRET.id },
+            body: { value: 'rotated' },
+        })
+        expect(runtime.delete).toHaveBeenCalledWith({
+            params: { secretId: SECRET.id },
+        })
+    })
+
+    it('refuses reveal without critical step-up and forwards when stepped up', async () => {
+        const runtime = {
+            reveal: vi.fn(() =>
+                Effect.succeed({
+                    id: SECRET.id,
+                    key: SECRET.key,
+                    kind: 'secret' as const,
+                    version: 1,
+                    value: 'revealed-value',
+                    revealedAt: '2026-12-09T12:00:00.000Z',
+                })
+            ),
+        }
+        const make = (critical: boolean) => {
+            const identity = {
+                status: vi.fn(() => Effect.succeed({ critical })),
+            }
+            const effectFor = vi.fn((service: string) =>
+                service === 'identity' ? identity : runtime
+            )
+            const service = provideTo(
+                new SecretsProvidersService.live(),
+                (effect) =>
+                    effect.pipe(
+                        Effect.provideService(SecretsProvidersClientsPort, {
+                            effectFor,
+                        } as never)
+                    )
+            )
+            return { service, identity }
+        }
+        const refused = make(false)
+        await expect(
+            Effect.runPromise(refused.service.revealPlatformSecret(SECRET.id))
+        ).rejects.toMatchObject({ _tag: 'SecretRotationStepUpRequired' })
+        expect(runtime.reveal).not.toHaveBeenCalled()
+
+        const allowed = make(true)
+        await expect(
+            Effect.runPromise(allowed.service.revealPlatformSecret(SECRET.id))
+        ).resolves.toMatchObject({ value: 'revealed-value' })
+        expect(allowed.identity.status).toHaveBeenCalledWith({})
+        expect(runtime.reveal).toHaveBeenCalledWith({
+            params: { secretId: SECRET.id },
+        })
+    })
+})

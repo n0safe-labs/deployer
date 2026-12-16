@@ -12,9 +12,9 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { CreateTunnelSheet } from './create-tunnel-sheet'
-import { NotAvailableYet } from './not-available'
 import { RemoveTunnelDialog } from './remove-tunnel-dialog'
 import { TunnelCard, type EdgeContext } from './tunnel-card'
+import { TunnelDetailSheet } from './tunnel-detail-sheet'
 import { orderTunnels } from '../models/tunnel-model'
 import { useProviderTunnels } from '../hooks/use-tunnels'
 
@@ -25,6 +25,7 @@ import { useProviderTunnels } from '../hooks/use-tunnels'
 export function TunnelsView({ providerId }: { providerId: string }) {
     const data = useProviderTunnels(providerId)
     const [creating, setCreating] = useState(false)
+    const [inspecting, setInspecting] = useState<NetworkTunnel | null>(null)
     const [removing, setRemoving] = useState<NetworkTunnel | null>(null)
 
     if (data.isPending) return <SkeletonCard lines={4} />
@@ -107,12 +108,11 @@ export function TunnelsView({ providerId }: { providerId: string }) {
                     onCreate={() => {
                         setCreating(true)
                     }}
+                    onInspect={setInspecting}
                     onRemove={setRemoving}
                     onRetry={data.refetch}
                 />
             )}
-
-            {account === null ? null : <NotAvailableYet />}
 
             {creating && account !== null ? (
                 <CreateTunnelSheet
@@ -126,6 +126,16 @@ export function TunnelsView({ providerId }: { providerId: string }) {
                     }}
                 />
             ) : null}
+
+            {inspecting === null ? null : (
+                <TunnelDetailSheet
+                    providerId={providerId}
+                    tunnel={inspecting}
+                    onClose={() => {
+                        setInspecting(null)
+                    }}
+                />
+            )}
 
             <RemoveTunnelDialog
                 providerId={providerId}
@@ -146,6 +156,7 @@ function AccountTunnels({
     readError,
     edge,
     onCreate,
+    onInspect,
     onRemove,
     onRetry,
 }: {
@@ -154,6 +165,7 @@ function AccountTunnels({
     readError: string | null
     edge: EdgeContext
     onCreate: () => void
+    onInspect: (tunnel: NetworkTunnel) => void
     onRemove: (tunnel: NetworkTunnel) => void
     onRetry: () => void
 }) {
@@ -207,6 +219,9 @@ function AccountTunnels({
                         <TunnelCard
                             tunnel={tunnel}
                             edge={edge}
+                            onInspect={() => {
+                                onInspect(tunnel)
+                            }}
                             onRemove={() => {
                                 onRemove(tunnel)
                             }}

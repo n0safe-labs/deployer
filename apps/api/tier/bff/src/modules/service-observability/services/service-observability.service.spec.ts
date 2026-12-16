@@ -164,6 +164,9 @@ function makeService(
         events?: readonly DockerRuntimeEvent[]
         list?: ReturnType<typeof vi.fn>
         findService?: ReturnType<typeof vi.fn>
+        nodes?: readonly { nodeId: string; hostname: string }[]
+        logsPage?: unknown
+        durableStream?: ReturnType<typeof vi.fn>
     } = {}
 ) {
     const fixtures = options.containers ?? CONTAINERS
@@ -207,6 +210,28 @@ function makeService(
             )
     )
 
+    const listNodes = vi.fn(() =>
+        Effect.succeed(
+            options.nodes ?? [
+                { nodeId: 'node-a', hostname: 'alpha' },
+                { nodeId: 'node-b', hostname: 'beta' },
+            ]
+        )
+    )
+    const logs = vi.fn(() =>
+        Effect.succeed(
+            options.logsPage ?? {
+                lines: [],
+                nextCursor: null,
+                truncated: false,
+                retentionFrom: '2026-12-08T00:00:00.000Z',
+                generatedAt: '2026-12-08T12:00:00.000Z',
+            }
+        )
+    )
+    const stream =
+        options.durableStream ??
+        vi.fn(() => Effect.fail(new Error('durable stream not configured')))
     const effectFor = vi.fn(() => ({
         containers: {
             list,
@@ -214,6 +239,9 @@ function makeService(
             streams: { logs: logsStream },
         },
         runtime: { stream: runtimeStream },
+        logs,
+        listNodes,
+        stream,
     }))
 
     const reads = { findService } as unknown as ScreenReadServiceShape
@@ -253,6 +281,16 @@ function makeService(
                 Stream.Stream<{ containerId: string; id: string }>,
                 unknown
             >
+            logsHistory: (input: {
+                serviceId: string
+                nodeId?: string
+                limit: number
+            }) => Effect.Effect<
+                {
+                    lines: readonly { containerId: string }[]
+                },
+                unknown
+            >
             metrics: (input: {
                 serviceId: string
                 deploymentId?: string
@@ -280,6 +318,9 @@ function makeService(
         logsStream,
         runtimeStream,
         findService,
+        logs,
+        listNodes,
+        stream,
     }
 }
 
@@ -655,5 +696,133 @@ describe('metricsStream', () => {
         expect(findService).toHaveBeenCalledWith(SERVICE_ID)
         expect(list).not.toHaveBeenCalled()
         expect(runtimeStream).not.toHaveBeenCalled()
+    })
+})
+
+describe('fleet-wide durable service logs and node attribution', () => {
+    const durableLine = {
+        type: 'line' as const,
+        line: {
+            id: '11111111-1111-4111-8111-111111111111',
+            containerId: 'remote-container',
+            containerName: 'api-remote',
+            nodeId: 'node-b',
+            serviceId: SERVICE_ID,
+            deploymentId: null,
+            projectId: null,
+            environment: 'production',
+            occurredAt: '2026-12-08T12:00:02.000Z',
+            stream: 'stdout' as const,
+            level: 'info' as const,
+            message: 'from another node',
+        },
+    }
+
+    it('streams persisted lines from the durable store even with no local containers, with node names', async () => {
+        const durableStream = vi.fn((_input: unknown) =>
+            Effect.succeed(sourceOf([durableLine]))
+        )
+        const { service } = makeService({ containers: [], durableStream })
+
+        const lines = await Effect.runPromise(
+            Effect.flatMap(
+                service.logsStream({ serviceId: SERVICE_ID }),
+                (stream) => Stream.runCollect(stream)
+            )
+        )
+
+        const durableCall = durableStream.mock.calls[0]?.[0] as
+            | {
+                  query?: {
+                      serviceIds?: string[]
+                      follow?: boolean
+                      limit?: number
+                  }
+              }
+            | undefined
+        expect(durableCall?.query?.serviceIds).toEqual([SERVICE_ID])
+        expect(durableCall?.query?.follow).toBe(true)
+        expect(durableCall?.query?.limit).toBe(500)
+        expect([...lines]).toHaveLength(1)
+        expect([...lines][0]).toMatchObject({
+            containerId: 'remote-container',
+            nodeId: 'node-b',
+            nodeName: 'beta',
+            text: 'from another node',
+        })
+    })
+
+    it('merges durable fleet lines with the local container live tail', async () => {
+        const durableStream = vi.fn((_input: unknown) =>
+            Effect.succeed(sourceOf([durableLine]))
+        )
+        const { service } = makeService({
+            durableStream,
+            entries: {
+                [REPLICA_A]: [
+                    logEntry('1', REPLICA_A, '2026-12-08T12:00:00.000Z'),
+                ],
+            },
+            containers: CONTAINERS.slice(0, 1),
+        })
+
+        const lines = await Effect.runPromise(
+            Effect.flatMap(
+                service.logsStream({ serviceId: SERVICE_ID }),
+                (stream) => Stream.runCollect(stream)
+            )
+        )
+        expect([...lines].map((line) => line.containerId).sort()).toEqual(
+            ['remote-container', REPLICA_A].sort()
+        )
+        const local = [...lines].find((line) => line.containerId === REPLICA_A)
+        expect(local).toMatchObject({ nodeId: null, nodeName: null })
+    })
+
+    it('reads node attribution into history lines and forwards the node filter', async () => {
+        const logsPage = {
+            lines: [
+                {
+                    id: 'line-1',
+                    containerId: 'c1',
+                    containerName: 'api-1',
+                    nodeId: 'node-b',
+                    serviceId: SERVICE_ID,
+                    deploymentId: null,
+                    projectId: null,
+                    environment: 'production',
+                    occurredAt: '2026-12-08T12:00:02.000Z',
+                    stream: 'stdout' as const,
+                    level: 'info' as const,
+                    message: 'persisted',
+                },
+            ],
+            nextCursor: null,
+            truncated: false,
+            retentionFrom: '2026-12-01T12:00:00.000Z',
+            generatedAt: '2026-12-08T12:00:03.000Z',
+        }
+        const { service, logs } = makeService({ logsPage })
+
+        const history = await Effect.runPromise(
+            service.logsHistory({
+                serviceId: SERVICE_ID,
+                nodeId: 'node-b',
+                limit: 100,
+            })
+        )
+
+        expect(logs).toHaveBeenCalledWith({
+            query: {
+                serviceId: SERVICE_ID,
+                nodeId: 'node-b',
+                limit: 100,
+            },
+        })
+        expect(history.lines[0]).toMatchObject({
+            nodeId: 'node-b',
+            nodeName: 'beta',
+            text: 'persisted',
+        })
     })
 })

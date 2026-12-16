@@ -22,6 +22,7 @@ import type { LegalHoldScope } from '@deployer/schema/global/platform/retention'
 /** The narrowed fields a hold carries, structural so a spec needs no database. */
 export type LegalHoldWindow = {
     readonly scope: LegalHoldScope
+    readonly status: 'pending' | 'active' | 'rejected' | 'released'
     readonly actorUserId: string | null
     readonly resourceType: string | null
     readonly resourceId: string | null
@@ -45,9 +46,13 @@ function instantOf(value: Date | string): number {
     return value instanceof Date ? value.getTime() : new Date(value).getTime()
 }
 
-/** A released hold never matches, even if its selectors still cover an event. */
+/**
+ * Only an approved, unreleased hold matches. Pending requests protect nothing
+ * until a second administrator approves them; rejected and released holds never
+ * match again. A legacy row without `status` is treated as not active.
+ */
 export function legalHoldIsActive(hold: LegalHoldWindow): boolean {
-    return hold.releasedAt === null
+    return hold.status === 'active' && hold.releasedAt === null
 }
 
 /**

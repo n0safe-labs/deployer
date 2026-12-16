@@ -17,5 +17,8 @@ export const Route = {
         service: z.string().optional(),
         from: z.string().optional(),
         to: z.string().optional(),
+        correlation: z.string().optional(),
+        request: z.string().optional(),
+        trace: z.string().optional(),
     }),
 }

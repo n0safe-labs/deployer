@@ -38,6 +38,8 @@ import {
 import { PasswordInput } from '@/components/forms/password-input'
 import { formatMemoryMb } from '@/domains/fleet/models/labels'
 import {
+    useAccountValidations,
+    useAdoptCloudServer,
     useCreateCloudAccount,
     useCreateCloudServer,
     useDeleteCloudAccount,
@@ -48,6 +50,11 @@ import {
     useUpdateCloudAccount,
     useValidateCloudAccount,
 } from '@/domains/fleet/hooks/provision-hooks'
+import {
+    adoptionProofHint,
+    validationOutcomeLabel,
+    validationTimelineSummary,
+} from '@/domains/fleet/models/provisioning-model'
 
 import { FleetTabs } from '../_components/fleet-tabs'
 
@@ -394,6 +401,179 @@ function CreateServerSheet({
     )
 }
 
+function AdoptServerSheet({
+    accounts,
+    onClose,
+}: {
+    accounts: readonly CloudAccountView[]
+    onClose: () => void
+}) {
+    const adopt = useAdoptCloudServer()
+    const form = useFormState({
+        initial: {
+            accountId: accounts[0]?.id ?? '',
+            providerServerId: '',
+            proof: '',
+        },
+        rules: {
+            accountId: [rules.required('Choose an account')],
+            providerServerId: [rules.required('Enter the provider server id')],
+            proof: [
+                (value: string) =>
+                    value.trim().length >= 8
+                        ? undefined
+                        : 'Enter the ownership proof you wrote to the provider (at least 8 characters)',
+            ],
+        },
+    })
+    const selected = accounts.find(
+        (account) => account.id === form.values.accountId
+    )
+    const hint = selected
+        ? adoptionProofHint(selected.provider, form.values.proof)
+        : 'The proof label you added to the machine at the provider.'
+
+    const submit = form.submit((values) => {
+        adopt.mutate(
+            {
+                accountId: values.accountId,
+                providerServerId: values.providerServerId.trim(),
+                proof: values.proof.trim(),
+            },
+            { onSuccess: onClose }
+        )
+    })
+
+    return (
+        <FormSheet
+            open
+            onOpenChange={(open) => {
+                if (!open) onClose()
+            }}
+            title="Adopt an unowned cloud server"
+            description="Adoption requires proof the machine belongs to you: the provider-reported server must carry the proof label/tag you name here. No provider label is changed and the machine must not already belong to another tracked row."
+            submitLabel="Adopt server"
+            pending={adopt.pending}
+            error={adopt.error ? errorMessage(adopt.error) : undefined}
+            onSubmit={submit}
+        >
+            <Field label="Account" error={form.error('accountId')} required>
+                <Select
+                    value={form.values.accountId}
+                    onValueChange={(accountId) => {
+                        form.set('accountId', accountId)
+                    }}
+                    options={accounts.map((account) => ({
+                        value: account.id,
+                        label: `${account.label} (${providerLabel(account.provider)})`,
+                    }))}
+                />
+            </Field>
+            <Field
+                label="Provider server id"
+                hint="The provider's id for the machine, not its local row id."
+                error={form.error('providerServerId')}
+                required
+            >
+                <TextInput
+                    {...form.bind('providerServerId')}
+                    autoComplete="off"
+                    placeholder="123456"
+                />
+            </Field>
+            <Field
+                label="Ownership proof"
+                hint={hint}
+                error={form.error('proof')}
+                required
+            >
+                <TextInput
+                    {...form.bind('proof')}
+                    autoComplete="off"
+                    placeholder="adopt-proof-2026"
+                />
+            </Field>
+            <InlineAlert tone="info" title="Manual path remains available">
+                If you cannot add the proof label/tag at the provider, manage
+                the machine manually; the platform refuses adoption without a
+                matching proof.
+            </InlineAlert>
+        </FormSheet>
+    )
+}
+
+function ValidationHistoryPanel({
+    account,
+    onClose,
+}: {
+    account: CloudAccountView
+    onClose: () => void
+}) {
+    const query = useAccountValidations(account.id)
+    const rows = query.data?.validations ?? []
+    const summary = validationTimelineSummary(rows)
+    return (
+        <Panel
+            title={`Validation history — ${account.label}`}
+            description="Persisted provider credential checks, newest first. Details are redacted and never include the API token."
+            meta={
+                query.data === undefined
+                    ? undefined
+                    : `${String(summary.total)} attempts · ${String(summary.valid)} valid · ${String(summary.invalid)} refused`
+            }
+            actions={
+                <Button size="sm" variant="secondary" onClick={onClose}>
+                    Close history
+                </Button>
+            }
+            padded
+        >
+            {query.isError && query.data === undefined ? (
+                <ReadError
+                    what="the validation history"
+                    onRetry={() => void query.refetch()}
+                />
+            ) : query.isPending ? (
+                <p className="text-muted-foreground text-sm">
+                    Reading validation history
+                </p>
+            ) : rows.length === 0 ? (
+                <EmptyState
+                    title="No validation attempt recorded"
+                    hint="Run Test token or update the credential to persist a validation attempt."
+                />
+            ) : (
+                <ol className="divide-border divide-y rounded-md border">
+                    {rows.map((row) => (
+                        <li
+                            key={row.id}
+                            className="flex flex-col gap-1 px-3 py-2 text-sm"
+                        >
+                            <span className="flex flex-wrap items-center gap-2">
+                                <StatusMark
+                                    tone={row.valid ? 'live' : 'fault'}
+                                    word={validationOutcomeLabel(row.valid)}
+                                />
+                                <Time value={row.checkedAt} />
+                                {row.actorId === null ? null : (
+                                    <span className="text-muted-foreground text-xs">
+                                        by {row.actorId}
+                                    </span>
+                                )}
+                            </span>
+                            {row.detail === null ? null : (
+                                <span className="text-muted-foreground text-xs">
+                                    {row.detail}
+                                </span>
+                            )}
+                        </li>
+                    ))}
+                </ol>
+            )}
+        </Panel>
+    )
+}
+
 export default function FleetProvisionPage() {
     const query = useProvisioningOverview()
     const data = query.data
@@ -405,6 +585,9 @@ export default function FleetProvisionPage() {
         CloudAccountView | null | undefined
     >(undefined)
     const [serverSheet, setServerSheet] = useState(false)
+    const [adoptSheet, setAdoptSheet] = useState(false)
+    const [historyAccount, setHistoryAccount] =
+        useState<CloudAccountView | null>(null)
     const [doomedAccount, setDoomedAccount] = useState<CloudAccountView | null>(
         null
     )
@@ -449,6 +632,15 @@ export default function FleetProvisionPage() {
                             }
                         >
                             {reconcile.pending ? 'Reconciling…' : 'Reconcile'}
+                        </Button>
+                        <Button
+                            variant="secondary"
+                            onClick={() => {
+                                setAdoptSheet(true)
+                            }}
+                            disabled={accounts.length === 0}
+                        >
+                            Adopt server
                         </Button>
                         <Button
                             variant="primary"
@@ -630,6 +822,12 @@ export default function FleetProvisionPage() {
                         },
                     },
                     {
+                        label: 'Validation history',
+                        onSelect: () => {
+                            setHistoryAccount(account)
+                        },
+                    },
+                    {
                         label: 'Edit account',
                         onSelect: () => {
                             setAccountSheet(account)
@@ -646,6 +844,16 @@ export default function FleetProvisionPage() {
                 ]}
                 rowActionsLabel={(account) => `Actions for ${account.label}`}
             />
+
+            {historyAccount !== null ? (
+                <ValidationHistoryPanel
+                    key={historyAccount.id}
+                    account={historyAccount}
+                    onClose={() => {
+                        setHistoryAccount(null)
+                    }}
+                />
+            ) : null}
 
             <DataTable
                 caption="Cloud servers"
@@ -802,6 +1010,14 @@ export default function FleetProvisionPage() {
                     joinReadiness={joinReadiness}
                     onClose={() => {
                         setServerSheet(false)
+                    }}
+                />
+            ) : null}
+            {adoptSheet ? (
+                <AdoptServerSheet
+                    accounts={accounts}
+                    onClose={() => {
+                        setAdoptSheet(false)
                     }}
                 />
             ) : null}

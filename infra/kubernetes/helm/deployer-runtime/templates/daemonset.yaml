@@ -1,0 +1,56 @@
+{{- if .Values.daemonSet.enabled }}
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: {{ .Values.daemonSet.name }}
+  namespace: {{ include "deployer-runtime.namespace" . }}
+  labels:
+    {{- include "deployer-runtime.labels" . | nindent 4 }}
+    app.kubernetes.io/component: runtime-door
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "deployer-runtime.name" . }}
+      app.kubernetes.io/component: runtime-door
+  template:
+    metadata:
+      labels:
+        {{- include "deployer-runtime.labels" . | nindent 8 }}
+        app.kubernetes.io/component: runtime-door
+    spec:
+      securityContext:
+        seccompProfile:
+          type: {{ .Values.securityContext.seccompProfile.type }}
+      containers:
+        - name: runtime-door
+          image: {{ .Values.daemonSet.image | quote }}
+          command:
+            - /bin/sh
+            - -c
+            - mkdir -p /run/deployer-runtime && chown {{ .Values.runtime.uid }}:{{ .Values.runtime.gid }} /run/deployer-runtime && chmod 0750 /run/deployer-runtime && sleep infinity
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                {{- toYaml .Values.securityContext.capabilities.drop | nindent 16 }}
+              add:
+                - CHOWN
+                - FOWNER
+                - DAC_OVERRIDE
+            seccompProfile:
+              type: {{ .Values.securityContext.seccompProfile.type }}
+          resources:
+            {{- toYaml .Values.daemonSet.resources | nindent 12 }}
+          volumeMounts:
+            - name: runtime-door
+              mountPath: /run/deployer-runtime
+          envFrom:
+            - configMapRef:
+                name: {{ include "deployer-runtime.name" . }}-runtime
+      volumes:
+        - name: runtime-door
+          hostPath:
+            path: {{ .Values.runtime.hostPath | quote }}
+            type: DirectoryOrCreate
+{{- end }}

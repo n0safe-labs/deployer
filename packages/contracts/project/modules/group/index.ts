@@ -34,6 +34,8 @@ export const groupNodeSchema = z.object({
     depth: z.number().int().positive(),
     services: z.number().int().nonnegative(),
     groups: z.number().int().nonnegative(),
+    /** Row version, bumped by every group tree mutation. */
+    version: z.number().int().positive(),
 })
 export type GroupNodeView = z.output<typeof groupNodeSchema>
 
@@ -176,6 +178,8 @@ export type GroupServiceEnvironmentView = z.output<
 >
 
 export const groupApplySchema = z.object({
+    /** Root group version the caller read; a mismatch is a ProjectConflict, never a silent overwrite. */
+    expectedVersion: z.number().int().positive(),
     groups: z.array(groupApplyGroupSchema),
     services: z.array(z.object({ id: z.uuid(), groupId: groupIdSchema })),
     settings: z.array(
@@ -193,6 +197,8 @@ export const groupApplySchema = z.object({
 export type GroupApplyView = z.output<typeof groupApplySchema>
 
 export const groupTreeSchema = z.object({
+    /** Root group version: the optimistic token the next save sends as expectedVersion. */
+    version: z.number().int().positive(),
     groups: z.array(groupNodeSchema),
     services: z.array(groupServiceSchema),
     settings: z.array(groupSettingSchema),

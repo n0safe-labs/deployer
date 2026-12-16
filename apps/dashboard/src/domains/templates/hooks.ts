@@ -10,12 +10,31 @@ import type {
     TemplateBrowseCatalogueInput,
     TemplateInstallInput,
     TemplateListInput,
+    TemplateListRolloutsInput,
     TemplateParametersValidationResult,
+    TemplateRegistryCreateSourceInput,
+    TemplateRegistryEventListInput,
+    TemplateRegistryEventListResult,
+    TemplateRegistryManifestImportInput,
+    TemplateRegistryManifestImportResult,
+    TemplateRegistryPublishInput,
+    TemplateRegistryPublishResult,
+    TemplateRegistrySourceListResult,
+    TemplateRegistrySourceRecord,
+    TemplateRegistrySyncSourceInput,
+    TemplateRegistrySyncSourceResult,
+    TemplateRegistryUpdateSourceInput,
+    TemplateRegistryVerifyInput,
+    TemplateRegistryVerifyResult,
+    TemplateRolloutInput,
+    TemplateRolloutResult,
     TemplateVerificationRecord,
 } from '@deployer/bff-contracts'
 import type {
+    TemplateCreateInput,
     TemplateInstallation,
     TemplateNodeFacts,
+    TemplateUpdateInput,
     TemplateVersionMigrationApplyInput,
     TemplateVersionMigrationApplyResult,
 } from '@deployer/contracts-entities'
@@ -167,6 +186,9 @@ export function useValidateTemplateParameters() {
 export interface TemplateRunVerificationInput {
     templateId: string
     version: string
+    mode?: 'install-shape' | 'deploy-smoke'
+    serviceId?: string
+    environment?: string
 }
 
 /** Run the platform verification for one exact version (operators only). */
@@ -185,7 +207,10 @@ export function useRunTemplateVerification() {
         label: 'Run template verification',
         success: 'Template verification run',
         mutationFn: (input: TemplateRunVerificationInput) =>
-            templatesEndpoints.runVerification.call(input),
+            templatesEndpoints.runVerification.call({
+                ...input,
+                mode: input.mode ?? 'install-shape',
+            }),
         onSuccess: enhanced.runVerification.withInvalidationOnSuccess(),
     })
 }
@@ -277,4 +302,270 @@ export function useTemplateProjectChoices() {
         failed: projects.isError && projects.data === undefined,
         error: projects.error,
     }
+}
+
+// ── G07-F5: authoring, registry trust, deploy-smoke and rollouts ───────────
+
+export function useCreateTemplate(onCreated?: () => void) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        templatesEndpoints,
+        templatesInvalidations,
+        qc
+    )
+    return useMutationToast<unknown, Error, TemplateCreateInput>({
+        label: 'Create template',
+        success: 'Template created',
+        mutationFn: (input) => templatesEndpoints.create.call(input as never),
+        onSuccess: enhanced.create.withInvalidationOnSuccess(() => {
+            onCreated?.()
+        }),
+    })
+}
+
+export function useUpdateTemplate(onUpdated?: () => void) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        templatesEndpoints,
+        templatesInvalidations,
+        qc
+    )
+    return useMutationToast<unknown, Error, TemplateUpdateInput>({
+        label: 'Update template',
+        success: 'Template updated',
+        mutationFn: (input) => templatesEndpoints.update.call(input as never),
+        onSuccess: enhanced.update.withInvalidationOnSuccess(() => {
+            onUpdated?.()
+        }),
+    })
+}
+
+export function useDeleteTemplate(onDeleted?: () => void) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        templatesEndpoints,
+        templatesInvalidations,
+        qc
+    )
+    return useMutationToast<unknown, Error, { id: string }>({
+        label: 'Delete template',
+        success: 'Template deleted',
+        mutationFn: ({ id }) =>
+            templatesEndpoints.delete.call({ params: { id } } as never),
+        onSuccess: enhanced.delete.withInvalidationOnSuccess(() => {
+            onDeleted?.()
+        }),
+    })
+}
+
+export function useTemplateRollout(
+    onRolled?: (result: TemplateRolloutResult) => void
+) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        templatesEndpoints,
+        templatesInvalidations,
+        qc
+    )
+    return useMutationToast<TemplateRolloutResult, Error, TemplateRolloutInput>(
+        {
+            label: 'Roll out template update',
+            success: (result) =>
+                result.rollout.state === 'applied'
+                    ? `Template update rolled out to service (deployment ${result.rollout.deploymentId ?? 'pending'})`
+                    : result.rollout.state === 'config-pending'
+                      ? 'Records updated; rollout is config-pending'
+                      : `Rollout ${result.rollout.state}`,
+            mutationFn: (input) =>
+                templatesEndpoints.rolloutVersion.call(input as never),
+            onSuccess: enhanced.rolloutVersion.withInvalidationOnSuccess(
+                (result) => {
+                    onRolled?.(result)
+                }
+            ),
+        }
+    )
+}
+
+export function useTemplateRollouts(input: TemplateListRolloutsInput) {
+    return useQuery({
+        ...templatesEndpoints.listRollouts.queryOptions({
+            input: { query: input },
+        }),
+        placeholderData: keepPreviousData,
+        enabled:
+            input.installationId !== undefined || input.projectId !== undefined,
+    })
+}
+
+export function useRegistrySources() {
+    return useQuery({
+        ...templatesEndpoints.listRegistrySources.queryOptions({
+            input: {},
+        }),
+        placeholderData: keepPreviousData,
+    })
+}
+
+export function useRegistryEvents(input: TemplateRegistryEventListInput = {}) {
+    return useQuery({
+        ...templatesEndpoints.listRegistryEvents.queryOptions({
+            input: { query: input },
+        }),
+        placeholderData: keepPreviousData,
+    })
+}
+
+export function useCreateRegistrySource(onCreated?: () => void) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        templatesEndpoints,
+        templatesInvalidations,
+        qc
+    )
+    return useMutationToast<
+        TemplateRegistrySourceRecord,
+        Error,
+        TemplateRegistryCreateSourceInput
+    >({
+        label: 'Add registry source',
+        success: 'Registry source added',
+        mutationFn: (input) =>
+            templatesEndpoints.createRegistrySource.call(input as never),
+        onSuccess: enhanced.createRegistrySource.withInvalidationOnSuccess(
+            () => {
+                onCreated?.()
+            }
+        ),
+    })
+}
+
+export function useUpdateRegistrySource(onUpdated?: () => void) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        templatesEndpoints,
+        templatesInvalidations,
+        qc
+    )
+    return useMutationToast<
+        TemplateRegistrySourceRecord,
+        Error,
+        TemplateRegistryUpdateSourceInput
+    >({
+        label: 'Update registry source',
+        success: 'Registry source updated',
+        mutationFn: (input) =>
+            templatesEndpoints.updateRegistrySource.call(input as never),
+        onSuccess: enhanced.updateRegistrySource.withInvalidationOnSuccess(
+            () => {
+                onUpdated?.()
+            }
+        ),
+    })
+}
+
+export function useDeleteRegistrySource(onDeleted?: () => void) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        templatesEndpoints,
+        templatesInvalidations,
+        qc
+    )
+    return useMutationToast<{ success: boolean }, Error, { sourceId: string }>({
+        label: 'Delete registry source',
+        success: 'Registry source deleted',
+        mutationFn: (input) =>
+            templatesEndpoints.deleteRegistrySource.call(input as never),
+        onSuccess: enhanced.deleteRegistrySource.withInvalidationOnSuccess(
+            () => {
+                onDeleted?.()
+            }
+        ),
+    })
+}
+
+export function useImportRegistryManifest() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        templatesEndpoints,
+        templatesInvalidations,
+        qc
+    )
+    return useMutationToast<
+        TemplateRegistryManifestImportResult,
+        Error,
+        TemplateRegistryManifestImportInput
+    >({
+        label: 'Import registry manifest',
+        success: (result) =>
+            `Imported ${String(result.versions)} version(s) from ${result.sourceId}`,
+        mutationFn: (input) =>
+            templatesEndpoints.importRegistryManifest.call(input as never),
+        onSuccess: enhanced.importRegistryManifest.withInvalidationOnSuccess(),
+    })
+}
+
+export function useSyncRegistrySource() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        templatesEndpoints,
+        templatesInvalidations,
+        qc
+    )
+    return useMutationToast<
+        TemplateRegistrySyncSourceResult,
+        Error,
+        TemplateRegistrySyncSourceInput
+    >({
+        label: 'Sync registry source',
+        success: (result) =>
+            `Synced ${result.source.name} (${result.event.status})`,
+        mutationFn: (input) =>
+            templatesEndpoints.syncRegistrySource.call({
+                ...input,
+                allowUntrusted: input.allowUntrusted ?? false,
+            } as never),
+        onSuccess: enhanced.syncRegistrySource.withInvalidationOnSuccess(),
+    })
+}
+
+export function usePublishRegistryManifest() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        templatesEndpoints,
+        templatesInvalidations,
+        qc
+    )
+    return useMutationToast<
+        TemplateRegistryPublishResult,
+        Error,
+        TemplateRegistryPublishInput
+    >({
+        label: 'Publish registry manifest',
+        success: 'Registry manifest signed and published',
+        mutationFn: (input) =>
+            templatesEndpoints.publishRegistryManifest.call(input as never),
+        onSuccess: enhanced.publishRegistryManifest.withInvalidationOnSuccess(),
+    })
+}
+
+export function useVerifyRegistrySignature() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        templatesEndpoints,
+        templatesInvalidations,
+        qc
+    )
+    return useMutationToast<
+        TemplateRegistryVerifyResult,
+        Error,
+        TemplateRegistryVerifyInput
+    >({
+        label: 'Verify registry signature',
+        success: (result) =>
+            `Signature ${result.signatureStatus} (${result.valid ? 'valid' : 'not valid'})`,
+        mutationFn: (input) =>
+            templatesEndpoints.verifyRegistrySignature.call(input as never),
+        onSuccess: enhanced.verifyRegistrySignature.withInvalidationOnSuccess(),
+    })
 }

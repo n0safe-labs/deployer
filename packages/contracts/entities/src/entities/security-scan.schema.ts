@@ -83,6 +83,13 @@ export type SecurityScanMetadata = z.output<typeof securityScanMetadataSchema>
  * missing or failed signature/attestation. `warn` is the default for signatures so
  * an existing registry without cosign keeps deploying, while `required` is the
  * explicit "refuse before deploy" switch.
+ *
+ * Config behaviour: an absent `supplyChain` block resolves to the platform default
+ * (`enabled: true`, `sbom: 'optional'`, `cosign: 'warn'`), `warn` passes with a
+ * warning and records the unavailable/failed evidence, `off` skips verification,
+ * and any invalid/unknown value is rejected by this strict schema (never coerced
+ * to a weaker mode). With `cosign: 'required'` a missing cosign binary is a typed
+ * refusal naming the `cosign` dependency and its manual install/sign path.
  */
 export const supplyChainSbomModeSchema = z.enum(['required', 'optional', 'off'])
 export const supplyChainCosignModeSchema = z.enum(['required', 'warn', 'off'])

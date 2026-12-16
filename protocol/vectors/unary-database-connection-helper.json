@@ -1,0 +1,45 @@
+{
+    "name": "unary-database-connection-helper",
+    "category": "unary",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/databases/connection-helper?databaseId=00000000-0000-4000-8000-0000000000d1",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "application/json"
+        },
+        "json": {
+            "databaseId": "00000000-0000-4000-8000-0000000000d1",
+            "name": "primary",
+            "engine": "postgres",
+            "credentialRef": "database-credentials:primary",
+            "source": "managed_database_binding",
+            "helper": {
+                "engine": "postgres",
+                "host": "postgres.internal",
+                "port": 5432,
+                "database": "app",
+                "username": "app_user",
+                "publicPort": null,
+                "urlTemplate": "postgres://app_user:<password>@postgres.internal:5432/app",
+                "envSnippet": "DATABASE_URL=postgres://app_user:<password>@postgres.internal:5432/app",
+                "commands": [
+                    {
+                        "id": "psql",
+                        "label": "psql",
+                        "command": "psql \"postgres://app_user:<password>@postgres.internal:5432/app\""
+                    }
+                ],
+                "note": "Passwords are never returned; resolve credentials through credentialRef."
+            },
+            "generatedAt": "2026-01-02T00:00:00.000Z"
+        }
+    },
+    "requires": "fake-agent"
+}

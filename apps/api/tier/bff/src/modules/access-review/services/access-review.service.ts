@@ -13,6 +13,9 @@ import type {
     AccessReviewGrantSnapshot,
     AccessReviewListQuery,
     AccessReviewPage,
+    AccessReviewReminder,
+    AccessReviewReminderRequest,
+    AccessReviewReminders,
     AccessReviewReviewer,
     AccessReviewReviewers,
 } from '@deployer/bff-contracts'
@@ -39,13 +42,21 @@ import {
     AccessReviewNotFoundError,
     AccessReviewNotReviewerError,
     AccessReviewReasonRequiredError,
+    AccessReviewReminderUnavailableError,
+    AccessReviewReviewerCapabilityError,
     AccessReviewReviewerRequiredError,
     AccessReviewSelfRevokeError,
     AccessReviewStateError,
     AccessReviewUndecidedError,
     AccessReviewUnknownReviewerError,
 } from '../access-review.errors'
-import { countsOf, toCampaign, toDetail, toItem } from '../access-review.mapper'
+import {
+    countsOf,
+    toCampaign,
+    toDetail,
+    toItem,
+    toReminder,
+} from '../access-review.mapper'
 import {
     AccessReviewRepository,
     type NewAccessReviewItem,
@@ -57,6 +68,10 @@ import {
     grantKeyOf,
     nextOccurrence,
     prettyCanonicalJson,
+    REMINDER_MAIL_TRANSPORT_DEPENDENCY,
+    REMINDER_MAIL_TRANSPORT_REASON,
+    REVIEWER_CAPABILITY_REASON,
+    reviewerCapabilityOf,
     reviewCounts,
     reviewExportCsv,
     reviewExportFilename,
@@ -214,6 +229,7 @@ export type AccessReviewServiceShape = {
         AccessReviewDetail,
         | StorageFailure
         | AccessReviewNotFoundError
+        | AccessReviewReviewerCapabilityError
         | AccessReviewStateError
         | AccessReviewIdentityUnavailableError,
         | AccessReviewRepository
@@ -238,6 +254,7 @@ export type AccessReviewServiceShape = {
         | AccessReviewLastOwnerError
         | AccessReviewReasonRequiredError
         | AccessReviewNotReviewerError
+        | AccessReviewReviewerCapabilityError
         | AccessReviewIdentityUnavailableError,
         AccessReviewRepository | IdentityReadsPort | DatabasePort
     >
@@ -250,6 +267,7 @@ export type AccessReviewServiceShape = {
         | StorageFailure
         | AccessReviewNotFoundError
         | AccessReviewNotReviewerError
+        | AccessReviewReviewerCapabilityError
         | AccessReviewStateError
         | AccessReviewUndecidedError
         | AccessReviewIdentityUnavailableError,
@@ -268,6 +286,7 @@ export type AccessReviewServiceShape = {
         | StorageFailure
         | AccessReviewNotFoundError
         | AccessReviewNotReviewerError
+        | AccessReviewReviewerCapabilityError
         | AccessReviewStateError
         | AccessReviewUndecidedError
         | AccessReviewIdentityUnavailableError,
@@ -286,7 +305,34 @@ export type AccessReviewServiceShape = {
         | StorageFailure
         | AccessReviewNotFoundError
         | AccessReviewNotReviewerError
+        | AccessReviewReviewerCapabilityError
         | AccessReviewStateError
+        | AccessReviewIdentityUnavailableError,
+        AccessReviewRepository | IdentityReadsPort | DatabasePort
+    >
+
+    readonly reminders: (
+        id: string
+    ) => Effect.Effect<
+        AccessReviewReminders,
+        | StorageFailure
+        | AccessReviewNotFoundError
+        | AccessReviewIdentityUnavailableError,
+        AccessReviewRepository | IdentityReadsPort | DatabasePort
+    >
+
+    readonly remind: (
+        actor: AccessReviewActor,
+        id: string,
+        input: AccessReviewReminderRequest
+    ) => Effect.Effect<
+        AccessReviewReminder,
+        | StorageFailure
+        | AccessReviewNotFoundError
+        | AccessReviewNotReviewerError
+        | AccessReviewReviewerCapabilityError
+        | AccessReviewStateError
+        | AccessReviewReminderUnavailableError
         | AccessReviewIdentityUnavailableError,
         AccessReviewRepository | IdentityReadsPort | DatabasePort
     >
@@ -399,13 +445,59 @@ function readReviewerDirectory(
                     left.email.localeCompare(right.email) ||
                     left.userId.localeCompare(right.userId)
             )
-            .map((member) => ({
-                id: member.userId,
-                name: member.name,
-                email: member.email,
-                role: member.role,
-                roleLabel: roleLabelOf(member.role),
-            }))
+            .map((member) => {
+                const capability = reviewerCapabilityOf(member.role)
+                return {
+                    id: member.userId,
+                    name: member.name,
+                    email: member.email,
+                    role: member.role,
+                    roleLabel: roleLabelOf(member.role),
+                    canReview: capability.capable,
+                    reviewBlockedReason: capability.reason,
+                }
+            })
+    })
+}
+
+/**
+ * A campaign action is reviewer-scoped by the frozen list AND by the caller's live role.
+ *
+ * The campaign stores reviewer ids; the directory is read at action time so a member who was
+ * removed or downgraded cannot keep acting on a list frozen earlier.
+ */
+function assertCampaignReviewer(
+    campaign: AccessReviewCampaignRow,
+    actorId: string
+): Effect.Effect<
+    void,
+    | AccessReviewNotReviewerError
+    | AccessReviewReviewerCapabilityError
+    | AccessReviewIdentityUnavailableError,
+    IdentityReadsPort
+> {
+    return Effect.gen(function* () {
+        if (!campaign.reviewerUserIds.includes(actorId)) {
+            return yield* Effect.fail(new AccessReviewNotReviewerError({}))
+        }
+        const directory = yield* readReviewerDirectory(campaign.organizationId)
+        const reviewer = directory.find((member) => member.id === actorId)
+        if (reviewer === undefined) {
+            return yield* Effect.fail(
+                new AccessReviewReviewerCapabilityError({
+                    reason: 'This reviewer is no longer a member of the organization.',
+                })
+            )
+        }
+        if (!reviewer.canReview) {
+            return yield* Effect.fail(
+                new AccessReviewReviewerCapabilityError({
+                    reason:
+                        reviewer.reviewBlockedReason ??
+                        REVIEWER_CAPABILITY_REASON,
+                })
+            )
+        }
     })
 }
 
@@ -1357,6 +1449,25 @@ const start: AccessReviewServiceShape['start'] = (actor, id) =>
                 })
             )
         }
+        // Opening a draft must leave at least one named reviewer who can act now. Checked
+        // before the snapshot so a campaign nobody can decide never becomes active.
+        const directory = yield* readReviewerDirectory(campaign.organizationId)
+        const capableReviewerIds = new Set(
+            directory
+                .filter((reviewer) => reviewer.canReview)
+                .map((reviewer) => reviewer.id)
+        )
+        if (
+            !campaign.reviewerUserIds.some((reviewerId) =>
+                capableReviewerIds.has(reviewerId)
+            )
+        ) {
+            return yield* Effect.fail(
+                new AccessReviewReviewerCapabilityError({
+                    reason: 'No named reviewer can currently review: none of the named reviewers is an organization owner or admin. Update the reviewers before starting.',
+                })
+            )
+        }
         const candidates = yield* snapshotGrants(campaign)
         const inserted = yield* repository.insertItems(
             id,
@@ -1397,9 +1508,7 @@ const decide: AccessReviewServiceShape['decide'] = (actor, id, itemId, input) =>
                 new AccessReviewNotFoundError({ campaignId: id })
             )
         }
-        if (!campaign.reviewerUserIds.includes(actor.id)) {
-            return yield* Effect.fail(new AccessReviewNotReviewerError({}))
-        }
+        yield* assertCampaignReviewer(campaign, actor.id)
         if (campaign.status !== 'active') {
             return yield* Effect.fail(
                 new AccessReviewStateError({
@@ -1477,9 +1586,7 @@ const complete: AccessReviewServiceShape['complete'] = (actor, id) =>
                 new AccessReviewNotFoundError({ campaignId: id })
             )
         }
-        if (!campaign.reviewerUserIds.includes(actor.id)) {
-            return yield* Effect.fail(new AccessReviewNotReviewerError({}))
-        }
+        yield* assertCampaignReviewer(campaign, actor.id)
         const items = yield* repository.findItems(id)
         const now = new Date()
         if (campaign.status === 'completed') {
@@ -1519,9 +1626,7 @@ const retry: AccessReviewServiceShape['retry'] = (actor, id) =>
                 new AccessReviewNotFoundError({ campaignId: id })
             )
         }
-        if (!campaign.reviewerUserIds.includes(actor.id)) {
-            return yield* Effect.fail(new AccessReviewNotReviewerError({}))
-        }
+        yield* assertCampaignReviewer(campaign, actor.id)
         const items = yield* repository.findItems(id)
         const now = new Date()
         if (campaign.status === 'completed') {
@@ -1563,9 +1668,7 @@ const cancel: AccessReviewServiceShape['cancel'] = (actor, id) =>
                 new AccessReviewNotFoundError({ campaignId: id })
             )
         }
-        if (!campaign.reviewerUserIds.includes(actor.id)) {
-            return yield* Effect.fail(new AccessReviewNotReviewerError({}))
-        }
+        yield* assertCampaignReviewer(campaign, actor.id)
         if (campaign.status === 'cancelled') {
             return toCampaign(
                 campaign,
@@ -1598,6 +1701,57 @@ const cancel: AccessReviewServiceShape['cancel'] = (actor, id) =>
             cancelled,
             countsOf(yield* repository.findItems(id)),
             now
+        )
+    })
+
+const reminders: AccessReviewServiceShape['reminders'] = (id) =>
+    Effect.gen(function* () {
+        const repository = yield* AccessReviewRepository
+        const organization = yield* activeOrganization()
+        const campaign = yield* repository.findCampaign(id)
+        if (!campaignBelongsToOrganization(campaign, organization)) {
+            return yield* Effect.fail(
+                new AccessReviewNotFoundError({ campaignId: id })
+            )
+        }
+        const rows = yield* repository.listReminders(id)
+        return { items: rows.map(toReminder) } satisfies AccessReviewReminders
+    })
+
+const remind: AccessReviewServiceShape['remind'] = (actor, id, _input) =>
+    Effect.gen(function* () {
+        const repository = yield* AccessReviewRepository
+        const organization = yield* activeOrganization()
+        const campaign = yield* repository.findCampaign(id)
+        if (!campaignBelongsToOrganization(campaign, organization)) {
+            return yield* Effect.fail(
+                new AccessReviewNotFoundError({ campaignId: id })
+            )
+        }
+        yield* assertCampaignReviewer(campaign, actor.id)
+        if (campaign.status !== 'active') {
+            return yield* Effect.fail(
+                new AccessReviewStateError({
+                    status: campaign.status,
+                    action: 'send reminders',
+                })
+            )
+        }
+        // The BFF has no mail transport. Persist the honest refusal as the ledger row, then
+        // fail with the typed dependency so no caller can mistake this for a sent reminder.
+        const reminder = yield* repository.insertReminder({
+            campaignId: id,
+            requestedBy: actor.id,
+            status: 'refused',
+            dependency: REMINDER_MAIL_TRANSPORT_DEPENDENCY,
+            reason: REMINDER_MAIL_TRANSPORT_REASON,
+        })
+        return yield* Effect.fail(
+            new AccessReviewReminderUnavailableError({
+                dependency: REMINDER_MAIL_TRANSPORT_DEPENDENCY,
+                reason: REMINDER_MAIL_TRANSPORT_REASON,
+                reminderId: reminder.id,
+            })
         )
     })
 
@@ -1660,6 +1814,8 @@ export class AccessReviewService extends Context.Service<
         complete = complete
         retry = retry
         cancel = cancel
+        reminders = reminders
+        remind = remind
         export = exportReview
     }
 }

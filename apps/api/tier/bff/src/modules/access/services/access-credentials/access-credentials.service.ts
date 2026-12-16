@@ -100,6 +100,21 @@ class AccessCredentialsServiceImpl {
         })
     }
 
+    resendInvitation(id: string) {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            const issued = yield* identity.effect.invitation.resend({
+                params: { id },
+            })
+            return {
+                invitation: toInvitationRow(issued.invitation, []),
+                token: issued.token,
+                emailDelivered: issued.emailDelivered,
+                emailReason: issued.emailReason,
+            }
+        })
+    }
+
     /** Public: what the accept page shows for a token. No session, no catalogue read needs one. */
     previewInvitation(token: string) {
         return Effect.gen(function* () {

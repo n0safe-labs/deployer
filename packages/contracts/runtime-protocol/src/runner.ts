@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url'
 import {
     RUNTIME_PROTOCOL_VERSION,
     VECTOR_CATEGORIES,
+    type RuntimeFeature,
     type VectorCategory,
 } from './constants'
 import { FakeAgent, FakeAgentUnavailableError } from './fake-agent'
@@ -567,7 +568,7 @@ export type RunConformanceOptions = {
     readonly filter?: VectorCategory
     readonly onResult?: (result: VectorResult) => void
     readonly fakeAgentOptions?: {
-        readonly features?: readonly ('identity' | 'discovery' | 'logs')[]
+        readonly features?: readonly RuntimeFeature[]
         readonly bodyLimitBytes?: number
     }
 }

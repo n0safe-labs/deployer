@@ -5,6 +5,8 @@ import {
     accountNameProblem,
     addableKinds,
     capabilitiesOf,
+    credentialFieldsOf,
+    credentialInputProblem,
     kindOf,
     providerHref,
     usable,
@@ -85,15 +87,16 @@ describe('provider model', () => {
             'DNS: edit',
         ])
     })
-    it('lists only Cloudflare as addable, with three kinds marked as not available yet', () => {
+    it('lists Cloudflare and Route 53 as addable, with two kinds marked as not available yet', () => {
         expect(addableKinds().map((entry) => entry.type)).toEqual([
             'cloudflare',
+            'route53',
         ])
         expect(
             PROVIDER_KINDS.filter((entry) => !entry.available).map(
                 (entry) => entry.label
             )
-        ).toEqual(['Route 53', 'Gandi', 'Google Cloud DNS'])
+        ).toEqual(['Gandi', 'Google Cloud DNS'])
     })
     it('checks an account name: required, at most 64 characters, not already used', () => {
         expect(accountNameProblem('  ', [])).toBe(
@@ -116,6 +119,47 @@ describe('provider model', () => {
         )
         expect(providerHref('cf', 'domains')).toBe(
             '/network/providers/cf/domains'
+        )
+    })
+})
+
+describe('provider credential capabilities', () => {
+    it('knows which write-only credential fields each kind accepts', () => {
+        expect(credentialFieldsOf('cloudflare')).toEqual(['apiToken'])
+        expect(credentialFieldsOf('ROUTE53')).toEqual([
+            'accessKeyId',
+            'secretAccessKey',
+            'sessionToken',
+            'region',
+            'endpoint',
+            'hostedZoneId',
+        ])
+    })
+    it('refuses missing credentials and an unsupported provider type', () => {
+        expect(
+            credentialInputProblem('cloudflare', { apiToken: 'cf-token' })
+        ).toBeNull()
+        expect(credentialInputProblem('cloudflare', { apiToken: ' ' })).toBe(
+            'Enter the API token'
+        )
+        expect(
+            credentialInputProblem('route53', {
+                accessKeyId: 'AKIA',
+                secretAccessKey: 'secret',
+            })
+        ).toBeNull()
+        expect(credentialInputProblem('route53', { accessKeyId: 'AKIA' })).toBe(
+            'Enter the secret access key'
+        )
+        expect(
+            credentialInputProblem('route53', {
+                accessKeyId: 'AKIA',
+                secretAccessKey: 'secret',
+                endpoint: 'not-a-url',
+            })
+        ).toBe('Enter the endpoint as a full URL')
+        expect(credentialInputProblem('gandi', { apiToken: 'x' })).toContain(
+            'no credential capability'
         )
     })
 })

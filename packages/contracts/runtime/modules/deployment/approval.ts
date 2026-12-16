@@ -58,6 +58,13 @@ export const deploymentApprovalSchema = z.object({
     votes: z.array(deploymentApprovalVoteSchema),
     /** Caller-specific: the service sets it when this viewer may break glass. */
     breakGlassAllowed: z.boolean().optional(),
+    /**
+     * Caller-specific: whether THIS viewer can approve the request now (role,
+     * allow-list, delegation, no self-approval except a sole project member and
+     * no recorded vote). The UI enables the button from this answer, not from
+     * its own reading of `requestedByYou`.
+     */
+    canApprove: z.boolean().optional(),
     decidedBy: z.string().nullable(),
     decidedAt: z.string().nullable(),
     comment: z.string().nullable(),

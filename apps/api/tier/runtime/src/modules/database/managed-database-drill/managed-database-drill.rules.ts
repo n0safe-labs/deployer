@@ -30,6 +30,18 @@ export function supportsManagedDatabaseDrill(
     return engine !== 'redis'
 }
 
+/** Typed refusal naming the engine and capability; null when supported. */
+export function managedDatabaseDrillRefusal(
+    engine: ManagedDatabaseEngine
+): { readonly code: 'engine_unsupported'; readonly reason: string } | null {
+    return supportsManagedDatabaseDrill(engine)
+        ? null
+        : {
+              code: 'engine_unsupported',
+              reason: `engine_unsupported: restore drill is not supported for '${engine}' databases (Redis stores an RDB snapshot with no logical scratch-database path)`,
+          }
+}
+
 export function managedDatabaseDrillDatabase(token: string): string {
     if (!DRILL_TOKEN_PATTERN.test(token)) {
         throw new Error(`'${token}' is not a valid restore-drill token`)
@@ -50,7 +62,11 @@ export type ManagedDatabaseDrillStep = {
 
 export type ManagedDatabaseDrillPlan =
     | { readonly ok: true; readonly steps: readonly ManagedDatabaseDrillStep[] }
-    | { readonly ok: false; readonly reason: string }
+    | {
+          readonly ok: false
+          readonly code?: 'engine_unsupported'
+          readonly reason: string
+      }
 
 /**
  * The Postgres probe returns `tables|rows` from one tuple. `query_to_xml`
@@ -249,7 +265,8 @@ export function planManagedDatabaseDrill(input: {
         case 'redis':
             return {
                 ok: false,
-                reason: 'Redis stores an RDB snapshot, not a logical database; a restore drill into a scratch schema is not supported. The artifact checksum is still verified.',
+                code: 'engine_unsupported',
+                reason: "engine_unsupported: Redis stores an RDB snapshot, not a logical database; a restore drill into a scratch schema is not supported for 'redis'. The artifact checksum is still verified.",
             }
     }
 }

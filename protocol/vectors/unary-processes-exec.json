@@ -1,0 +1,29 @@
+{
+    "name": "unary-processes-exec",
+    "category": "unary",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/processes/exec",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json",
+            "idempotency-key": "idem-vector-process-exec"
+        },
+        "body": "{\"processId\":\"00000000-0000-4000-8000-0000000000f1\",\"command\":[\"node\",\"-v\"],\"timeoutMs\":5000}"
+    },
+    "expect": {
+        "status": 200,
+        "json": {
+            "processId": "00000000-0000-4000-8000-0000000000f1",
+            "exitCode": 0,
+            "output": "conformance exec output\n",
+            "outputTruncated": false,
+            "timedOut": false,
+            "durationMs": 12,
+            "auditId": "audit_exec_conformance",
+            "executedAt": "2026-01-02T00:00:00.000Z"
+        }
+    },
+    "requires": "fake-agent"
+}

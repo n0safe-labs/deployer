@@ -241,16 +241,22 @@ describe('the rotation engine', () => {
         expect(notifier.notify).toHaveBeenCalledTimes(1)
     })
 
-    it('makes an unsupported target terminal: no next rotation, no retry', async () => {
+    it('dispatches provider credentials and keeps an adapter refusal terminal', async () => {
         const { execute, repository, provider, finished } = harness({
-            policy: policy({ targetKind: 'provider_credential' }),
+            policy: policy({
+                targetKind: 'provider_credential',
+                targetRef: {
+                    provider: 'vault',
+                    credentialRef: 'vault://secret/prod/db#password',
+                },
+            }),
         })
         const result = await execute()
         expect(result?.status).toBe('unsupported')
-        expect(provider.rotate).not.toHaveBeenCalled()
+        expect(provider.rotate).toHaveBeenCalledTimes(1)
         expect(repository.markUnsupported).toHaveBeenCalledWith(
             POLICY_ID,
-            expect.stringContaining('provider console')
+            expect.stringContaining('provider credentials have no rotation API')
         )
         expect(repository.markFailed).not.toHaveBeenCalled()
         expect(finished[0]?.detail).toMatchObject({ retry: false })

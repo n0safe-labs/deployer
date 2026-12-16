@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "command": {
+      "default": [],
+      "items": {
+        "maxLength": 512,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 32,
+      "type": "array"
+    },
+    "description": {
+      "maxLength": 500,
+      "type": "string"
+    },
+    "expression": {
+      "maxLength": 128,
+      "minLength": 1,
+      "type": "string"
+    },
+    "kind": {
+      "enum": [
+        "cron",
+        "interval"
+      ],
+      "type": "string"
+    },
+    "name": {
+      "maxLength": 100,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+      "type": "string"
+    },
+    "overlap": {
+      "default": "skip",
+      "enum": [
+        "skip",
+        "allow",
+        "replace"
+      ],
+      "type": "string"
+    },
+    "placement": {
+      "default": "docker",
+      "enum": [
+        "docker",
+        "kubernetes",
+        "nomad"
+      ],
+      "type": "string"
+    },
+    "timezone": {
+      "maxLength": 64,
+      "minLength": 1,
+      "type": "string"
+    }
+  },
+  "required": [
+    "name",
+    "kind",
+    "expression"
+  ],
+  "type": "object"
+}

@@ -9,10 +9,17 @@ workload. It is not the BFF client: it never calls the Deployer control plane,
 has no operator credentials, and reaches only the socket it was given.
 
 Runtime protocol v1 covers `meta.info` (negotiation), `meta.whoami`,
-`discovery.resolve`, `discovery.list`, `logs.query` and the resumable SSE
-`logs.stream`. The wire contract is frozen in `protocol/openapi.json` and the
-normative spec; the SDK's generated endpoint reference is
-[`API.md`](./API.md).
+`meta.deployment`, `discovery.resolve`, `discovery.list`, `discovery.wait`,
+`config.get`, resumable SSE `config.watch`, `flags.snapshot`,
+`flags.evaluate`, resumable SSE `flags.watch`, `logs.query`, resumable SSE
+`logs.stream`, `logs.emit`, `logs.history`, resumable SSE `logs.historyStream`,
+`metrics.catalog`, `metrics.series`, `metrics.scrape`, `usage.get`,
+`health.get`, `health.report`, `storage.*`, `databases.*` (including branches),
+`secrets.*`, `processes.*` (including exec/tasks), `jobs.*`, `schedules.*`,
+`events.*`, peer workload auth (`auth.peerAssertion` / `auth.peerVerify`) and
+own-service access logs (`accessLog.query`). The wire contract is frozen in
+`protocol/openapi.json` and the normative spec; the SDK's generated endpoint
+reference is [`API.md`](./API.md).
 
 ## Install and formats
 
@@ -28,10 +35,12 @@ a socket path. Entry point `dist/esm/index.mjs`; declarations
 `dist/types/index.d.ts`; test harness `@deployer/runtime-sdk/testing` (requires
 the optional peer `@orpc/server`).
 
-In this workspace the package is `private` at `1.0.0`; consume it as a workspace
-dependency until the release owner publishes it. A publish suggestion is
-`"publishConfig": { "access": "public" }` plus a chosen `license`; neither is
-guessed here.
+Published as `@deployer/runtime-sdk` 1.0 (MIT, public, npm provenance). Private
+workspace packages (`@deployer/runtime-app-contracts`, `@deployer/orpc-utils`)
+are bundled at build time; emitted declarations depend only on Node builtins
+and the pinned public `@orpc/*` packages. `scripts/g05/check-runtime-sdk-publish.ts`
+verifies the manifest, build config and (after build) the declaration/import
+surface.
 
 ## Quick start
 
@@ -47,8 +56,19 @@ if (!runtime.isAvailable()) {
 const me = await runtime.whoami()
 console.log(me.serviceId, me.environment, me.scopes)
 
+const deployment = await runtime.meta.deployment()
+console.log(deployment.release, deployment.image)
+
 const worker = await runtime.discovery.resolve({ params: { name: 'worker' } })
 console.log(worker.endpoint, worker.healthy)
+await runtime.discovery.waitFor('db', { timeoutMs: 30_000 })
+
+const config = await runtime.config.all()
+console.log(config.revision, config.env, config.settings)
+const enabled = await runtime.flags.evaluate('new-checkout', {
+    subject: 'user_42',
+    fallback: false,
+})
 
 const page = await runtime.logs.query({ query: { limit: 50 } })
 console.log(page.lines.length, page.truncated)
@@ -81,14 +101,14 @@ const me = await runtime.whoami()
 
 ## Environment and precedence
 
-| Variable                                                               | Default                              | Purpose                                                                                                      |
-| ---------------------------------------------------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
-| `DEPLOYER_PLATFORM`                                                    | —                                    | Presence sentinel (`deployer`); read, not branched on.                                                       |
-| `DEPLOYER_RUNTIME_SOCKET`                                              | `/run/deployer-runtime/runtime.sock` | Socket path. Its presence is the platform contract; an explicit `socketPath` option also counts as presence. |
-| `DEPLOYER_RUNTIME_TOKEN`                                               | —                                    | Workload bearer token, sent as `Authorization: Bearer …`.                                                    |
-| `tokenFile` option                                                     | `/run/deployer-runtime/token`        | Fallback credential, read on every request/connection so rotation is picked up.                              |
-| `DEPLOYER_RUNTIME_PROTOCOL`                                            | `1`                                  | Locally declared protocol major; a mismatch fails before any I/O with `PlatformProtocolError`.               |
-| `DEPLOYER_SERVICE_ID` / `DEPLOYER_PROJECT_ID` / `DEPLOYER_ENVIRONMENT` | —                                    | Injected identity hints; `whoami()` is authoritative.                                                        |
+| Variable                                                               | Default                              | Purpose                                                                                                                                     |
+| ---------------------------------------------------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DEPLOYER_PLATFORM`                                                    | —                                    | Presence sentinel (`deployer`); read, not branched on.                                                                                      |
+| `DEPLOYER_RUNTIME_SOCKET`                                              | `/run/deployer-runtime/runtime.sock` | Socket path. Its presence is the platform contract; an explicit `socketPath` option also counts as presence.                                |
+| `DEPLOYER_RUNTIME_TOKEN`                                               | —                                    | Workload bearer token, sent as `Authorization: Bearer …`.                                                                                   |
+| `tokenFile` option                                                     | `/run/deployer-runtime/token`        | Fallback credential (explicit option > `DEPLOYER_RUNTIME_TOKEN_FILE` > default), read on every request/connection so rotation is picked up. |
+| `DEPLOYER_RUNTIME_PROTOCOL`                                            | `1`                                  | Locally declared protocol major; a mismatch fails before any I/O with `PlatformProtocolError`.                                              |
+| `DEPLOYER_SERVICE_ID` / `DEPLOYER_PROJECT_ID` / `DEPLOYER_ENVIRONMENT` | —                                    | Injected identity hints; `whoami()` is authoritative.                                                                                       |
 
 Precedence: explicit option wins over environment; blank/whitespace counts as
 unset. Token order is `token` option, then `DEPLOYER_RUNTIME_TOKEN`, then the
@@ -105,18 +125,52 @@ caller-provided fetch), `autoNegotiate` (default `true`), plus stream defaults
 `backoffMaxMs` (`2_000`). Invalid options throw `TypeError` from the
 constructor; a missing platform does not.
 
-| Member                                | Purpose                                                                                           |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `whoami(options?)`                    | `GET /api/v1/meta/whoami`; returns identity and scopes.                                           |
-| `info(options?)`                      | `GET /api/v1/meta`; caches the negotiated protocol range and features.                            |
-| `discovery.resolve(input, options?)`  | `GET /api/v1/discovery/services/{name}`.                                                          |
-| `discovery.list(input, options?)`     | `GET /api/v1/discovery/services`.                                                                 |
-| `logs.query(input, options?)`         | `GET /api/v1/logs` (`{ query: { limit?, since? } }`).                                             |
-| `logs.stream(input?, options?)`       | `GET /api/v1/logs/stream`; returns `AsyncIterable<RuntimeLogLine>`.                               |
-| `meta`                                | `{ info(options?), whoami(options?) }` aliases.                                                   |
-| `logs`                                | `{ query(input, options?), stream(input?, options?) }`.                                           |
-| `isAvailable()`                       | Synchronous, no network: declaration, protocol, socket is a socket, token resolvable, not closed. |
-| `close()` / `[Symbol.asyncDispose]()` | Aborts in-flight requests and streams, closes the transport, idempotent.                          |
+| Member                                  | Purpose                                                                                               |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `whoami(options?)`                      | `GET /api/v1/meta/whoami`; returns identity and scopes (optional `organizationId`/`environmentId`).   |
+| `info(options?)`                        | `GET /api/v1/meta`; caches the negotiated protocol range and features.                                |
+| `meta.deployment(options?)`             | `GET /api/v1/meta/deployment`; current deployment metadata.                                           |
+| `discovery.resolve(input, options?)`    | `GET /api/v1/discovery/services/{name}`.                                                              |
+| `discovery.list(input, options?)`       | `GET /api/v1/discovery/services`.                                                                     |
+| `discovery.wait(input, options?)`       | `GET /api/v1/discovery/services/{name}/wait` (`{ params: { name }, query? }`).                        |
+| `discovery.waitFor(name, options?)`     | Calls `discovery.wait` with `{ timeoutMs?, pollIntervalMs? }` and returns the service.                |
+| `config.get(options?)` / `config.all`   | `GET /api/v1/config`; returns the config snapshot (alias).                                            |
+| `config.watch(input?, options?)`        | `GET /api/v1/config/watch`; returns `AsyncIterable<RuntimeConfigWatchEvent>`.                         |
+| `flags.snapshot(input?, options?)`      | `GET /api/v1/flags`; optional `subjectId` sent as `x-deployer-subject-id`.                            |
+| `flags.evaluate(input, options?)`       | `POST /api/v1/flags/evaluate`; accepts contract input or `(key, { fallback, subject?, subjectId? })`. |
+| `flags.watch(input?, options?)`         | `GET /api/v1/flags/watch`; returns `AsyncIterable<RuntimeFlagWatchEvent>`.                            |
+| `logs.query(input, options?)`           | `GET /api/v1/logs` (`{ query: { limit?, since? } }`).                                                 |
+| `logs.stream(input?, options?)`         | `GET /api/v1/logs/stream`; returns `AsyncIterable<RuntimeLogLine>`.                                   |
+| `logs.emit(input, options?)`            | `POST /api/v1/logs/emit`; accepts `Idempotency-Key` via call options.                                 |
+| `logs.history(input?, options?)`        | `GET /api/v1/logs/history`; returns a persisted log page.                                             |
+| `logs.historyStream(input?, options?)`  | `GET /api/v1/logs/history/stream`; returns `AsyncIterable<RuntimeLogHistoryLine>`.                    |
+| `logs.resume(cursor, input?, options?)` | Alias of `logs.historyStream` with the `after` cursor.                                                |
+| `metrics.catalog(options?)`             | `GET /api/v1/metrics`; metric catalog.                                                                |
+| `metrics.series(input, options?)`       | `GET /api/v1/metrics/series`; `labels` accepts an object and is sent as JSON.                         |
+| `metrics.scrape(options?)`              | `GET /api/v1/metrics/scrape`; scrape descriptor.                                                      |
+| `usage.get(input?, options?)`           | `GET /api/v1/usage`; usage buckets, totals and quota.                                                 |
+| `health.get(input?, options?)`          | `GET /api/v1/health`; health history page.                                                            |
+| `health.report(input, options?)`        | `POST /api/v1/health/report`; accepts `Idempotency-Key` via call options.                             |
+| `storage.*`                             | `volumes`, `presignGet/Put`, `redeemCredential` (`/api/v1/storage/...`).                              |
+| `databases.*`                           | `list`, `connectionHelper`, `rotateCredentials`, `branches.list/create/remove`.                       |
+| `secrets.*`                             | `list`, `read`, `rotate` (`/api/v1/secrets/...`).                                                     |
+| `processes.*`                           | `list/get/create/stop/restart/logs/exec/tasks.run/tasks.get`.                                         |
+| `jobs.*`                                | `list/get/create/await/cancel` (`/api/v1/jobs...`).                                                   |
+| `schedules.*`                           | `list/get/create/update/delete/pause/resume/runNow/runs/getRun`.                                      |
+| `events.publish` / `events.lifecycle`   | `POST /api/v1/events` and resumable SSE `GET /api/v1/events/lifecycle`.                               |
+| `peer.assertion/verify`                 | `POST /api/v1/auth/peer-assertion` (`auth.peer`) and `/api/v1/auth/peer/verify` (`auth.verify`).      |
+| `accessLog.query(input?, options?)`     | `GET /api/v1/access-log` (`access_log.read`); own-service aggregates and redacted event sample.       |
+| `meta`                                  | `{ info(options?), whoami(options?), deployment(options?) }` aliases.                                 |
+| `config`                                | `{ get, all, watch }`.                                                                                |
+| `flags`                                 | `{ snapshot, evaluate, watch }`.                                                                      |
+| `logs`                                  | `{ query, stream, emit, history, historyStream, resume }`.                                            |
+| `metrics`                               | `{ catalog, series, scrape }`.                                                                        |
+| `usage`                                 | `{ get }`.                                                                                            |
+| `health`                                | `{ get, report }`.                                                                                    |
+| `peer`                                  | `{ assertion, verify }`.                                                                              |
+| `accessLog`                             | `{ query }`.                                                                                          |
+| `isAvailable()`                         | Synchronous, no network: declaration, protocol, socket is a socket, token resolvable, not closed.     |
+| `close()` / `[Symbol.asyncDispose]()`   | Aborts in-flight requests and streams, closes the transport, idempotent.                              |
 
 Every unary wrapper accepts an optional second `RuntimeCallOptions` argument:
 
@@ -125,6 +179,8 @@ type RuntimeCallOptions = {
     signal?: AbortSignal
     timeoutMs?: number // adds x-deployer-timeout-ms and a local deadline
     idempotencyKey?: string // adds Idempotency-Key
+    subjectId?: string // adds x-deployer-subject-id
+    traceparent?: string // adds W3C traceparent
 }
 ```
 
@@ -138,8 +194,14 @@ Before the first non-`info` call (lazy, cached), the client calls `meta.info`
 and validates the SDK's protocol `1` against `[minProtocolVersion,
 maxProtocolVersion]`. A mismatch throws `RuntimeProtocolError` with `reason:
 'version-mismatch'`, `expectedVersion`, `actualVersion`, `minVersion` and
-`maxVersion`. Feature gate: `meta.whoami` -> `identity`; `discovery.*` ->
-`discovery`; `logs.*` -> `logs` (`meta.info` is always callable). An unadvertised
+`maxVersion`. Feature gate: `meta.*` (including `meta.deployment`) ->
+`identity`; `discovery.*` (including `discovery.wait`) -> `discovery`;
+`config.*` -> `config`; `flags.*` -> `flags`; `logs.*` -> `logs`;
+`metrics.*` -> `metrics`; `usage.*` -> `usage`; `health.*` -> `health`;
+`storage.*` -> `storage`; `databases.*` -> `database`; `secrets.*` ->
+`secrets`; `processes.*` -> `processes`; `jobs.*` -> `jobs`; `schedules.*` ->
+`schedules`; `events.*` -> `events`; peer auth -> `auth`; access log ->
+`access_log` (`meta.info` is always callable). An unadvertised
 feature throws `RuntimeProtocolError` locally with `reason:
 'feature-unsupported'`, `feature` and `supportedFeatures`; a server 412
 `FAILED_PRECONDITION` with `details.feature` maps to the same typed error.
@@ -267,11 +329,22 @@ Behaviour:
 `@deployer/runtime-sdk/testing` exports `FakeRuntimeAgent` /
 `startFakeAgent`, vector loading and a vector runner. The fake agent is a real
 `node:http` server + `OpenAPIHandler` on a temp UDS serving the real
-`runtimeAppContract` (meta/discovery/logs query+stream) with fixture users,
-services and log lines. It enforces the version header (426 with min/max),
-bearer auth, body limit and canonical error envelope; `logs.stream` is a real
-`eventIterator` SSE stream supporting `Last-Event-ID`/`after` resume, heartbeat
-comments, `follow=false` close and configurable drop/silence faults.
+`runtimeAppContract` (meta/discovery/config/flags/logs/metrics/usage/health)
+with fixture users, services, deployment metadata, config snapshot/events,
+flags (`checkout.new`), live and persisted log lines, metrics, usage and health
+records. The `tok_app_full`/`tok_g01` builtin tokens hold all runtime scopes
+(`identity`, `discovery`, `config.read`, `flags.read`, `logs.read`,
+`logs.write`, `metrics.read`, `usage.read`, `health.read`, `health.report`,
+`storage.read`/`write`, `database.read`/`write`, `secrets.metadata`/`read`/
+`write`/`rotate`, `processes.read`/`write`/`exec`, `jobs.read`/`write`,
+`schedules.read`/`manage`, `events.read`/`publish`, `auth.peer`, `auth.verify`,
+`access_log.read`); `tok_valid` and `tok_limited` intentionally lack the newer
+scopes. The fake agent also serves the G05 peer-auth and access-log fixtures
+(including `x-deployer-test-case` refusals) so all 185 checked-in vectors run
+against it. It enforces the version header (426 with min/max), bearer auth,
+body limit and canonical error envelope; streams are real SSE with
+`Last-Event-ID`/`after` resume; `logs.stream` also supports heartbeat comments,
+`follow=false` close and configurable drop/silence faults.
 
 ```ts
 import { FakeRuntimeAgent } from '@deployer/runtime-sdk/testing'
@@ -295,8 +368,10 @@ try {
 
 Options include `socketPath`, `token` (`null` disables auth), `features`,
 `rejectFeatures` (forces 412 feature refusal), `protocol` (range/enforce),
-`whoami`, `services`, `logLines`, `bodyLimitBytes`, `delayMs`, and
-`streamFaults` (`{ silent }` / `{ dropAfterEvents }` per stream connection).
+`whoami`, `services`, `logLines`, `deployment`, `configSnapshot`,
+`configWatchEvents`, `flagSnapshot`, `flagWatchEvents`, `bodyLimitBytes`,
+`delayMs`, and `streamFaults` (`{ silent }` / `{ dropAfterEvents }` per stream
+connection). `agent.requests` records method, URL and headers for assertions.
 Starting with an explicit socket whose parent directory is absent throws
 `FakeAgentUnavailableError`; a closed/absent socket surfaces as
 `RuntimeNetworkError` (`ENOENT`) through the SDK.

@@ -5,7 +5,9 @@ import type {
     ProvisioningOverview,
 } from '@deployer/bff-contracts'
 import type {
+    AdoptCloudServerInput,
     CloudAccountValidation,
+    CloudAccountValidationRecord,
     CloudAccountView,
     CloudReconcileResult,
     CloudServerView,
@@ -56,8 +58,19 @@ export type ProvisioningServiceShape = {
     readonly validateAccount: (
         id: string
     ) => Effect.Effect<CloudAccountValidation, unknown, ProvisioningClientsPort>
+    readonly accountValidations: (
+        accountId: string,
+        limit?: number
+    ) => Effect.Effect<
+        CloudAccountValidationRecord[],
+        unknown,
+        ProvisioningClientsPort
+    >
     readonly createServer: (
         input: CreateCloudServerInput
+    ) => Effect.Effect<CloudServerView, unknown, ProvisioningClientsPort>
+    readonly adoptServer: (
+        input: AdoptCloudServerInput
     ) => Effect.Effect<CloudServerView, unknown, ProvisioningClientsPort>
     readonly destroyServer: (
         input: DestroyCloudServerInput
@@ -195,6 +208,35 @@ export class ProvisioningService extends Context.Service<
                 return yield* clients
                     .effectFor('fleet', cloudContract)
                     .accounts.validate({ params: { id } })
+            })
+        }
+
+        accountValidations(
+            accountId: string,
+            limit?: number
+        ): ReturnType<ProvisioningServiceShape['accountValidations']> {
+            return Effect.gen(function* () {
+                const clients = yield* ProvisioningClientsPort
+                const answer = yield* clients
+                    .effectFor('fleet', cloudContract)
+                    .accounts.validations({
+                        params: { id: accountId },
+                        query: {
+                            ...(limit === undefined ? {} : { limit }),
+                        },
+                    })
+                return answer.validations
+            })
+        }
+
+        adoptServer(
+            input: AdoptCloudServerInput
+        ): ReturnType<ProvisioningServiceShape['adoptServer']> {
+            return Effect.gen(function* () {
+                const clients = yield* ProvisioningClientsPort
+                return yield* clients
+                    .effectFor('fleet', cloudContract)
+                    .servers.adopt(input)
             })
         }
 

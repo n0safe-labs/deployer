@@ -1,4 +1,5 @@
 import type {
+    Webhook,
     WebhookCreateBody,
     WebhookDeliveryStatus,
     WebhookEventType,
@@ -250,6 +251,8 @@ export interface WebhookFormValues {
     readonly maxAttempts: string
     readonly backoffBaseMs: string
     readonly backoffMaxMs: string
+    readonly projectId: string
+    readonly environmentId: string
 }
 
 export type WebhookFormErrors = Partial<
@@ -262,7 +265,9 @@ export type WebhookFormErrors = Partial<
         | 'timeoutMs'
         | 'maxAttempts'
         | 'backoffBaseMs'
-        | 'backoffMaxMs',
+        | 'backoffMaxMs'
+        | 'projectId'
+        | 'environmentId',
         string
     >
 >
@@ -284,6 +289,11 @@ const inRange = (value: string, min: number, max: number): boolean => {
     const number = Number(value)
     return Number.isInteger(number) && number >= min && number <= max
 }
+
+const UUID_PATTERN =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+
+const isUuid = (value: string): boolean => UUID_PATTERN.test(value)
 
 /** Pure form validation; the sheet renders these messages beside the fields. */
 export function webhookFormIssues(
@@ -314,6 +324,15 @@ export function webhookFormIssues(
         errors.backoffMaxMs = 'Maximum backoff must be at least the base'
     const headerIssue = headersIssue(values.headersText)
     if (headerIssue !== null) errors.headersText = headerIssue
+    const projectId = values.projectId.trim()
+    const environmentId = values.environmentId.trim()
+    if (projectId !== '' && !isUuid(projectId))
+        errors.projectId = 'Project ID must be a UUID'
+    if (environmentId !== '' && !isUuid(environmentId))
+        errors.environmentId = 'Environment ID must be a UUID'
+    else if (environmentId !== '' && projectId === '')
+        errors.environmentId =
+            'Set a project ID before scoping to an environment'
     return errors
 }
 
@@ -342,6 +361,8 @@ export function toWebhookBody(
     const headers =
         headersText === '' ? undefined : parseHeadersText(headersText)
     const secret = values.secret.trim()
+    const projectId = values.projectId.trim()
+    const environmentId = values.environmentId.trim()
     return {
         name: values.name.trim(),
         url: values.url.trim(),
@@ -351,6 +372,8 @@ export function toWebhookBody(
         ...(headers === undefined ? {} : { headers }),
         ...(editing && values.clearHeaders ? { headers: null } : {}),
         ...(secret === '' ? {} : { secret }),
+        projectId: projectId === '' ? null : projectId,
+        environmentId: environmentId === '' ? null : environmentId,
         timeoutMs: Number(values.timeoutMs),
         retry: {
             maxAttempts: Number(values.maxAttempts),
@@ -358,4 +381,34 @@ export function toWebhookBody(
             backoffMaxMs: Number(values.backoffMaxMs),
         },
     }
+}
+
+/** Honest scope summary for a webhook subscription. */
+export function webhookScopeLabel(
+    webhook: Pick<Webhook, 'projectId' | 'environmentId'>
+): string {
+    if (webhook.environmentId !== null) return 'Environment'
+    if (webhook.projectId !== null) return 'Project'
+    return 'Platform-wide'
+}
+
+/** True only while the persisted rotation grace expiry is in the future. */
+export function webhookRotationGraceActive(
+    webhook: Pick<Webhook, 'previousSecretExpiresAt'>,
+    nowMs: number = Date.now()
+): boolean {
+    if (webhook.previousSecretExpiresAt === null) return false
+    const expiry = Date.parse(webhook.previousSecretExpiresAt)
+    return Number.isFinite(expiry) && expiry > nowMs
+}
+
+export function webhookRotationGraceLabel(
+    webhook: Pick<Webhook, 'previousSecretExpiresAt'>,
+    nowMs: number = Date.now()
+): string {
+    if (webhook.previousSecretExpiresAt === null)
+        return 'No previous secret grace'
+    return webhookRotationGraceActive(webhook, nowMs)
+        ? `Previous secret accepted until ${webhook.previousSecretExpiresAt}`
+        : `Previous secret expired at ${webhook.previousSecretExpiresAt}`
 }

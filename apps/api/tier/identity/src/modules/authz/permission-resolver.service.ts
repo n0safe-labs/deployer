@@ -110,7 +110,8 @@ export function permissionSnapshotReader(
             const grants: Grant[] = []
             for (const row of grantRows) {
                 // A condition is a DFilter evaluated by its plugin; this reader cannot evaluate one, and applying the
-                // grant unconditionally would be a fail-open. Skip it until the plugin is wired (`SEC-069`).
+                // grant unconditionally would be a fail-open. Skip it until the plugin is wired (`SEC-069`). This
+                // also keeps every typed condition (owner/environment/time/ip/cidr/ip-range/weekday) fail-closed here.
                 if (row.condition !== null && row.condition !== undefined) {
                     continue
                 }

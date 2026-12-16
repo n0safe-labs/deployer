@@ -1,0 +1,24 @@
+{
+    "name": "error-events-payload-too-large",
+    "category": "error",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/events",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json",
+            "x-deployer-test-case": "payload-too-large"
+        },
+        "body": "{\"eventId\":\"evt_too_large\",\"type\":\"app.deploy.completed\"}"
+    },
+    "expect": {
+        "status": 413,
+        "errorCode": "RESOURCE_EXHAUSTED",
+        "json": {
+            "code": "RESOURCE_EXHAUSTED",
+            "reason": "payload_too_large"
+        }
+    },
+    "requires": "fake-agent"
+}

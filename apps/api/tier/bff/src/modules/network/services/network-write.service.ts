@@ -7,6 +7,11 @@ import type {
     NetworkCreatedTunnel,
     NetworkDnsRecord,
     NetworkDnsRecordType,
+    NetworkDockerNetworkConnectInput,
+    NetworkDockerNetworkCreated,
+    NetworkDockerNetworkCreateInput,
+    NetworkDockerNetworkDisconnectInput,
+    NetworkDockerNetworkRemoveInput,
     NetworkDomainQuery,
     NetworkHostnameCheck,
     NetworkIssueCertificateInput,
@@ -664,8 +669,14 @@ class NetworkWriteServiceImpl {
     createDnsProvider(input: {
         name: string
         providerType: string
-        apiToken: string
+        apiToken?: string | undefined
         accountEmail?: string | undefined
+        accessKeyId?: string | undefined
+        secretAccessKey?: string | undefined
+        sessionToken?: string | undefined
+        region?: string | undefined
+        endpoint?: string | undefined
+        hostedZoneId?: string | undefined
     }) {
         return Effect.gen(function* () {
             const clients = yield* NetworkClientsPort
@@ -673,10 +684,28 @@ class NetworkWriteServiceImpl {
             const created = yield* dns.create({
                 name: input.name,
                 providerType: input.providerType,
-                apiToken: input.apiToken,
+                ...(input.apiToken === undefined
+                    ? {}
+                    : { apiToken: input.apiToken }),
                 ...(input.accountEmail === undefined
                     ? {}
                     : { accountEmail: input.accountEmail }),
+                ...(input.accessKeyId === undefined
+                    ? {}
+                    : { accessKeyId: input.accessKeyId }),
+                ...(input.secretAccessKey === undefined
+                    ? {}
+                    : { secretAccessKey: input.secretAccessKey }),
+                ...(input.sessionToken === undefined
+                    ? {}
+                    : { sessionToken: input.sessionToken }),
+                ...(input.region === undefined ? {} : { region: input.region }),
+                ...(input.endpoint === undefined
+                    ? {}
+                    : { endpoint: input.endpoint }),
+                ...(input.hostedZoneId === undefined
+                    ? {}
+                    : { hostedZoneId: input.hostedZoneId }),
             })
             return toNetworkDnsProvider(created)
         })
@@ -783,13 +812,48 @@ class NetworkWriteServiceImpl {
         })
     }
 
-    replaceDnsToken(input: { id: string; apiToken: string }) {
+    replaceDnsToken(input: {
+        id: string
+        apiToken?: string | undefined
+        accountEmail?: string | undefined
+        accessKeyId?: string | undefined
+        secretAccessKey?: string | undefined
+        sessionToken?: string | undefined
+        region?: string | undefined
+        endpoint?: string | undefined
+        hostedZoneId?: string | undefined
+    }) {
         return Effect.gen(function* () {
             const clients = yield* NetworkClientsPort
             const dns = clients.effectFor('fleet', dnsProviderAppContract)
             const updated = yield* dns.replaceToken({
                 params: { id: input.id },
-                body: { apiToken: input.apiToken },
+                body: {
+                    ...(input.apiToken === undefined
+                        ? {}
+                        : { apiToken: input.apiToken }),
+                    ...(input.accountEmail === undefined
+                        ? {}
+                        : { accountEmail: input.accountEmail }),
+                    ...(input.accessKeyId === undefined
+                        ? {}
+                        : { accessKeyId: input.accessKeyId }),
+                    ...(input.secretAccessKey === undefined
+                        ? {}
+                        : { secretAccessKey: input.secretAccessKey }),
+                    ...(input.sessionToken === undefined
+                        ? {}
+                        : { sessionToken: input.sessionToken }),
+                    ...(input.region === undefined
+                        ? {}
+                        : { region: input.region }),
+                    ...(input.endpoint === undefined
+                        ? {}
+                        : { endpoint: input.endpoint }),
+                    ...(input.hostedZoneId === undefined
+                        ? {}
+                        : { hostedZoneId: input.hostedZoneId }),
+                },
             })
             return toNetworkDnsProvider(updated)
         })
@@ -1027,6 +1091,52 @@ class NetworkWriteServiceImpl {
             const runtime = clients.effectFor('runtime', dockerContract)
             const result = yield* runtime.swarmData.unmount(input)
             return result.body
+        })
+    }
+
+    // ─── Docker networks ──────────────────────────────────────────────────
+
+    createDockerNetwork(
+        input: NetworkDockerNetworkCreateInput
+    ): Effect.Effect<NetworkDockerNetworkCreated, unknown, NetworkClientsPort> {
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const runtime = clients.effectFor('runtime', dockerContract)
+            const result = yield* runtime.networks.create(input)
+            return result.body
+        })
+    }
+
+    removeDockerNetwork(
+        input: NetworkDockerNetworkRemoveInput
+    ): Effect.Effect<{ ok: boolean }, unknown, NetworkClientsPort> {
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const runtime = clients.effectFor('runtime', dockerContract)
+            yield* runtime.networks.remove(input)
+            return { ok: true }
+        })
+    }
+
+    connectDockerNetwork(
+        input: NetworkDockerNetworkConnectInput
+    ): Effect.Effect<{ ok: boolean }, unknown, NetworkClientsPort> {
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const runtime = clients.effectFor('runtime', dockerContract)
+            yield* runtime.networks.connect(input)
+            return { ok: true }
+        })
+    }
+
+    disconnectDockerNetwork(
+        input: NetworkDockerNetworkDisconnectInput
+    ): Effect.Effect<{ ok: boolean }, unknown, NetworkClientsPort> {
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const runtime = clients.effectFor('runtime', dockerContract)
+            yield* runtime.networks.disconnect(input)
+            return { ok: true }
         })
     }
 }

@@ -295,6 +295,42 @@ export const previewSecretsPolicySchema = z.enum([
 ])
 export type PreviewSecretsPolicy = z.infer<typeof previewSecretsPolicySchema>
 
+export const previewSecretInheritanceModeSchema = z.enum([
+    'none',
+    'allow-list',
+    'all',
+])
+export type PreviewSecretInheritanceMode = z.infer<
+    typeof previewSecretInheritanceModeSchema
+>
+
+/** Explicit baseline inheritance rule: `allow-list` only inherits named keys. */
+export const previewSecretInheritanceSchema = z.object({
+    mode: previewSecretInheritanceModeSchema,
+    allowKeys: z.array(z.string().min(1)).max(500),
+})
+export type PreviewSecretInheritance = z.infer<
+    typeof previewSecretInheritanceSchema
+>
+
+/** Per-key classification; an unclassified key is treated as `secret`. */
+export const previewSecretClassificationValueSchema = z.enum([
+    'secret',
+    'non-secret',
+    'sealed',
+])
+export type PreviewSecretClassificationValue = z.infer<
+    typeof previewSecretClassificationValueSchema
+>
+
+export const previewSecretClassificationSchema = z.record(
+    z.string().min(1),
+    previewSecretClassificationValueSchema
+)
+export type PreviewSecretClassification = z.infer<
+    typeof previewSecretClassificationSchema
+>
+
 export const previewPolicySchema = z.object({
     enabled: z.boolean(),
     source: z.enum(['group', 'legacy', 'default']),
@@ -309,6 +345,8 @@ export const previewPolicySchema = z.object({
     approval: z.boolean(),
     dependencies: previewDependencyAccessSchema,
     secrets: previewSecretsPolicySchema,
+    secretInheritance: previewSecretInheritanceSchema,
+    secretClassification: previewSecretClassificationSchema,
     triggers: z.array(z.unknown()).nullable(),
     provides: z.record(z.string(), z.unknown()).nullable(),
 })
@@ -329,6 +367,8 @@ const PREVIEW_POLICY_KEYS = [
     'previews.approval',
     'previews.dependencies',
     'previews.secrets',
+    'previews.secretInheritance',
+    'previews.secretClassification',
     'previews.triggers',
     'previews.provides',
 ] as const
@@ -397,6 +437,53 @@ function triggersDocument(raw: unknown): unknown[] | null {
         return Array.isArray(parsed) ? parsed : null
     } catch {
         return null
+    }
+}
+
+/** Parse a `previews.secretInheritance` object (or JSON string); malformed answers null. */
+function secretInheritanceDocument(
+    raw: unknown
+): PreviewSecretInheritance | null {
+    if (raw === undefined || raw === null || raw === '') return null
+    let candidate: unknown = raw
+    if (typeof raw === 'string') {
+        try {
+            candidate = JSON.parse(raw)
+        } catch {
+            return null
+        }
+    }
+    const record = recordOf(candidate)
+    if (record === null) return null
+    const parsed = previewSecretInheritanceSchema.safeParse(record)
+    return parsed.success ? parsed.data : null
+}
+
+/** Parse a `previews.secretClassification` map (or JSON string); malformed answers null. */
+function secretClassificationDocument(
+    raw: unknown
+): PreviewSecretClassification | null {
+    if (raw === undefined || raw === null || raw === '') return null
+    let candidate: unknown = raw
+    if (typeof raw === 'string') {
+        try {
+            candidate = JSON.parse(raw)
+        } catch {
+            return null
+        }
+    }
+    const record = recordOf(candidate)
+    if (record === null) return null
+    const parsed = previewSecretClassificationSchema.safeParse(record)
+    return parsed.success ? parsed.data : null
+}
+
+function defaultSecretInheritance(
+    secrets: PreviewSecretsPolicy
+): PreviewSecretInheritance {
+    return {
+        mode: secrets === 'inherit-baseline' ? 'all' : 'none',
+        allowKeys: [],
     }
 }
 
@@ -499,6 +586,15 @@ export function resolvePreviewPolicy(
         stored('previews.secrets')
     )
     const rawApproval = stored('previews.approval')
+    const secrets: PreviewSecretsPolicy = parsedSecrets.success
+        ? parsedSecrets.data
+        : 'preview-scoped'
+    const parsedInheritance = secretInheritanceDocument(
+        stored('previews.secretInheritance')
+    )
+    const parsedClassification = secretClassificationDocument(
+        stored('previews.secretClassification')
+    )
 
     return {
         enabled,
@@ -515,7 +611,10 @@ export function resolvePreviewPolicy(
         dependencies: parsedDependencies.success
             ? parsedDependencies.data
             : 'read-only',
-        secrets: parsedSecrets.success ? parsedSecrets.data : 'preview-scoped',
+        secrets,
+        secretInheritance:
+            parsedInheritance ?? defaultSecretInheritance(secrets),
+        secretClassification: parsedClassification ?? {},
         triggers: triggersDocument(stored('previews.triggers')),
         provides: providesDocument(stored('previews.provides')),
     }
@@ -535,7 +634,12 @@ export function previewPolicyProblems(
         if (policy.dependencies === 'read-write') {
             problems.push('preview_policy_production_write_refused')
         }
-        if (policy.secrets === 'inherit-baseline') {
+        if (
+            policy.secrets === 'inherit-baseline' ||
+            policy.secretInheritance.mode === 'all' ||
+            (policy.secretInheritance.mode === 'allow-list' &&
+                policy.secretInheritance.allowKeys.length > 0)
+        ) {
             problems.push('preview_policy_production_secrets_refused')
         }
     }
@@ -586,6 +690,26 @@ export function previewPolicyProblems(
         ) {
             problems.push('preview_policy_provides_invalid')
         }
+        const rawInheritance = group['previews.secretInheritance']
+        if (
+            hasOwn(group, 'previews.secretInheritance') &&
+            rawInheritance !== undefined &&
+            rawInheritance !== null &&
+            rawInheritance !== '' &&
+            secretInheritanceDocument(rawInheritance) === null
+        ) {
+            problems.push('preview_policy_secret_inheritance_invalid')
+        }
+        const rawClassification = group['previews.secretClassification']
+        if (
+            hasOwn(group, 'previews.secretClassification') &&
+            rawClassification !== undefined &&
+            rawClassification !== null &&
+            rawClassification !== '' &&
+            secretClassificationDocument(rawClassification) === null
+        ) {
+            problems.push('preview_policy_secret_classification_invalid')
+        }
     }
     return problems
 }
@@ -626,6 +750,16 @@ export type PreviewTriggerInput = {
     readonly repo?: string
     readonly prNumber?: number | null
     readonly commit?: string
+    readonly title?: string | null
+    readonly author?: string | null
+    /** Author's team: one name or a list; matching is ANY over the list. */
+    readonly team?: string | readonly string[] | null
+    /** Labels on the change; matching is ANY over the list (is_not means NONE). */
+    readonly labels?: readonly string[]
+    /** Changed file paths; matching is ANY over the list (is_not means NONE). */
+    readonly paths?: readonly string[]
+    /** Comment bodies (for `comment` events); matching is ANY over the list. */
+    readonly comments?: readonly string[] | string | null
     readonly action: PreviewTriggerAction
 }
 
@@ -652,6 +786,16 @@ const CONDITION_OPS = new Set<string>([
     'regex',
     'contains',
     'exists',
+])
+const LIST_CONDITION_FIELDS = new Set<string>([
+    'label',
+    'labels',
+    'path',
+    'paths',
+    'team',
+    'teams',
+    'comment',
+    'comments',
 ])
 
 type ConditionNode =
@@ -751,6 +895,15 @@ function parseCondition(value: unknown): ConditionNode | null {
                 )
             ) {
                 return null
+            }
+            if (op !== 'exists' && LIST_CONDITION_FIELDS.has(field)) {
+                const values = Array.isArray(rawValue) ? rawValue : [rawValue]
+                if (
+                    values.length === 0 ||
+                    !values.every((entry) => typeof entry === 'string')
+                ) {
+                    return null
+                }
             }
             if (op === 'regex') {
                 const patterns = Array.isArray(rawValue) ? rawValue : [rawValue]
@@ -861,6 +1014,42 @@ function fieldValue(
             return { known: true, value: input.prNumber ?? null }
         case 'commit':
             return { known: true, value: input.commit ?? '' }
+        case 'title':
+            return { known: true, value: input.title ?? '' }
+        case 'author':
+            return { known: true, value: input.author ?? '' }
+        case 'team':
+        case 'teams': {
+            const team = input.team
+            return {
+                known: true,
+                value:
+                    typeof team === 'string'
+                        ? [team]
+                        : team !== null && team !== undefined
+                          ? [...team]
+                          : [],
+            }
+        }
+        case 'label':
+        case 'labels':
+            return { known: true, value: [...(input.labels ?? [])] }
+        case 'path':
+        case 'paths':
+            return { known: true, value: [...(input.paths ?? [])] }
+        case 'comment':
+        case 'comments': {
+            const comments = input.comments
+            return {
+                known: true,
+                value:
+                    typeof comments === 'string'
+                        ? [comments]
+                        : comments !== null && comments !== undefined
+                          ? [...comments]
+                          : [],
+            }
+        }
         default:
             return { known: false, value: undefined }
     }
@@ -887,11 +1076,13 @@ function evaluateCondition(
             if (!known) return false
             const wanted = condition.value
             const op = condition.op
+            const listField = LIST_CONDITION_FIELDS.has(condition.field)
             if (op === 'exists') {
-                const exists =
-                    actual !== null &&
-                    actual !== undefined &&
-                    (typeof actual !== 'string' || actual.length > 0)
+                const exists = listField
+                    ? Array.isArray(actual) && actual.length > 0
+                    : actual !== null &&
+                      actual !== undefined &&
+                      (typeof actual !== 'string' || actual.length > 0)
                 return wanted === false ? !exists : exists
             }
             if (condition.field === 'draft' || condition.field === 'fork') {
@@ -904,18 +1095,21 @@ function evaluateCondition(
                     )
                 }
             }
-            const values = Array.isArray(wanted) ? wanted : [wanted]
-            const actualText = scalarText(actual)
-            const test = (candidate: unknown): boolean => {
+            const wantedValues = Array.isArray(wanted) ? wanted : [wanted]
+            const actualValues: unknown[] = listField
+                ? Array.isArray(actual)
+                    ? actual
+                    : []
+                : [actual]
+            const testOne = (item: unknown, candidate: unknown): boolean => {
+                const actualText = scalarText(item)
                 const wantedText = scalarText(candidate)
                 if (wantedText === null) return false
                 switch (op) {
                     case 'is':
-                        return equalsValue(actual, candidate)
+                        return equalsValue(item, candidate)
                     case 'is_not':
-                        return !equalsValue(actual, candidate)
-                    case 'in':
-                        return false
+                        return !equalsValue(item, candidate)
                     case 'glob':
                         return (
                             actualText !== null &&
@@ -936,13 +1130,32 @@ function evaluateCondition(
                         return false
                 }
             }
+            if (listField) {
+                if (op === 'is_not') {
+                    return actualValues.every((item) =>
+                        wantedValues.every((candidate) =>
+                            testOne(item, candidate)
+                        )
+                    )
+                }
+                if (op === 'in') {
+                    return actualValues.some((item) =>
+                        wantedValues.some((candidate) =>
+                            equalsValue(item, candidate)
+                        )
+                    )
+                }
+                return actualValues.some((item) =>
+                    wantedValues.some((candidate) => testOne(item, candidate))
+                )
+            }
             if (op === 'in') {
-                return values.some((entry) => equalsValue(actual, entry))
+                return wantedValues.some((entry) => equalsValue(actual, entry))
             }
             if (op === 'is_not') {
-                return values.every((entry) => test(entry))
+                return wantedValues.every((entry) => testOne(actual, entry))
             }
-            return values.some((entry) => test(entry))
+            return wantedValues.some((entry) => testOne(actual, entry))
         }
     }
 }

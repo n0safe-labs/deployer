@@ -1,10 +1,22 @@
-import { and, asc, eq, like, notInArray, or, sql } from 'drizzle-orm'
+import { randomUUID } from 'node:crypto'
+
+import { and, asc, eq, isNull, notInArray, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import { fromAbortable } from '@n0safe-labs/effect-core'
 
-import { apikey, session, user } from '@deployer/schema/global/identity/auth'
+import {
+    apikey,
+    passkey,
+    session,
+    twoFactor,
+    user,
+} from '@deployer/schema/global/identity/auth'
 import { authzGrants, authzRoles } from '@deployer/schema/global/identity/authz'
+import {
+    organizationMember,
+    organizationRoleBinding,
+} from '@deployer/schema/global/identity/organization'
 import {
     scimGroups,
     scimUsers,
@@ -13,11 +25,16 @@ import {
 } from '@deployer/schema/global/identity/scim'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
-import { ScimRepositoryFailure } from './scim.errors'
+import {
+    ScimConflict,
+    ScimRepositoryFailure,
+    isUniqueViolation,
+} from './scim.errors'
 
 export type ScimUserRecord = {
     readonly id: string
     readonly userId: string
+    readonly organizationId: string | null
     readonly externalId: string | null
     readonly userName: string
     readonly active: boolean
@@ -27,6 +44,7 @@ export type ScimUserRecord = {
 
 export type ScimGroupRecord = {
     readonly id: string
+    readonly organizationId: string | null
     readonly displayName: string
     readonly externalId: string | null
     readonly role: string | null
@@ -39,6 +57,7 @@ function toUserRecord(row: ScimUserRow): ScimUserRecord {
     return {
         id: row.id,
         userId: row.userId,
+        organizationId: row.organizationId ?? null,
         externalId: row.externalId,
         userName: row.userName,
         active: row.active,
@@ -50,6 +69,7 @@ function toUserRecord(row: ScimUserRow): ScimUserRecord {
 function toGroupRecord(row: ScimGroupRow): ScimGroupRecord {
     return {
         id: row.id,
+        organizationId: row.organizationId ?? null,
         displayName: row.displayName,
         externalId: row.externalId,
         role: row.role,
@@ -68,6 +88,17 @@ function attempt<T>(
     )
 }
 
+function attemptWrite<T>(
+    operation: () => Promise<T>,
+    conflictReason: string
+): Effect.Effect<T, ScimRepositoryFailure | ScimConflict> {
+    return fromAbortable(operation, (cause) =>
+        isUniqueViolation(cause)
+            ? new ScimConflict({ reason: conflictReason })
+            : new ScimRepositoryFailure({ cause })
+    )
+}
+
 export type ScimUserWrite = {
     readonly name: string
     readonly email: string
@@ -78,28 +109,32 @@ export type ScimUserWrite = {
 export type ScimRepositoryShape = {
     // ── Users ────────────────────────────────────────────────────────────────
     readonly findUserMapping: (
-        id: string
+        id: string,
+        organizationId: string | null
     ) => Effect.Effect<
         ScimUserRecord | null,
         ScimRepositoryFailure,
         DatabasePort
     >
     readonly findUserMappingByExternalId: (
-        externalId: string
+        externalId: string,
+        organizationId: string | null
     ) => Effect.Effect<
         ScimUserRecord | null,
         ScimRepositoryFailure,
         DatabasePort
     >
     readonly findUserMappingByUserName: (
-        userName: string
+        userName: string,
+        organizationId: string | null
     ) => Effect.Effect<
         ScimUserRecord | null,
         ScimRepositoryFailure,
         DatabasePort
     >
     readonly findUserMappingByUserId: (
-        userId: string
+        userId: string,
+        organizationId: string | null
     ) => Effect.Effect<
         ScimUserRecord | null,
         ScimRepositoryFailure,
@@ -115,30 +150,31 @@ export type ScimRepositoryShape = {
         ScimRepositoryFailure,
         DatabasePort
     >
+    /** Every mapping in the tenant scope; the service applies the SCIM filter and paginates. */
     readonly listUserMappings: (
-        startIndex: number,
-        count: number,
-        filter: string | undefined
-    ) => Effect.Effect<
-        { readonly rows: ScimUserRecord[]; readonly total: number },
-        ScimRepositoryFailure,
-        DatabasePort
-    >
+        organizationId: string | null
+    ) => Effect.Effect<ScimUserRecord[], ScimRepositoryFailure, DatabasePort>
     readonly insertUserMapping: (input: {
         readonly userId: string
+        readonly organizationId: string | null
         readonly externalId: string | null
         readonly userName: string
-    }) => Effect.Effect<ScimUserRecord, ScimRepositoryFailure, DatabasePort>
+    }) => Effect.Effect<
+        ScimUserRecord,
+        ScimConflict | ScimRepositoryFailure,
+        DatabasePort
+    >
     readonly updateUserMapping: (
         id: string,
         input: {
             readonly externalId?: string | null
             readonly userName?: string
             readonly active?: boolean
-        }
+        },
+        organizationId: string | null
     ) => Effect.Effect<
         ScimUserRecord | null,
-        ScimRepositoryFailure,
+        ScimConflict | ScimRepositoryFailure,
         DatabasePort
     >
     readonly updateLocalUser: (
@@ -150,26 +186,34 @@ export type ScimRepositoryShape = {
             readonly role?: string
             readonly banned?: boolean
         }
-    ) => Effect.Effect<void, ScimRepositoryFailure, DatabasePort>
+    ) => Effect.Effect<void, ScimConflict | ScimRepositoryFailure, DatabasePort>
     // ── Groups ───────────────────────────────────────────────────────────────
     readonly listGroups: (
-        startIndex: number,
-        count: number,
-        filter: string | undefined
-    ) => Effect.Effect<
-        { readonly rows: ScimGroupRecord[]; readonly total: number },
-        ScimRepositoryFailure,
-        DatabasePort
-    >
-    readonly findGroup: (
+        organizationId: string | null
+    ) => Effect.Effect<ScimGroupRecord[], ScimRepositoryFailure, DatabasePort>
+    /** Every group, or only one tenant scope when `organizationId` is given (admin console). */
+    readonly listAllGroups: (
+        organizationId?: string
+    ) => Effect.Effect<ScimGroupRecord[], ScimRepositoryFailure, DatabasePort>
+    /** Find a group by id regardless of tenant scope (admin console). */
+    readonly findGroupById: (
         id: string
     ) => Effect.Effect<
         ScimGroupRecord | null,
         ScimRepositoryFailure,
         DatabasePort
     >
+    readonly findGroup: (
+        id: string,
+        organizationId: string | null
+    ) => Effect.Effect<
+        ScimGroupRecord | null,
+        ScimRepositoryFailure,
+        DatabasePort
+    >
     readonly findGroupByExternalId: (
-        externalId: string
+        externalId: string,
+        organizationId: string | null
     ) => Effect.Effect<
         ScimGroupRecord | null,
         ScimRepositoryFailure,
@@ -180,7 +224,12 @@ export type ScimRepositoryShape = {
         readonly externalId: string | null
         readonly role: string | null
         readonly members: readonly string[]
-    }) => Effect.Effect<ScimGroupRecord, ScimRepositoryFailure, DatabasePort>
+        readonly organizationId: string | null
+    }) => Effect.Effect<
+        ScimGroupRecord,
+        ScimConflict | ScimRepositoryFailure,
+        DatabasePort
+    >
     readonly updateGroup: (
         id: string,
         input: {
@@ -188,14 +237,16 @@ export type ScimRepositoryShape = {
             readonly externalId?: string | null
             readonly role?: string | null
             readonly members?: readonly string[]
-        }
+        },
+        organizationId: string | null
     ) => Effect.Effect<
         ScimGroupRecord | null,
-        ScimRepositoryFailure,
+        ScimConflict | ScimRepositoryFailure,
         DatabasePort
     >
     readonly deleteGroup: (
-        id: string
+        id: string,
+        organizationId: string | null
     ) => Effect.Effect<boolean, ScimRepositoryFailure, DatabasePort>
     // ── Grants ───────────────────────────────────────────────────────────────
     readonly platformRoleId: (
@@ -224,10 +275,33 @@ export type ScimRepositoryShape = {
      * End every credential a deprovisioned account holds (`SEC-081`).
      *
      * Better Auth checks `banned` when a session is CREATED, so a ban alone leaves existing sessions and API keys
-     * authenticating. Deactivation deletes both rows, mirroring the user service's ban path.
+     * authenticating. Deactivation deletes sessions, API keys and second-factor credentials, mirroring the user
+     * service's ban path.
      */
     readonly revokeUserCredentials: (
         userId: string
+    ) => Effect.Effect<void, ScimRepositoryFailure, DatabasePort>
+    /** Ensure the SCIM-provisioned user is a member of the token's organization without clobbering a role. */
+    readonly ensureOrganizationMember: (
+        organizationId: string,
+        userId: string
+    ) => Effect.Effect<void, ScimConflict | ScimRepositoryFailure, DatabasePort>
+    /** Replace an organization-scoped group's org role binding with its current role (or delete it). */
+    readonly syncGroupRoleBinding: (
+        group: ScimGroupRecord
+    ) => Effect.Effect<void, ScimConflict | ScimRepositoryFailure, DatabasePort>
+    readonly revokeGroupRoleBindings: (
+        groupId: string,
+        organizationId: string
+    ) => Effect.Effect<void, ScimRepositoryFailure, DatabasePort>
+    /**
+     * Deprovisioning removes the user's organization bindings/membership and
+     * group memberships. A null scope (legacy platform token) deprovisions
+     * globally; an organization token only touches its own organization.
+     */
+    readonly revokeUserOrganizationAccess: (
+        userId: string,
+        organizationId: string | null
     ) => Effect.Effect<void, ScimRepositoryFailure, DatabasePort>
 }
 
@@ -237,7 +311,8 @@ export class ScimRepository extends Context.Service<
 >()('identity/ScimRepository') {
     static readonly live = class ScimRepositoryImpl implements ScimRepositoryShape {
         findUserMapping(
-            id: string
+            id: string,
+            organizationId: string | null
         ): ReturnType<ScimRepositoryShape['findUserMapping']> {
             return Effect.gen(function* () {
                 const { db } = yield* DatabasePort
@@ -245,7 +320,17 @@ export class ScimRepository extends Context.Service<
                     db
                         .select()
                         .from(scimUsers)
-                        .where(eq(scimUsers.id, id))
+                        .where(
+                            and(
+                                eq(scimUsers.id, id),
+                                organizationId === null
+                                    ? isNull(scimUsers.organizationId)
+                                    : eq(
+                                          scimUsers.organizationId,
+                                          organizationId
+                                      )
+                            )
+                        )
                         .limit(1)
                 )
                 const row = rows[0]
@@ -254,7 +339,8 @@ export class ScimRepository extends Context.Service<
         }
 
         findUserMappingByExternalId(
-            externalId: string
+            externalId: string,
+            organizationId: string | null
         ): ReturnType<ScimRepositoryShape['findUserMappingByExternalId']> {
             return Effect.gen(function* () {
                 const { db } = yield* DatabasePort
@@ -262,7 +348,17 @@ export class ScimRepository extends Context.Service<
                     db
                         .select()
                         .from(scimUsers)
-                        .where(eq(scimUsers.externalId, externalId))
+                        .where(
+                            and(
+                                eq(scimUsers.externalId, externalId),
+                                organizationId === null
+                                    ? isNull(scimUsers.organizationId)
+                                    : eq(
+                                          scimUsers.organizationId,
+                                          organizationId
+                                      )
+                            )
+                        )
                         .limit(1)
                 )
                 const row = rows[0]
@@ -271,7 +367,8 @@ export class ScimRepository extends Context.Service<
         }
 
         findUserMappingByUserName(
-            userName: string
+            userName: string,
+            organizationId: string | null
         ): ReturnType<ScimRepositoryShape['findUserMappingByUserName']> {
             return Effect.gen(function* () {
                 const { db } = yield* DatabasePort
@@ -279,7 +376,17 @@ export class ScimRepository extends Context.Service<
                     db
                         .select()
                         .from(scimUsers)
-                        .where(eq(scimUsers.userName, userName.toLowerCase()))
+                        .where(
+                            and(
+                                eq(scimUsers.userName, userName.toLowerCase()),
+                                organizationId === null
+                                    ? isNull(scimUsers.organizationId)
+                                    : eq(
+                                          scimUsers.organizationId,
+                                          organizationId
+                                      )
+                            )
+                        )
                         .limit(1)
                 )
                 const row = rows[0]
@@ -288,7 +395,8 @@ export class ScimRepository extends Context.Service<
         }
 
         findUserMappingByUserId(
-            userId: string
+            userId: string,
+            organizationId: string | null
         ): ReturnType<ScimRepositoryShape['findUserMappingByUserId']> {
             return Effect.gen(function* () {
                 const { db } = yield* DatabasePort
@@ -296,7 +404,17 @@ export class ScimRepository extends Context.Service<
                     db
                         .select()
                         .from(scimUsers)
-                        .where(eq(scimUsers.userId, userId))
+                        .where(
+                            and(
+                                eq(scimUsers.userId, userId),
+                                organizationId === null
+                                    ? isNull(scimUsers.organizationId)
+                                    : eq(
+                                          scimUsers.organizationId,
+                                          organizationId
+                                      )
+                            )
+                        )
                         .limit(1)
                 )
                 const row = rows[0]
@@ -325,45 +443,22 @@ export class ScimRepository extends Context.Service<
         }
 
         listUserMappings(
-            startIndex: number,
-            count: number,
-            filter: string | undefined
+            organizationId: string | null
         ): ReturnType<ScimRepositoryShape['listUserMappings']> {
             return Effect.gen(function* () {
                 const { db } = yield* DatabasePort
-                const needle = filter?.trim().toLowerCase() ?? ''
-                const where =
-                    needle === ''
-                        ? undefined
-                        : or(
-                              like(
-                                  sql`lower(${scimUsers.userName})`,
-                                  `%${needle}%`
-                              ),
-                              like(
-                                  sql`lower(${scimUsers.externalId})`,
-                                  `%${needle}%`
-                              )
-                          )
                 const rows = yield* attempt(() =>
                     db
                         .select()
                         .from(scimUsers)
-                        .where(where)
+                        .where(
+                            organizationId === null
+                                ? isNull(scimUsers.organizationId)
+                                : eq(scimUsers.organizationId, organizationId)
+                        )
                         .orderBy(asc(scimUsers.userName))
-                        .limit(Math.min(count, 1000))
-                        .offset(Math.max(startIndex - 1, 0))
                 )
-                const totals = yield* attempt(() =>
-                    db
-                        .select({ value: sql<number>`count(*)::int` })
-                        .from(scimUsers)
-                        .where(where)
-                )
-                return {
-                    rows: rows.map(toUserRecord),
-                    total: totals[0]?.value ?? 0,
-                }
+                return rows.map(toUserRecord)
             })
         }
 
@@ -372,15 +467,18 @@ export class ScimRepository extends Context.Service<
         ): ReturnType<ScimRepositoryShape['insertUserMapping']> {
             return Effect.gen(function* () {
                 const { db } = yield* DatabasePort
-                const rows = yield* attempt(() =>
-                    db
-                        .insert(scimUsers)
-                        .values({
-                            userId: input.userId,
-                            externalId: input.externalId,
-                            userName: input.userName.toLowerCase(),
-                        })
-                        .returning()
+                const rows = yield* attemptWrite(
+                    () =>
+                        db
+                            .insert(scimUsers)
+                            .values({
+                                userId: input.userId,
+                                organizationId: input.organizationId,
+                                externalId: input.externalId,
+                                userName: input.userName.toLowerCase(),
+                            })
+                            .returning(),
+                    'a SCIM user with this externalId already exists'
                 )
                 const row = rows[0]
                 if (row === undefined) {
@@ -394,27 +492,43 @@ export class ScimRepository extends Context.Service<
 
         updateUserMapping(
             id: string,
-            input: Parameters<ScimRepositoryShape['updateUserMapping']>[1]
+            input: Parameters<ScimRepositoryShape['updateUserMapping']>[1],
+            organizationId: string | null
         ): ReturnType<ScimRepositoryShape['updateUserMapping']> {
             return Effect.gen(function* () {
                 const { db } = yield* DatabasePort
-                const rows = yield* attempt(() =>
-                    db
-                        .update(scimUsers)
-                        .set({
-                            ...(input.externalId === undefined
-                                ? {}
-                                : { externalId: input.externalId }),
-                            ...(input.userName === undefined
-                                ? {}
-                                : { userName: input.userName.toLowerCase() }),
-                            ...(input.active === undefined
-                                ? {}
-                                : { active: input.active }),
-                            updatedAt: new Date(),
-                        })
-                        .where(eq(scimUsers.id, id))
-                        .returning()
+                const rows = yield* attemptWrite(
+                    () =>
+                        db
+                            .update(scimUsers)
+                            .set({
+                                ...(input.externalId === undefined
+                                    ? {}
+                                    : { externalId: input.externalId }),
+                                ...(input.userName === undefined
+                                    ? {}
+                                    : {
+                                          userName:
+                                              input.userName.toLowerCase(),
+                                      }),
+                                ...(input.active === undefined
+                                    ? {}
+                                    : { active: input.active }),
+                                updatedAt: new Date(),
+                            })
+                            .where(
+                                and(
+                                    eq(scimUsers.id, id),
+                                    organizationId === null
+                                        ? isNull(scimUsers.organizationId)
+                                        : eq(
+                                              scimUsers.organizationId,
+                                              organizationId
+                                          )
+                                )
+                            )
+                            .returning(),
+                    'a SCIM user with this externalId already exists'
                 )
                 const row = rows[0]
                 return row === undefined ? null : toUserRecord(row)
@@ -427,70 +541,75 @@ export class ScimRepository extends Context.Service<
         ): ReturnType<ScimRepositoryShape['updateLocalUser']> {
             return Effect.gen(function* () {
                 const { db } = yield* DatabasePort
-                yield* attempt(() =>
-                    db
-                        .update(user)
-                        .set({
-                            ...(input.name === undefined
-                                ? {}
-                                : { name: input.name }),
-                            ...(input.email === undefined
-                                ? {}
-                                : { email: input.email.toLowerCase() }),
-                            ...(input.emailVerified === undefined
-                                ? {}
-                                : { emailVerified: input.emailVerified }),
-                            ...(input.role === undefined
-                                ? {}
-                                : { role: input.role }),
-                            ...(input.banned === undefined
-                                ? {}
-                                : { banned: input.banned }),
-                            updatedAt: new Date(),
-                        })
-                        .where(eq(user.id, userId))
+                yield* attemptWrite(
+                    () =>
+                        db
+                            .update(user)
+                            .set({
+                                ...(input.name === undefined
+                                    ? {}
+                                    : { name: input.name }),
+                                ...(input.email === undefined
+                                    ? {}
+                                    : { email: input.email.toLowerCase() }),
+                                ...(input.emailVerified === undefined
+                                    ? {}
+                                    : { emailVerified: input.emailVerified }),
+                                ...(input.role === undefined
+                                    ? {}
+                                    : { role: input.role }),
+                                ...(input.banned === undefined
+                                    ? {}
+                                    : { banned: input.banned }),
+                                updatedAt: new Date(),
+                            })
+                            .where(eq(user.id, userId)),
+                    'a user with this email already exists'
                 )
             })
         }
 
         listGroups(
-            startIndex: number,
-            count: number,
-            filter: string | undefined
+            organizationId: string | null
         ): ReturnType<ScimRepositoryShape['listGroups']> {
             return Effect.gen(function* () {
                 const { db } = yield* DatabasePort
-                const needle = filter?.trim().toLowerCase() ?? ''
-                const where =
-                    needle === ''
-                        ? undefined
-                        : like(
-                              sql`lower(${scimGroups.displayName})`,
-                              `%${needle}%`
-                          )
                 const rows = yield* attempt(() =>
                     db
                         .select()
                         .from(scimGroups)
-                        .where(where)
+                        .where(
+                            organizationId === null
+                                ? isNull(scimGroups.organizationId)
+                                : eq(scimGroups.organizationId, organizationId)
+                        )
                         .orderBy(asc(scimGroups.displayName))
-                        .limit(Math.min(count, 1000))
-                        .offset(Math.max(startIndex - 1, 0))
                 )
-                const totals = yield* attempt(() =>
-                    db
-                        .select({ value: sql<number>`count(*)::int` })
-                        .from(scimGroups)
-                        .where(where)
-                )
-                return {
-                    rows: rows.map(toGroupRecord),
-                    total: totals[0]?.value ?? 0,
-                }
+                return rows.map(toGroupRecord)
             })
         }
 
-        findGroup(id: string): ReturnType<ScimRepositoryShape['findGroup']> {
+        listAllGroups(
+            organizationId?: string
+        ): ReturnType<ScimRepositoryShape['listAllGroups']> {
+            return Effect.gen(function* () {
+                const { db } = yield* DatabasePort
+                const base = db.select().from(scimGroups)
+                const rows = yield* attempt(() =>
+                    (organizationId === undefined
+                        ? base
+                        : base.where(
+                              eq(scimGroups.organizationId, organizationId)
+                          )
+                    ).orderBy(asc(scimGroups.displayName))
+                )
+                return rows.map(toGroupRecord)
+            })
+        }
+
+        findGroupById(
+            id: string
+        ): ReturnType<ScimRepositoryShape['findGroupById']> {
             return Effect.gen(function* () {
                 const { db } = yield* DatabasePort
                 const rows = yield* attempt(() =>
@@ -505,8 +624,37 @@ export class ScimRepository extends Context.Service<
             })
         }
 
+        findGroup(
+            id: string,
+            organizationId: string | null
+        ): ReturnType<ScimRepositoryShape['findGroup']> {
+            return Effect.gen(function* () {
+                const { db } = yield* DatabasePort
+                const rows = yield* attempt(() =>
+                    db
+                        .select()
+                        .from(scimGroups)
+                        .where(
+                            and(
+                                eq(scimGroups.id, id),
+                                organizationId === null
+                                    ? isNull(scimGroups.organizationId)
+                                    : eq(
+                                          scimGroups.organizationId,
+                                          organizationId
+                                      )
+                            )
+                        )
+                        .limit(1)
+                )
+                const row = rows[0]
+                return row === undefined ? null : toGroupRecord(row)
+            })
+        }
+
         findGroupByExternalId(
-            externalId: string
+            externalId: string,
+            organizationId: string | null
         ): ReturnType<ScimRepositoryShape['findGroupByExternalId']> {
             return Effect.gen(function* () {
                 const { db } = yield* DatabasePort
@@ -514,7 +662,17 @@ export class ScimRepository extends Context.Service<
                     db
                         .select()
                         .from(scimGroups)
-                        .where(eq(scimGroups.externalId, externalId))
+                        .where(
+                            and(
+                                eq(scimGroups.externalId, externalId),
+                                organizationId === null
+                                    ? isNull(scimGroups.organizationId)
+                                    : eq(
+                                          scimGroups.organizationId,
+                                          organizationId
+                                      )
+                            )
+                        )
                         .limit(1)
                 )
                 const row = rows[0]
@@ -527,16 +685,19 @@ export class ScimRepository extends Context.Service<
         ): ReturnType<ScimRepositoryShape['insertGroup']> {
             return Effect.gen(function* () {
                 const { db } = yield* DatabasePort
-                const rows = yield* attempt(() =>
-                    db
-                        .insert(scimGroups)
-                        .values({
-                            displayName: input.displayName,
-                            externalId: input.externalId,
-                            role: input.role,
-                            members: input.members,
-                        })
-                        .returning()
+                const rows = yield* attemptWrite(
+                    () =>
+                        db
+                            .insert(scimGroups)
+                            .values({
+                                organizationId: input.organizationId,
+                                displayName: input.displayName,
+                                externalId: input.externalId,
+                                role: input.role,
+                                members: input.members,
+                            })
+                            .returning(),
+                    'a SCIM group with this externalId already exists'
                 )
                 const row = rows[0]
                 if (row === undefined) {
@@ -550,30 +711,43 @@ export class ScimRepository extends Context.Service<
 
         updateGroup(
             id: string,
-            input: Parameters<ScimRepositoryShape['updateGroup']>[1]
+            input: Parameters<ScimRepositoryShape['updateGroup']>[1],
+            organizationId: string | null
         ): ReturnType<ScimRepositoryShape['updateGroup']> {
             return Effect.gen(function* () {
                 const { db } = yield* DatabasePort
-                const rows = yield* attempt(() =>
-                    db
-                        .update(scimGroups)
-                        .set({
-                            ...(input.displayName === undefined
-                                ? {}
-                                : { displayName: input.displayName }),
-                            ...(input.externalId === undefined
-                                ? {}
-                                : { externalId: input.externalId }),
-                            ...(input.role === undefined
-                                ? {}
-                                : { role: input.role }),
-                            ...(input.members === undefined
-                                ? {}
-                                : { members: input.members }),
-                            updatedAt: new Date(),
-                        })
-                        .where(eq(scimGroups.id, id))
-                        .returning()
+                const rows = yield* attemptWrite(
+                    () =>
+                        db
+                            .update(scimGroups)
+                            .set({
+                                ...(input.displayName === undefined
+                                    ? {}
+                                    : { displayName: input.displayName }),
+                                ...(input.externalId === undefined
+                                    ? {}
+                                    : { externalId: input.externalId }),
+                                ...(input.role === undefined
+                                    ? {}
+                                    : { role: input.role }),
+                                ...(input.members === undefined
+                                    ? {}
+                                    : { members: input.members }),
+                                updatedAt: new Date(),
+                            })
+                            .where(
+                                and(
+                                    eq(scimGroups.id, id),
+                                    organizationId === null
+                                        ? isNull(scimGroups.organizationId)
+                                        : eq(
+                                              scimGroups.organizationId,
+                                              organizationId
+                                          )
+                                )
+                            )
+                            .returning(),
+                    'a SCIM group with this externalId already exists'
                 )
                 const row = rows[0]
                 return row === undefined ? null : toGroupRecord(row)
@@ -581,14 +755,25 @@ export class ScimRepository extends Context.Service<
         }
 
         deleteGroup(
-            id: string
+            id: string,
+            organizationId: string | null
         ): ReturnType<ScimRepositoryShape['deleteGroup']> {
             return Effect.gen(function* () {
                 const { db } = yield* DatabasePort
                 const rows = yield* attempt(() =>
                     db
                         .delete(scimGroups)
-                        .where(eq(scimGroups.id, id))
+                        .where(
+                            and(
+                                eq(scimGroups.id, id),
+                                organizationId === null
+                                    ? isNull(scimGroups.organizationId)
+                                    : eq(
+                                          scimGroups.organizationId,
+                                          organizationId
+                                      )
+                            )
+                        )
                         .returning({ id: scimGroups.id })
                 )
                 return rows.length > 0
@@ -718,6 +903,165 @@ export class ScimRepository extends Context.Service<
                     await db
                         .delete(apikey)
                         .where(eq(apikey.referenceId, userId))
+                    await db.delete(passkey).where(eq(passkey.userId, userId))
+                    await db
+                        .delete(twoFactor)
+                        .where(eq(twoFactor.userId, userId))
+                    await db
+                        .update(user)
+                        .set({ twoFactorEnabled: false })
+                        .where(eq(user.id, userId))
+                })
+            })
+        }
+
+        ensureOrganizationMember(
+            organizationId: string,
+            userId: string
+        ): ReturnType<ScimRepositoryShape['ensureOrganizationMember']> {
+            return Effect.gen(function* () {
+                const { db } = yield* DatabasePort
+                yield* attemptWrite(
+                    () =>
+                        db
+                            .insert(organizationMember)
+                            .values({
+                                id: randomUUID(),
+                                organizationId,
+                                userId,
+                                role: 'member',
+                            })
+                            .onConflictDoNothing(),
+                    'organization membership already exists'
+                )
+            })
+        }
+
+        syncGroupRoleBinding(
+            group: ScimGroupRecord
+        ): ReturnType<ScimRepositoryShape['syncGroupRoleBinding']> {
+            return Effect.gen(function* () {
+                const { db } = yield* DatabasePort
+                const organizationId = group.organizationId
+                if (organizationId === null) return
+                const role = group.role
+                const groupId = group.id
+                yield* attemptWrite(async () => {
+                    await db
+                        .delete(organizationRoleBinding)
+                        .where(
+                            and(
+                                eq(
+                                    organizationRoleBinding.organizationId,
+                                    organizationId
+                                ),
+                                eq(
+                                    organizationRoleBinding.subjectType,
+                                    'group'
+                                ),
+                                eq(organizationRoleBinding.subjectId, groupId)
+                            )
+                        )
+                    if (role !== null) {
+                        await db.insert(organizationRoleBinding).values({
+                            id: randomUUID(),
+                            organizationId,
+                            subjectType: 'group',
+                            subjectId: groupId,
+                            role,
+                            scopeType: 'organization',
+                            scopeId: null,
+                            grantedBy: null,
+                        })
+                    }
+                }, 'an organization role binding for this group already exists')
+            })
+        }
+
+        revokeGroupRoleBindings(
+            groupId: string,
+            organizationId: string
+        ): ReturnType<ScimRepositoryShape['revokeGroupRoleBindings']> {
+            return Effect.gen(function* () {
+                const { db } = yield* DatabasePort
+                yield* attempt(() =>
+                    db
+                        .delete(organizationRoleBinding)
+                        .where(
+                            and(
+                                eq(
+                                    organizationRoleBinding.organizationId,
+                                    organizationId
+                                ),
+                                eq(
+                                    organizationRoleBinding.subjectType,
+                                    'group'
+                                ),
+                                eq(organizationRoleBinding.subjectId, groupId)
+                            )
+                        )
+                )
+            })
+        }
+
+        revokeUserOrganizationAccess(
+            userId: string,
+            organizationId: string | null
+        ): ReturnType<ScimRepositoryShape['revokeUserOrganizationAccess']> {
+            return Effect.gen(function* () {
+                const { db } = yield* DatabasePort
+                yield* attempt(async () => {
+                    await db
+                        .delete(organizationRoleBinding)
+                        .where(
+                            and(
+                                eq(organizationRoleBinding.subjectType, 'user'),
+                                eq(organizationRoleBinding.subjectId, userId),
+                                organizationId === null
+                                    ? sql`true`
+                                    : eq(
+                                          organizationRoleBinding.organizationId,
+                                          organizationId
+                                      )
+                            )
+                        )
+                    await db
+                        .delete(organizationMember)
+                        .where(
+                            and(
+                                eq(organizationMember.userId, userId),
+                                organizationId === null
+                                    ? sql`true`
+                                    : eq(
+                                          organizationMember.organizationId,
+                                          organizationId
+                                      )
+                            )
+                        )
+                    // ponytail: prunes membership by loading scoped groups and patching the JSON arrays; move to a SQL jsonb/array predicate if group counts grow large.
+                    const groups = await db
+                        .select({
+                            id: scimGroups.id,
+                            members: scimGroups.members,
+                        })
+                        .from(scimGroups)
+                        .where(
+                            organizationId === null
+                                ? sql`true`
+                                : eq(scimGroups.organizationId, organizationId)
+                        )
+                    for (const group of groups) {
+                        if (!group.members.includes(userId)) continue
+                        await db
+                            .update(scimGroups)
+                            .set({
+                                members: group.members.filter(
+                                    (member) => member !== userId
+                                ),
+                                updatedAt: new Date(),
+                            })
+                            .where(eq(scimGroups.id, group.id))
+                    }
                 })
             })
         }

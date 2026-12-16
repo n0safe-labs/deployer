@@ -18,7 +18,156 @@ import {
  */
 
 export type GrantConditionKind =
-    'owner' | 'environment' | 'time' | 'ip' | 'unknown'
+    | 'owner'
+    | 'environment'
+    | 'time'
+    | 'ip'
+    | 'cidr'
+    | 'ip-range'
+    | 'weekday'
+    | 'unknown'
+
+/** A persisted condition kind; `unknown` is the fail-closed wrapper for raw rows. */
+export type TypedGrantConditionKind = Exclude<GrantConditionKind, 'unknown'>
+
+/**
+ * Condition parameter shapes (`AUTHZ-053`):
+ * - `owner`: `{ ownerId: string }`
+ * - `environment`: `{ kind: string }`
+ * - `time`: `{ notBefore?: ISO string, notAfter?: ISO string }`
+ * - `ip`: `{ ip: string }`
+ * - `cidr`: `{ cidr: string }` — canonical IPv4/IPv6 network + prefix (host bits zero)
+ * - `ip-range`: `{ from: string, to: string }` — same-family inclusive IPv4/IPv6 range
+ * - `weekday`: `{ days: number[] }` — non-empty unique 0..6, UTC, 0=Sunday
+ *
+ * Malformed parameters never match: they answer `unknown-condition`.
+ */
+
+type ParsedAddress = {
+    readonly family: 4 | 6
+    readonly value: bigint
+}
+
+function parseIpv4(value: string): bigint | null {
+    const parts = value.split('.')
+    if (parts.length !== 4) return null
+    let result = 0n
+    for (const part of parts) {
+        if (!/^(0|[1-9]\d{0,2})$/.test(part)) return null
+        const octet = Number(part)
+        if (octet > 255) return null
+        result = (result << 8n) | BigInt(octet)
+    }
+    return result
+}
+
+function parseIpv6(value: string): bigint | null {
+    if (value.length === 0 || !/^[0-9a-fA-F:.]+$/.test(value)) return null
+    const compression = value.indexOf('::')
+    if (compression !== value.lastIndexOf('::')) return null
+
+    const parseGroups = (
+        part: string,
+        allowIpv4Tail: boolean
+    ): number[] | null => {
+        if (part.length === 0) return []
+        const pieces = part.split(':')
+        const groups: number[] = []
+        for (const [index, piece] of pieces.entries()) {
+            if (piece.includes('.')) {
+                if (!allowIpv4Tail || index !== pieces.length - 1) return null
+                const ipv4 = parseIpv4(piece)
+                if (ipv4 === null) return null
+                groups.push(
+                    Number((ipv4 >> 16n) & 0xffffn),
+                    Number(ipv4 & 0xffffn)
+                )
+                continue
+            }
+            if (!/^[0-9a-fA-F]{1,4}$/.test(piece)) return null
+            groups.push(Number.parseInt(piece, 16))
+        }
+        return groups
+    }
+
+    let groups: number[]
+    if (compression >= 0) {
+        const head = parseGroups(value.slice(0, compression), false)
+        const tail = parseGroups(value.slice(compression + 2), true)
+        if (head === null || tail === null) return null
+        if (head.length + tail.length >= 8) return null
+        groups = [
+            ...head,
+            ...Array<number>(8 - head.length - tail.length).fill(0),
+            ...tail,
+        ]
+    } else {
+        const parsed = parseGroups(value, true)
+        if (parsed?.length !== 8) return null
+        groups = parsed
+    }
+
+    let result = 0n
+    for (const group of groups) {
+        result = (result << 16n) | BigInt(group)
+    }
+    return result
+}
+
+function parseAddress(value: string): ParsedAddress | null {
+    if (value.includes(':')) {
+        const parsed = parseIpv6(value)
+        return parsed === null ? null : { family: 6, value: parsed }
+    }
+    const parsed = parseIpv4(value)
+    return parsed === null ? null : { family: 4, value: parsed }
+}
+
+type ParsedCidr = ParsedAddress & { readonly mask: bigint }
+
+function parseCidr(value: string): ParsedCidr | null {
+    const slash = value.indexOf('/')
+    if (
+        slash <= 0 ||
+        slash !== value.lastIndexOf('/') ||
+        slash === value.length - 1
+    )
+        return null
+    const address = parseAddress(value.slice(0, slash))
+    if (address === null) return null
+    const prefixPart = value.slice(slash + 1)
+    if (!/^(0|[1-9]\d{0,2})$/.test(prefixPart)) return null
+    const bits = address.family === 4 ? 32 : 128
+    const prefix = Number(prefixPart)
+    if (prefix > bits) return null
+    const all = (1n << BigInt(bits)) - 1n
+    const hostMask = prefix === bits ? 0n : (1n << BigInt(bits - prefix)) - 1n
+    const mask = all ^ hostMask
+    // "Canonical" network: host bits must be zero (10.0.0.1/8 is malformed).
+    if ((address.value & hostMask) !== 0n) return null
+    return { family: address.family, value: address.value, mask }
+}
+
+const WEEKDAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+
+function weekdayDays(value: unknown): number[] | null {
+    if (!Array.isArray(value) || value.length === 0) return null
+    const days: number[] = []
+    const seen = new Set<number>()
+    for (const day of value) {
+        if (
+            typeof day !== 'number' ||
+            !Number.isInteger(day) ||
+            day < 0 ||
+            day > 6 ||
+            seen.has(day)
+        )
+            return null
+        seen.add(day)
+        days.push(day)
+    }
+    return days
+}
 
 /** Why a condition blocked a decision. Mirrors the contract enum. */
 export type ConditionRefusal =
@@ -105,6 +254,32 @@ export function conditionSummary(
             const ip = typeof params.ip === 'string' ? params.ip : null
             return ip === null ? 'ip condition (no ip)' : `only from ${ip}`
         }
+        case 'cidr': {
+            const cidr = typeof params.cidr === 'string' ? params.cidr : null
+            if (cidr === null || parseCidr(cidr) === null)
+                return 'cidr condition (invalid)'
+            return `cidr ${cidr}`
+        }
+        case 'ip-range': {
+            const from = typeof params.from === 'string' ? params.from : null
+            const to = typeof params.to === 'string' ? params.to : null
+            if (from === null || to === null)
+                return 'ip-range condition (invalid)'
+            const lower = parseAddress(from)
+            const upper = parseAddress(to)
+            if (lower === null) return 'ip-range condition (invalid)'
+            if (upper === null) return 'ip-range condition (invalid)'
+            if (lower.family !== upper.family || lower.value > upper.value)
+                return 'ip-range condition (invalid)'
+            return `ip-range ${from}–${to}`
+        }
+        case 'weekday': {
+            const days = weekdayDays(params.days)
+            if (days === null) return 'weekday condition (invalid)'
+            return `weekday ${days
+                .map((day) => WEEKDAY_NAMES[day] ?? String(day))
+                .join(', ')}`
+        }
         case 'unknown': {
             const rawKind =
                 typeof params.rawKind === 'string' ? params.rawKind : 'unknown'
@@ -116,9 +291,10 @@ export function conditionSummary(
 /**
  * Whether a condition's predicate holds.
  *
- * `environment` and `ip` are REQUEST facts this preview does not have: with no fact the
- * answer is a typed refusal, never an optimistic `true`. An allow whose condition cannot
- * be evaluated must not become an allow.
+ * `environment`, `ip`, `cidr` and `ip-range` are REQUEST facts this preview may not
+ * have: with no fact the answer is a typed refusal, never an optimistic `true`. Malformed
+ * parameters answer `unknown-condition`; an invalid request ip never matches. An allow
+ * whose condition cannot be evaluated must not become an allow.
  */
 export function evaluateGrantCondition(
     condition: GrantCondition,
@@ -226,6 +402,114 @@ export function evaluateGrantCondition(
                       refusal: 'condition-not-met',
                       reason: `ip is ${facts.ip}, not ${expected}`,
                   }
+        }
+        case 'cidr': {
+            if (facts.ip === undefined)
+                return {
+                    ok: false,
+                    refusal: 'missing-request-fact',
+                    reason: 'condition requires request facts (ip)',
+                }
+            if (typeof params.cidr !== 'string')
+                return {
+                    ok: false,
+                    refusal: 'unknown-condition',
+                    reason: 'cidr condition has no cidr',
+                }
+            const network = parseCidr(params.cidr)
+            if (network === null)
+                return {
+                    ok: false,
+                    refusal: 'unknown-condition',
+                    reason: 'cidr condition has an invalid cidr',
+                }
+            const actual = parseAddress(facts.ip)
+            if (actual === null)
+                return {
+                    ok: false,
+                    refusal: 'condition-not-met',
+                    reason: `ip is ${facts.ip}, not a valid address`,
+                }
+            if (
+                actual.family === network.family &&
+                (actual.value & network.mask) === network.value
+            )
+                return { ok: true }
+            return {
+                ok: false,
+                refusal: 'condition-not-met',
+                reason: `ip is ${facts.ip}, not in ${params.cidr}`,
+            }
+        }
+        case 'ip-range': {
+            if (facts.ip === undefined)
+                return {
+                    ok: false,
+                    refusal: 'missing-request-fact',
+                    reason: 'condition requires request facts (ip)',
+                }
+            const fromRaw = typeof params.from === 'string' ? params.from : null
+            const toRaw = typeof params.to === 'string' ? params.to : null
+            if (fromRaw === null || toRaw === null)
+                return {
+                    ok: false,
+                    refusal: 'unknown-condition',
+                    reason: 'ip-range condition has no range',
+                }
+            const from = parseAddress(fromRaw)
+            const to = parseAddress(toRaw)
+            if (from === null)
+                return {
+                    ok: false,
+                    refusal: 'unknown-condition',
+                    reason: 'ip-range condition has an invalid range',
+                }
+            if (to === null)
+                return {
+                    ok: false,
+                    refusal: 'unknown-condition',
+                    reason: 'ip-range condition has an invalid range',
+                }
+            if (from.family !== to.family || from.value > to.value)
+                return {
+                    ok: false,
+                    refusal: 'unknown-condition',
+                    reason: 'ip-range condition has an invalid range',
+                }
+            const actual = parseAddress(facts.ip)
+            if (actual === null)
+                return {
+                    ok: false,
+                    refusal: 'condition-not-met',
+                    reason: `ip is ${facts.ip}, not a valid address`,
+                }
+            if (
+                actual.family === from.family &&
+                actual.value >= from.value &&
+                actual.value <= to.value
+            )
+                return { ok: true }
+            return {
+                ok: false,
+                refusal: 'condition-not-met',
+                reason: `ip is ${facts.ip}, not in ${fromRaw}–${toRaw}`,
+            }
+        }
+        case 'weekday': {
+            const days = weekdayDays(params.days)
+            if (days === null)
+                return {
+                    ok: false,
+                    refusal: 'unknown-condition',
+                    reason: 'weekday condition has invalid days',
+                }
+            const today = facts.now.getUTCDay()
+            if (days.includes(today)) return { ok: true }
+            return {
+                ok: false,
+                refusal: 'condition-not-met',
+                reason: `weekday is ${WEEKDAY_NAMES[today] ?? String(today)}, not allowed`,
+            }
         }
         case 'unknown': {
             const rawKind =

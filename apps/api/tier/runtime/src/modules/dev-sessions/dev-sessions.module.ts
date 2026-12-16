@@ -45,13 +45,14 @@ import {
     DevSessionTokenGeneratorPort,
     DevSessionWorkloadProvisionerPort,
     systemDevSessionClock,
+    type DevSessionWorkloadProvisionerShape,
 } from './dev-sessions.ports'
 import {
     createRunnerDevSessionProvisioner,
     dockerEngineLogTail,
     dockerEngineStopWorkload,
 } from './dev-sessions.provisioner'
-import { createDevSessionRunnerProbeShape } from './dev-sessions.probe'
+import { createDockerDevSessionProbeShape } from './dev-sessions.probe'
 import { DevSessionRepositoryImpl } from './dev-sessions.repository'
 import {
     DeploymentDevSessionServiceResolver,
@@ -144,11 +145,11 @@ export class DevSessionsModule extends createModuleContext({
         },
         {
             provide: DevSessionRunnerProbePort,
-            useFactory: (registry: RuntimeRunnerRegistryShape) =>
-                createDevSessionRunnerProbeShape(
-                    platformDefaultRunnerFromRegistry(registry)
-                ),
-            inject: [RuntimeRunnerRegistry],
+            useFactory: (
+                engine: DockerEngineShape,
+                provisioner: DevSessionWorkloadProvisionerShape
+            ) => createDockerDevSessionProbeShape(engine, provisioner),
+            inject: [DockerEngine, DevSessionWorkloadProvisionerPort],
         },
         {
             provide: DevSessionClockPort,

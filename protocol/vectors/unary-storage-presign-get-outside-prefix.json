@@ -1,0 +1,24 @@
+{
+    "name": "unary-storage-presign-get-outside-prefix",
+    "category": "error",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/storage/presign/get",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json",
+            "x-deployer-test-case": "outside-prefix"
+        },
+        "body": "{\"key\":\"other-app/a.txt\"}"
+    },
+    "expect": {
+        "status": 400,
+        "errorCode": "INVALID_ARGUMENT",
+        "json": {
+            "code": "INVALID_ARGUMENT",
+            "reason": "invalid_key"
+        }
+    },
+    "requires": "fake-agent"
+}

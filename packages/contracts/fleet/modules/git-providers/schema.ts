@@ -49,6 +49,12 @@ export const gitProviderConnectionSchema = z.object({
     appId: z.string().nullable(),
     clientId: z.string().nullable(),
     installationId: z.string().nullable(),
+    /**
+     * The mirrored legacy provider-app row id (`github_apps.id`, …). The runtime
+     * clone-credential resolvers still key on the legacy row, so a service create
+     * sends this id as `providerAppId`. Null when the connection has no mirror.
+     */
+    legacyAppId: z.string().nullable(),
     capabilities: gitProviderCapabilitiesSchema,
     status: gitConnectionStatusSchema,
     statusDetail: z.string().nullable(),
@@ -231,6 +237,12 @@ export const previewAccessStateSchema = z.object({
     status: previewAccessStatusSchema,
     enforced: z.boolean(),
     reason: z.string().nullable(),
+    /** Persisted auth-provider binding ref, when an auth middleware was bound. */
+    authProviderRef: z.string().nullable().optional(),
+    /** Traefik middleware name attached to the preview route. */
+    middlewareRef: z.string().nullable().optional(),
+    /** Traefik route/router identity the middleware is attached to. */
+    routerRef: z.string().nullable().optional(),
     updatedAt: z.string(),
 })
 
@@ -239,6 +251,15 @@ export const previewSecretSourceSchema = z.enum([
     'environment-variable',
     'platform-secret',
 ])
+
+export const previewSecretBindingClassificationSchema = z.enum([
+    'secret',
+    'non-secret',
+    'sealed',
+])
+export type PreviewSecretBindingClassification = z.output<
+    typeof previewSecretBindingClassificationSchema
+>
 
 export const previewSecretBindingSchema = z.object({
     id: z.string(),
@@ -249,6 +270,8 @@ export const previewSecretBindingSchema = z.object({
     secretRef: z.string().nullable(),
     hasValue: z.boolean(),
     required: z.boolean(),
+    classification: previewSecretBindingClassificationSchema,
+    inheritFromBaseline: z.boolean(),
     createdBy: z.string(),
     updatedBy: z.string().nullable(),
     createdAt: z.string(),

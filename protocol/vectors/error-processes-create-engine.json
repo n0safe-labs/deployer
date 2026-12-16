@@ -1,0 +1,25 @@
+{
+    "name": "error-processes-create-engine",
+    "category": "error",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/processes",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json",
+            "x-deployer-test-case": "engine"
+        },
+        "body": "{\"name\":\"vector-child\",\"image\":\"ghcr.io/deployer/sample@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"command\":[\"node\",\"worker.js\"],\"ttlSeconds\":600}"
+    },
+    "expect": {
+        "status": 503,
+        "errorCode": "UNAVAILABLE",
+        "json": {
+            "code": "UNAVAILABLE",
+            "reason": "engine_unavailable",
+            "retryable": true
+        }
+    },
+    "requires": "fake-agent"
+}

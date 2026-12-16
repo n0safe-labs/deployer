@@ -7,9 +7,12 @@ import type {
     DatabaseBackupScheduleCreateInput,
     DatabaseBackupScheduleUpdateInput,
     DatabaseHaEnableInput,
+    DatabaseHaUpdateInput,
     DatabaseImportExecution,
     DatabaseListInput,
     DatabasePitrEnableInput,
+    ServiceVolumeBackupScheduleCreateInput,
+    ServiceVolumeBackupScheduleUpdateInput,
 } from '@deployer/bff-contracts'
 import { MANAGED_DATABASE_DEFAULTS } from '@deployer/contracts-entities'
 import type {
@@ -1001,6 +1004,45 @@ export function usePlanDatabaseRestore(databaseId: string) {
     })
 }
 
+export function useDatabasePitrRestoreHistory(
+    databaseId: string,
+    enabled: boolean
+) {
+    return useQuery({
+        ...databasesEndpoints.pitrRestoreHistory.queryOptions({
+            input: { params: { id: databaseId }, query: { limit: 25 } },
+        }),
+        placeholderData: keepPreviousData,
+        enabled: enabled && databaseId !== '',
+    })
+}
+
+export function useRollbackDatabasePitr(databaseId: string) {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        databasesEndpoints,
+        databasesInvalidations,
+        queryClient
+    )
+    return useMutationToast({
+        label: 'Roll back database restore',
+        success: (result) => result.message,
+        mutationFn: (input: { restorePointId?: string; confirm: boolean }) =>
+            databasesEndpoints.pitrRollback.call({
+                params: { id: databaseId },
+                body: {
+                    confirm: input.confirm,
+                    ...(input.restorePointId === undefined
+                        ? {}
+                        : { restorePointId: input.restorePointId }),
+                },
+            }),
+        onSuccess: enhanced.pitrRollback.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
+    })
+}
+
 export function useExecuteDatabaseRestore(databaseId: string) {
     const queryClient = useQueryClient()
     const enhanced = wrapWithInvalidations(
@@ -1070,6 +1112,37 @@ export function useEnableDatabaseHa(databaseId: string) {
     })
 }
 
+export function useUpdateDatabaseHa(databaseId: string) {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        databasesEndpoints,
+        databasesInvalidations,
+        queryClient
+    )
+    return useMutationToast({
+        label: 'Update high availability',
+        success: (status) => status.message,
+        mutationFn: async (input: DatabaseHaUpdateInput) => {
+            const status = await databasesEndpoints.haUpdate.call({
+                params: { id: databaseId },
+                body: input,
+            })
+            if (status.status === 'failed' || status.status === 'degraded') {
+                throw new Error(status.lastError ?? status.message)
+            }
+            return status
+        },
+        onSuccess: enhanced.haUpdate.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
+        onError: () => {
+            void queryClient.invalidateQueries({
+                queryKey: orpc.databases.key(),
+            })
+        },
+    })
+}
+
 export function useDisableDatabaseHa(databaseId: string) {
     const queryClient = useQueryClient()
     const enhanced = wrapWithInvalidations(
@@ -1098,6 +1171,130 @@ export function useDisableDatabaseHa(databaseId: string) {
                 queryKey: orpc.databases.key(),
             })
         },
+    })
+}
+
+// ── scheduled service-volume backups ────────────────────────────────────────
+
+export function useVolumeBackupSchedules(serviceId?: string) {
+    return useQuery({
+        ...databasesEndpoints.volumeBackupScheduleList.queryOptions({
+            input: {
+                query: {
+                    ...(serviceId === undefined ? {} : { serviceId }),
+                    limit: 100,
+                },
+            },
+        }),
+        placeholderData: keepPreviousData,
+    })
+}
+
+export function useVolumeBackupScheduleRuns(
+    scheduleId: string,
+    enabled = true
+) {
+    return useQuery({
+        ...databasesEndpoints.volumeBackupScheduleRuns.queryOptions({
+            input: { params: { id: scheduleId }, query: { limit: 25 } },
+        }),
+        placeholderData: keepPreviousData,
+        enabled: enabled && scheduleId !== '',
+    })
+}
+
+export function useCreateVolumeBackupSchedule() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        databasesEndpoints,
+        databasesInvalidations,
+        queryClient
+    )
+    return useMutationToast({
+        label: 'Add volume backup schedule',
+        success: (schedule) =>
+            `Backup schedule created for ${schedule.volumeName}`,
+        mutationFn: (input: ServiceVolumeBackupScheduleCreateInput) =>
+            databasesEndpoints.volumeBackupScheduleCreate.call(input),
+        onSuccess:
+            enhanced.volumeBackupScheduleCreate.withInvalidationOnSuccess(
+                () => {
+                    /* noop */
+                }
+            ),
+    })
+}
+
+export function useUpdateVolumeBackupSchedule() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        databasesEndpoints,
+        databasesInvalidations,
+        queryClient
+    )
+    return useMutationToast({
+        label: 'Update volume backup schedule',
+        success: 'Volume backup schedule updated',
+        mutationFn: (input: {
+            scheduleId: string
+            patch: ServiceVolumeBackupScheduleUpdateInput
+        }) =>
+            databasesEndpoints.volumeBackupScheduleUpdate.call({
+                params: { id: input.scheduleId },
+                body: input.patch,
+            }),
+        onSuccess:
+            enhanced.volumeBackupScheduleUpdate.withInvalidationOnSuccess(
+                () => {
+                    /* noop */
+                }
+            ),
+    })
+}
+
+export function useDeleteVolumeBackupSchedule() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        databasesEndpoints,
+        databasesInvalidations,
+        queryClient
+    )
+    return useMutationToast({
+        label: 'Delete volume backup schedule',
+        success: (result) => result.message,
+        mutationFn: (scheduleId: string) =>
+            databasesEndpoints.volumeBackupScheduleDelete.call({
+                params: { id: scheduleId },
+            }),
+        onSuccess:
+            enhanced.volumeBackupScheduleDelete.withInvalidationOnSuccess(
+                () => {
+                    /* noop */
+                }
+            ),
+    })
+}
+
+export function useRunVolumeBackupSchedule() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        databasesEndpoints,
+        databasesInvalidations,
+        queryClient
+    )
+    return useMutationToast({
+        label: 'Run volume backup schedule',
+        success: (result) =>
+            `Volume backup ${result.run.status}: ${String(result.run.sizeBytes)} bytes`,
+        mutationFn: (scheduleId: string) =>
+            databasesEndpoints.volumeBackupScheduleRun.call({
+                params: { id: scheduleId },
+            }),
+        onSuccess: enhanced.volumeBackupScheduleRun.withInvalidationOnSuccess(
+            () => {
+                /* noop */
+            }
+        ),
     })
 }
 

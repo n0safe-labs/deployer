@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "from": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "labels": {
+      "maxLength": 2048,
+      "type": "string"
+    },
+    "metric": {
+      "maxLength": 128,
+      "minLength": 1,
+      "type": "string"
+    },
+    "range": {
+      "default": "1h",
+      "enum": [
+        "1h",
+        "6h",
+        "24h",
+        "7d",
+        "30d"
+      ],
+      "type": "string"
+    },
+    "stepSeconds": {
+      "maximum": 86400,
+      "minimum": 10,
+      "type": "integer"
+    },
+    "to": {
+      "format": "date-time",
+      "type": "string"
+    }
+  },
+  "required": [
+    "metric"
+  ],
+  "type": "object"
+}

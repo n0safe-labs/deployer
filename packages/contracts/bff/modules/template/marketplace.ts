@@ -1,15 +1,14 @@
-import z from 'zod/v4'
-
-import { templateVersionSchema } from '@deployer/contracts-entities'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 import {
     templateBrowseCatalogueInputSchema,
     templateBrowseCatalogueOutputSchema,
     templateParametersValidationInputSchema,
     templateParametersValidationResultSchema,
+    templateRunVerificationInputSchema,
     templateVerificationRecordSchema,
     type TemplateBrowseCatalogueInput,
     type TemplateBrowseCatalogueOutput,
+    type TemplateRunVerificationInput,
 } from '@deployer/project-contracts/modules/template/index'
 
 /**
@@ -65,14 +64,9 @@ export const bffTemplateValidateParametersContract =
         .errors((e) => [...standardDomainErrorContracts(e)])
         .build()
 
-/** The exact template version a verification run checks. */
-export const templateRunVerificationInputSchema = z.object({
-    templateId: z.uuid(),
-    version: templateVersionSchema,
-})
-export type TemplateRunVerificationInput = z.infer<
-    typeof templateRunVerificationInputSchema
->
+/** The exact template version + mode a verification run checks. */
+export { templateRunVerificationInputSchema }
+export type { TemplateRunVerificationInput }
 
 const templateVerificationOps = standard.zod(
     templateVerificationRecordSchema,

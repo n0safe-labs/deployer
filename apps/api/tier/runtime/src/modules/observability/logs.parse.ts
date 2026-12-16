@@ -24,6 +24,8 @@ export type ParsedRuntimeLog = {
     readonly fingerprint: string
     readonly containerId: string
     readonly containerName: string
+    /** The real fleet node identity that collected the line; null when unknown. */
+    readonly nodeId: string | null
     readonly serviceId: string | null
     readonly projectId: string | null
     readonly deploymentId: string | null
@@ -77,7 +79,13 @@ export function parseRuntimeLogLines(input: {
     readonly container: RuntimeLogContainer
     readonly stream: RuntimeLogStream
     readonly now: Date
+    /** Real node identity from the runtime mesh holder; absent/blank stores null. */
+    readonly nodeId?: string | null
 }): ParsedRuntimeLog[] {
+    const nodeId =
+        typeof input.nodeId === 'string' && input.nodeId.trim() !== ''
+            ? input.nodeId.trim()
+            : null
     return input.text
         .split(/\r?\n/)
         .map((line) => line.replace(/\r$/, ''))
@@ -92,6 +100,7 @@ export function parseRuntimeLogLines(input: {
                 fingerprint: runtimeLogFingerprint(input.container.id, at, raw),
                 containerId: input.container.id,
                 containerName: input.container.name,
+                nodeId,
                 serviceId: input.container.serviceId,
                 projectId: input.container.projectId,
                 deploymentId: input.container.deploymentId,

@@ -1,0 +1,50 @@
+{
+    "name": "unary-health-report",
+    "category": "unary",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/health/report",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json",
+            "idempotency-key": "idem-health-report-vector"
+        },
+        "body": "{\"runner\":\"node-agent\",\"reportedAt\":\"2026-01-01T00:05:00.000Z\",\"components\":[{\"name\":\"api\",\"liveness\":\"alive\",\"readiness\":\"degraded\",\"dependencies\":[{\"name\":\"db\",\"status\":\"unknown\"}]}]}"
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "application/json"
+        },
+        "json": {
+            "id": "hrec_2",
+            "serviceId": "svc_conformance",
+            "deploymentId": "dep_conformance",
+            "environment": "test",
+            "environmentId": "00000000-0000-4000-8000-000000000002",
+            "runner": "node-agent",
+            "liveness": "alive",
+            "readiness": "degraded",
+            "transition": "changed",
+            "previousReadiness": "ready",
+            "components": [
+                {
+                    "name": "api",
+                    "liveness": "alive",
+                    "readiness": "degraded"
+                }
+            ],
+            "dependencies": [
+                {
+                    "name": "db",
+                    "status": "unknown"
+                }
+            ],
+            "details": null,
+            "reportedAt": "2026-01-01T00:05:00.000Z",
+            "receivedAt": "2026-01-02T00:00:00.000Z"
+        }
+    },
+    "requires": "fake-agent"
+}

@@ -38,10 +38,14 @@ import { PlatformMetricsService } from '../../platform-metrics/services/platform
 import {
     PLATFORM_ALERT_RESOURCE_PREFIX,
     conditionWords,
+    platformAlertCodeKnown,
+    platformAlertCodeOfMetric,
     platformAlertCodeOfResourceKey,
+    platformAlertConditionKind,
     platformAlertEventId,
     platformAlertEventType,
     platformAlertMessage,
+    platformAlertMetric,
     platformAlertRecoveryType,
     platformAlertSignal,
     platformAlertSource,
@@ -61,6 +65,11 @@ import {
     type AlertSignalTarget,
 } from '../repositories/alert-evaluator.repository'
 
+import {
+    alertEvaluatorCredentialNotChecked,
+    alertEvaluatorCredentialStatusOf,
+} from './alert-credential-status'
+import { flushAlertDigestRetries } from './alert-digest-retry.service'
 import {
     METRIC_RULE_RESOURCE_PREFIX,
     alertRuleConditionText,
@@ -99,6 +108,8 @@ export type AlertEvaluationServiceOptions = {
     /** A metric reading older than this is missing. */
     readonly staleAfterMs?: number
     readonly maxMatches?: number
+    /** Env source for the background credential presence check (specs inject). */
+    readonly env?: Readonly<Record<string, string | undefined>>
 }
 
 type AlertEvaluationRequirements =
@@ -412,6 +423,46 @@ export class AlertEvaluationService extends Context.Service<
                     row === null
                         ? [...this.lastSnapshot.denied]
                         : [...row.lastPlatformDenied]
+                const credential = alertEvaluatorCredentialStatusOf({
+                    env: this.options.env,
+                    now: at,
+                })
+                const credentialEntry =
+                    alertEvaluatorCredentialNotChecked(credential)
+                const notCheckedEntries = persistedNotChecked
+                    .map((entry) => ({
+                        source: entry.source,
+                        reason: entry.reason,
+                        ruleId: entry.ruleId,
+                        conditionId: entry.conditionId,
+                        subjectKey: entry.subjectKey,
+                        kind: entry.kind,
+                    }))
+                    .filter(
+                        (entry) =>
+                            credentialEntry === null ||
+                            !(
+                                entry.source === credentialEntry.source &&
+                                entry.subjectKey ===
+                                    credentialEntry.subjectKey &&
+                                entry.ruleId === credentialEntry.ruleId
+                            )
+                    )
+                if (credentialEntry !== null) {
+                    notCheckedEntries.push({
+                        source: credentialEntry.source,
+                        reason: credentialEntry.reason,
+                        ruleId: credentialEntry.ruleId,
+                        conditionId: credentialEntry.conditionId,
+                        subjectKey: credentialEntry.subjectKey,
+                        kind: credentialEntry.kind,
+                    })
+                }
+                const withCredentialPlatformNotChecked =
+                    credential.status === 'configured' ||
+                    platformNotChecked.includes(credential.envVar)
+                        ? platformNotChecked
+                        : [...platformNotChecked, credential.envVar]
                 return {
                     running,
                     leaseHeld: running,
@@ -425,16 +476,10 @@ export class AlertEvaluationService extends Context.Service<
                     lastError: row?.lastError ?? null,
                     evaluatedRules: row?.evaluatedRules ?? 0,
                     activeMatches: row?.activeMatches ?? 0,
-                    platformNotChecked,
+                    platformNotChecked: withCredentialPlatformNotChecked,
                     platformDenied,
-                    notChecked: persistedNotChecked.map((entry) => ({
-                        source: entry.source,
-                        reason: entry.reason,
-                        ruleId: entry.ruleId,
-                        conditionId: entry.conditionId,
-                        subjectKey: entry.subjectKey,
-                        kind: entry.kind,
-                    })),
+                    notChecked: notCheckedEntries,
+                    credential,
                     generatedAt: at.toISOString(),
                 }
             })
@@ -788,8 +833,33 @@ export class AlertEvaluationService extends Context.Service<
             return Effect.gen({ self: this }, function* () {
                 const evaluator = yield* AlertEvaluatorRepository
                 const rules = yield* evaluator.listRulesWithConditions()
+                const credential = alertEvaluatorCredentialStatusOf({
+                    env: this.options.env,
+                    now: at,
+                })
+                if (typeof evaluator.recordCredentialStatus === 'function') {
+                    yield* evaluator
+                        .recordCredentialStatus({
+                            envVar: credential.envVar,
+                            status: credential.status,
+                            checked: credential.checked,
+                            reason: credential.reason,
+                            manualPath: credential.manualPath,
+                            checkedAt: new Date(credential.checkedAt),
+                        })
+                        .pipe(Effect.catch(() => Effect.void))
+                }
+                const credentialEntry =
+                    alertEvaluatorCredentialNotChecked(credential)
+                const isPlatformAlertEntry = (
+                    entry: AlertRuleWithConditions
+                ): boolean =>
+                    entry.subjectKind === 'platform_alert' ||
+                    platformAlertCodeOfMetric(entry.rule.metric) !== null
                 const conditionRules = rules.filter(
-                    (entry) => enabledConditions(entry.conditions).length > 0
+                    (entry) =>
+                        enabledConditions(entry.conditions).length > 0 &&
+                        !isPlatformAlertEntry(entry)
                 )
                 const activeConditionRules = conditionRules.filter(
                     (entry) => entry.rule.enabled
@@ -798,7 +868,9 @@ export class AlertEvaluationService extends Context.Service<
                     .filter((entry) => !entry.rule.enabled)
                     .map((entry) => entry.rule.id)
                 const legacyRules = rules.filter(
-                    (entry) => enabledConditions(entry.conditions).length === 0
+                    (entry) =>
+                        enabledConditions(entry.conditions).length === 0 ||
+                        isPlatformAlertEntry(entry)
                 )
 
                 const conditionStates =
@@ -969,11 +1041,39 @@ export class AlertEvaluationService extends Context.Service<
                 if (historyRows.length > 0)
                     yield* evaluator.recordMatchHistory(historyRows)
 
+                if (
+                    typeof evaluator.listDueDigestQueueRows === 'function' &&
+                    typeof evaluator.listDigestRetryRows === 'function' &&
+                    typeof evaluator.findDigestChannel === 'function' &&
+                    typeof evaluator.persistDigestRetryOutcome === 'function'
+                ) {
+                    const dispatcher = yield* NotificationDispatcher
+                    yield* flushAlertDigestRetries({
+                        at,
+                        repository: evaluator,
+                        dispatcher,
+                    }).pipe(
+                        Effect.catchCause((cause) =>
+                            Effect.logWarning(
+                                `alert digest retry flush failed: ${errorText(cause)}`
+                            )
+                        )
+                    )
+                }
+
+                if (credentialEntry !== null)
+                    allNotChecked.push(credentialEntry)
+                const platformNotChecked = [...this.lastSnapshot.notChecked]
+                if (
+                    credential.status !== 'configured' &&
+                    !platformNotChecked.includes(credential.envVar)
+                )
+                    platformNotChecked.push(credential.envVar)
                 return {
                     matches,
                     evaluatedRules: rules.length,
                     notChecked: allNotChecked,
-                    platformNotChecked: this.lastSnapshot.notChecked,
+                    platformNotChecked,
                     platformDenied: this.lastSnapshot.denied,
                 }
             })
@@ -1192,7 +1292,24 @@ export class AlertEvaluationService extends Context.Service<
                 )
                 const signals = derived.map((entry) => entry.signal)
                 const stateRows = yield* repository.listAlertRuleStates()
-                const rules = legacyRules.map(alertRuleDefinitionOfRow)
+                const rules = legacyRules.map((row) => {
+                    const definition = alertRuleDefinitionOfRow(row)
+                    const code = platformAlertCodeKnown(
+                        definition.condition.metric
+                    )
+                    if (code === null) return definition
+                    // Runtime compatibility for legacy `platform.alert.*` rows
+                    // whose condition_kind was stored as `metric`: evaluate them
+                    // through the proper platform-alert signal kind/name.
+                    return {
+                        ...definition,
+                        condition: {
+                            ...definition.condition,
+                            kind: platformAlertConditionKind(code),
+                            metric: platformAlertMetric(code),
+                        },
+                    }
+                })
                 const matches = evaluateAlertRules({
                     rules,
                     signals,

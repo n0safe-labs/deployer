@@ -116,7 +116,7 @@ export class DnsProvidersController {
                 const apps = yield* CloudflareAppService
                 return yield* apps.replaceToken(
                     input.params.id,
-                    input.body.apiToken
+                    input.body ?? {}
                 )
             })
     }

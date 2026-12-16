@@ -14,6 +14,8 @@ export type OrganizationInvitationEmailInput = {
     readonly invitedBy: string | null
     readonly expiresAt: Date
     readonly token: string
+    /** Replace the outbox row for this invitation (resend rotates the link). */
+    readonly refresh?: boolean
 }
 
 export type OrganizationInvitationEmailResult = {
@@ -68,6 +70,7 @@ export class OrganizationEmailService extends Context.Service<
                         invitedBy: input.invitedBy,
                         expiresAt: input.expiresAt,
                         token: input.token,
+                        ...(input.refresh === true ? { refresh: true } : {}),
                     })
                     .pipe(
                         Effect.catchCause(() =>

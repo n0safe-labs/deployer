@@ -1,0 +1,23 @@
+{
+    "name": "unary-schedules-runs",
+    "category": "unary",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/schedules/00000000-0000-4000-8000-0000000000f4/runs",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "json": {
+            "scheduleId": "00000000-0000-4000-8000-0000000000f4",
+            "truncated": false,
+            "nextCursor": null,
+            "generatedAt": "2026-01-02T00:00:00.000Z"
+        },
+        "bodyContains": "00000000-0000-4000-8000-0000000000f5"
+    },
+    "requires": "fake-agent"
+}

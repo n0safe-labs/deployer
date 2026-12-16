@@ -348,6 +348,16 @@ class AccessDirectoryServiceImpl {
         })
     }
 
+    revokeAllSessions(id: string) {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            yield* identity.effect.user.revokeSessions({
+                params: { id },
+            })
+            return { revoked: true as const }
+        })
+    }
+
     remove(id: string) {
         return Effect.gen(function* () {
             const identity = yield* IdentityReadsPort

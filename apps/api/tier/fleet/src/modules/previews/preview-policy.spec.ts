@@ -11,7 +11,7 @@ import {
 const when = (
     field: string,
     op: string,
-    value?: string | boolean | string[]
+    value?: string | boolean | number | string[]
 ) => ({ type: 'match', field, op, value })
 
 describe('preview policy resolution (F05)', () => {
@@ -145,6 +145,123 @@ describe('preview policy resolution (F05)', () => {
             'preview_policy_provides_invalid',
         ])
     })
+
+    it('resolves explicit secret inheritance/classification and reports malformed documents', () => {
+        const policy = resolvePreviewPolicy({
+            groupSettings: {
+                'previews.secrets': 'inherit-baseline',
+                'previews.secretInheritance': JSON.stringify({
+                    mode: 'allow-list',
+                    allowKeys: ['DATABASE_URL'],
+                }),
+                'previews.secretClassification': JSON.stringify({
+                    DATABASE_URL: 'secret',
+                    PUBLIC_URL: 'non-secret',
+                }),
+            },
+        })
+        expect(policy.secretInheritance).toEqual({
+            mode: 'allow-list',
+            allowKeys: ['DATABASE_URL'],
+        })
+        expect(policy.secretClassification).toEqual({
+            DATABASE_URL: 'secret',
+            PUBLIC_URL: 'non-secret',
+        })
+        expect(resolvePreviewPolicy({}).secretInheritance).toEqual({
+            mode: 'none',
+            allowKeys: [],
+        })
+        expect(
+            resolvePreviewPolicy({
+                groupSettings: { 'previews.secrets': 'inherit-baseline' },
+            }).secretInheritance
+        ).toEqual({ mode: 'all', allowKeys: [] })
+        const malformed = resolvePreviewPolicy({
+            groupSettings: {
+                'previews.secretInheritance': '{"mode":"bogus"}',
+                'previews.secretClassification': '{"KEY":"plaintext"}',
+            },
+        })
+        expect(
+            previewPolicyProblems(malformed, {
+                groupSettings: {
+                    'previews.secretInheritance': '{"mode":"bogus"}',
+                    'previews.secretClassification': '{"KEY":"plaintext"}',
+                },
+            })
+        ).toEqual([
+            'preview_policy_secret_inheritance_invalid',
+            'preview_policy_secret_classification_invalid',
+        ])
+        expect(
+            previewPolicyProblems(
+                resolvePreviewPolicy({
+                    groupSettings: {
+                        'previews.baseline': 'production',
+                        'previews.secretInheritance': JSON.stringify({
+                            mode: 'allow-list',
+                            allowKeys: ['DATABASE_URL'],
+                        }),
+                    },
+                })
+            )
+        ).toEqual(['preview_policy_production_secrets_refused'])
+    })
+
+    it('validates malformed extended trigger rules', () => {
+        const invalid = (when: Record<string, unknown>) =>
+            previewPolicyProblems(
+                resolvePreviewPolicy({
+                    groupSettings: {
+                        'previews.triggers': JSON.stringify([
+                            {
+                                id: 'x',
+                                name: 'x',
+                                on: ['pr_opened'],
+                                action: 'create',
+                                when,
+                            },
+                        ]),
+                    },
+                }),
+                {
+                    groupSettings: {
+                        'previews.triggers': JSON.stringify([
+                            {
+                                id: 'x',
+                                name: 'x',
+                                on: ['pr_opened'],
+                                action: 'create',
+                                when,
+                            },
+                        ]),
+                    },
+                }
+            )
+        expect(
+            invalid({ type: 'match', field: 'labels', op: 'is', value: true })
+        ).toContain('preview_policy_triggers_invalid')
+        expect(
+            invalid({ type: 'match', field: 'paths', op: 'in', value: [] })
+        ).toContain('preview_policy_triggers_invalid')
+        expect(
+            invalid({
+                type: 'match',
+                field: 'comments',
+                op: 'regex',
+                value: '[',
+            })
+        ).toContain('preview_policy_triggers_invalid')
+        expect(
+            invalid({
+                type: 'match',
+                field: 'title',
+                op: 'contains',
+                value: 'x',
+            })
+        ).toEqual([])
+    })
 })
 
 describe('evaluatePreviewTriggerRules (F05)', () => {
@@ -232,6 +349,72 @@ describe('evaluatePreviewTriggerRules (F05)', () => {
                 input
             ).reason
         ).toBe('preview_policy_triggers_invalid')
+    })
+
+    it('matches title, author, team, labels, paths and comments fields', () => {
+        const input = {
+            event: 'pr_labeled' as const,
+            branch: 'feature/x',
+            title: 'Rework checkout flow',
+            author: 'grace',
+            team: ['payments', 'platform'],
+            labels: ['preview', 'migration'],
+            paths: ['apps/api/cart.ts', 'apps/web/cart.tsx'],
+            comments: ['/preview api'],
+            action: 'create' as const,
+        }
+        const rule = (condition: unknown) => [
+            {
+                id: 'x',
+                name: 'x',
+                on: ['pr_labeled'],
+                action: 'create',
+                when: condition,
+            },
+        ]
+        expect(
+            evaluatePreviewTriggerRules(
+                rule({
+                    type: 'all',
+                    of: [
+                        when('title', 'contains', 'checkout'),
+                        when('author', 'is', 'grace'),
+                        when('team', 'in', ['payments']),
+                        when('labels', 'is', 'preview'),
+                        when('labels', 'is_not', 'skip'),
+                        when('paths', 'glob', 'apps/api/**'),
+                        when('comments', 'contains', '/preview'),
+                        when('labels', 'exists'),
+                    ],
+                }),
+                input
+            )
+        ).toEqual({ matched: true, reason: null })
+        expect(
+            evaluatePreviewTriggerRules(
+                rule({
+                    type: 'all',
+                    of: [
+                        when('labels', 'is_not', 'preview'),
+                        when('paths', 'is_not', 'apps/api/**'),
+                        when('comments', 'contains', '/deploy'),
+                    ],
+                }),
+                input
+            )
+        ).toEqual({
+            matched: false,
+            reason: 'preview_policy_trigger_not_matched',
+        })
+        expect(
+            evaluatePreviewTriggerRules(rule(when('labels', 'is', 'preview')), {
+                ...input,
+                labels: [],
+            })
+        ).toEqual({
+            matched: false,
+            reason: 'preview_policy_trigger_not_matched',
+        })
     })
 
     it('supports in, contains, regex, exists and not', () => {

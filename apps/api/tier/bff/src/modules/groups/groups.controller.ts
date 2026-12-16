@@ -346,7 +346,12 @@ export class GroupsController {
                 const projects = yield* ProjectReadsPort
                 return yield* projects.effect.group.settings.explain({
                     params: { groupId: input.params.groupId },
-                    query: { key: input.query.key },
+                    query: {
+                        key: input.query.key,
+                        ...(input.query.envKind === undefined
+                            ? {}
+                            : { envKind: input.query.envKind }),
+                    },
                 })
             })
     }

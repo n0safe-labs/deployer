@@ -48,6 +48,8 @@ import { bffMeshContract } from './modules/fleet/mesh'
 import { releasesContract } from './modules/releases/releases'
 import { bffRequestsContract } from './modules/requests/requests'
 import { runbooksContract } from './modules/runbooks/runbooks'
+import { runtimeAppContract } from './modules/runtime-app'
+import { runtimeAppGovernanceContract } from './modules/runtime-app/governance'
 import { savedViewsContract } from './modules/saved-views'
 import { searchContract } from './modules/search'
 import { bffSecretRotationContract } from './modules/secret-rotation/secret-rotation'
@@ -132,6 +134,8 @@ type BffContractShape = {
     activity: typeof bffActivityContract
     billing: typeof billingContract
     flags: typeof flagsContract
+    runtimeApp: typeof runtimeAppContract
+    runtimeAppGovernance: typeof runtimeAppGovernanceContract
     edge: typeof edgeContract
     cdn: typeof cdnContract
     chatops: typeof chatopsContract
@@ -213,6 +217,8 @@ export const bffContract: BffContractShape = oc.router({
     activity: bffActivityContract,
     billing: billingContract,
     flags: flagsContract,
+    runtimeApp: runtimeAppContract,
+    runtimeAppGovernance: runtimeAppGovernanceContract,
     edge: edgeContract,
     cdn: cdnContract,
     chatops: chatopsContract,
@@ -303,6 +309,8 @@ export * from './modules/activity'
 export * from './modules/diagnostics'
 export * from './modules/billing/billing'
 export * from './modules/config/flags'
+export * from './modules/runtime-app'
+export * from './modules/runtime-app/governance'
 export * from './modules/edge/edge'
 export * from './modules/cdn/cdn'
 export * from './modules/chatops/chatops'

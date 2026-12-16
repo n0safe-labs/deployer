@@ -1,0 +1,24 @@
+{
+    "name": "error-jobs-await-conflict",
+    "category": "error",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/jobs/00000000-0000-4000-8000-0000000000f3/await",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json",
+            "x-deployer-test-case": "await-conflict"
+        },
+        "body": "{\"timeoutMs\":1000}"
+    },
+    "expect": {
+        "status": 409,
+        "errorCode": "CONFLICT",
+        "json": {
+            "code": "CONFLICT",
+            "reason": "job_conflict"
+        }
+    },
+    "requires": "fake-agent"
+}

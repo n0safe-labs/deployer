@@ -11,6 +11,7 @@ import {
 } from 'drizzle-orm/pg-core'
 
 import { user } from '../identity/auth'
+import { organization } from '../identity/organization'
 import { projects } from '../project/deployment'
 
 /**
@@ -25,15 +26,18 @@ import { projects } from '../project/deployment'
  * (`stale`/`staleKeys` in the BFF contract) instead of silently dropping the
  * keys it does not recognise.
  *
- * ── WHY TWO SCOPES, AND WHY THE PROJECT ID IS NULLABLE ──────────────────────
+ * ── WHY THREE SCOPES, AND WHY THE OWNER COLUMNS ARE NULLABLE ────────────────
  * `user` views belong to one person across every project they can read;
  * `project` views belong to the project and are visible to everyone who can
- * read that project. The CHECK makes the two shapes the only shapes: a
- * project view must name its project, a user view must not. `owner_id` is the
- * creator in both scopes (the user-scope owner, or who saved the project
- * view) and is what the user-scope unique index keys on; the project-scope
- * index keys on `project_id` instead, so two collaborators saving "Mine"
- * under one project collide on purpose rather than shadowing each other.
+ * read that project; `organization` views belong to the active tenant and are
+ * visible to its members. The CHECK makes the three shapes the only shapes: a
+ * project view names its project and no organization, an organization view
+ * names its organization and no project, a user view names neither. `owner_id`
+ * is the creator in all scopes (the user-scope owner, or who saved the shared
+ * view) and is what the user-scope unique index keys on; the project and
+ * organization indexes key on their scope column instead, so two collaborators
+ * saving "Mine" under one shared scope collide on purpose rather than
+ * shadowing each other.
  *
  * ── WHY `screen` IS PLAIN TEXT ──────────────────────────────────────────────
  * The screens the contract names (`services`, `releases`, `incidents`, `logs`,
@@ -64,7 +68,7 @@ import { projects } from '../project/deployment'
  */
 
 /** Who a saved view belongs to. Keep identical to the BFF contract's list. */
-export type SavedViewScope = 'user' | 'project'
+export type SavedViewScope = 'user' | 'project' | 'organization'
 
 /** The flat filter map one view stores; identical to the BFF contract's type. */
 export type SavedViewFilters = Record<
@@ -87,6 +91,14 @@ export const savedViews = pgTable(
         projectId: uuid('project_id').references(() => projects.id, {
             onDelete: 'cascade',
         }),
+        /**
+         * The tenant an `organization`-scope view belongs to; null for `user`
+         * and `project` scope. The CHECK below keeps the three shapes coherent.
+         */
+        organizationId: text('organization_id').references(
+            () => organization.id,
+            { onDelete: 'cascade' }
+        ),
         scope: text('scope').$type<SavedViewScope>().notNull(),
         /** The list screen the view applies to; plain text, see the WHY block. */
         screen: text('screen').notNull(),
@@ -110,18 +122,25 @@ export const savedViews = pgTable(
         uniqueIndex('saved_views_project_screen_name_uidx')
             .on(table.projectId, table.screen, table.name)
             .where(sql`${table.scope} = 'project'`),
+        uniqueIndex('saved_views_organization_screen_name_uidx')
+            .on(table.organizationId, table.screen, table.name)
+            .where(sql`${table.scope} = 'organization'`),
         index('saved_views_owner_screen_idx').on(table.ownerId, table.screen),
         index('saved_views_project_screen_idx').on(
             table.projectId,
             table.screen
         ),
+        index('saved_views_organization_screen_idx').on(
+            table.organizationId,
+            table.screen
+        ),
         check(
             'saved_views_scope_check',
-            sql`${table.scope} IN ('user', 'project')`
+            sql`${table.scope} IN ('user', 'project', 'organization')`
         ),
         check(
             'saved_views_scope_project_check',
-            sql`(${table.scope} = 'project' AND ${table.projectId} IS NOT NULL) OR (${table.scope} = 'user' AND ${table.projectId} IS NULL)`
+            sql`(${table.scope} = 'project' AND ${table.projectId} IS NOT NULL AND ${table.organizationId} IS NULL) OR (${table.scope} = 'organization' AND ${table.organizationId} IS NOT NULL AND ${table.projectId} IS NULL) OR (${table.scope} = 'user' AND ${table.projectId} IS NULL AND ${table.organizationId} IS NULL)`
         ),
         check(
             'saved_views_name_check',

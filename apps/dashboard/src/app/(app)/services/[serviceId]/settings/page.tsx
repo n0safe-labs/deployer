@@ -7,6 +7,7 @@ import { ServicePlacementPanel } from '@/domains/tree/components/service-placeme
 
 import { useServiceRoute } from '../_components/params'
 import { ServiceFrame } from '../_components/service-frame'
+import { ReleasePolicySettingsPanel } from './_components/release-policy-settings-panel'
 
 /**
  * A service's settings, generated from the server registry (`20b-settings-ux.md`).
@@ -28,6 +29,10 @@ export default function ServiceSettingsPage() {
                         changed below it.
                     </p>
                     <ServiceSettingsForm serviceId={serviceId} />
+                    <ReleasePolicySettingsPanel
+                        projectId={service.projectId}
+                        serviceId={serviceId}
+                    />
                     <div id="environments" className="scroll-mt-4">
                         <ServicePlacementPanel serviceId={serviceId} />
                     </div>

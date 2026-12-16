@@ -20,6 +20,7 @@ const NOW_MS = NOW_SECONDS * 1_000
 const TTL_SECONDS = 7 * 24 * 60 * 60
 const SECRET = 'current-platform-secret'
 const PREVIOUS_SECRET = 'previous-platform-secret'
+const ENVIRONMENT_ID = '00000000-0000-4000-8000-000000000003'
 
 const sha256 = (value: string): string =>
     createHash('sha256').update(value).digest('hex')
@@ -48,6 +49,7 @@ type Claims = {
     org: string
     project: string
     environment: string
+    environmentId: string
     service: string
     sub: string
     workload: string
@@ -66,6 +68,7 @@ const baseClaims = (): Claims => ({
     org: 'org-1',
     project: 'project-1',
     environment: 'production',
+    environmentId: ENVIRONMENT_ID,
     service: 'api',
     sub: 'api',
     workload: 'api:production',
@@ -204,6 +207,8 @@ describe('WorkloadTokenVerifier', () => {
             deploymentId: 'dep-1',
             projectId: 'project-1',
             environment: 'production',
+            organizationId: 'org-1',
+            environmentId: ENVIRONMENT_ID,
             node: 'node-a',
             scopes: ['identity', 'discovery'],
             expiresAt: (NOW_SECONDS + TTL_SECONDS) * 1_000,
@@ -235,6 +240,36 @@ describe('WorkloadTokenVerifier', () => {
         await expect(verify(previousToken, fixture)).resolves.toMatchObject({
             workloadId: 'api:production',
         })
+    })
+
+    it('accepts the full scope catalogue including config.read and flags.read', async () => {
+        const scopes = [
+            'identity',
+            'discovery',
+            'config.read',
+            'flags.read',
+            'logs.read',
+        ]
+        const token = mintToken({ claims: { scopes } })
+        const fixture = await seed({
+            credentials: [credentialFor(token, { scopes })],
+        })
+
+        await expect(verify(token, fixture)).resolves.toMatchObject({ scopes })
+    })
+
+    it('rejects tokens with a missing or invalid environmentId claim as malformed', async () => {
+        const fixture = await seed()
+        const missing = mintToken({
+            claims: { environmentId: undefined as unknown as string },
+        })
+        expect((await verifyFailure(missing, fixture)).code).toBe(
+            'WORKLOAD_TOKEN_MALFORMED'
+        )
+        const invalid = mintToken({ claims: { environmentId: 'not-a-uuid' } })
+        expect((await verifyFailure(invalid, fixture)).code).toBe(
+            'WORKLOAD_TOKEN_MALFORMED'
+        )
     })
 
     it('rejects a token signed with an unknown secret', async () => {
@@ -278,7 +313,7 @@ describe('WorkloadTokenVerifier', () => {
             'WORKLOAD_TOKEN_UNSUPPORTED'
         )
         const unknownScope = mintToken({
-            claims: { scopes: ['identity', 'secrets.write'] },
+            claims: { scopes: ['identity', 'not.a-real-scope'] },
         })
         expect((await verifyFailure(unknownScope, fixture)).code).toBe(
             'WORKLOAD_TOKEN_UNSUPPORTED'

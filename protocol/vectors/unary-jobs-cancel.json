@@ -1,0 +1,23 @@
+{
+    "name": "unary-jobs-cancel",
+    "category": "unary",
+    "request": {
+        "method": "DELETE",
+        "path": "/api/v1/jobs/00000000-0000-4000-8000-0000000000f7",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "idempotency-key": "idem-vector-job-cancel"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "json": {
+            "id": "00000000-0000-4000-8000-0000000000f7",
+            "name": "queued-job",
+            "status": "cancelled",
+            "cancelledAt": "2026-01-02T00:00:00.000Z"
+        }
+    },
+    "requires": "fake-agent"
+}

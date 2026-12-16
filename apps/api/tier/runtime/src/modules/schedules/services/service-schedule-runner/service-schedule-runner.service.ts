@@ -255,6 +255,7 @@ export class ServiceScheduleRunner extends Context.Service<
                             env: step.env ?? {},
                             timeoutSeconds: step.timeoutSeconds ?? null,
                         })),
+                        placement: schedule.placement,
                         timeoutSeconds: schedule.timeoutSeconds,
                         ttlSeconds: schedule.ttlSeconds,
                         retries: schedule.retries,

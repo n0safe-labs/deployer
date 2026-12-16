@@ -25,7 +25,7 @@ const DEFAULT_TIMEOUT_MS = 15_000
 
 export type ProviderHttpRequest = {
     readonly url: string
-    readonly method: 'GET' | 'POST' | 'DELETE'
+    readonly method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'
     readonly headers: Readonly<Record<string, string>>
     readonly body?: string
     readonly caCertificate: string | null

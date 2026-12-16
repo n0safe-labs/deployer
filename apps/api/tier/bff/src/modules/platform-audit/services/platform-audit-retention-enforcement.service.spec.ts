@@ -10,6 +10,8 @@ import {
     StorageFailure,
 } from '@deployer/shared/core/modules/database/storage'
 
+import { IdentityReadsPort } from '@/clients/service-clients.clients.port'
+
 import { PlatformAuditEnforcementFailedError } from '../platform-audit.enforcement-failed.error'
 import {
     PlatformAuditRetentionRepository,
@@ -30,7 +32,11 @@ import {
 } from './platform-audit.service'
 
 const NOW = new Date('2026-12-09T12:00:00.000Z')
-const ACTOR = { userId: 'admin-1', label: 'Ada Lovelace' }
+const ACTOR = {
+    userId: 'admin-1',
+    label: 'Ada Lovelace',
+    role: 'admin',
+} as const
 
 const policyRow = (
     patch: Partial<RetentionPolicyRow> = {}
@@ -70,7 +76,9 @@ function doubles() {
     const runs: RetentionRunRecord[] = []
     const auditRows: PlatformAuditEventInput[] = []
     const pruned: { scope: string; cutoff: Date }[] = []
+    const counted: { scope: string; cutoff: Date }[] = []
     const policies = new Map<string, RetentionPolicyRow | null>()
+    const identityCalls: { dryRun: boolean }[] = []
     let nextRun = 1
 
     const retention = {
@@ -81,9 +89,15 @@ function doubles() {
                 if (policies.has(scope)) {
                     return Effect.succeed(policies.get(scope) ?? null)
                 }
-                return Effect.succeed(
-                    scope === 'platform_audit' ? policyRow() : null
-                )
+                if (scope === 'platform_audit') {
+                    return Effect.succeed(policyRow())
+                }
+                if (scope === 'auth_audit') {
+                    return Effect.succeed(
+                        policyRow({ scope: 'auth_audit', retentionDays: 30 })
+                    )
+                }
+                return Effect.succeed(null)
             }
         ),
         pruneScope: vi.fn(
@@ -98,6 +112,20 @@ function doubles() {
             }): Effect.Effect<{ deleted: number }, StorageFailure> => {
                 pruned.push({ scope: input.scope, cutoff: input.cutoff })
                 return Effect.succeed({ deleted: 3 })
+            }
+        ),
+        countScopeBefore: vi.fn(
+            (input: {
+                readonly scope:
+                    | 'metric_samples'
+                    | 'metric_rollups'
+                    | 'docker_activity'
+                    | 'request_events'
+                    | 'log_drain_deliveries'
+                readonly cutoff: Date
+            }): Effect.Effect<{ eligible: number }, StorageFailure> => {
+                counted.push({ scope: input.scope, cutoff: input.cutoff })
+                return Effect.succeed({ eligible: 5 })
             }
         ),
         recordRun: vi.fn((input: RetentionRunRecord) => {
@@ -130,6 +158,36 @@ function doubles() {
         }),
     }
 
+    const identityRetentionEnforce = vi.fn(
+        (input: {
+            readonly dryRun?: boolean
+        }): Effect.Effect<{ run: RetentionEnforcementRunRow }, unknown> => {
+            const dryRun = input.dryRun === true
+            identityCalls.push({ dryRun })
+            return Effect.succeed({
+                run: runRow({
+                    id: 900,
+                    scope: 'auth_audit' as const,
+                    trigger: dryRun
+                        ? ('dry_run' as const)
+                        : ('manual' as const),
+                    status: 'succeeded' as const,
+                    cutoff: NOW,
+                    eligible: 4,
+                    deleted: dryRun ? 0 : 4,
+                    blockedByHold: 0,
+                    startedAt: NOW,
+                    finishedAt: NOW,
+                }),
+            })
+        }
+    )
+    const identity = {
+        effect: {
+            audit: { retentionEnforce: identityRetentionEnforce },
+        },
+    } as unknown as IdentityReadsPort['Service']
+
     const provide = <A, E>(
         effect: Effect.Effect<
             A,
@@ -137,6 +195,7 @@ function doubles() {
             | PlatformAuditRepository
             | PlatformAuditRetentionRepository
             | PlatformAuditService
+            | IdentityReadsPort
             | DatabasePort
         >
     ) =>
@@ -154,6 +213,7 @@ function doubles() {
                     PlatformAuditRepository,
                     {} as unknown as PlatformAuditRepository['Service']
                 ),
+                Effect.provideService(IdentityReadsPort, identity),
                 Effect.provideService(DatabasePort, {
                     db: null as never,
                 })
@@ -166,8 +226,13 @@ function doubles() {
         retention,
         audit,
         pruneScope: retention.pruneScope,
+        countScopeBefore: retention.countScopeBefore,
         policies,
         pruned,
+        counted,
+        identityCalls,
+        identityRetentionEnforce,
+        identity,
         provide,
     }
 }
@@ -505,7 +570,7 @@ describe('BFF-owned retention scope enforcement', () => {
         )
     })
 
-    it('enforceAll runs every BFF-owned scope and never the identity/runtime scopes', async () => {
+    it('enforceAll runs every scope, delegating auth_audit and refusing runtime_logs honestly', async () => {
         const fixture = doubles()
         fixture.audit.prune.mockReturnValue(
             Effect.succeed({
@@ -528,6 +593,8 @@ describe('BFF-owned retention scope enforcement', () => {
         )
         expect(result.runs.map((run) => run.scope)).toEqual([
             'platform_audit',
+            'auth_audit',
+            'runtime_logs',
             'metric_samples',
             'metric_rollups',
             'docker_activity',
@@ -535,12 +602,21 @@ describe('BFF-owned retention scope enforcement', () => {
             'log_drain_deliveries',
         ])
         expect(
-            result.runs.some(
-                (run) =>
-                    run.scope === 'auth_audit' || run.scope === 'runtime_logs'
-            )
-        ).toBe(false)
-        expect(fixture.runs).toHaveLength(6)
+            result.runs.find((run) => run.scope === 'auth_audit')
+        ).toMatchObject({
+            status: 'succeeded',
+            deleted: 4,
+        })
+        expect(
+            result.runs.find((run) => run.scope === 'runtime_logs')
+        ).toMatchObject({
+            status: 'degraded',
+            eligible: null,
+            deleted: null,
+            notChecked: ['runtime_logs:runtime_logs'],
+        })
+        expect(fixture.identityCalls).toEqual([{ dryRun: false }])
+        expect(fixture.runs).toHaveLength(7)
         expect(fixture.pruneScope).toHaveBeenCalledTimes(5)
     })
 
@@ -572,10 +648,219 @@ describe('BFF-owned retention scope enforcement', () => {
                 now: () => NOW,
             }).enforceAll({ trigger: 'manual', actor: ACTOR })
         )
-        expect(result.runs).toHaveLength(6)
+        expect(result.runs).toHaveLength(8)
         expect(
             result.runs.find((run) => run.scope === 'metric_samples')
         ).toMatchObject({ status: 'failed' })
+    })
+})
+
+describe('retention unification and dry runs', () => {
+    it('delegates auth_audit to identity without double-recording the ledger row', async () => {
+        const fixture = doubles()
+        const run = await fixture.provide(
+            new PlatformAuditRetentionEnforcement.live({
+                now: () => NOW,
+            }).enforce({
+                trigger: 'manual',
+                actor: ACTOR,
+                scope: 'auth_audit',
+            })
+        )
+        expect(fixture.identityCalls).toEqual([{ dryRun: false }])
+        expect(run).toMatchObject({
+            id: 900,
+            scope: 'auth_audit',
+            status: 'succeeded',
+            eligible: 4,
+            deleted: 4,
+            trigger: 'manual',
+        })
+        expect(fixture.runs).toHaveLength(0)
+        expect(fixture.auditRows.at(-1)?.action).toBe('retention.enforced')
+    })
+
+    it('records a degraded auth_audit run when the identity dependency fails', async () => {
+        const fixture = doubles()
+        fixture.identityRetentionEnforce.mockReturnValue(
+            Effect.fail(new Error('identity unreachable'))
+        )
+        const run = await fixture.provide(
+            new PlatformAuditRetentionEnforcement.live({
+                now: () => NOW,
+            }).enforce({
+                trigger: 'manual',
+                actor: ACTOR,
+                scope: 'auth_audit',
+            })
+        )
+        expect(run).toMatchObject({
+            scope: 'auth_audit',
+            status: 'degraded',
+            eligible: null,
+            deleted: null,
+            blockedByHold: null,
+            notChecked: ['auth_audit:auth_audit_events'],
+        })
+        expect(run?.error).toContain('identity dependency unavailable')
+        expect(fixture.runs.at(-1)).toMatchObject({
+            status: 'degraded',
+            notChecked: ['auth_audit:auth_audit_events'],
+        })
+        expect(fixture.auditRows.at(-1)?.action).toBe(
+            'retention.enforcement-degraded'
+        )
+    })
+
+    it('parks a disabled auth_audit policy locally and records an invalid one as failed', async () => {
+        const disabled = doubles()
+        disabled.policies.set(
+            'auth_audit',
+            policyRow({
+                scope: 'auth_audit',
+                enabled: false,
+                retentionDays: 30,
+            })
+        )
+        const disabledRun = await disabled.provide(
+            new PlatformAuditRetentionEnforcement.live({
+                now: () => NOW,
+            }).enforce({
+                trigger: 'manual',
+                actor: ACTOR,
+                scope: 'auth_audit',
+            })
+        )
+        expect(disabledRun).toMatchObject({
+            status: 'succeeded',
+            cutoff: null,
+            deleted: 0,
+        })
+        expect(disabled.identityCalls).toHaveLength(0)
+
+        const invalid = doubles()
+        invalid.policies.set(
+            'auth_audit',
+            policyRow({
+                scope: 'auth_audit',
+                retentionDays: 6,
+            })
+        )
+        await expect(
+            invalid.provide(
+                new PlatformAuditRetentionEnforcement.live({
+                    now: () => NOW,
+                }).enforce({
+                    trigger: 'manual',
+                    actor: ACTOR,
+                    scope: 'auth_audit',
+                })
+            )
+        ).rejects.toBeInstanceOf(PlatformAuditEnforcementFailedError)
+        expect(invalid.runs.at(-1)?.status).toBe('failed')
+        expect(invalid.runs.at(-1)?.error).toContain('at least 7 days')
+        expect(invalid.identityCalls).toHaveLength(0)
+    })
+
+    it('records runtime_logs as a degraded typed refusal with no fake counts', async () => {
+        const fixture = doubles()
+        const run = await fixture.provide(
+            new PlatformAuditRetentionEnforcement.live({
+                now: () => NOW,
+            }).enforce({
+                trigger: 'manual',
+                actor: ACTOR,
+                scope: 'runtime_logs',
+            })
+        )
+        expect(run).toMatchObject({
+            scope: 'runtime_logs',
+            status: 'degraded',
+            eligible: null,
+            deleted: null,
+            blockedByHold: null,
+            notChecked: ['runtime_logs:runtime_logs'],
+        })
+        expect(run?.error).toContain('runtime_logs_owner_unavailable')
+        expect(fixture.runs.at(-1)).toMatchObject({
+            scope: 'runtime_logs',
+            status: 'degraded',
+            notChecked: ['runtime_logs:runtime_logs'],
+        })
+        expect(fixture.pruneScope).not.toHaveBeenCalled()
+        expect(fixture.countScopeBefore).not.toHaveBeenCalled()
+    })
+
+    it('counts eligible prunable rows on dry run and deletes nothing', async () => {
+        const fixture = doubles()
+        const run = await fixture.provide(
+            new PlatformAuditRetentionEnforcement.live({
+                now: () => NOW,
+            }).enforce({
+                trigger: 'manual',
+                actor: ACTOR,
+                scope: 'docker_activity',
+                dryRun: true,
+            })
+        )
+        expect(run).toMatchObject({
+            scope: 'docker_activity',
+            trigger: 'dry_run',
+            status: 'succeeded',
+            eligible: 5,
+            deleted: 0,
+        })
+        expect(fixture.countScopeBefore).toHaveBeenCalledTimes(1)
+        expect(fixture.pruneScope).not.toHaveBeenCalled()
+        expect(fixture.runs.at(-1)?.trigger).toBe('dry_run')
+    })
+
+    it('records every enforceAll dry run with trigger dry_run and zero deletions', async () => {
+        const fixture = doubles()
+        fixture.audit.prune.mockReturnValue(
+            Effect.succeed({
+                dryRun: true,
+                retentionDays: 30,
+                cutoff: NOW.toISOString(),
+                deleted: 0,
+                eligible: 2,
+                blockedByHold: 0,
+                truncated: false,
+                skippedByLock: false,
+                checkpoint: null,
+                generatedAt: NOW.toISOString(),
+            })
+        )
+        const result = await fixture.provide(
+            new PlatformAuditRetentionEnforcement.live({
+                now: () => NOW,
+            }).enforceAll({
+                trigger: 'manual',
+                actor: ACTOR,
+                dryRun: true,
+            })
+        )
+        expect(result.runs).toHaveLength(8)
+        expect(result.runs.every((run) => run.trigger === 'dry_run')).toBe(true)
+        expect(
+            result.runs
+                .filter((run) => run.status !== 'degraded')
+                .every((run) => run.deleted === 0)
+        ).toBe(true)
+        expect(fixture.audit.prune).toHaveBeenCalledWith(
+            { dryRun: true, confirm: false },
+            { skipIfLocked: false }
+        )
+        expect(fixture.pruneScope).not.toHaveBeenCalled()
+        expect(fixture.countScopeBefore).toHaveBeenCalledTimes(5)
+        expect(fixture.identityCalls).toEqual([{ dryRun: true }])
+        expect(
+            result.runs.find((run) => run.scope === 'runtime_logs')
+        ).toMatchObject({
+            trigger: 'dry_run',
+            status: 'degraded',
+            deleted: null,
+        })
     })
 })
 

@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest'
 
 import {
     canLoadOlder,
+    filterLogLinesByNode,
+    logLineNodeLabel,
+    logNodeOptions,
     logStreamStatus,
     MAX_LOG_LINES,
 } from './observability-logs.model'
@@ -76,5 +79,35 @@ describe('canLoadOlder', () => {
 
     it('is true below the cap with a cursor', () => {
         expect(canLoadOlder('2026-01-01T00:00:00.000Z', 10)).toBe(true)
+    })
+})
+
+describe('log node attribution and selector', () => {
+    const lines = [
+        { nodeId: 'node-a', nodeName: 'alpha' },
+        { nodeId: 'node-a', nodeName: 'alpha' },
+        { nodeId: 'node-b', nodeName: null },
+        { nodeId: null, nodeName: null },
+    ]
+
+    it('labels a node line without inventing a label for unknown rows', () => {
+        expect(logLineNodeLabel({ nodeId: 'node-a', nodeName: 'alpha' })).toBe(
+            'alpha'
+        )
+        expect(logLineNodeLabel({ nodeId: 'node-b', nodeName: null })).toBe(
+            'node-b'
+        )
+        expect(logLineNodeLabel({ nodeId: null, nodeName: null })).toBeNull()
+    })
+
+    it('builds distinct node options and filters local vs unknown rows', () => {
+        expect(logNodeOptions(lines)).toEqual([
+            { value: 'node-a', label: 'alpha' },
+            { value: 'node-b', label: 'node-b' },
+        ])
+        expect(filterLogLinesByNode(lines, 'node-a')).toHaveLength(2)
+        expect(filterLogLinesByNode(lines, 'node-b')).toHaveLength(1)
+        expect(filterLogLinesByNode(lines, '')).toHaveLength(4)
+        expect(filterLogLinesByNode(lines, 'node-c')).toEqual([])
     })
 })

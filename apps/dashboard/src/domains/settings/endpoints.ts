@@ -12,6 +12,7 @@ import { orpc } from '@/lib/orpc'
  * `invalidations.ts`, via the standalone `withInvalidationOnSuccess`.
  */
 export const settingsEndpoints = {
+    recoveryStatus: orpc.auth.recoveryStatus,
     accountGet: orpc.settings.accountGet,
     stepUpGet: orpc.settings.stepUpGet,
     accountExport: orpc.settings.accountExport,

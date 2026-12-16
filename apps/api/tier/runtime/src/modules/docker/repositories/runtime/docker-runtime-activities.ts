@@ -10,7 +10,10 @@ import type {
     DockerRuntimeActivityListInput,
 } from '@deployer/runtime-contracts/modules/docker/runtime/activity'
 
-import { DockerRuntimeActivitiesStore } from './docker-runtime-activities.store'
+import {
+    DockerRuntimeActivitiesStore,
+    type DockerActivityRetentionPolicy,
+} from './docker-runtime-activities.store'
 import { listRuntimeActivityEntities } from './runtime-activity-list'
 import {
     buildRuntimeActivityRecord,
@@ -68,6 +71,12 @@ export type DockerRuntimeActivitiesShape = {
         now: Date,
         days?: number
     ) => Effect.Effect<number, DbError, DockerRuntimeActivitiesRequirements>
+    /** The resolved retention policy (unified row, legacy fallback, or default 7). */
+    readonly retentionPolicy: () => Effect.Effect<
+        DockerActivityRetentionPolicy,
+        DbError,
+        DockerRuntimeActivitiesRequirements
+    >
     /** The configured retention window in days (default 7). */
     readonly retentionDays: () => Effect.Effect<
         number,
@@ -129,6 +138,15 @@ export class DockerRuntimeActivities extends Context.Service<
                 return yield* store.deleteOlderThan(
                     runtimeActivityRetentionCutoff(now, days)
                 )
+            })
+        }
+
+        retentionPolicy(): ReturnType<
+            DockerRuntimeActivitiesShape['retentionPolicy']
+        > {
+            return Effect.gen(function* () {
+                const store = yield* DockerRuntimeActivitiesStore
+                return yield* store.retentionPolicy()
             })
         }
 

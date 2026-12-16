@@ -71,7 +71,7 @@ export const serviceBuildSettingsSchema = z.object({
     buildArgs: z.record(z.string(), z.string()),
     startCommand: z.string().nullable(),
     gracefulShutdownSeconds: z.number().nullable(),
-    /** No source stores a build timeout or build resources; both stay null. */
+    /** Read from `builderConfig.buildResources`; null when the service never saved one. */
     timeoutMinutes: z.number().nullable(),
     buildCpu: z.number().nullable(),
     buildMemoryMiB: z.number().nullable(),
@@ -230,6 +230,12 @@ export const serviceBuildSaveInputSchema = z.object({
     watchPaths: z.array(z.string().min(1)).max(50).optional(),
     autoDeploy: z.boolean().optional(),
     buildArgs: z.record(z.string(), z.string()).optional(),
+    /** Build timeout in minutes (1..120), stored as builderConfig.buildResources.timeoutSeconds. */
+    timeoutMinutes: z.number().min(1).max(120).optional(),
+    /** Build CPU cores (> 0), stored as builderConfig.buildResources.cpuCores. */
+    buildCpu: z.number().positive().max(16).optional(),
+    /** Build memory in MiB (>= 256), stored as builderConfig.buildResources.memoryMiB. */
+    buildMemoryMiB: z.int().min(256).optional(),
 })
 export type ServiceBuildSaveInput = z.input<typeof serviceBuildSaveInputSchema>
 

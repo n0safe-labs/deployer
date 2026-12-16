@@ -77,6 +77,7 @@ class CloudServersStoreImpl {
         id?: string
         accountId: string
         provider: string
+        providerServerId?: string | null
         name: string
         region: string
         size: string
@@ -84,6 +85,12 @@ class CloudServersStoreImpl {
         sshKeyIds?: string[]
         labels?: Record<string, string>
         status?: string
+        lastError?: string | null
+        ipv4?: string | null
+        ipv6?: string | null
+        adoptionProofHash?: string | null
+        adoptedAt?: Date | null
+        adoptedBy?: string | null
     }) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
@@ -110,6 +117,9 @@ class CloudServersStoreImpl {
             ipv4?: string | null
             ipv6?: string | null
             destroyedAt?: Date | null
+            adoptionProofHash?: string | null
+            adoptedAt?: Date | null
+            adoptedBy?: string | null
         }
     ) {
         return Effect.gen(function* () {

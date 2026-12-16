@@ -332,3 +332,94 @@ export function reviewExportFilename(
 ): string {
     return `access-review-${now.toISOString().slice(0, 10)}-${campaignId.slice(0, 8)}.${format}`
 }
+
+/** The organization roles that may act as reviewers on a campaign. */
+export const REVIEWER_CAPABLE_ROLES: readonly string[] = ['owner', 'admin']
+
+/** Why a member who is not an owner or admin cannot review, in the directory's words. */
+export const REVIEWER_CAPABILITY_REASON =
+    'Reviewers need an organization owner or admin role.'
+
+/** Whether a live organization membership role may act as a reviewer. */
+export function reviewerCapabilityOf(role: string | null): {
+    readonly capable: boolean
+    readonly reason: string | null
+} {
+    const normalized = role?.trim().toLowerCase() ?? ''
+    const capable = REVIEWER_CAPABLE_ROLES.includes(normalized)
+    return {
+        capable,
+        reason: capable ? null : REVIEWER_CAPABILITY_REASON,
+    }
+}
+
+/** The dependency a reminder refusal names while the BFF has no mail transport. */
+export const REMINDER_MAIL_TRANSPORT_DEPENDENCY = 'mail_transport_missing'
+
+/** The operator-facing reminder refusal sentence; never claims a reminder was sent. */
+export const REMINDER_MAIL_TRANSPORT_REASON =
+    'mail_transport_missing: Reminder email cannot be sent because no mail transport is configured in the BFF. Notify reviewers manually (mail client) and record the reminder manually.'
+
+/** A hard cap on one project's group subtree snapshot, so malformed trees cannot grow unbounded. */
+export const MAX_PROJECT_GROUP_SNAPSHOT_GROUPS = 10_000
+
+/** One group row in a project subtree snapshot. */
+export interface GroupSubtreeNode {
+    readonly id: string
+    readonly name: string
+    readonly projectId?: string | null
+}
+
+/**
+ * Walk a project's group subtree breadth-first, without a depth cap.
+ *
+ * `seen` terminates cycles and malformed duplicate parents; a child stamped with another project
+ * is skipped at the project boundary. The cap returns `truncated: true` instead of silently
+ * omitting groups, so the caller can fail loudly rather than report an incomplete snapshot.
+ */
+export async function traverseGroupSubtree<T extends GroupSubtreeNode>(
+    roots: readonly T[],
+    childrenOf: (parentIds: readonly string[]) => Promise<readonly T[]>,
+    options: {
+        readonly projectId: string
+        readonly maxGroups?: number
+    }
+): Promise<{
+    readonly groups: readonly T[]
+    readonly rootIds: ReadonlySet<string>
+    readonly truncated: boolean
+}> {
+    const maxGroups = options.maxGroups ?? MAX_PROJECT_GROUP_SNAPSHOT_GROUPS
+    const nodes = new Map<string, T>()
+    const rootIds = new Set<string>()
+    for (const root of roots) {
+        if (nodes.has(root.id)) continue
+        if (nodes.size >= maxGroups) {
+            return { groups: [...nodes.values()], rootIds, truncated: true }
+        }
+        nodes.set(root.id, root)
+        rootIds.add(root.id)
+    }
+    let frontier = [...rootIds]
+    while (frontier.length > 0) {
+        const children = await childrenOf(frontier)
+        const next: string[] = []
+        for (const child of children) {
+            if (
+                child.projectId !== undefined &&
+                child.projectId !== null &&
+                child.projectId !== options.projectId
+            ) {
+                continue
+            }
+            if (nodes.has(child.id)) continue
+            if (nodes.size >= maxGroups) {
+                return { groups: [...nodes.values()], rootIds, truncated: true }
+            }
+            nodes.set(child.id, child)
+            next.push(child.id)
+        }
+        frontier = next
+    }
+    return { groups: [...nodes.values()], rootIds, truncated: false }
+}

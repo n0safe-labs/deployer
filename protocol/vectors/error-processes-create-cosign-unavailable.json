@@ -1,0 +1,25 @@
+{
+    "name": "error-processes-create-cosign-unavailable",
+    "category": "error",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/processes",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json",
+            "x-deployer-test-case": "cosign-unavailable"
+        },
+        "body": "{\"name\":\"vector-child\",\"image\":\"ghcr.io/deployer/sample@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"command\":[\"node\",\"worker.js\"],\"ttlSeconds\":600}"
+    },
+    "expect": {
+        "status": 412,
+        "errorCode": "FAILED_PRECONDITION",
+        "json": {
+            "code": "FAILED_PRECONDITION",
+            "reason": "cosign_enforce_unavailable",
+            "retryable": false
+        }
+    },
+    "requires": "fake-agent"
+}

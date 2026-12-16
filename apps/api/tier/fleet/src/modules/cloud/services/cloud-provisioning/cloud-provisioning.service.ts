@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto'
 
-import { Context, Effect } from 'effect'
+import { Context, Effect, Option } from 'effect'
 
-import type { RequirementsOf } from '@n0safe-labs/effect-core'
+import { CurrentActor, type RequirementsOf } from '@n0safe-labs/effect-core'
 
 import type {
+    AdoptCloudServerInput,
     CloudImage,
     CloudJoinGap,
     CloudJoinReadiness,
@@ -33,7 +34,11 @@ import {
 } from '../../cloud-node.config'
 import { CloudJoinPort } from '../../cloud.ports'
 import {
+    CLOUD_ADOPT_PROOF_LABEL,
     CLOUD_MANAGED_LABEL,
+    adoptionProofHash,
+    hasAdoptionProof,
+    hasStoredAdoptionProof,
     isOwnedByPlatform,
     platformLabels,
 } from '../../providers/cloud-ownership'
@@ -79,6 +84,8 @@ function toServerView(
         lastError: row.lastError,
         ipv4: row.ipv4,
         ipv6: row.ipv6,
+        adoptedAt: row.adoptedAt?.toISOString() ?? null,
+        adoptedBy: row.adoptedBy ?? null,
         createdAt: row.createdAt.toISOString(),
         updatedAt: row.updatedAt.toISOString(),
         destroyedAt: row.destroyedAt?.toISOString() ?? null,
@@ -135,6 +142,9 @@ export type CloudProvisioningServiceShape = {
         unknown,
         CloudProvisioningRequirements | CloudJoinPort
     >
+    readonly adoptServer: (
+        input: AdoptCloudServerInput
+    ) => Effect.Effect<CloudServerView, unknown, CloudProvisioningRequirements>
     readonly destroyServer: (
         serverId: string,
         confirm: boolean
@@ -168,6 +178,14 @@ export class CloudProvisioningService extends Context.Service<
     CloudProvisioningServiceShape
 >()('fleet/CloudProvisioningService') {
     static readonly live = class CloudProvisioningServiceImpl implements CloudProvisioningServiceShape {
+        private actorId(): Effect.Effect<string | null> {
+            return Effect.serviceOption(CurrentActor).pipe(
+                Effect.map((actor) =>
+                    Option.isSome(actor) ? actor.value.id : null
+                )
+            )
+        }
+
         /** Resolve an account and its adapter; refuse a disabled account before any provider call. */
         private accountAndApi(accountId: string): Effect.Effect<
             {
@@ -450,6 +468,118 @@ export class CloudProvisioningService extends Context.Service<
             })
         }
 
+        /**
+         * Adopt an unowned provider machine after verifying the operator's ownership proof.
+         *
+         * The provider is never mutated: the local row records the proof hash, and destroy/reconcile
+         * re-verify the same provider label/tag before trusting the adoption. No matching proof is
+         * a conflict that names the label to write and the manual path.
+         */
+        adoptServer(
+            input: AdoptCloudServerInput
+        ): ReturnType<CloudProvisioningServiceShape['adoptServer']> {
+            return Effect.gen({ self: this }, function* () {
+                const proof = input.proof.trim()
+                if (proof.length < 8) {
+                    return yield* Effect.fail(
+                        new FleetInvalid({
+                            reason: `Adopting a cloud server requires an ownership proof of at least 8 characters.`,
+                        })
+                    )
+                }
+                const providerServerId = input.providerServerId.trim()
+                if (providerServerId.length === 0) {
+                    return yield* Effect.fail(
+                        new FleetInvalid({
+                            reason: 'Adopting a cloud server requires a provider server id.',
+                        })
+                    )
+                }
+                const { account, api } = yield* this.accountAndApi(
+                    input.accountId
+                )
+                const servers = yield* CloudServersStore
+                const existing = yield* servers.findByProviderServerId(
+                    account.provider,
+                    providerServerId
+                )
+                if (existing !== null) {
+                    return yield* Effect.fail(
+                        new FleetConflict({
+                            reason: `Provider server ${providerServerId} already belongs to cloud server ${existing.id} in account '${account.label}'.`,
+                        })
+                    )
+                }
+
+                const remote = yield* attempt(() =>
+                    api.getServer(providerServerId)
+                ).pipe(
+                    Effect.catch((cause) =>
+                        cause instanceof CloudProviderError &&
+                        cause.kind === 'not_found'
+                            ? Effect.fail(
+                                  new FleetNotFound({
+                                      reason: `No ${account.provider} server '${providerServerId}' exists in account '${account.label}'. Check the account and provider server id.`,
+                                  })
+                              )
+                            : Effect.fail(
+                                  cloudProviderFailure(
+                                      cause,
+                                      `Could not inspect ${account.provider} server '${providerServerId}' before adopting it`,
+                                      account.apiToken
+                                  )
+                              )
+                    )
+                )
+
+                if (!hasAdoptionProof(remote, proof)) {
+                    const reason = `Refusing to adopt ${account.provider} server '${remote.name}' (${providerServerId}): the provider server is missing the ownership proof label '${CLOUD_ADOPT_PROOF_LABEL}' matching the supplied proof. Add label '${CLOUD_ADOPT_PROOF_LABEL}' = <proof> on Hetzner (or tag '${CLOUD_ADOPT_PROOF_LABEL}:<proof>' on DigitalOcean) in the provider console and retry, or manage this machine manually outside the platform.`
+                    return yield* Effect.fail(new FleetConflict({ reason }))
+                }
+
+                const actorId = yield* this.actorId()
+                const adoptedAt = new Date()
+                const serverId = randomUUID()
+                const row = yield* servers
+                    .create({
+                        id: serverId,
+                        accountId: account.id,
+                        provider: account.provider,
+                        providerServerId,
+                        name: remote.name.trim() || providerServerId,
+                        region: remote.region ?? 'unknown',
+                        size: remote.size ?? 'unknown',
+                        image: remote.image ?? 'unknown',
+                        sshKeyIds: [],
+                        // Provider-reported labels only: the platform did not write labels
+                        // during adoption; ownership rests on the stored proof hash.
+                        labels: { ...remote.ownership },
+                        status: localStatusOf(remote.status),
+                        lastError: null,
+                        ipv4: remote.ipv4,
+                        ipv6: remote.ipv6,
+                        adoptionProofHash: adoptionProofHash(proof),
+                        adoptedAt,
+                        adoptedBy: actorId,
+                    })
+                    .pipe(
+                        Effect.catchIf(
+                            (error) =>
+                                describeFailure(error).includes(
+                                    'cloud_servers_provider_server_unique'
+                                ),
+                            () =>
+                                Effect.fail(
+                                    new FleetConflict({
+                                        reason: `Provider server ${providerServerId} already belongs to another cloud server.`,
+                                    })
+                                )
+                        )
+                    )
+                return toServerView(row, account.label)
+            })
+        }
+
         destroyServer(
             serverId: string,
             confirm: boolean
@@ -514,10 +644,15 @@ export class CloudProvisioningService extends Context.Service<
                     return { serverId, destroyed: true }
                 }
 
-                // The ownership check is the safety gate: a machine this platform did not
-                // create is never deleted, even when its name matches a local row.
-                if (!isOwnedByPlatform(remote, row.id)) {
-                    const reason = `Refusing to delete ${account.provider} server '${row.name}' (${remote.providerId}): it does not carry this platform's ownership label for server ${row.id}.`
+                // The ownership check is the safety gate: a machine this platform neither
+                // created nor adopted with a still-matching proof is never deleted.
+                const ownedByLabels = isOwnedByPlatform(remote, row.id)
+                const ownedByAdoption = hasStoredAdoptionProof(
+                    remote,
+                    row.adoptionProofHash
+                )
+                if (!ownedByLabels && !ownedByAdoption) {
+                    const reason = `Refusing to delete ${account.provider} server '${row.name}' (${remote.providerId}): it does not carry this platform's ownership label for server ${row.id} or a matching stored adoption proof.`
                     yield* servers.updateById(serverId, { lastError: reason })
                     return yield* Effect.fail(new FleetConflict({ reason }))
                 }
@@ -612,23 +747,42 @@ export class CloudProvisioningService extends Context.Service<
                     )
                     if (remote === null) continue
                     for (const machine of remote) {
-                        if (machine.ownership[CLOUD_MANAGED_LABEL] !== 'true') {
-                            continue
-                        }
-                        checked += 1
                         const local = localByRemote.get(
                             `${account.provider}:${machine.providerId}`
                         )
-                        if (local === undefined) {
-                            // A managed label with no row is not adoption evidence: count it
-                            // and leave it alone.
-                            unowned += 1
-                            continue
+                        const storedProofHash = local?.adoptionProofHash
+                        const proofHash =
+                            storedProofHash === null ||
+                            storedProofHash === undefined ||
+                            storedProofHash === ''
+                                ? null
+                                : storedProofHash
+                        if (proofHash === null) {
+                            if (
+                                machine.ownership[CLOUD_MANAGED_LABEL] !==
+                                'true'
+                            ) {
+                                continue
+                            }
+                            checked += 1
+                            if (local === undefined) {
+                                // A managed label with no row is not adoption evidence: count it
+                                // and leave it alone.
+                                unowned += 1
+                                continue
+                            }
+                            if (!isOwnedByPlatform(machine, local.id)) {
+                                unowned += 1
+                                continue
+                            }
+                        } else {
+                            checked += 1
+                            if (!hasStoredAdoptionProof(machine, proofHash)) {
+                                unowned += 1
+                                continue
+                            }
                         }
-                        if (!isOwnedByPlatform(machine, local.id)) {
-                            unowned += 1
-                            continue
-                        }
+                        if (local === undefined) continue
                         // A destroyed row is historical. A provider that still lists the
                         // machine must not resurrect the row; destroying is the explicit path.
                         if (local.status === 'destroyed') continue

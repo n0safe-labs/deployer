@@ -25,6 +25,11 @@ import {
 } from '../../mesh/services/mesh-clock.service'
 import { NodeIdentity } from '../../mesh/services/node-identity.service'
 
+import {
+    RuntimeDiscoveryHealth,
+    RuntimeDiscoveryWaitTimeoutError,
+    type RuntimeDiscoveryHealthShape,
+} from './runtime-discovery-health.service'
 import { RuntimeLogCursorInvalid } from './runtime-log-cursor'
 import {
     resolveRuntimeFeatures,
@@ -170,7 +175,16 @@ const container = (
     ...overrides,
 })
 
-/** Provides every requirement the service declares, including the engine. */
+const healthProbe = (
+    healthy: boolean | ((address: string) => boolean)
+): RuntimeDiscoveryHealthShape => ({
+    probe: (address) =>
+        Effect.succeed(
+            typeof healthy === 'function' ? healthy(address) : healthy
+        ),
+})
+
+/** Provides every requirement the service declares, including the engine and health probe. */
 const run = <A, E>(
     records: readonly ReplicaRecord[],
     effect: Effect.Effect<
@@ -181,8 +195,10 @@ const run = <A, E>(
         | NodeIdentity
         | MeshClock
         | DockerEngine
+        | RuntimeDiscoveryHealth
     >,
-    docker: DockerEngineShape = engineOver()
+    docker: DockerEngineShape = engineOver(),
+    health: RuntimeDiscoveryHealthShape = healthProbe(true)
 ) =>
     Effect.runPromise(
         effect.pipe(
@@ -193,7 +209,8 @@ const run = <A, E>(
             ),
             Effect.provideService(NodeIdentity, { nodeId: 'node-a' }),
             Effect.provideService(MeshClock, fakeClock),
-            Effect.provideService(DockerEngine, docker)
+            Effect.provideService(DockerEngine, docker),
+            Effect.provideService(RuntimeDiscoveryHealth, health)
         )
     )
 
@@ -224,7 +241,25 @@ describe('RuntimeService', () => {
             protocolVersion: 1,
             minProtocolVersion: 1,
             maxProtocolVersion: 1,
-            features: ['identity', 'discovery', 'logs'],
+            features: [
+                'identity',
+                'discovery',
+                'config',
+                'flags',
+                'logs',
+                'metrics',
+                'usage',
+                'health',
+                'storage',
+                'database',
+                'secrets',
+                'processes',
+                'jobs',
+                'schedules',
+                'events',
+                'auth',
+                'access_log',
+            ],
         })
     })
 
@@ -240,30 +275,71 @@ describe('RuntimeService', () => {
         expect(resolveRuntimeFeatures(undefined)).toEqual([
             'identity',
             'discovery',
+            'config',
+            'flags',
             'logs',
+            'metrics',
+            'usage',
+            'health',
+            'storage',
+            'database',
+            'secrets',
+            'processes',
+            'jobs',
+            'schedules',
+            'events',
+            'auth',
+            'access_log',
         ])
         expect(resolveRuntimeFeatures('')).toEqual([
             'identity',
             'discovery',
+            'config',
+            'flags',
             'logs',
+            'metrics',
+            'usage',
+            'health',
+            'storage',
+            'database',
+            'secrets',
+            'processes',
+            'jobs',
+            'schedules',
+            'events',
+            'auth',
+            'access_log',
         ])
         expect(resolveRuntimeFeatures(' Logs , IDENTITY,logs ')).toEqual([
             'logs',
             'identity',
         ])
+        expect(resolveRuntimeFeatures('storage,database,secrets')).toEqual([
+            'storage',
+            'database',
+            'secrets',
+        ])
         expect(() => resolveRuntimeFeatures('identity,bogus')).toThrow(
             RuntimeFeatureConfigError
         )
-        try {
-            resolveRuntimeFeatures('bogus')
-        } catch (error) {
-            expect(error).toBeInstanceOf(RuntimeFeatureConfigError)
-            expect((error as RuntimeFeatureConfigError).message).toContain(
-                'NODE_AGENT_RUNTIME_FEATURES'
-            )
-            expect((error as RuntimeFeatureConfigError).message).toContain(
-                'bogus'
-            )
+        for (const feature of ['nope', 'bogus']) {
+            try {
+                resolveRuntimeFeatures(feature)
+                expect.unreachable(`expected ${feature} to be rejected`)
+            } catch (error) {
+                expect(error).toBeInstanceOf(RuntimeFeatureConfigError)
+                const configError = error as RuntimeFeatureConfigError
+                expect(configError.code).toBe('RUNTIME_FEATURE_CONFIG_INVALID')
+                expect(configError.envVar).toBe('NODE_AGENT_RUNTIME_FEATURES')
+                expect(configError.feature).toBe(feature)
+                expect(configError.message).toContain(
+                    'NODE_AGENT_RUNTIME_FEATURES'
+                )
+                expect(configError.message).toContain(feature)
+                expect(configError.message).toContain(
+                    'identity, discovery, config, flags, logs, metrics, usage, health, storage, database, secrets, processes, jobs, schedules, events, auth, access_log'
+                )
+            }
         }
     })
 
@@ -284,6 +360,31 @@ describe('RuntimeService', () => {
         })
         // Scopes are copied, not aliased.
         expect(whoami.scopes).not.toBe(principal.scopes)
+    })
+
+    it('includes organizationId and environmentId in whoami when present and non-empty', async () => {
+        const whoami = await Effect.runPromise(
+            new RuntimeService.live().whoami({
+                ...principal,
+                organizationId: '00000000-0000-4000-8000-000000000001',
+                environmentId: '00000000-0000-4000-8000-000000000002',
+            })
+        )
+
+        expect(whoami).toMatchObject({
+            organizationId: '00000000-0000-4000-8000-000000000001',
+            environmentId: '00000000-0000-4000-8000-000000000002',
+        })
+
+        const empty = await Effect.runPromise(
+            new RuntimeService.live().whoami({
+                ...principal,
+                organizationId: '',
+                environmentId: '',
+            })
+        )
+        expect(empty).not.toHaveProperty('organizationId')
+        expect(empty).not.toHaveProperty('environmentId')
     })
 
     it('resolves a service to the least-loaded replica and counts its replicas', async () => {
@@ -384,6 +485,138 @@ describe('RuntimeService', () => {
                 },
             ],
         })
+    })
+
+    it('reports unhealthy when the selected replica health probe fails, without dropping list rows', async () => {
+        const records = [
+            replica({ replicaId: 'api-1', address: 'http://api-1' }),
+        ]
+
+        await expect(
+            run(
+                records,
+                new RuntimeService.live().resolve('api'),
+                engineOver(),
+                healthProbe(false)
+            )
+        ).resolves.toEqual({
+            name: 'api',
+            endpoint: 'http://api-1',
+            healthy: false,
+            replicas: 1,
+            deploymentId: null,
+        })
+
+        await expect(
+            run(
+                records,
+                new RuntimeService.live().list(),
+                engineOver(),
+                healthProbe(false)
+            )
+        ).resolves.toEqual({
+            services: [
+                {
+                    name: 'api',
+                    endpoint: 'http://api-1',
+                    healthy: false,
+                    replicas: 1,
+                    deploymentId: null,
+                },
+            ],
+        })
+    })
+
+    it('probes the selected endpoint address for resolve and list', async () => {
+        const probed: string[] = []
+        const records = [
+            replica({ replicaId: 'api-1', address: 'http://api-1', load: 0.5 }),
+            replica({ replicaId: 'api-2', address: 'http://api-2', load: 0.2 }),
+        ]
+        const health: RuntimeDiscoveryHealthShape = {
+            probe: (address) => {
+                probed.push(address)
+                return Effect.succeed(true)
+            },
+        }
+
+        await run(
+            records,
+            new RuntimeService.live().resolve('api'),
+            engineOver(),
+            health
+        )
+        await run(
+            records,
+            new RuntimeService.live().list(),
+            engineOver(),
+            health
+        )
+        expect(probed).toEqual(['http://api-2', 'http://api-2'])
+    })
+
+    it('waits for a healthy discovery service and returns its row', async () => {
+        const records = [
+            replica({ replicaId: 'api-1', address: 'http://api-1' }),
+        ]
+
+        await expect(
+            run(
+                records,
+                new RuntimeService.live().wait('api', {
+                    timeoutMs: 200,
+                    pollIntervalMs: 5,
+                })
+            )
+        ).resolves.toEqual({
+            name: 'api',
+            endpoint: 'http://api-1',
+            healthy: true,
+            replicas: 1,
+            deploymentId: null,
+        })
+    })
+
+    it('waits through unhealthy probes until the service becomes healthy', async () => {
+        const records = [
+            replica({ replicaId: 'api-1', address: 'http://api-1' }),
+        ]
+        let probes = 0
+        const health: RuntimeDiscoveryHealthShape = {
+            probe: () =>
+                Effect.sync(() => {
+                    probes += 1
+                    return probes >= 2
+                }),
+        }
+
+        const result = await run(
+            records,
+            new RuntimeService.live().wait('api', {
+                timeoutMs: 200,
+                pollIntervalMs: 5,
+            }),
+            engineOver(),
+            health
+        )
+        expect(result.healthy).toBe(true)
+        expect(probes).toBeGreaterThanOrEqual(2)
+    })
+
+    it('fails with RuntimeDiscoveryWaitTimeoutError when the service never becomes healthy', async () => {
+        const error = await run(
+            [],
+            Effect.flip(
+                new RuntimeService.live().wait('nope', {
+                    timeoutMs: 20,
+                    pollIntervalMs: 5,
+                })
+            )
+        )
+
+        expect(error).toBeInstanceOf(RuntimeDiscoveryWaitTimeoutError)
+        expect(error.service).toBe('nope')
+        expect(error.timeoutMs).toBe(20)
     })
 
     it('merges containers, sorts ascending, keeps the last limit and reports truncation', async () => {

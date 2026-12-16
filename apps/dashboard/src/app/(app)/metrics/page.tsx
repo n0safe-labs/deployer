@@ -24,6 +24,7 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { isForbiddenError } from '@/lib/errors/http-errors'
+import { MetricsObservabilityCompletionPanel } from '@/domains/metrics/components/metrics-observability-panels'
 import { usePlatformMetrics } from '@/domains/platform-metrics/hooks'
 import {
     alertHref,
@@ -256,6 +257,8 @@ export default function MetricsPage() {
                     </Panel>
 
                     <StoredMetricsPanel />
+
+                    <MetricsObservabilityCompletionPanel />
 
                     <Panel
                         title="SLOs and error budgets"

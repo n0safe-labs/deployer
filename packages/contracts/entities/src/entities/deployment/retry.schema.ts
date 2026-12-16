@@ -54,8 +54,20 @@ export const deploymentRetryPolicySchema = z.object({
     nonRetryableErrorCodes: z.array(z.string()).default([]),
     enabled: z.boolean().default(true),
     metadata: z.record(z.string(), z.unknown()).nullable(),
+    /** Persisted optimistic-concurrency token; absent on the built-in fallback seeds. */
+    revision: z.number().int().min(1).optional(),
 })
 export type DeploymentRetryPolicy = z.infer<typeof deploymentRetryPolicySchema>
+
+/** The version-guarded replacement of one persisted retry policy. */
+export const deploymentRetryPolicyUpdateSchema = deploymentRetryPolicySchema
+    .omit({ id: true, revision: true })
+    .extend({
+        expectedRevision: z.number().int().min(1),
+    })
+export type DeploymentRetryPolicyUpdateInput = z.infer<
+    typeof deploymentRetryPolicyUpdateSchema
+>
 
 export const deploymentRetryPolicyListInputSchema = z.object({
     jobType: deploymentQueueJobTypeSchema.optional(),

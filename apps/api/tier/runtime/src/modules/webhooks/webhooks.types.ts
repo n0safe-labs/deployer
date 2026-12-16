@@ -16,12 +16,19 @@ export type WebhookSubscription = {
     readonly name: string
     readonly url: string
     readonly eventTypes: readonly string[]
+    /** Null = platform-wide; a scoped subscription only receives matching events. */
+    readonly projectId: string | null
+    /** Null = every environment in the project (or platform-wide). */
+    readonly environmentId: string | null
     readonly enabled: boolean
     readonly active: boolean
     /** Decrypted custom headers. Tests may inject a row shape directly. */
     readonly headers: Readonly<Record<string, string>> | null
     /** Decrypted HMAC secret. Never leaves the sender or the signature helper. */
     readonly secret: string
+    /** Decrypted previous secret; accepted only until `previousSecretExpiresAt`. */
+    readonly previousSecret: string | null
+    readonly previousSecretExpiresAt: Date | null
     readonly secretRotatedAt: Date | null
     readonly timeoutMs: number
     readonly retry: WebhookRetryPolicy

@@ -5,6 +5,9 @@
 
 import { AccessUsersUserId } from '@/routes'
 
+import { AUDIT_COPY } from './audit-copy'
+import { REVIEW_COPY } from './review-copy'
+
 const DAY_MS = 24 * 60 * 60 * 1000
 
 // ── Actor resolution ─────────────────────────────────────────────────────────
@@ -164,15 +167,22 @@ function startOfDay(date: Date): number {
     ).getTime()
 }
 
-/** `YYYY-MM-DD` read as a local calendar day, or `null`. */
+/** `YYYY-MM-DD` read as a local calendar day, or `null`; impossible days are rejected. */
 function parseDay(day: string): Date | null {
     const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day)
     if (match === null) return null
-    const date = new Date(
-        Number(match[1]),
-        Number(match[2]) - 1,
-        Number(match[3])
-    )
+    const year = Number(match[1])
+    const month = Number(match[2])
+    const dayOfMonth = Number(match[3])
+    const probe = new Date(Date.UTC(year, month - 1, dayOfMonth))
+    if (
+        probe.getUTCFullYear() !== year ||
+        probe.getUTCMonth() !== month - 1 ||
+        probe.getUTCDate() !== dayOfMonth
+    ) {
+        return null
+    }
+    const date = new Date(year, month - 1, dayOfMonth)
     return Number.isNaN(date.getTime()) ? null : date
 }
 
@@ -195,63 +205,7 @@ export function rangeBounds(
     }
 }
 
-export interface AuditRowLike {
-    action: string
-    result: 'success' | 'refused'
-    createdAt: string
-}
-
-export interface ViewFilters {
-    group: ActionGroup
-    resource: ResourceType
-    outcome: Outcome
-    bounds: TimeBounds
-}
-
-/** The filters the log service cannot apply: they narrow the rows already loaded. */
-export function filterAudit<T extends AuditRowLike>(
-    rows: readonly T[],
-    filters: ViewFilters
-): T[] {
-    return rows.filter((row) => {
-        if (
-            filters.group !== 'all' &&
-            actionGroupOf(row.action) !== filters.group
-        ) {
-            return false
-        }
-        if (
-            filters.resource !== 'all' &&
-            resourceOf(row.action) !== filters.resource
-        ) {
-            return false
-        }
-        if (filters.outcome !== 'all' && row.result !== filters.outcome) {
-            return false
-        }
-        const at = Date.parse(row.createdAt)
-        if (filters.bounds.from !== null && !(at >= filters.bounds.from))
-            return false
-        if (filters.bounds.to !== null && !(at <= filters.bounds.to))
-            return false
-        return true
-    })
-}
-
-/** True when any of the loaded-rows-only filters is set. */
-export function hasViewFilters(filters: ViewFilters): boolean {
-    return (
-        filters.group !== 'all' ||
-        filters.resource !== 'all' ||
-        filters.outcome !== 'all' ||
-        filters.bounds.from !== null ||
-        filters.bounds.to !== null
-    )
-}
-
-// ── Saved filters ────────────────────────────────────────────────────────────
-
-export interface SavedFilterValues {
+export interface AuditFilterState {
     action: string
     actorId: string
     targetId: string
@@ -263,191 +217,86 @@ export interface SavedFilterValues {
     to: string
 }
 
-export interface SavedFilter {
-    name: string
-    values: SavedFilterValues
+/** The auth-audit query filters the server accepts, built from the URL state. */
+export interface AuditServerFilters {
+    action?: string
+    actorId?: string
+    targetId?: string
+    group?: Exclude<ActionGroup, 'all'>
+    resource?: Exclude<ResourceType, 'all'>
+    outcome?: Exclude<Outcome, 'all'>
+    from?: string
+    to?: string
+    correlationId?: string
+    requestId?: string
+    traceparent?: string
 }
 
-function oneOf<V extends string>(
-    values: readonly V[],
-    candidate: unknown,
-    fallback: V
-): V {
-    return values.find((value) => value === candidate) ?? fallback
-}
-
-function text(candidate: unknown): string {
-    return typeof candidate === 'string' ? candidate : ''
-}
-
-/** Reads saved filters back from storage; anything malformed is dropped, never thrown. */
-export function parseSavedFilters(raw: string | null): SavedFilter[] {
-    if (raw === null) return []
-    let parsed: unknown
-    try {
-        parsed = JSON.parse(raw)
-    } catch {
-        return []
-    }
-    if (!Array.isArray(parsed)) return []
-    const out: SavedFilter[] = []
-    for (const item of parsed as unknown[]) {
-        if (typeof item !== 'object' || item === null) continue
-        const record = item as Record<string, unknown>
-        const name = text(record.name).trim()
-        const values = record.values
-        if (name === '' || typeof values !== 'object' || values === null)
-            continue
-        const v = values as Record<string, unknown>
-        out.push({
-            name,
-            values: {
-                action: text(v.action),
-                actorId: text(v.actorId),
-                targetId: text(v.targetId),
-                group: oneOf(ACTION_GROUPS, v.group, 'all'),
-                resource: oneOf(RESOURCE_TYPES, v.resource, 'all'),
-                outcome: oneOf(OUTCOMES, v.outcome, 'all'),
-                range: oneOf(RANGES, v.range, 'any'),
-                from: text(v.from),
-                to: text(v.to),
-            },
-        })
-    }
-    return out
-}
-
-/** Adds or replaces a saved filter by name (case-insensitive), keeping at most 12. */
-export function upsertSavedFilter(
-    list: readonly SavedFilter[],
-    next: SavedFilter
-): SavedFilter[] {
-    const key = next.name.trim().toLowerCase()
-    return [
-        ...list.filter((entry) => entry.name.toLowerCase() !== key),
-        { ...next, name: next.name.trim() },
-    ].slice(-12)
-}
-
-// ── Audit export ─────────────────────────────────────────────────────────────
-
-export interface AuditExportRow {
-    id: number
-    action: string
-    sentence: string
-    actor: ActorInput
-    targetId: string | null
-    result: 'success' | 'refused'
-    ip: string | null
-    userAgent: string | null
-    detail: readonly { key: string; value: string | null; redacted: boolean }[]
-    createdAt: string
+function isoOrOmit(value: number | null): string | undefined {
+    if (value === null || !Number.isFinite(value)) return undefined
+    return new Date(value).toISOString()
 }
 
 /**
- * One CSV cell. Quotes when needed, and a leading `=`, `+`, `-` or `@` gets a quote mark in front
- * so a spreadsheet reads the cell as text, not as a formula.
+ * URL filters to the query object the list and export endpoints share.
+ *
+ * Presets and the custom day range become ISO datetimes through the same inclusive bounds the
+ * screen has always shown; blank or malformed values are omitted so the server sees no filter
+ * rather than an invalid one.
  */
-export function csvCell(value: string | number | null): string {
-    if (value === null) return ''
-    let cell = String(value)
-    if (/^[=+\-@\t\r]/.test(cell)) cell = `'${cell}`
-    return /[",\n\r]/.test(cell) ? `"${cell.replace(/"/g, '""')}"` : cell
-}
-
-const CSV_HEADER = [
-    'id',
-    'when',
-    'action',
-    'event',
-    'actor',
-    'actor_id',
-    'target',
-    'result',
-    'ip',
-    'client',
-    'detail',
-] as const
-
-function visibleDetail(row: AuditExportRow): Record<string, string | null> {
-    const out: Record<string, string | null> = {}
-    for (const entry of row.detail) {
-        out[entry.key] = entry.redacted ? '[hidden]' : entry.value
+export function auditServerFilters(
+    state: AuditFilterState,
+    now: Date
+): AuditServerFilters {
+    const bounds = rangeBounds(state.range, now, state.from, state.to)
+    let from = isoOrOmit(bounds.from)
+    let to = isoOrOmit(bounds.to)
+    // An inverted custom range would violate the contract's from <= to check; omit both
+    // instead of guessing which bound the operator meant. Presets never carry `to`.
+    if (
+        state.range === 'custom' &&
+        from !== undefined &&
+        to !== undefined &&
+        Date.parse(from) > Date.parse(to)
+    ) {
+        from = undefined
+        to = undefined
     }
-    return out
-}
-
-/** The rows as CSV. Hidden detail stays hidden. Resolved names replace raw actor labels. */
-export function auditToCsv(
-    rows: readonly AuditExportRow[],
-    directory: ActorDirectory
-): string {
-    const lines = [CSV_HEADER.join(',')]
-    for (const row of rows) {
-        const actor = resolveActor(row.actor, directory)
-        const target = resolveTarget(row.targetId, directory)
-        const detail = visibleDetail(row)
-        lines.push(
-            [
-                row.id,
-                row.createdAt,
-                row.action,
-                row.sentence,
-                actor.label,
-                row.actor.id,
-                target === null ? null : target.label,
-                row.result,
-                row.ip,
-                row.userAgent,
-                Object.keys(detail).length === 0
-                    ? null
-                    : JSON.stringify(detail),
-            ]
-                .map(csvCell)
-                .join(',')
-        )
+    return {
+        ...(state.action === '' ? {} : { action: state.action }),
+        ...(state.actorId === '' ? {} : { actorId: state.actorId }),
+        ...(state.targetId === '' ? {} : { targetId: state.targetId }),
+        ...(state.group === 'all' ? {} : { group: state.group }),
+        ...(state.resource === 'all' ? {} : { resource: state.resource }),
+        ...(state.outcome === 'all' ? {} : { outcome: state.outcome }),
+        ...(from === undefined ? {} : { from }),
+        ...(to === undefined ? {} : { to }),
     }
-    return `${lines.join('\n')}\n`
 }
 
-/** The rows as pretty JSON, with names resolved and hidden detail kept hidden. */
-export function auditToJson(
-    rows: readonly AuditExportRow[],
-    directory: ActorDirectory
-): string {
-    const out = rows.map((row) => {
-        const actor = resolveActor(row.actor, directory)
-        const target = resolveTarget(row.targetId, directory)
-        return {
-            id: row.id,
-            when: row.createdAt,
-            action: row.action,
-            event: row.sentence,
-            actor: {
-                kind: row.actor.kind,
-                id: row.actor.id,
-                name: actor.label,
-                email: actor.email,
-            },
-            target:
-                row.targetId === null
-                    ? null
-                    : {
-                          id: row.targetId,
-                          name: target === null ? null : target.label,
-                      },
-            result: row.result,
-            ip: row.ip,
-            client: row.userAgent,
-            detail: visibleDetail(row),
-        }
-    })
-    return `${JSON.stringify(out, null, 2)}\n`
-}
-
-/** `audit-2026-11-20.json`. */
-export function exportFilename(now: Date, extension: 'csv' | 'json'): string {
-    return `audit-${now.toISOString().slice(0, 10)}.${extension}`
+/** The correlation ids on one entry, non-null only, labelled for the detail sheet. */
+export function auditCorrelationFields(entry: {
+    correlationId: string | null
+    requestId: string | null
+    traceparent: string | null
+}): { label: string; value: string }[] {
+    const fields: { label: string; value: string }[] = []
+    if (entry.correlationId !== null && entry.correlationId !== '') {
+        fields.push({
+            label: AUDIT_COPY.correlationId,
+            value: entry.correlationId,
+        })
+    }
+    if (entry.requestId !== null && entry.requestId !== '') {
+        fields.push({ label: AUDIT_COPY.requestId, value: entry.requestId })
+    }
+    if (entry.traceparent !== null && entry.traceparent !== '') {
+        fields.push({
+            label: AUDIT_COPY.traceparent,
+            value: entry.traceparent,
+        })
+    }
+    return fields
 }
 
 // ── Access review ────────────────────────────────────────────────────────────
@@ -588,6 +437,9 @@ export interface ReviewerDirectoryEntry {
     email: string | null
     role: string | null
     roleLabel: string | null
+    /** Live capability from the directory; absent in older fixtures still counts as capable. */
+    canReview?: boolean | undefined
+    reviewBlockedReason?: string | null | undefined
 }
 
 export interface ResolvedReviewer {
@@ -693,6 +545,96 @@ export function reviewStatusLabel(status: string): string {
         default:
             return status
     }
+}
+
+/** Whether the directory marks this member as able to act as a reviewer. */
+export function canAssignReviewer(reviewer: {
+    canReview?: boolean | undefined
+}): boolean {
+    return reviewer.canReview !== false
+}
+
+/** Why this member cannot review, or `null` when they can. */
+export function reviewerBlockedReason(reviewer: {
+    canReview?: boolean | undefined
+    reviewBlockedReason?: string | null | undefined
+}): string | null {
+    if (canAssignReviewer(reviewer)) return null
+    const reason = (reviewer.reviewBlockedReason ?? '').trim()
+    return reason === '' ? REVIEW_COPY.reviewerBlockedFallback : reason
+}
+
+/** One line for a directory row: capable or the reason it is blocked. */
+export function reviewerCapabilityLabel(reviewer: {
+    canReview?: boolean | undefined
+    reviewBlockedReason?: string | null | undefined
+}): string {
+    return reviewerBlockedReason(reviewer) ?? REVIEW_COPY.reviewerCapable
+}
+
+export interface BlockedReviewer {
+    id: string
+    name: string
+    reason: string
+}
+
+/** Assigned reviewers the live directory now marks as unable to act. */
+export function blockedReviewersOf(
+    reviewerUserIds: readonly string[],
+    reviewers: readonly ReviewerDirectoryEntry[]
+): BlockedReviewer[] {
+    const byId = new Map(reviewers.map((entry) => [entry.id, entry]))
+    const blocked: BlockedReviewer[] = []
+    for (const id of reviewerUserIds) {
+        const entry = byId.get(id)
+        if (entry === undefined) continue
+        const reason = reviewerBlockedReason(entry)
+        if (reason === null) continue
+        blocked.push({ id, name: entry.name, reason })
+    }
+    return blocked
+}
+
+export interface ReviewReminderLike {
+    status: string
+    dependency: string | null
+    reason: string
+}
+
+export function reminderStatusLabel(status: string): string {
+    switch (status) {
+        case 'sent':
+            return REVIEW_COPY.reminderStatusSent
+        case 'refused':
+            return REVIEW_COPY.reminderStatusRefused
+        default:
+            return status
+    }
+}
+
+/** The recorded dependency for an attempt, or why the attempt was refused without one. */
+export function reminderDependencyNote(reminder: {
+    status: string
+    dependency: string | null
+}): string {
+    const dependency = (reminder.dependency ?? '').trim()
+    if (dependency === '') return REVIEW_COPY.reminderNoDependency
+    return reminder.status === 'refused'
+        ? REVIEW_COPY.reminderDependency(dependency)
+        : dependency
+}
+
+/** The refusal sentence for a refused attempt; `null` for anything that was not refused. */
+export function reminderRefusalReason(
+    reminder: Pick<ReviewReminderLike, 'status' | 'reason' | 'dependency'>
+): string | null {
+    if (reminder.status !== 'refused') return null
+    const reason = (reminder.reason ?? '').trim()
+    if (reason !== '') return reason
+    const dependency = (reminder.dependency ?? '').trim()
+    return dependency === ''
+        ? REVIEW_COPY.reminderRefusalGeneric
+        : REVIEW_COPY.reminderRefusalFallback(dependency)
 }
 // ── API keys ─────────────────────────────────────────────────────────────────
 

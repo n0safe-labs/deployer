@@ -46,6 +46,9 @@ import {
     useRetryPrPreview,
 } from '@/domains/previews/pr-previews/hooks'
 import { useTree } from '@/domains/tree/core/store'
+import { savedViewAllowedFilterKeys } from '@deployer/bff-contracts/modules/saved-views'
+import { SavedViewControls } from '@/domains/saved-views/components/saved-view-controls'
+import { serialiseFilters } from '@/domains/saved-views/models'
 import { useProjectGroups } from '@/domains/tree/hooks/use-project-groups'
 import { AppLink } from '@/lib/nav/app-link'
 import { param } from '@/lib/url-state/search-params/search-params'
@@ -73,6 +76,10 @@ const LIST = {
 
 function shortSha(sha: string): string {
     return sha.slice(0, 7)
+}
+
+function savedString(value: unknown): string {
+    return typeof value === 'string' ? value : ''
 }
 
 function previewHref(url: string): string {
@@ -238,7 +245,7 @@ export default function PreviewsPage() {
                         </span>
                     )
                 }
-                const refusal = refusalLabel(check.refusalReason)
+                const refusal = refusalLabel(check.refusalReason, row.provider)
                 return (
                     <div className="min-w-0">
                         <StatusMark
@@ -422,38 +429,78 @@ export default function PreviewsPage() {
                 getRowId={(row) => row.id}
                 columns={columns}
                 toolbar={
-                    <PreviewsFilters
-                        provider={state.provider}
-                        status={state.status}
-                        project={state.project}
-                        projects={projects.items}
-                        service={state.service}
-                        services={services}
-                        connection={state.connection}
-                        connections={connections}
-                        onProvider={(provider) => {
-                            set({ provider })
-                        }}
-                        onStatus={(status) => {
-                            set({ status })
-                        }}
-                        onProject={(project) => {
-                            set({ project })
-                        }}
-                        onService={(service) => {
-                            set({ service })
-                        }}
-                        onConnection={(connection) => {
-                            set({ connection })
-                        }}
-                        onOpenConnection={
-                            state.connection === ''
-                                ? undefined
-                                : () => {
-                                      setConnectionId(state.connection)
-                                  }
-                        }
-                    />
+                    <div className="flex flex-wrap items-center gap-2">
+                        <PreviewsFilters
+                            provider={state.provider}
+                            status={state.status}
+                            project={state.project}
+                            projects={projects.items}
+                            service={state.service}
+                            services={services}
+                            connection={state.connection}
+                            connections={connections}
+                            onProvider={(provider) => {
+                                set({ provider })
+                            }}
+                            onStatus={(status) => {
+                                set({ status })
+                            }}
+                            onProject={(project) => {
+                                set({ project })
+                            }}
+                            onService={(service) => {
+                                set({ service })
+                            }}
+                            onConnection={(connection) => {
+                                set({ connection })
+                            }}
+                            onOpenConnection={
+                                state.connection === ''
+                                    ? undefined
+                                    : () => {
+                                          setConnectionId(state.connection)
+                                      }
+                            }
+                        />
+                        <SavedViewControls
+                            screen="previews"
+                            projectId={
+                                state.project === '' ? undefined : state.project
+                            }
+                            currentFilters={serialiseFilters(
+                                savedViewAllowedFilterKeys.previews,
+                                {
+                                    provider: state.provider,
+                                    status: state.status,
+                                    project: state.project,
+                                    service: state.service,
+                                    connection: state.connection,
+                                }
+                            )}
+                            filtersActive={filtered}
+                            onApply={(view) => {
+                                const filters = view.filters
+                                const provider = savedString(filters.provider)
+                                const status = savedString(filters.status)
+                                set({
+                                    provider: (
+                                        PROVIDER_FILTERS as readonly string[]
+                                    ).includes(provider)
+                                        ? (provider as (typeof PROVIDER_FILTERS)[number])
+                                        : 'all',
+                                    status: (
+                                        STATUS_FILTERS as readonly string[]
+                                    ).includes(status)
+                                        ? (status as (typeof STATUS_FILTERS)[number])
+                                        : 'all',
+                                    project: savedString(filters.project),
+                                    service: savedString(filters.service),
+                                    connection: savedString(filters.connection),
+                                    offset: 0,
+                                })
+                            }}
+                        />
+                    </div>
                 }
                 loading={query.isPending}
                 error={

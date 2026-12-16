@@ -225,11 +225,11 @@ describe('policy form validation and serialization', () => {
         expect(policyUpdateInput(form, POLICY.rowVersion).rowVersion).toBe(4)
     })
 
-    it('explains provider credentials as unsupported and manual', () => {
+    it('explains provider credentials through the provider write dependency', () => {
         const note = unsupportedTargetKindNote('provider_credential')
-        expect(note).toContain('not rotated automatically')
-        expect(note).toContain('unsupported')
+        expect(note).toContain('Vault or Infisical')
         expect(note).toContain('manual')
+        expect(note).not.toContain('not rotated automatically')
         expect(unsupportedTargetKindNote('api_key')).toBeNull()
     })
 })

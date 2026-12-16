@@ -1,3 +1,4 @@
+import type { ServiceObservabilityLogLine } from '@deployer/bff-contracts'
 import type { Tone } from '@deployer/ui/dashboard'
 
 /** The newest lines the log panel keeps; older lines live in the Logs explorer. */
@@ -48,4 +49,34 @@ export function canLoadOlder(
     maxLines: number = MAX_LOG_LINES
 ): boolean {
     return cursor !== null && lineCount < maxLines
+}
+
+/** The node label for a persisted line, or null when the line has no node attribution. */
+export function logLineNodeLabel(
+    line: Pick<ServiceObservabilityLogLine, 'nodeId' | 'nodeName'>
+): string | null {
+    if (line.nodeId === null) return null
+    return line.nodeName ?? line.nodeId
+}
+
+/** Distinct node options present in the loaded lines, for the local selector. */
+export function logNodeOptions(
+    lines: readonly Pick<ServiceObservabilityLogLine, 'nodeId' | 'nodeName'>[]
+): { value: string; label: string }[] {
+    const byId = new Map<string, string>()
+    for (const line of lines) {
+        if (line.nodeId === null || byId.has(line.nodeId)) continue
+        byId.set(line.nodeId, line.nodeName ?? line.nodeId)
+    }
+    return [...byId.entries()]
+        .map(([value, label]) => ({ value, label }))
+        .sort((left, right) => left.label.localeCompare(right.label))
+}
+
+/** Filter lines by node id; an empty selection keeps every line including unattributed ones. */
+export function filterLogLinesByNode<
+    T extends Pick<ServiceObservabilityLogLine, 'nodeId'>,
+>(lines: readonly T[], nodeId: string): T[] {
+    if (nodeId === '') return [...lines]
+    return lines.filter((line) => line.nodeId === nodeId)
 }

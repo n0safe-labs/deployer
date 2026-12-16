@@ -1,0 +1,27 @@
+{
+    "name": "unary-metrics-series-empty",
+    "category": "unary",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/metrics/series?metric=container.cpu&labels=%7B%22empty%22%3A%221%22%7D",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "application/json"
+        },
+        "json": {
+            "metric": "container.cpu",
+            "source": "none",
+            "coverage": "none",
+            "sampleCount": 0,
+            "points": [],
+            "generatedAt": "2026-01-02T00:00:00.000Z"
+        }
+    },
+    "requires": "fake-agent"
+}

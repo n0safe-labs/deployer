@@ -22,6 +22,7 @@ import {
     ReadError,
     SearchInput,
     SegmentedControl,
+    Select,
     StatusMark,
     Time,
     type ActionMenuItem,
@@ -31,6 +32,7 @@ import {
     useContainerAction,
     useFleetContainerLogs,
     useFleetContainers,
+    useFleetOverview,
 } from '@/domains/fleet/hooks'
 import {
     CONTAINER_ACTION_COPY,
@@ -65,6 +67,7 @@ const STATUS_LABEL: Record<(typeof STATUSES)[number], string> = {
 const LIST = {
     q: param.string(),
     status: param.oneOf(STATUSES, 'all'),
+    nodeId: param.string(),
     sort: param.sort({ id: 'updatedAt', direction: 'desc' }),
     offset: param.int(0, { min: 0 }),
     limit: param.int(50, { min: 1, max: 200 }),
@@ -169,9 +172,22 @@ function ContainerLogs({
 
 export default function FleetContainersPage() {
     const { state, set, reset } = useUrlState(LIST, { resetKeys: ['offset'] })
+    const overview = useFleetOverview()
+    const nodeOptions = [
+        { value: '', label: 'All nodes' },
+        ...(overview.data?.nodes ?? []).map((node) => ({
+            value: node.id,
+            label: node.name,
+        })),
+        ...(state.nodeId !== '' &&
+        !(overview.data?.nodes ?? []).some((node) => node.id === state.nodeId)
+            ? [{ value: state.nodeId, label: state.nodeId }]
+            : []),
+    ]
     const query = useFleetContainers({
         q: state.q,
         status: state.status === 'all' ? '' : state.status,
+        nodeId: state.nodeId,
         sort: state.sort?.id ?? 'updatedAt',
         direction: state.sort?.direction ?? 'desc',
         limit: state.limit,
@@ -259,6 +275,15 @@ export default function FleetContainersPage() {
                         ),
                     },
                     {
+                        id: 'node',
+                        header: 'Node',
+                        hideBelow: 'md',
+                        cell: (container) =>
+                            container.nodeName ??
+                            container.nodeId ??
+                            'Not recorded',
+                    },
+                    {
                         id: 'status',
                         header: 'Status',
                         sortable: true,
@@ -333,6 +358,13 @@ export default function FleetContainersPage() {
                                 set({ q })
                             }}
                             debounceMs={250}
+                        />
+                        <Select
+                            value={state.nodeId}
+                            onValueChange={(nodeId) => {
+                                set({ nodeId })
+                            }}
+                            options={nodeOptions}
                         />
                         <SegmentedControl
                             aria-label="Status"

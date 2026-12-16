@@ -20,11 +20,13 @@ import { RoleService } from '@identity/modules/role/role.service'
 import { StepUpService } from '@identity/modules/step-up/step-up.service'
 
 import { EmailOutboxService } from './email/email-outbox.service'
+import { AttemptThrottle } from './identity-attempt-throttle.service'
 import {
     InvitationAlreadyPending,
     InvitationForbidden,
     InvitationInvalid,
     InvitationNotFound,
+    InvitationRateLimited,
     type InvitationFailure,
 } from './invitation.errors'
 import {
@@ -86,6 +88,21 @@ export type InvitationServiceShape = {
         void,
         InvitationFailure,
         Ambient | DatabasePort | InvitationRepository | AuditService
+    >
+    /** Rotate the link of a pending or expired invitation and re-deliver it. */
+    readonly resend: (
+        id: string
+    ) => Effect.Effect<
+        IssuedInvitation,
+        InvitationFailure,
+        | Ambient
+        | DatabasePort
+        | InvitationRepository
+        | RoleService
+        | StepUpService
+        | AuditService
+        | EmailOutboxService
+        | AttemptThrottle
     >
     readonly preview: (
         token: string
@@ -311,6 +328,138 @@ export class InvitationService extends Context.Service<
                     actorId: actor.userId,
                     targetId: id,
                 })
+            })
+        }
+
+        resend(id: string): ReturnType<InvitationServiceShape['resend']> {
+            const repository = this.repository
+            const mailer = this.mailer
+            return Effect.gen(function* () {
+                const actor = actorFromCurrent(yield* CurrentActor)
+                if (!roleHasPermission(actor.role, 'user:create')) {
+                    return yield* new InvitationForbidden({
+                        reason: 'actor lacks user:create',
+                    })
+                }
+
+                const now = new Date()
+                const existing = yield* repository.findById(id, now)
+                if (existing === null) {
+                    return yield* new InvitationNotFound({ id })
+                }
+                if (existing.status === 'used') {
+                    return yield* new InvitationInvalid({
+                        reason: 'that invitation was already accepted',
+                    })
+                }
+                if (existing.status === 'revoked') {
+                    return yield* new InvitationInvalid({
+                        reason: 'that invitation was revoked',
+                    })
+                }
+                const refusal = assertRoleInvitable(actor.role, existing.role)
+                if (refusal !== null) return yield* refusal
+                const roles = yield* RoleService
+                if (!(yield* roles.isKnownPlatformRole(existing.role))) {
+                    return yield* new InvitationInvalid({
+                        reason: `"${existing.role}" is not a platform role`,
+                    })
+                }
+
+                const throttle = yield* AttemptThrottle
+                const cooldown = yield* throttle.consume({
+                    key: `invitation-resend:${id}:cooldown`,
+                    limit: 1,
+                    windowMs: 60_000,
+                    now,
+                })
+                if (!cooldown.allowed) {
+                    return yield* new InvitationRateLimited({
+                        retryAfterSeconds: cooldown.retryAfterSeconds,
+                        reason: `wait ${String(cooldown.retryAfterSeconds)} seconds before resending this invitation`,
+                    })
+                }
+                const perInvitation = yield* throttle.consume({
+                    key: `invitation-resend:${id}:hour`,
+                    limit: 5,
+                    windowMs: 60 * 60_000,
+                    now,
+                })
+                if (!perInvitation.allowed) {
+                    return yield* new InvitationRateLimited({
+                        retryAfterSeconds: perInvitation.retryAfterSeconds,
+                        reason: `this invitation has been resent too often; retry in ${String(perInvitation.retryAfterSeconds)} seconds`,
+                    })
+                }
+                const perInviter = yield* throttle.consume({
+                    key: `invitation-resend:actor:${actor.userId}:hour`,
+                    limit: 10,
+                    windowMs: 60 * 60_000,
+                    now,
+                })
+                if (!perInviter.allowed) {
+                    return yield* new InvitationRateLimited({
+                        retryAfterSeconds: perInviter.retryAfterSeconds,
+                        reason: `too many invitation resends from this account; retry in ${String(perInviter.retryAfterSeconds)} seconds`,
+                    })
+                }
+
+                const token = mintInvitationToken()
+                const expiresAt = new Date(now.getTime() + INVITATION_TTL_MS)
+                const rotated = yield* repository.resend({
+                    id,
+                    tokenHash: hashInvitationToken(token),
+                    expiresAt,
+                    now,
+                })
+                if (rotated === null) {
+                    return yield* new InvitationInvalid({
+                        reason: 'that invitation was already used or revoked',
+                    })
+                }
+
+                const audit = yield* AuditService
+                yield* audit.record({
+                    action: 'invite-created',
+                    actorId: actor.userId,
+                    targetId: id,
+                    detail: {
+                        email: rotated.email,
+                        role: rotated.role,
+                        resend: true,
+                    },
+                })
+
+                const emailed = yield* mailer
+                    .queueInvitation({
+                        invitationId: id,
+                        email: rotated.email,
+                        role: rotated.role,
+                        invitedBy: existing.invitedBy ?? actor.userId,
+                        expiresAt,
+                        token,
+                        refresh: true,
+                    })
+                    .pipe(
+                        Effect.catchCause(() =>
+                            Effect.succeed({
+                                outboxId: null,
+                                delivered: false,
+                                reason: 'the email outbox is unavailable; share the link instead',
+                            })
+                        )
+                    )
+
+                return {
+                    invitation: {
+                        ...rotated,
+                        invitedBy: existing.invitedBy,
+                        emailDelivered: emailed.delivered,
+                    },
+                    token,
+                    emailDelivered: emailed.delivered,
+                    emailReason: emailed.reason,
+                }
             })
         }
 

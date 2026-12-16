@@ -1,6 +1,10 @@
 import { Context, Effect, Result } from 'effect'
 
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
+import type {
+    RetentionEnforcementRunRow,
+    RetentionEnforcementTrigger,
+} from '@deployer/schema/global/platform/retention'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import {
@@ -17,11 +21,28 @@ export const AUTH_AUDIT_ENFORCEMENT_INTERVAL_MIN_MS = 60_000
 export type AuthAuditRetentionRequirements =
     AuditRetentionRepository | DatabasePort
 
+export type AuthAuditRetentionEnforceInput = {
+    readonly trigger: RetentionEnforcementTrigger
+    readonly actorUserId?: string | undefined
+}
+
 export type AuthAuditRetentionSchedulerShape =
     ServiceLifecycleShape<AuthAuditRetentionRequirements> & {
         /** One tick, exposed so a spec can run it without a timer. */
         readonly enforceOnce: () => Effect.Effect<
             void,
+            never,
+            AuthAuditRetentionRequirements
+        >
+        /**
+         * One enforcement attempt that returns the ledger row it wrote. A
+         * scheduled tick that loses the lock writes nothing and returns null;
+         * a failed run still writes its failed row and returns it.
+         */
+        readonly enforce: (
+            input: AuthAuditRetentionEnforceInput
+        ) => Effect.Effect<
+            RetentionEnforcementRunRow | null,
             never,
             AuthAuditRetentionRequirements
         >
@@ -83,7 +104,8 @@ function messageOf(cause: unknown): string {
  * ── WHY THE LOCK IS A TRY-LOCK ──────────────────────────────────────────────
  * Two identity replicas both tick. The prune transaction takes a PostgreSQL
  * advisory lock; the loser skips the tick without writing a row, because the
- * winner is about to write the evidence for that interval.
+ * winner is about to write the evidence for that interval. A manual/dry-run
+ * request takes the blocking lock instead, so it always has a row to return.
  */
 export class AuthAuditRetentionScheduler extends Context.Service<
     AuthAuditRetentionScheduler,
@@ -118,18 +140,25 @@ export class AuthAuditRetentionScheduler extends Context.Service<
         enforceOnce(): ReturnType<
             AuthAuditRetentionSchedulerShape['enforceOnce']
         > {
+            return this.enforce({ trigger: 'scheduled' }).pipe(Effect.asVoid)
+        }
+
+        enforce(
+            input: AuthAuditRetentionEnforceInput
+        ): ReturnType<AuthAuditRetentionSchedulerShape['enforce']> {
             return Effect.gen({ self: this }, function* () {
                 const repository = yield* AuditRetentionRepository
                 const startedAt = this.options.now?.() ?? new Date()
+                const trigger = input.trigger
 
                 const loaded = yield* Effect.result(repository.policy())
                 if (Result.isFailure(loaded)) {
-                    yield* this.recordFailure(
+                    return yield* this.recordFailure(
                         repository,
+                        trigger,
                         startedAt,
                         `Could not read the auth_audit retention policy: ${messageOf(loaded.failure)}`
                     )
-                    return
                 }
 
                 const resolution = resolveAuthAuditRetention(
@@ -137,9 +166,9 @@ export class AuthAuditRetentionScheduler extends Context.Service<
                     startedAt
                 )
                 if (!resolution.enabled) {
-                    yield* repository
+                    return yield* repository
                         .recordRun({
-                            trigger: 'scheduled',
+                            trigger,
                             status: 'succeeded',
                             cutoff: null,
                             eligible: 0,
@@ -153,53 +182,54 @@ export class AuthAuditRetentionScheduler extends Context.Service<
                             Effect.catchCause((cause) =>
                                 Effect.logWarning(
                                     `Auth audit disabled-policy run could not be recorded: ${String(cause)}`
-                                )
+                                ).pipe(Effect.as(null))
                             )
                         )
-                    return
                 }
                 if (
                     !resolution.usable ||
                     resolution.cutoff === null ||
                     resolution.days === null
                 ) {
-                    yield* this.recordFailure(
+                    return yield* this.recordFailure(
                         repository,
+                        trigger,
                         startedAt,
                         resolution.configurationError ??
                             'Auth audit retention is not usable.'
                     )
-                    return
                 }
 
                 const pruned = yield* Effect.result(
                     repository.prune({
                         cutoff: resolution.cutoff,
                         rowCap: AUTH_AUDIT_PRUNE_ROW_CAP,
-                        skipIfLocked: true,
+                        skipIfLocked: trigger === 'scheduled',
+                        ...(trigger === 'dry_run' ? { dryRun: true } : {}),
                     })
                 )
                 if (Result.isFailure(pruned)) {
-                    yield* this.recordFailure(
+                    return yield* this.recordFailure(
                         repository,
+                        trigger,
                         startedAt,
                         messageOf(pruned.failure)
                     )
-                    return
                 }
-                if (pruned.success.skippedByLock) return
+                if (pruned.success.skippedByLock) return null
 
                 const status =
                     pruned.success.blockedByHold > 0 || pruned.success.truncated
                         ? ('partial' as const)
                         : ('succeeded' as const)
-                yield* repository
+                return yield* repository
                     .recordRun({
-                        trigger: 'scheduled',
+                        trigger,
                         status,
                         cutoff: resolution.cutoff,
                         eligible: pruned.success.eligible,
-                        deleted: pruned.success.deleted,
+                        deleted:
+                            trigger === 'dry_run' ? 0 : pruned.success.deleted,
                         blockedByHold: pruned.success.blockedByHold,
                         error: null,
                         startedAt,
@@ -209,7 +239,7 @@ export class AuthAuditRetentionScheduler extends Context.Service<
                         Effect.catchCause((cause) =>
                             Effect.logWarning(
                                 `Auth audit retention run could not be recorded: ${String(cause)}`
-                            )
+                            ).pipe(Effect.as(null))
                         )
                     )
             })
@@ -221,16 +251,21 @@ export class AuthAuditRetentionScheduler extends Context.Service<
 
         private recordFailure(
             repository: AuditRetentionRepository['Service'],
+            trigger: RetentionEnforcementTrigger,
             startedAt: Date,
             reason: string
-        ): Effect.Effect<void, never, DatabasePort> {
+        ): Effect.Effect<
+            RetentionEnforcementRunRow | null,
+            never,
+            DatabasePort
+        > {
             return Effect.gen({ self: this }, function* () {
                 yield* Effect.logWarning(
                     `Auth audit retention failed: ${reason}`
                 )
-                yield* repository
+                return yield* repository
                     .recordRun({
-                        trigger: 'scheduled',
+                        trigger,
                         status: 'failed',
                         cutoff: null,
                         eligible: null,
@@ -247,7 +282,7 @@ export class AuthAuditRetentionScheduler extends Context.Service<
                         Effect.catchCause((cause) =>
                             Effect.logWarning(
                                 `Auth audit retention run could not be recorded: ${String(cause)}`
-                            )
+                            ).pipe(Effect.as(null))
                         )
                     )
             })

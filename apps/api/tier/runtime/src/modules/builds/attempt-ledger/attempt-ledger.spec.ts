@@ -123,6 +123,13 @@ describe('attempt ledger', () => {
             serviceId: SERVICE_ID,
             builderRequested: 'nixpacks',
             sourceRef: 'abc123',
+            metadata: {
+                buildLimits: {
+                    timeoutMs: 120_000,
+                    cpuCores: 2,
+                    memoryMiB: 2048,
+                },
+            },
         })
 
         expect(opened.attempt.id).toBe(ATTEMPT_ID)
@@ -139,6 +146,13 @@ describe('attempt ledger', () => {
             builderRequested: 'nixpacks',
             state: 'queued',
             sourceRef: 'abc123',
+            metadata: {
+                buildLimits: {
+                    timeoutMs: 120_000,
+                    cpuCores: 2,
+                    memoryMiB: 2048,
+                },
+            },
         })
         expect(fake.state.sets[0]).toMatchObject({ state: 'running' })
         expect(fake.state.sets[0]).toHaveProperty('startedAt')

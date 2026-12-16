@@ -275,6 +275,7 @@ const ACTIVE_PLATFORM_HOLD = sql`EXISTS (
     SELECT 1
     FROM "audit_legal_holds" AS "hold"
     WHERE "hold"."scope" = 'platform_audit'
+      AND "hold"."status" = 'active'
       AND "hold"."released_at" IS NULL
       AND (
           "hold"."actor_user_id" IS NULL
@@ -337,6 +338,15 @@ function listWhere(query: PlatformAuditListQuery) {
         query.serviceId === undefined || query.serviceId === ''
             ? undefined
             : eq(platformAuditEvents.serviceId, query.serviceId),
+        query.correlationId === undefined || query.correlationId === ''
+            ? undefined
+            : eq(platformAuditEvents.correlationId, query.correlationId),
+        query.requestId === undefined || query.requestId === ''
+            ? undefined
+            : eq(platformAuditEvents.requestId, query.requestId),
+        query.traceparent === undefined || query.traceparent === ''
+            ? undefined
+            : eq(platformAuditEvents.traceparent, query.traceparent),
         query.beforeId === undefined
             ? undefined
             : lt(platformAuditEvents.id, query.beforeId),

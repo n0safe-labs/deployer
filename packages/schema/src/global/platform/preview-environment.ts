@@ -14,6 +14,7 @@ import {
 
 import { projects, services } from '../project/deployment'
 import { deployments } from '../runtime/deployment'
+import { middlewareDefinitions } from '../traefik/ingress'
 
 import { encryptedText } from '../../codecs/codec-registry'
 
@@ -219,6 +220,12 @@ export const previewAccessStates = pgTable(
         enforced: boolean('enforced').notNull().default(false),
         reason: text('reason'),
         tokenHash: text('token_hash'),
+        /** Persisted auth-provider ref the route middleware was bound to. */
+        authProviderRef: text('auth_provider_ref'),
+        /** Traefik middleware name attached to the preview route. */
+        middlewareRef: text('middleware_ref'),
+        /** Traefik route/router identity the middleware is attached to. */
+        routerRef: text('router_ref'),
         createdAt: timestamp('created_at', { withTimezone: true })
             .$defaultFn(() => new Date())
             .notNull(),
@@ -248,6 +255,10 @@ export type PreviewAccessStateInsert = typeof previewAccessStates.$inferInsert
 export type PreviewSecretSource =
     'literal' | 'environment-variable' | 'platform-secret'
 
+/** Explicit classification of a preview secret binding; unclassified values default to secret. */
+export type PreviewSecretBindingClassification =
+    'secret' | 'non-secret' | 'sealed'
+
 export const previewSecretBindings = pgTable(
     'preview_secret_bindings',
     {
@@ -263,6 +274,13 @@ export const previewSecretBindings = pgTable(
         value: encryptedText('value'),
         secretRef: text('secret_ref'),
         required: boolean('required').notNull().default(true),
+        classification: text('classification')
+            .$type<PreviewSecretBindingClassification>()
+            .notNull()
+            .default('secret'),
+        inheritFromBaseline: boolean('inherit_from_baseline')
+            .notNull()
+            .default(false),
         createdBy: text('created_by').notNull(),
         updatedBy: text('updated_by'),
         createdAt: timestamp('created_at', { withTimezone: true })
@@ -284,6 +302,10 @@ export const previewSecretBindings = pgTable(
         check(
             'preview_secret_bindings_source_check',
             sql`${table.source} IN ('literal', 'environment-variable', 'platform-secret')`
+        ),
+        check(
+            'preview_secret_bindings_classification_check',
+            sql`${table.classification} IN ('secret', 'non-secret', 'sealed')`
         ),
         check(
             'preview_secret_bindings_key_check',
@@ -415,3 +437,73 @@ export type PreviewOperatorActionRow =
     typeof previewOperatorActions.$inferSelect
 export type PreviewOperatorActionInsert =
     typeof previewOperatorActions.$inferInsert
+
+// ─── G09: persisted preview protection binding (auth provider + Traefik) ────
+
+export type PreviewProtectionBindingMode = 'sign-in' | 'token'
+export type PreviewProtectionTokenStatus = 'active' | 'revoked'
+
+/**
+ * The service-level protection binding resolved by the preview protection adapter.
+ * `sign-in` binds an auth-provider ref to an enabled Traefik `forwardAuth` middleware
+ * definition; `token` binds a generated token (only its hash is stored) to an enabled
+ * Traefik `basicAuth`/`forwardAuth` middleware. `routerName` is the Traefik router/route
+ * binding identity used when the route is attached. No plaintext token is ever stored.
+ */
+export const previewProtectionBindings = pgTable(
+    'preview_protection_bindings',
+    {
+        id: uuid('id').primaryKey().defaultRandom(),
+        serviceId: uuid('service_id')
+            .notNull()
+            .references(() => services.id, { onDelete: 'cascade' }),
+        projectId: uuid('project_id')
+            .notNull()
+            .references(() => projects.id, { onDelete: 'cascade' }),
+        mode: text('mode').$type<PreviewProtectionBindingMode>().notNull(),
+        authProviderRef: text('auth_provider_ref'),
+        middlewareDefinitionId: uuid('middleware_definition_id').references(
+            () => middlewareDefinitions.id,
+            { onDelete: 'set null' }
+        ),
+        middlewareName: text('middleware_name').notNull(),
+        routerName: text('router_name').notNull(),
+        tokenHash: text('token_hash'),
+        tokenStatus: text('token_status')
+            .$type<PreviewProtectionTokenStatus>()
+            .notNull()
+            .default('active'),
+        enabled: boolean('enabled').notNull().default(true),
+        createdBy: text('created_by').notNull(),
+        updatedBy: text('updated_by'),
+        createdAt: timestamp('created_at', { withTimezone: true })
+            .$defaultFn(() => new Date())
+            .notNull(),
+        updatedAt: timestamp('updated_at', { withTimezone: true })
+            .$defaultFn(() => new Date())
+            .notNull(),
+    },
+    (table) => [
+        uniqueIndex('preview_protection_bindings_service_mode_uidx').on(
+            table.serviceId,
+            table.mode
+        ),
+        index('preview_protection_bindings_project_service_idx').on(
+            table.projectId,
+            table.serviceId
+        ),
+        check(
+            'preview_protection_bindings_mode_check',
+            sql`${table.mode} IN ('sign-in', 'token')`
+        ),
+        check(
+            'preview_protection_bindings_token_status_check',
+            sql`${table.tokenStatus} IN ('active', 'revoked')`
+        ),
+    ]
+)
+
+export type PreviewProtectionBindingRow =
+    typeof previewProtectionBindings.$inferSelect
+export type PreviewProtectionBindingInsert =
+    typeof previewProtectionBindings.$inferInsert

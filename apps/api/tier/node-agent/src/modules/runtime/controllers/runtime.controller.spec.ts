@@ -23,6 +23,8 @@ const PRINCIPAL: WorkloadPrincipal = {
     deploymentId: 'dep-1',
     projectId: 'proj-1',
     environment: 'production',
+    organizationId: '00000000-0000-4000-8000-000000000001',
+    environmentId: '00000000-0000-4000-8000-000000000002',
     node: 'node-a',
     scopes: ['identity', 'discovery', 'logs.read'],
     expiresAt: 4_102_444_800_000,
@@ -54,7 +56,7 @@ function fakeRuntime(
                 protocolVersion: 1,
                 minProtocolVersion: 1,
                 maxProtocolVersion: 1,
-                features: ['identity', 'discovery', 'logs'],
+                features: ['identity', 'discovery', 'config', 'flags', 'logs'],
             }),
         whoami: (workload) =>
             Effect.succeed({
@@ -69,6 +71,14 @@ function fakeRuntime(
             }),
         resolve: () => Effect.succeed({} as never),
         list: () => Effect.succeed({ services: [] }),
+        wait: (name) =>
+            Effect.succeed({
+                name,
+                endpoint: 'http://api-1',
+                healthy: true,
+                replicas: 1,
+                deploymentId: null,
+            }),
         logs: () => Effect.succeed({ lines: [], truncated: false }),
         stream: () => Effect.succeed(linesOf(LINE)),
         ...overrides,
@@ -227,6 +237,52 @@ describe('RuntimeController', () => {
             },
         })
         expect(runtime.stream).not.toHaveBeenCalled()
+    })
+
+    it('gates storage routes on the storage feature and keeps scope checks first', async () => {
+        const runtime = fakeRuntime({
+            info: () =>
+                Effect.succeed({
+                    protocolVersion: 1,
+                    minProtocolVersion: 1,
+                    maxProtocolVersion: 1,
+                    features: ['identity'],
+                }),
+        })
+        const controller = new RuntimeController()
+
+        await expect(
+            callProcedure(
+                controller.storageVolumes(),
+                {},
+                contextFor(runtime, { scopes: ['identity', 'storage.read'] })
+            )
+        ).rejects.toMatchObject({
+            code: 'FAILED_PRECONDITION',
+            data: { statusCode: 412, details: { feature: 'storage' } },
+        })
+
+        await expect(
+            callProcedure(
+                controller.storageVolumes(),
+                {},
+                contextFor(runtime, { scopes: ['identity'] })
+            )
+        ).rejects.toMatchObject({
+            code: 'PERMISSION_DENIED',
+            data: { statusCode: 403 },
+        })
+
+        await expect(
+            callProcedure(
+                controller.databaseBranchCreate(),
+                { name: 'preview' },
+                contextFor(runtime, { scopes: ['identity'] })
+            )
+        ).rejects.toMatchObject({
+            code: 'PERMISSION_DENIED',
+            data: { statusCode: 403 },
+        })
     })
 
     it('keeps scope checks as defence in depth before the feature gate', async () => {

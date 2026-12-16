@@ -95,7 +95,7 @@ describe('the connection state vocabulary', () => {
         expect(connectionStatusLabel('error')).toBe('Error')
     })
 
-    it('names a typed refusal for every state the probe did not prove', () => {
+    it('names a typed refusal for every state the probe did not prove, naming the provider', () => {
         expect(connectionUnavailableLabel('connected')).toBeNull()
         expect(connectionUnavailableLabel('not_configured')).toBe(
             'Provider not connected'
@@ -104,8 +104,25 @@ describe('the connection state vocabulary', () => {
             'Provider refused the credential'
         )
         expect(connectionUnavailableLabel('error')).toBe(
-            'The provider did not answer as configured'
+            'Provider did not answer as configured'
         )
+        for (const [provider, label] of [
+            ['github', 'GitHub'],
+            ['gitlab', 'GitLab'],
+            ['bitbucket', 'Bitbucket'],
+            ['gitea', 'Gitea'],
+        ] as const) {
+            expect(connectionUnavailableLabel('connected', provider)).toBeNull()
+            expect(connectionUnavailableLabel('not_configured', provider)).toBe(
+                `${label} not connected`
+            )
+            expect(connectionUnavailableLabel('unauthorized', provider)).toBe(
+                `${label} refused the credential`
+            )
+            expect(connectionUnavailableLabel('error', provider)).toBe(
+                `${label} did not answer as configured`
+            )
+        }
     })
 
     it('names every capability and what the probe actually granted', () => {

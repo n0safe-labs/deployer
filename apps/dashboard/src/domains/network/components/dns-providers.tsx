@@ -50,7 +50,7 @@ import type { ProviderUsage } from '../provider/models/provider-usage'
  */
 
 const TOKEN_NEVER_SHOWN =
-    'The token is sent to the server once, checked with the provider and stored encrypted. It is never shown again, here or anywhere else. To change it later, replace it.'
+    'The credentials are sent to the server once, verified with the provider and stored encrypted. They are never shown again, here or anywhere else. To change them later, replace them.'
 
 type Step = 'choose' | 'connect' | 'done'
 
@@ -152,18 +152,42 @@ function AddProviderFlow({ onClose }: { onClose: () => void }) {
         providers.data?.providers.map((entry) => entry.name) ?? []
     const namesKnown = providers.data?.notChecked.length === 0
 
+    const isRoute53 = kindType === 'route53'
     const form = useFormState({
-        initial: { name: '', apiToken: '' },
+        initial: {
+            name: '',
+            apiToken: '',
+            accessKeyId: '',
+            secretAccessKey: '',
+            sessionToken: '',
+            region: 'us-east-1',
+            endpoint: '',
+            hostedZoneId: '',
+        },
         rules: {
             name: [
                 (value: string) =>
                     accountNameProblem(value, existingNames) ?? undefined,
             ],
             apiToken: [
-                rules.required('Enter the API token'),
-                (value: string) =>
-                    /\s/.test(value.trim())
+                (value: string) => {
+                    if (isRoute53) return undefined
+                    if (value.trim() === '') return 'Enter the API token'
+                    return /\s/.test(value.trim())
                         ? 'The token has a space or a line break inside it. Copy it again from the provider'
+                        : undefined
+                },
+            ],
+            accessKeyId: [
+                (value: string) =>
+                    isRoute53 && value.trim() === ''
+                        ? 'Enter the access key id'
+                        : undefined,
+            ],
+            secretAccessKey: [
+                (value: string) =>
+                    isRoute53 && value.trim() === ''
+                        ? 'Enter the secret access key'
                         : undefined,
             ],
         },
@@ -193,7 +217,9 @@ function AddProviderFlow({ onClose }: { onClose: () => void }) {
         step === 'choose'
             ? 'Step 1 of 2. Choose the provider to connect.'
             : step === 'connect'
-              ? 'Step 2 of 2. Name the account and paste its API token.'
+              ? kind?.type === 'route53'
+                  ? 'Step 2 of 2. Name the account and enter its AWS credentials.'
+                  : 'Step 2 of 2. Name the account and paste its API token.'
               : undefined
 
     let footer: ReactNode
@@ -217,7 +243,9 @@ function AddProviderFlow({ onClose }: { onClose: () => void }) {
                     variant="primary"
                     loading={create.pending}
                 >
-                    Verify the token and add the account
+                    {kind?.type === 'route53'
+                        ? 'Verify the credentials and add the account'
+                        : 'Verify the token and add the account'}
                 </Button>
             </>
         )
@@ -262,7 +290,43 @@ function AddProviderFlow({ onClose }: { onClose: () => void }) {
                                   {
                                       name: values.name.trim(),
                                       providerType: kind.type,
-                                      apiToken: values.apiToken.trim(),
+                                      ...(kind.type === 'route53'
+                                          ? {
+                                                accessKeyId:
+                                                    values.accessKeyId.trim(),
+                                                secretAccessKey:
+                                                    values.secretAccessKey.trim(),
+                                                ...(values.sessionToken.trim() ===
+                                                ''
+                                                    ? {}
+                                                    : {
+                                                          sessionToken:
+                                                              values.sessionToken.trim(),
+                                                      }),
+                                                ...(values.region.trim() === ''
+                                                    ? {}
+                                                    : {
+                                                          region: values.region.trim(),
+                                                      }),
+                                                ...(values.endpoint.trim() ===
+                                                ''
+                                                    ? {}
+                                                    : {
+                                                          endpoint:
+                                                              values.endpoint.trim(),
+                                                      }),
+                                                ...(values.hostedZoneId.trim() ===
+                                                ''
+                                                    ? {}
+                                                    : {
+                                                          hostedZoneId:
+                                                              values.hostedZoneId.trim(),
+                                                      }),
+                                            }
+                                          : {
+                                                apiToken:
+                                                    values.apiToken.trim(),
+                                            }),
                                   },
                                   {
                                       onSuccess: (provider) => {
@@ -318,32 +382,117 @@ function AddProviderFlow({ onClose }: { onClose: () => void }) {
                                 maxLength={128}
                             />
                         </Field>
-                        <Field
-                            label="API token"
-                            hint={`Create it in your ${kind.label} dashboard, then paste it here.`}
-                            error={form.error('apiToken')}
-                            required
-                        >
-                            <TextInput
-                                {...form.bind('apiToken')}
-                                type={showToken ? 'text' : 'password'}
-                                autoComplete="off"
-                                autoCapitalize="none"
-                                spellCheck={false}
-                                mono
-                            />
-                        </Field>
-                        <Button
-                            type="button"
-                            variant="quiet"
-                            size="sm"
-                            aria-pressed={showToken}
-                            onClick={() => {
-                                setShowToken((current) => !current)
-                            }}
-                        >
-                            {showToken ? 'Hide the token' : 'Show the token'}
-                        </Button>
+                        {isRoute53 ? (
+                            <>
+                                <Field
+                                    label="Access key id"
+                                    hint="An IAM access key with Route 53 permissions."
+                                    error={form.error('accessKeyId')}
+                                    required
+                                >
+                                    <TextInput
+                                        {...form.bind('accessKeyId')}
+                                        autoComplete="off"
+                                        autoCapitalize="none"
+                                        spellCheck={false}
+                                        mono
+                                    />
+                                </Field>
+                                <Field
+                                    label="Secret access key"
+                                    error={form.error('secretAccessKey')}
+                                    required
+                                >
+                                    <TextInput
+                                        {...form.bind('secretAccessKey')}
+                                        type={showToken ? 'text' : 'password'}
+                                        autoComplete="off"
+                                        autoCapitalize="none"
+                                        spellCheck={false}
+                                        mono
+                                    />
+                                </Field>
+                                <Field label="Session token" optional>
+                                    <TextInput
+                                        {...form.bind('sessionToken')}
+                                        type={showToken ? 'text' : 'password'}
+                                        autoComplete="off"
+                                        autoCapitalize="none"
+                                        spellCheck={false}
+                                        mono
+                                    />
+                                </Field>
+                                <Button
+                                    type="button"
+                                    variant="quiet"
+                                    size="sm"
+                                    aria-pressed={showToken}
+                                    onClick={() => {
+                                        setShowToken((current) => !current)
+                                    }}
+                                >
+                                    {showToken
+                                        ? 'Hide the secret'
+                                        : 'Show the secret'}
+                                </Button>
+                                <Field label="Region" optional>
+                                    <TextInput
+                                        {...form.bind('region')}
+                                        autoComplete="off"
+                                        mono
+                                    />
+                                </Field>
+                                <Field
+                                    label="Endpoint"
+                                    hint="Leave empty for the AWS Route 53 endpoint."
+                                    optional
+                                >
+                                    <TextInput
+                                        {...form.bind('endpoint')}
+                                        autoComplete="off"
+                                        mono
+                                    />
+                                </Field>
+                                <Field label="Hosted zone id" optional>
+                                    <TextInput
+                                        {...form.bind('hostedZoneId')}
+                                        autoComplete="off"
+                                        mono
+                                    />
+                                </Field>
+                            </>
+                        ) : (
+                            <>
+                                <Field
+                                    label="API token"
+                                    hint={`Create it in your ${kind.label} dashboard, then paste it here.`}
+                                    error={form.error('apiToken')}
+                                    required
+                                >
+                                    <TextInput
+                                        {...form.bind('apiToken')}
+                                        type={showToken ? 'text' : 'password'}
+                                        autoComplete="off"
+                                        autoCapitalize="none"
+                                        spellCheck={false}
+                                        mono
+                                    />
+                                </Field>
+                                <Button
+                                    type="button"
+                                    variant="quiet"
+                                    size="sm"
+                                    aria-pressed={showToken}
+                                    onClick={() => {
+                                        setShowToken((current) => !current)
+                                    }}
+                                >
+                                    {showToken
+                                        ? 'Hide the token'
+                                        : 'Show the token'}
+                                </Button>
+                            </>
+                        )}
                         {kind.tokenNeeds.length > 0 ? (
                             <div>
                                 <p className="text-sm font-medium">
@@ -459,9 +608,38 @@ export function ReplaceTokenSheet({
     provider: NetworkDnsProvider
     onClose: () => void
 }) {
+    const kind = kindOf(provider)
+    const isRoute53 = kind.type === 'route53'
     const form = useFormState({
-        initial: { apiToken: '' },
-        rules: { apiToken: [rules.required('Enter the new API token')] },
+        initial: {
+            apiToken: '',
+            accessKeyId: '',
+            secretAccessKey: '',
+            sessionToken: '',
+            region: '',
+            endpoint: '',
+            hostedZoneId: '',
+        },
+        rules: {
+            apiToken: [
+                (value: string) =>
+                    isRoute53 || value.trim() !== ''
+                        ? undefined
+                        : 'Enter the new API token',
+            ],
+            accessKeyId: [
+                (value: string) =>
+                    isRoute53 && value.trim() === ''
+                        ? 'Enter the new access key id'
+                        : undefined,
+            ],
+            secretAccessKey: [
+                (value: string) =>
+                    isRoute53 && value.trim() === ''
+                        ? 'Enter the new secret access key'
+                        : undefined,
+            ],
+        },
     })
     const replace = useReplaceDnsToken()
     return (
@@ -470,31 +648,122 @@ export function ReplaceTokenSheet({
             onOpenChange={(next) => {
                 if (!next) onClose()
             }}
-            title={`Replace the token for ${provider.name}`}
-            description="The new token is checked before it replaces the old one. If it is rejected, the old token keeps working."
-            submitLabel="Replace the token"
+            title={`Replace the credentials for ${provider.name}`}
+            description="The new credentials are checked with the provider before they replace the old ones. If they are rejected, the old credentials keep working."
+            submitLabel="Replace credentials"
             pending={replace.pending}
             onSubmit={form.submit((values) => {
                 replace.mutate(
-                    { id: provider.id, apiToken: values.apiToken.trim() },
+                    {
+                        id: provider.id,
+                        ...(isRoute53
+                            ? {
+                                  accessKeyId: values.accessKeyId.trim(),
+                                  secretAccessKey:
+                                      values.secretAccessKey.trim(),
+                                  ...(values.sessionToken.trim() === ''
+                                      ? {}
+                                      : {
+                                            sessionToken:
+                                                values.sessionToken.trim(),
+                                        }),
+                                  ...(values.region.trim() === ''
+                                      ? {}
+                                      : { region: values.region.trim() }),
+                                  ...(values.endpoint.trim() === ''
+                                      ? {}
+                                      : { endpoint: values.endpoint.trim() }),
+                                  ...(values.hostedZoneId.trim() === ''
+                                      ? {}
+                                      : {
+                                            hostedZoneId:
+                                                values.hostedZoneId.trim(),
+                                        }),
+                              }
+                            : { apiToken: values.apiToken.trim() }),
+                    },
                     { onSuccess: onClose }
                 )
             })}
             error={replace.error ? errorMessage(replace.error) : undefined}
         >
-            <Field
-                label="New API token"
-                error={form.error('apiToken')}
-                required
+            {isRoute53 ? (
+                <>
+                    <Field
+                        label="New access key id"
+                        error={form.error('accessKeyId')}
+                        required
+                    >
+                        <TextInput
+                            {...form.bind('accessKeyId')}
+                            autoComplete="off"
+                            autoCapitalize="none"
+                            spellCheck={false}
+                            mono
+                        />
+                    </Field>
+                    <Field
+                        label="New secret access key"
+                        error={form.error('secretAccessKey')}
+                        required
+                    >
+                        <TextInput
+                            {...form.bind('secretAccessKey')}
+                            type="password"
+                            autoComplete="off"
+                            autoCapitalize="none"
+                            spellCheck={false}
+                            mono
+                        />
+                    </Field>
+                    <Field label="Session token" optional>
+                        <TextInput
+                            {...form.bind('sessionToken')}
+                            type="password"
+                            autoComplete="off"
+                            mono
+                        />
+                    </Field>
+                    <Field label="Region" optional>
+                        <TextInput
+                            {...form.bind('region')}
+                            autoComplete="off"
+                            mono
+                        />
+                    </Field>
+                    <Field label="Endpoint" optional>
+                        <TextInput
+                            {...form.bind('endpoint')}
+                            autoComplete="off"
+                            mono
+                        />
+                    </Field>
+                    <Field label="Hosted zone id" optional>
+                        <TextInput
+                            {...form.bind('hostedZoneId')}
+                            autoComplete="off"
+                            mono
+                        />
+                    </Field>
+                </>
+            ) : (
+                <Field
+                    label="New API token"
+                    error={form.error('apiToken')}
+                    required
+                >
+                    <TextInput
+                        {...form.bind('apiToken')}
+                        type="password"
+                        autoComplete="off"
+                        mono
+                    />
+                </Field>
+            )}
+            <InlineAlert
+                tone="info"
+                title="The credentials are never shown again"
             >
-                <TextInput
-                    {...form.bind('apiToken')}
-                    type="password"
-                    autoComplete="off"
-                    mono
-                />
-            </Field>
-            <InlineAlert tone="info" title="The token is never shown again">
                 {TOKEN_NEVER_SHOWN}
             </InlineAlert>
         </FormSheet>

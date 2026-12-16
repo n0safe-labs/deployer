@@ -15,6 +15,8 @@ import type {
     DeploymentQueueHeartbeatResult,
     DeploymentQueueJob,
     DeploymentQueueTransitionResult,
+    DeploymentRetryPolicy,
+    DeploymentRetryPolicyUpdateInput,
 } from '@deployer/contracts-entities'
 import type { DbError } from '@deployer/effect-infra'
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
@@ -40,6 +42,8 @@ import {
     resolveProjectConcurrencyLimit,
     type ProjectConcurrencySnapshot,
 } from '../deployment-queue-concurrency/deployment-queue-concurrency'
+import type { DeploymentRetryPolicyRecord } from '../deployment-queue-policy/deployment-retry-policy.service'
+import { resolveDeploymentRetryPolicyFrom } from '../deployment-queue-policy/deployment-queue-policy'
 import { InMemoryDeploymentJobLedger } from '../repositories/in-memory-deployment-job-ledger'
 
 import type { DeploymentQueueEventService } from '../deployment-queue-event.service'
@@ -146,6 +150,24 @@ export type DeploymentQueueLifecycleShape = ServiceLifecycleShape & {
     readonly enqueueQueueJob: (
         input: DeploymentQueueEnqueueInput
     ) => Effect.Effect<DeploymentQueueEnqueueResult, DbError | RuntimeConflict>
+    /** The persisted retry-policy catalogue (revision tokens included). */
+    readonly listRetryPolicies: () => Effect.Effect<
+        DeploymentRetryPolicyRecord[],
+        DbError
+    >
+    /** The persisted policy that applies to a job type (falls back to deploy-default). */
+    readonly resolveRetryPolicy: (
+        jobType: string | undefined
+    ) => Effect.Effect<DeploymentRetryPolicy, DbError>
+    /** Version-guarded retry-policy write; stale revisions are a typed conflict. */
+    readonly updateRetryPolicy: (
+        id: string,
+        input: DeploymentRetryPolicyUpdateInput,
+        updatedBy: string | null
+    ) => Effect.Effect<
+        DeploymentRetryPolicyRecord,
+        DbError | RuntimeNotFound | RuntimeConflict
+    >
     /** The live-count snapshot the read surface renders: the process cap and every live project. */
     readonly projectConcurrencySnapshot: () => Effect.Effect<
         ProjectConcurrencySnapshot,
@@ -645,8 +667,69 @@ export class DeploymentQueueLifecycleImpl implements DeploymentQueueLifecycleSha
             const { job, deduplicated } = yield* this.queue.enqueue(stored)
             if (deduplicated) return { enqueued: true, deduplicated: true, job }
 
+            // Release policy `concurrency: cancel`: the newest deployment of a
+            // service supersedes the queued ones waiting behind it. The new job's
+            // own key is excluded, and every cancellation is recorded on the queue
+            // and attempt ledger through the one cancel path.
+            if (
+                stored.payload.context.releaseConcurrency === 'cancel' &&
+                stored.payload.serviceId !== undefined
+            ) {
+                const superseded = yield* this.queue.queuedJobsForService(
+                    stored.payload.serviceId,
+                    stored.idempotencyKey
+                )
+                for (const queued of superseded) {
+                    yield* this.cancelQueueJob(
+                        queued.id,
+                        'superseded_by_newer_release'
+                    )
+                }
+            }
+
             yield* this.announceStoredJob(job)
             return { enqueued: true, deduplicated: false, job }
+        })
+    }
+
+    listRetryPolicies(): ReturnType<
+        DeploymentQueueLifecycleShape['listRetryPolicies']
+    > {
+        return this.queue.listRetryPolicies()
+    }
+
+    resolveRetryPolicy(
+        jobType: string | undefined
+    ): ReturnType<DeploymentQueueLifecycleShape['resolveRetryPolicy']> {
+        return Effect.gen({ self: this }, function* () {
+            const records = yield* this.queue.listRetryPolicies()
+            return resolveDeploymentRetryPolicyFrom(
+                records.map((record) => record.policy),
+                jobType
+            )
+        })
+    }
+
+    updateRetryPolicy(
+        id: string,
+        input: DeploymentRetryPolicyUpdateInput,
+        updatedBy: string | null
+    ): ReturnType<DeploymentQueueLifecycleShape['updateRetryPolicy']> {
+        return Effect.gen({ self: this }, function* () {
+            const outcome = yield* this.queue.updateRetryPolicy(
+                id,
+                input,
+                updatedBy
+            )
+            if (outcome.ok) return outcome.record
+            if (outcome.reason === 'not_found') {
+                return yield* new RuntimeNotFound({
+                    reason: `Deployment retry policy '${id}' was not found`,
+                })
+            }
+            return yield* new RuntimeConflict({
+                reason: `The deployment retry policy '${id}' changed since it was read (expected revision ${String(input.expectedRevision)}, stored ${String(outcome.current.revision)}). Reload and edit again.`,
+            })
         })
     }
 

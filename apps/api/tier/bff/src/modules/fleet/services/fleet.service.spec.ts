@@ -1226,3 +1226,154 @@ describe('the fleet policies and image scan rollup', () => {
         expect(rollup.lastScanAt).toBe('2026-12-15T09:00:00.000Z')
     })
 })
+
+describe('fleet node attribution and node filter', () => {
+    const container = {
+        id: 'c1',
+        name: 'api',
+        status: 'running',
+        health: 'healthy',
+        imageId: 'sha',
+        environment: null,
+        cpuPercent: null,
+        memoryPercent: null,
+        restartCount: 0,
+        ports: [],
+        managedBy: 'orphan',
+        managedProjectId: null,
+        managedServiceId: null,
+        managedImageRef: null,
+        startedAt: null,
+        createdAt: '2026-01-01T00:00:00.000Z',
+    }
+
+    function makeAttributionService(options: {
+        meshNodes: readonly { nodeId: string }[]
+        engineNodes: readonly {
+            nodeId: string
+            hostname: string
+            state: 'active' | 'down'
+        }[]
+        available?: boolean
+    }) {
+        const list = vi.fn(() =>
+            Effect.succeed({ data: [container], meta: { total: 1 } })
+        )
+        return {
+            ...makeService(
+                {
+                    membershipSnapshot: vi.fn(() =>
+                        Effect.succeed({
+                            available: options.available ?? true,
+                            nodes: options.meshNodes,
+                        })
+                    ),
+                    listNodes: vi.fn(() => Effect.succeed(options.engineNodes)),
+                    containers: { list },
+                    networks: { list },
+                },
+                'node-a'
+            ),
+            list,
+        }
+    }
+
+    it('attributes a lone-node runtime list to the resolved local node and filters by it', async () => {
+        const { service } = makeAttributionService({
+            meshNodes: [{ nodeId: 'node-a' }],
+            engineNodes: [
+                { nodeId: 'node-a', hostname: 'alpha', state: 'active' },
+            ],
+        })
+
+        const all = await Effect.runPromise(service.containers({}))
+        expect(all.items[0]).toMatchObject({
+            nodeId: 'node-a',
+            nodeName: 'alpha',
+        })
+
+        const local = await Effect.runPromise(
+            service.containers({ nodeId: 'node-a' })
+        )
+        expect(local.items).toHaveLength(1)
+
+        const crossNode = await Effect.runPromise(
+            service.containers({ nodeId: 'node-b' })
+        )
+        expect(crossNode.items).toEqual([])
+        expect(crossNode.total).toBe(0)
+    })
+
+    it('leaves attribution null for mesh-merged rows instead of crediting the local node', async () => {
+        const { service } = makeAttributionService({
+            meshNodes: [{ nodeId: 'node-a' }, { nodeId: 'node-b' }],
+            engineNodes: [
+                { nodeId: 'node-a', hostname: 'alpha', state: 'active' },
+                { nodeId: 'node-b', hostname: 'beta', state: 'active' },
+            ],
+        })
+
+        const all = await Effect.runPromise(service.containers({}))
+        expect(all.items[0]).toMatchObject({ nodeId: null, nodeName: null })
+        const filtered = await Effect.runPromise(
+            service.containers({ nodeId: 'node-a' })
+        )
+        expect(filtered.items).toEqual([])
+    })
+
+    it('leaves attribution null when the mesh cannot report its membership', async () => {
+        const { service } = makeAttributionService({
+            meshNodes: [],
+            engineNodes: [],
+            available: false,
+        })
+        const all = await Effect.runPromise(service.containers({}))
+        expect(all.items[0]).toMatchObject({ nodeId: null, nodeName: null })
+    })
+
+    it('names the volume target node and filters cross-node volume requests to empty', async () => {
+        const list = vi.fn(() =>
+            Effect.succeed({
+                data: [
+                    {
+                        id: 'v1',
+                        name: 'data',
+                        driver: 'local',
+                        mountpoint: '/var/lib/docker/volumes/data/_data',
+                        sizeBytes: null,
+                        usedByContainerIds: [],
+                        labels: {},
+                        createdAt: '2026-01-01T00:00:00.000Z',
+                        updatedAt: '2026-01-01T00:00:00.000Z',
+                    },
+                ],
+                meta: { total: 1 },
+            })
+        )
+        const { service } = makeService(
+            {
+                listNodes: vi.fn(() =>
+                    Effect.succeed([
+                        {
+                            nodeId: 'node-a',
+                            hostname: 'alpha',
+                            state: 'active',
+                        },
+                    ])
+                ),
+                volumes: { list },
+            },
+            'node-a'
+        )
+        const all = await Effect.runPromise(service.volumes({}))
+        expect(all.items[0]).toMatchObject({
+            nodeId: 'node-a',
+            nodeName: 'alpha',
+        })
+        const cross = await Effect.runPromise(
+            service.volumes({ nodeId: 'node-b' })
+        )
+        expect(cross.items).toEqual([])
+        expect(cross.total).toBe(0)
+    })
+})

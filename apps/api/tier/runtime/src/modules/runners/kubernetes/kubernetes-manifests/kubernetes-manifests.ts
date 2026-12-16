@@ -9,6 +9,21 @@
  * refs) is emitted only when it is configured: a missing feature is absent from
  * the manifest, never approximated by a claim the runner cannot back.
  */
+import {
+    buildKubernetesNetworkPolicy,
+    buildKubernetesPodDisruptionBudget,
+    buildWorkloadHardening,
+    DEFAULT_RUNTIME_DIR,
+    kubernetesHardening,
+    type WorkloadHardeningSpec,
+} from '../../base/workload-hardening'
+import { WORKLOAD_TOKEN_MOUNT_DIR } from '../../base/workload-runtime.guard'
+import {
+    buildKubernetesRuntimeDoorManifests,
+    KUBERNETES_RUNTIME_TOKEN_VOLUME_NAME,
+    KUBERNETES_RUNTIME_VOLUME_NAME,
+    type KubernetesRuntimeDoorManifests,
+} from '../runtime-door/kubernetes-runtime-door'
 
 export type KubernetesResourceRequirements = {
     /** CPU cap in cores (the service's `cpuShares`). */
@@ -104,6 +119,21 @@ export type KubernetesManifestInput = {
     readonly secretRefs?: readonly string[] | undefined
     /** HPA bounds; an HPA is emitted only when `maxReplicas > minReplicas`. */
     readonly autoscaling?: KubernetesAutoscalingConfig | null | undefined
+    /** Shared workload hardening spec; securityContext is always enforced. */
+    readonly hardening?: WorkloadHardeningSpec | undefined
+    /** Explicit hostPath for the node-local runtime socket door, when enabled. */
+    readonly runtimeDoor?:
+        | {
+              readonly hostPath: string
+              readonly socketPath?: string | undefined
+              readonly tokenPath?: string | undefined
+              readonly uid?: number | undefined
+              readonly gid?: number | undefined
+          }
+        | null
+        | undefined
+    /** Trusted per-deployment host token directory mounted read-only at the token mount target. */
+    readonly runtimeTokenHostPath?: string | null | undefined
 }
 
 export type KubernetesManifests = {
@@ -115,6 +145,9 @@ export type KubernetesManifests = {
     readonly httpRoute?: Record<string, unknown>
     readonly persistentVolumeClaims?: readonly Record<string, unknown>[]
     readonly horizontalPodAutoscaler?: Record<string, unknown>
+    readonly networkPolicy?: Record<string, unknown>
+    readonly podDisruptionBudget?: Record<string, unknown>
+    readonly runtimeDoor?: KubernetesRuntimeDoorManifests
 }
 
 export type KubernetesRouteReachability = 'public' | 'cluster-local'
@@ -446,10 +479,38 @@ export function buildKubernetesManifests(
         ...selector,
         'app.kubernetes.io/managed-by': 'deployer',
     }
-    const resources = kubernetesResources(input.resources)
+    const hardeningSpec = input.hardening ?? buildWorkloadHardening()
+    const includeTmpfs =
+        input.hardening !== undefined && hardeningSpec.tmpfs.length > 0
+    const hardening = kubernetesHardening(hardeningSpec, { includeTmpfs })
+    const baseResources = kubernetesResources(input.resources)
+    const resources =
+        input.hardening === undefined
+            ? baseResources
+            : {
+                  ...(baseResources ?? {}),
+                  requests: {
+                      ...((baseResources?.requests as Record<
+                          string,
+                          string
+                      > | null) ?? {}),
+                      ...hardening.resources.requests,
+                  },
+                  limits: {
+                      ...((baseResources?.limits as Record<
+                          string,
+                          string
+                      > | null) ?? {}),
+                      ...hardening.resources.limits,
+                  },
+              }
     const env = envManifest(input.env)
     const storage = input.storage ?? []
     const emptyDirs = input.emptyDirs ?? []
+    const tmpfsVolumes = hardening.tmpfsVolumes
+    const tmpfsVolumeSpecs = hardening.tmpfsVolumeSpecs
+    const runtimeDoor = input.runtimeDoor ?? null
+    const runtimeTokenHostPath = input.runtimeTokenHostPath ?? null
     const secretRefs = (input.secretRefs ?? [])
         .map((name) => name.trim())
         .filter((name) => name !== '')
@@ -469,6 +530,7 @@ export function buildKubernetesManifests(
         input.args.length === 0
             ? {}
             : { args: [...input.args] }),
+        securityContext: hardening.containerSecurityContext,
         ...(env.length === 0 ? {} : { env }),
         ...(secretRefs.length === 0
             ? {}
@@ -479,7 +541,11 @@ export function buildKubernetesManifests(
               }),
         ports: [{ name: 'http', containerPort: input.port, protocol: 'TCP' }],
         ...(resources === null ? {} : { resources }),
-        ...(storage.length === 0 && emptyDirs.length === 0
+        ...(storage.length === 0 &&
+        emptyDirs.length === 0 &&
+        tmpfsVolumes.length === 0 &&
+        runtimeDoor === null &&
+        runtimeTokenHostPath === null
             ? {}
             : {
                   volumeMounts: [
@@ -497,6 +563,27 @@ export function buildKubernetesManifests(
                               ? { readOnly: true }
                               : {}),
                       })),
+                      ...tmpfsVolumes.map((entry) => ({
+                          name: entry.name,
+                          mountPath: entry.mountPath,
+                      })),
+                      ...(runtimeDoor === null
+                          ? []
+                          : [
+                                {
+                                    name: KUBERNETES_RUNTIME_VOLUME_NAME,
+                                    mountPath: DEFAULT_RUNTIME_DIR,
+                                },
+                            ]),
+                      ...(runtimeTokenHostPath === null
+                          ? []
+                          : [
+                                {
+                                    name: KUBERNETES_RUNTIME_TOKEN_VOLUME_NAME,
+                                    mountPath: WORKLOAD_TOKEN_MOUNT_DIR,
+                                    readOnly: true,
+                                },
+                            ]),
                   ],
               }),
         ...(input.readinessProbe === undefined || input.readinessProbe === null
@@ -516,6 +603,29 @@ export function buildKubernetesManifests(
             name: entry.name,
             emptyDir: { medium: 'Memory' },
         })),
+        ...tmpfsVolumeSpecs,
+        ...(runtimeDoor === null
+            ? []
+            : [
+                  {
+                      name: KUBERNETES_RUNTIME_VOLUME_NAME,
+                      hostPath: {
+                          path: runtimeDoor.hostPath,
+                          type: 'Directory',
+                      },
+                  },
+              ]),
+        ...(runtimeTokenHostPath === null
+            ? []
+            : [
+                  {
+                      name: KUBERNETES_RUNTIME_TOKEN_VOLUME_NAME,
+                      hostPath: {
+                          path: runtimeTokenHostPath,
+                          type: 'Directory',
+                      },
+                  },
+              ]),
     ]
 
     const deployment = {
@@ -536,6 +646,7 @@ export function buildKubernetesManifests(
             template: {
                 metadata: { labels },
                 spec: {
+                    securityContext: hardening.podSecurityContext,
                     ...(input.serviceAccountName === undefined ||
                     input.serviceAccountName === null ||
                     input.serviceAccountName === ''
@@ -603,6 +714,35 @@ export function buildKubernetesManifests(
         ...(horizontalPodAutoscaler === null
             ? {}
             : { horizontalPodAutoscaler }),
+        networkPolicy: buildKubernetesNetworkPolicy({
+            name: input.name,
+            namespace: input.namespace,
+            labels,
+            selector,
+            port: input.port,
+        }),
+        podDisruptionBudget: buildKubernetesPodDisruptionBudget({
+            name: input.name,
+            namespace: input.namespace,
+            labels,
+            selector,
+            minAvailable: Math.max(
+                0,
+                Math.min(1, Math.trunc(input.replicas - 1))
+            ),
+        }),
+        ...(runtimeDoor === null
+            ? {}
+            : {
+                  runtimeDoor: buildKubernetesRuntimeDoorManifests({
+                      namespace: input.namespace,
+                      hostPath: runtimeDoor.hostPath,
+                      socketPath: runtimeDoor.socketPath,
+                      tokenPath: runtimeDoor.tokenPath,
+                      uid: runtimeDoor.uid,
+                      gid: runtimeDoor.gid,
+                  }),
+              }),
     }
 }
 

@@ -4,8 +4,12 @@ import type {
     ServiceScheduleKind,
     ServiceScheduleMissedRunPolicy,
     ServiceScheduleOverlap,
+    ServiceSchedulePlacement,
+    ServiceSchedulePlacementProvider,
     ServiceScheduleStep,
     ServiceScheduleUpdateInput,
+    ServiceScheduleValidateInput,
+    ServiceScheduleValidation,
 } from '@deployer/bff-contracts'
 
 /**
@@ -44,6 +48,11 @@ export interface ScheduleForm {
     timeoutSeconds: string
     ttlSeconds: string
     enabled: boolean
+    placementProvider: ServiceSchedulePlacementProvider
+    placementClusterId: string
+    placementNamespace: string
+    placementDatacenter: string
+    placementJobName: string
 }
 
 const DEFAULT_RETRIES = 0
@@ -72,11 +81,19 @@ export function emptyScheduleForm(): ScheduleForm {
         timeoutSeconds: String(DEFAULT_TIMEOUT_SECONDS),
         ttlSeconds: String(DEFAULT_TTL_SECONDS),
         enabled: true,
+        placementProvider: 'docker',
+        placementClusterId: '',
+        placementNamespace: '',
+        placementDatacenter: '',
+        placementJobName: '',
     }
 }
 
 export function scheduleToForm(schedule: ServiceSchedule): ScheduleForm {
     const stepList = schedule.steps ?? []
+    const placement: ServiceSchedulePlacement = schedule.placement ?? {
+        provider: 'docker',
+    }
     return {
         name: schedule.name,
         kind: schedule.kind,
@@ -104,7 +121,45 @@ export function scheduleToForm(schedule: ServiceSchedule): ScheduleForm {
         timeoutSeconds: String(schedule.timeoutSeconds),
         ttlSeconds: String(schedule.ttlSeconds),
         enabled: schedule.enabled,
+        placementProvider: placement.provider,
+        placementClusterId:
+            placement.provider === 'docker' ? '' : (placement.clusterId ?? ''),
+        placementNamespace:
+            placement.provider === 'docker' ? '' : (placement.namespace ?? ''),
+        placementDatacenter:
+            placement.provider === 'nomad' ? (placement.datacenter ?? '') : '',
+        placementJobName:
+            placement.provider === 'docker' ? '' : (placement.jobName ?? ''),
     }
+}
+
+/** The placement wire shape; empty optional fields are omitted, never sent blank. */
+export function placementOf(form: ScheduleForm): ServiceSchedulePlacement {
+    if (form.placementProvider === 'kubernetes') {
+        const clusterId = form.placementClusterId.trim()
+        const namespace = form.placementNamespace.trim()
+        const jobName = form.placementJobName.trim()
+        return {
+            provider: 'kubernetes',
+            ...(clusterId === '' ? {} : { clusterId }),
+            ...(namespace === '' ? {} : { namespace }),
+            ...(jobName === '' ? {} : { jobName }),
+        }
+    }
+    if (form.placementProvider === 'nomad') {
+        const clusterId = form.placementClusterId.trim()
+        const namespace = form.placementNamespace.trim()
+        const datacenter = form.placementDatacenter.trim()
+        const jobName = form.placementJobName.trim()
+        return {
+            provider: 'nomad',
+            ...(clusterId === '' ? {} : { clusterId }),
+            ...(namespace === '' ? {} : { namespace }),
+            ...(datacenter === '' ? {} : { datacenter }),
+            ...(jobName === '' ? {} : { jobName }),
+        }
+    }
+    return { provider: 'docker' }
 }
 
 /** A positive integer, or the default when the field is empty or not a number. */
@@ -171,6 +226,7 @@ function sharedInput(form: ScheduleForm) {
         timeoutSeconds: intOr(form.timeoutSeconds, DEFAULT_TIMEOUT_SECONDS),
         ttlSeconds: intOr(form.ttlSeconds, DEFAULT_TTL_SECONDS),
         enabled: form.enabled,
+        placement: placementOf(form),
     }
 }
 
@@ -208,4 +264,61 @@ export function expressionHint(kind: ServiceScheduleKind): string {
     return kind === 'cron'
         ? 'Five fields: minute hour day-of-month month day-of-week (0 3 * * *).'
         : 'A duration: 30s, 15m, 6h or 1d.'
+}
+
+/** The exact body the runtime's validate procedure expects. */
+export function validateInputOf(
+    form: Pick<ScheduleForm, 'kind' | 'expression' | 'timezone'>
+): ServiceScheduleValidateInput {
+    return {
+        kind: form.kind,
+        expression: form.expression.trim(),
+        timezone: form.timezone.trim() === '' ? 'UTC' : form.timezone.trim(),
+    }
+}
+
+export type ScheduleValidationPreview = {
+    readonly status: 'idle' | 'valid' | 'invalid' | 'error'
+    readonly valid: boolean | null
+    readonly reason: string | null
+    readonly nextRuns: readonly string[]
+    readonly error: string | null
+}
+
+export function emptyValidationPreview(): ScheduleValidationPreview {
+    return {
+        status: 'idle',
+        valid: null,
+        reason: null,
+        nextRuns: [],
+        error: null,
+    }
+}
+
+/** Server answer → the exact refusal sentence and up to five next occurrences. */
+export function validationPreviewOf(
+    result: ServiceScheduleValidation
+): ScheduleValidationPreview {
+    return {
+        status: result.valid ? 'valid' : 'invalid',
+        valid: result.valid,
+        reason: result.reason,
+        nextRuns: result.nextRuns.slice(0, 5),
+        error: null,
+    }
+}
+
+export function validationErrorPreviewOf(
+    error: unknown
+): ScheduleValidationPreview {
+    return {
+        status: 'error',
+        valid: null,
+        reason: null,
+        nextRuns: [],
+        error:
+            error instanceof Error && error.message.length > 0
+                ? error.message
+                : 'The schedule validation request failed',
+    }
 }

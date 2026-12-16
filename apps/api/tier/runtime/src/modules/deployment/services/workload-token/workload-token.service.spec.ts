@@ -9,7 +9,10 @@ import {
     WorkloadCredentialSyncError,
 } from './workload-token.errors'
 import { WorkloadTokenService } from './workload-token.service'
-import { WorkloadTokenMintError } from './workload-token'
+import {
+    WorkloadTokenIdentityError,
+    WorkloadTokenMintError,
+} from './workload-token'
 import {
     buildWorkloadCredentialSnapshot,
     MAX_WORKLOAD_CREDENTIAL_OVERLAP_MS,
@@ -30,6 +33,7 @@ import type { WorkloadCredentialGateway } from './workload-token.gateway'
 
 const NOW = 1_700_000_000_000
 const ORG_ID = 'org-1'
+const ENVIRONMENT_ID = '00000000-0000-4000-8000-000000000003'
 
 class InMemoryRepository implements WorkloadCredentialRepositoryShape {
     rows: WorkloadCredentialProjection[] = []
@@ -214,6 +218,7 @@ const issueInput = {
     serviceId: 'service-1',
     projectId: 'project-1',
     environment: 'production',
+    environmentId: ENVIRONMENT_ID,
 }
 
 describe('WorkloadTokenService', () => {
@@ -262,6 +267,7 @@ describe('WorkloadTokenService', () => {
             org: ORG_ID,
             project: 'project-1',
             environment: 'production',
+            environmentId: ENVIRONMENT_ID,
             service: 'service-1',
             sub: 'service-1',
             workload: 'service-1:production',
@@ -378,5 +384,24 @@ describe('WorkloadTokenService', () => {
                 projectId: null,
             })
         ).rejects.toBeInstanceOf(WorkloadCredentialStoreError)
+    })
+
+    it('fails closed with a typed error when the deployment has no valid environment id', async () => {
+        const fixture = setup()
+        await expect(
+            fixture.service.issueForDeployment({
+                ...issueInput,
+                environmentId: null,
+            })
+        ).rejects.toBeInstanceOf(WorkloadTokenIdentityError)
+        await expect(
+            fixture.service.issueForDeployment({
+                ...issueInput,
+                environmentId: 'not-a-uuid',
+            })
+        ).rejects.toBeInstanceOf(WorkloadTokenIdentityError)
+        expect(fixture.gateway.resolveNodeId).not.toHaveBeenCalled()
+        expect(fixture.gateway.sync).not.toHaveBeenCalled()
+        expect(fixture.repository.rows).toHaveLength(0)
     })
 })

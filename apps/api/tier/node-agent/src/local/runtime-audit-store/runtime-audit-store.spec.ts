@@ -240,7 +240,7 @@ describe('runtime governance store audit chain', () => {
             timeout: 5000,
         })
         expect(raw.prepare('PRAGMA user_version').get()).toEqual({
-            user_version: 1,
+            user_version: 4,
         })
         raw.close()
 
@@ -256,7 +256,7 @@ describe('runtime governance store audit chain', () => {
         // Reopening a migrated file is a no-op.
         const migrated = await openSqlite(join(dir, DB_FILE))
         expect(migrated.prepare('PRAGMA user_version').get()).toEqual({
-            user_version: 1,
+            user_version: 4,
         })
         migrated.close()
         await run(reopened.close())
@@ -360,11 +360,546 @@ describe('runtime governance store audit chain', () => {
         handle.close()
     })
 
+    it('stores traceparent, verifies the chain and persists it across reopen', async () => {
+        const dir = freshDir()
+        const traceparent =
+            '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01'
+        const store = await openRuntimeGovernanceStore(dir)
+        const event = await run(
+            store.appendAuditEvent(
+                entry({ requestId: 'req-trace', traceparent })
+            )
+        )
+
+        expect(event.traceparent).toBe(traceparent)
+        expect(event.hash).toBe(runtimeAuditEventHash(event))
+        expect(await run(store.verifyAudit())).toMatchObject({
+            ok: true,
+            checked: 1,
+        })
+        await run(store.close())
+
+        const raw = await openSqlite(join(dir, DB_FILE))
+        expect(
+            raw
+                .prepare(
+                    'SELECT traceparent FROM runtime_audit_events WHERE seq = 1'
+                )
+                .get()
+        ).toEqual({ traceparent })
+        raw.close()
+
+        const reopened = await openRuntimeGovernanceStore(dir)
+        const events = await run(reopened.auditEvents())
+        expect(events).toEqual([event])
+        expect(events[0]?.traceparent).toBe(traceparent)
+        expect(await run(reopened.verifyAudit())).toMatchObject({
+            ok: true,
+            checked: 1,
+        })
+        await run(reopened.close())
+    })
+
+    it('detects a tampered traceparent in the raw row', async () => {
+        const dir = freshDir()
+        const traceparent =
+            '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01'
+        const store = await openRuntimeGovernanceStore(dir)
+        await run(
+            store.appendAuditEvent(entry({ requestId: 'req-1', traceparent }))
+        )
+        await run(
+            store.appendAuditEvent(
+                entry({
+                    requestId: 'req-2',
+                    traceparent:
+                        '00-11111111111111111111111111111111-2222222222222222-01',
+                })
+            )
+        )
+        await run(store.close())
+
+        const handle = await openSqlite(join(dir, DB_FILE))
+        handle
+            .prepare(
+                'UPDATE runtime_audit_events SET traceparent = ? WHERE seq = 2'
+            )
+            .run('00-33333333333333333333333333333333-4444444444444444-01')
+        handle.close()
+
+        const reopened = await openRuntimeGovernanceStore(dir)
+        const report = await run(reopened.verifyAudit())
+        expect(report.ok).toBe(false)
+        expect(report.firstBroken).toEqual({
+            seq: 2,
+            reason: 'hash-mismatch',
+        })
+        await run(reopened.close())
+    })
+
+    it('keeps the legacy v1 hash for rows without traceparent', async () => {
+        const dir = freshDir()
+        const store = await openRuntimeGovernanceStore(dir)
+        const event = await run(store.appendAuditEvent(entry()))
+        await run(store.close())
+
+        expect(event.traceparent).toBe(null)
+        expect(event.hash).toBe(runtimeAuditEventHash(event))
+        const legacy = runtimeAuditEventHash({
+            ...entry(),
+            traceparent: null,
+            seq: 1,
+            prevHash: RUNTIME_AUDIT_GENESIS_HASH,
+        })
+        expect(event.hash).toBe(legacy)
+
+        const raw = await openSqlite(join(dir, DB_FILE))
+        expect(
+            raw
+                .prepare(
+                    'SELECT traceparent FROM runtime_audit_events WHERE seq = 1'
+                )
+                .get()
+        ).toEqual({ traceparent: null })
+        raw.close()
+
+        const reopened = await openRuntimeGovernanceStore(dir)
+        expect(await run(reopened.verifyAudit())).toMatchObject({
+            ok: true,
+            checked: 1,
+        })
+        await run(reopened.close())
+    })
+
     it('exposes a store over an in-memory handle', async () => {
         const handle = await openSqlite(':memory:')
         const store = runtimeGovernanceStoreOver(handle)
         const event = await run(store.appendAuditEvent(entry()))
         expect(event.seq).toBe(1)
         await run(store.close())
+    })
+})
+
+describe('runtime governance store idempotency', () => {
+    const hashA = 'a'.repeat(64)
+    const hashB = 'b'.repeat(64)
+    const base = {
+        workloadKey: '["wl-1","dep-1"]',
+        key: 'idem-key-1',
+        now: 1_700_000_000_000,
+        ttlMs: 60_000,
+        requestId: 'req-original',
+    }
+    const completeBase = {
+        workloadKey: base.workloadKey,
+        key: base.key,
+        bodyHash: hashA,
+        status: 201,
+        body: JSON.stringify({ ok: true, data: [1, 2] }),
+    }
+
+    it('runs new -> in_progress -> completed -> replay with safe result only', async () => {
+        const dir = freshDir()
+        const store = await openRuntimeGovernanceStore(dir)
+
+        expect(
+            await run(store.beginIdempotency({ ...base, bodyHash: hashA }))
+        ).toEqual({ kind: 'new' })
+        expect(
+            await run(
+                store.beginIdempotency({
+                    ...base,
+                    bodyHash: hashA,
+                    requestId: 'req-other',
+                })
+            )
+        ).toEqual({ kind: 'in_progress' })
+        expect(
+            await run(
+                store.completeIdempotency({
+                    ...completeBase,
+                    now: base.now + 5,
+                })
+            )
+        ).toBe(true)
+        expect(
+            await run(
+                store.completeIdempotency({
+                    ...completeBase,
+                    now: base.now + 6,
+                })
+            )
+        ).toBe(false)
+
+        const replay = await run(
+            store.beginIdempotency({
+                ...base,
+                bodyHash: hashA,
+                now: base.now + 10,
+                requestId: 'req-later',
+            })
+        )
+        expect(replay).toEqual({
+            kind: 'replay',
+            status: 201,
+            body: { ok: true, data: [1, 2] },
+            requestId: 'req-original',
+        })
+        await run(store.close())
+
+        const raw = await openSqlite(join(dir, DB_FILE))
+        const row = raw
+            .prepare(
+                `SELECT body_hash, state, response_status, request_id
+                 FROM runtime_idempotency_records
+                 WHERE workload_key = ? AND idempotency_key = ?`
+            )
+            .get(base.workloadKey, base.key)
+        expect(row).toEqual({
+            body_hash: hashA,
+            state: 'completed',
+            response_status: 201,
+            request_id: 'req-original',
+        })
+        raw.close()
+    })
+
+    it('reports a conflict when the same key is reused with a different body hash', async () => {
+        const store = await openRuntimeGovernanceStore(freshDir())
+
+        expect(
+            await run(store.beginIdempotency({ ...base, bodyHash: hashA }))
+        ).toEqual({ kind: 'new' })
+        expect(
+            await run(store.beginIdempotency({ ...base, bodyHash: hashB }))
+        ).toEqual({ kind: 'conflict' })
+        await run(
+            store.completeIdempotency({ ...completeBase, now: base.now + 1 })
+        )
+        expect(
+            await run(
+                store.beginIdempotency({
+                    ...base,
+                    bodyHash: hashB,
+                    now: base.now + 2,
+                })
+            )
+        ).toEqual({ kind: 'conflict' })
+        await run(store.close())
+    })
+
+    it('treats an expired row as new and overwrites it', async () => {
+        const dir = freshDir()
+        const store = await openRuntimeGovernanceStore(dir)
+
+        expect(
+            await run(
+                store.beginIdempotency({
+                    ...base,
+                    bodyHash: hashA,
+                    ttlMs: 1_000,
+                })
+            )
+        ).toEqual({ kind: 'new' })
+        await run(
+            store.completeIdempotency({ ...completeBase, now: base.now + 1 })
+        )
+        expect(
+            await run(
+                store.beginIdempotency({
+                    ...base,
+                    bodyHash: hashA,
+                    now: base.now + 999,
+                })
+            )
+        ).toEqual({
+            kind: 'replay',
+            status: 201,
+            body: { ok: true, data: [1, 2] },
+            requestId: 'req-original',
+        })
+        expect(
+            await run(
+                store.beginIdempotency({
+                    ...base,
+                    bodyHash: hashB,
+                    now: base.now + 1_000,
+                    requestId: 'req-new',
+                })
+            )
+        ).toEqual({ kind: 'new' })
+        expect(
+            await run(
+                store.beginIdempotency({
+                    ...base,
+                    bodyHash: hashA,
+                    now: base.now + 1_001,
+                })
+            )
+        ).toEqual({ kind: 'conflict' })
+        await run(store.close())
+
+        const raw = await openSqlite(join(dir, DB_FILE))
+        const row = raw
+            .prepare(
+                `SELECT body_hash, state, request_id
+                 FROM runtime_idempotency_records
+                 WHERE workload_key = ? AND idempotency_key = ?`
+            )
+            .get(base.workloadKey, base.key)
+        expect(row).toEqual({
+            body_hash: hashB,
+            state: 'in_progress',
+            request_id: 'req-new',
+        })
+        raw.close()
+    })
+
+    it('aborts an in_progress record so the handler can be retried', async () => {
+        const store = await openRuntimeGovernanceStore(freshDir())
+
+        expect(
+            await run(store.beginIdempotency({ ...base, bodyHash: hashA }))
+        ).toEqual({ kind: 'new' })
+        expect(
+            await run(
+                store.abortIdempotency({
+                    workloadKey: base.workloadKey,
+                    key: base.key,
+                    bodyHash: hashB,
+                })
+            )
+        ).toBe(false)
+        expect(
+            await run(
+                store.abortIdempotency({
+                    workloadKey: base.workloadKey,
+                    key: base.key,
+                    bodyHash: hashA,
+                })
+            )
+        ).toBe(true)
+        expect(
+            await run(
+                store.abortIdempotency({
+                    workloadKey: base.workloadKey,
+                    key: base.key,
+                    bodyHash: hashA,
+                })
+            )
+        ).toBe(false)
+        expect(
+            await run(store.beginIdempotency({ ...base, bodyHash: hashA }))
+        ).toEqual({ kind: 'new' })
+        expect(
+            await run(
+                store.completeIdempotency({
+                    ...completeBase,
+                    now: base.now + 1,
+                })
+            )
+        ).toBe(true)
+        expect(
+            await run(
+                store.beginIdempotency({
+                    ...base,
+                    bodyHash: hashA,
+                    now: base.now + 2,
+                })
+            )
+        ).toMatchObject({ kind: 'replay', status: 201 })
+        await run(store.close())
+    })
+
+    it('allows only one concurrent begin to win', async () => {
+        const store = await openRuntimeGovernanceStore(freshDir())
+        const results = await run(
+            Effect.all(
+                Array.from({ length: 10 }, (_, index) =>
+                    store.beginIdempotency({
+                        ...base,
+                        bodyHash: hashA,
+                        requestId: `req-${String(index)}`,
+                    })
+                ),
+                { concurrency: 'unbounded' }
+            )
+        )
+
+        expect(results.filter((result) => result.kind === 'new')).toHaveLength(
+            1
+        )
+        expect(
+            results.filter((result) => result.kind === 'in_progress')
+        ).toHaveLength(9)
+        await run(store.close())
+    })
+
+    it('persists completed records across reopen for durable replay', async () => {
+        const dir = freshDir()
+        const store = await openRuntimeGovernanceStore(dir)
+        await run(store.beginIdempotency({ ...base, bodyHash: hashA }))
+        await run(
+            store.completeIdempotency({ ...completeBase, now: base.now + 1 })
+        )
+        await run(store.close())
+
+        const reopened = await openRuntimeGovernanceStore(dir)
+        expect(
+            await run(
+                reopened.beginIdempotency({
+                    ...base,
+                    bodyHash: hashA,
+                    now: base.now + 100,
+                })
+            )
+        ).toEqual({
+            kind: 'replay',
+            status: 201,
+            body: { ok: true, data: [1, 2] },
+            requestId: 'req-original',
+        })
+        expect(
+            await run(
+                reopened.beginIdempotency({
+                    ...base,
+                    bodyHash: hashB,
+                    now: base.now + 100,
+                })
+            )
+        ).toEqual({ kind: 'conflict' })
+        await run(reopened.close())
+    })
+
+    it('prunes expired records and returns the deleted count', async () => {
+        const store = await openRuntimeGovernanceStore(freshDir())
+        await run(
+            store.beginIdempotency({
+                ...base,
+                key: 'short',
+                bodyHash: hashA,
+                now: 1_000,
+                ttlMs: 100,
+            })
+        )
+        await run(
+            store.beginIdempotency({
+                ...base,
+                key: 'long',
+                bodyHash: hashA,
+                now: 1_000,
+                ttlMs: 500,
+            })
+        )
+        await run(
+            store.beginIdempotency({
+                ...base,
+                key: 'other-workload',
+                workloadKey: '["wl-2","dep-2"]',
+                bodyHash: hashA,
+                now: 1_000,
+                ttlMs: 100,
+            })
+        )
+
+        expect(await run(store.pruneIdempotency(1_099))).toBe(0)
+        expect(await run(store.pruneIdempotency(1_100))).toBe(2)
+        expect(await run(store.pruneIdempotency(1_500))).toBe(1)
+        expect(await run(store.pruneIdempotency(1_500))).toBe(0)
+        await run(store.close())
+    })
+
+    it('fails with a typed store error on invalid input or malformed stored JSON', async () => {
+        const dir = freshDir()
+        const store = await openRuntimeGovernanceStore(dir)
+
+        const invalidInputs: Effect.Effect<
+            unknown,
+            RuntimeGovernanceStoreError
+        >[] = [
+            store.beginIdempotency({ ...base, key: '', bodyHash: hashA }),
+            store.beginIdempotency({ ...base, key: 'k', bodyHash: 'abc' }),
+            store.beginIdempotency({
+                ...base,
+                key: 'k',
+                bodyHash: 'g'.repeat(64),
+            }),
+            store.beginIdempotency({
+                ...base,
+                key: 'k',
+                bodyHash: hashA,
+                ttlMs: 0,
+            }),
+            store.beginIdempotency({
+                ...base,
+                key: 'k',
+                bodyHash: hashA,
+                ttlMs: -5,
+            }),
+            store.beginIdempotency({
+                ...base,
+                key: 'k',
+                bodyHash: hashA,
+                ttlMs: Number.NaN,
+            }),
+            store.beginIdempotency({
+                ...base,
+                key: 'k',
+                bodyHash: hashA,
+                ttlMs: Number.POSITIVE_INFINITY,
+            }),
+            store.beginIdempotency({
+                ...base,
+                key: 'k',
+                bodyHash: hashA,
+                ttlMs: 1.5,
+            }),
+            store.completeIdempotency({
+                ...completeBase,
+                key: 'k',
+                body: 'not-json',
+                now: base.now,
+            }),
+            store.abortIdempotency({
+                workloadKey: base.workloadKey,
+                key: '',
+                bodyHash: hashA,
+            }),
+            store.pruneIdempotency(Number.NaN),
+        ]
+        for (const invalid of invalidInputs) {
+            const error = await run(invalid.pipe(Effect.flip))
+            expect(error).toBeInstanceOf(RuntimeGovernanceStoreError)
+            expect(error).toMatchObject({ _tag: 'RuntimeGovernanceStoreError' })
+        }
+
+        await run(store.beginIdempotency({ ...base, bodyHash: hashA }))
+        await run(
+            store.completeIdempotency({ ...completeBase, now: base.now + 1 })
+        )
+        await run(store.close())
+
+        const raw = await openSqlite(join(dir, DB_FILE))
+        raw.prepare(
+            `UPDATE runtime_idempotency_records SET response_body = '{broken'`
+        ).run()
+        raw.close()
+
+        const reopened = await openRuntimeGovernanceStore(dir)
+        const malformedError = await run(
+            reopened
+                .beginIdempotency({
+                    ...base,
+                    bodyHash: hashA,
+                    now: base.now + 2,
+                })
+                .pipe(Effect.flip)
+        )
+        expect(malformedError).toBeInstanceOf(RuntimeGovernanceStoreError)
+        expect(malformedError).toMatchObject({
+            _tag: 'RuntimeGovernanceStoreError',
+            operation: 'beginIdempotency',
+        })
+        await run(reopened.close())
     })
 })

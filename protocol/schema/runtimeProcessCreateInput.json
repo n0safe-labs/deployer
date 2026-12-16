@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "command": {
+      "items": {
+        "maxLength": 1024,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 64,
+      "minItems": 1,
+      "type": "array"
+    },
+    "env": {
+      "additionalProperties": {
+        "maxLength": 4096,
+        "type": "string"
+      },
+      "propertyNames": {
+        "maxLength": 128,
+        "minLength": 1,
+        "type": "string"
+      },
+      "type": "object"
+    },
+    "image": {
+      "maxLength": 512,
+      "minLength": 1,
+      "pattern": "^[^\\s@]+@sha256:[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "name": {
+      "maxLength": 32,
+      "minLength": 1,
+      "pattern": "^[a-z0-9][a-z0-9-]*$",
+      "type": "string"
+    },
+    "ttlSeconds": {
+      "default": 3600,
+      "maximum": 86400,
+      "minimum": 60,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "image",
+    "command"
+  ],
+  "type": "object"
+}

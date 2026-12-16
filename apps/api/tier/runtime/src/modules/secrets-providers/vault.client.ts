@@ -39,7 +39,27 @@ import {
 const TOKEN_SKEW_MS = 30_000
 const DEFAULT_LEASE_MS = 5 * 60_000
 
+export type VaultWriteResult = {
+    readonly mount: string
+    readonly path: string
+    readonly version: number | null
+}
+
+export type VaultVersionMetadata = {
+    readonly currentVersion: number | null
+    readonly versions: readonly number[]
+}
+
 export type VaultClient = {
+    readonly writeSecret: (
+        path: string,
+        data: Readonly<Record<string, string>>,
+        options?: { readonly cas?: number; readonly signal?: AbortSignal }
+    ) => Promise<VaultWriteResult>
+    readonly versionMetadata: (
+        path: string,
+        signal?: AbortSignal
+    ) => Promise<VaultVersionMetadata>
     readonly resolve: (
         reference: VaultExternalSecretReference,
         signal?: AbortSignal
@@ -179,6 +199,11 @@ export function createVaultClient(
         return cached.token
     }
 
+    const metadataPath = (segments: readonly string[]): string =>
+        `/v1/${encodeURIComponent(config.mount)}/metadata/${segments
+            .map(encodeURIComponent)
+            .join('/')}`
+
     const readRecord = async (
         path: string,
         signal?: AbortSignal
@@ -203,6 +228,90 @@ export function createVaultClient(
     }
 
     return {
+        async writeSecret(path, data, options) {
+            const segments = vaultKvV2PathSegments(path)
+            if (segments === null) {
+                throw new Error(
+                    `vault: secret path '${path}' is not a valid KV v2 path`
+                )
+            }
+            const body: Record<string, unknown> = { data }
+            if (options?.cas !== undefined) {
+                body.options = { cas: options.cas }
+            }
+            const response = await request(
+                vaultKvV2DataPath(config.mount, segments),
+                {
+                    method: 'POST',
+                    token: await token(options?.signal),
+                    body: JSON.stringify(body),
+                    ...(options?.signal === undefined
+                        ? {}
+                        : { signal: options.signal }),
+                }
+            )
+            if (!response.ok) {
+                throw new Error(
+                    `vault: the write API refused secret '${path}' (HTTP ${String(response.status)}); rotate it manually in Vault at ${origin}`
+                )
+            }
+            const parsed = readJson(await response.text())
+            const dataBlock = parsed?.data
+            const versionValue =
+                typeof dataBlock === 'object' && dataBlock !== null
+                    ? (dataBlock as Record<string, unknown>).version
+                    : undefined
+            const version =
+                typeof versionValue === 'number' &&
+                Number.isInteger(versionValue)
+                    ? versionValue
+                    : null
+            valueCache.clear()
+            return { mount: config.mount, path, version }
+        },
+
+        async versionMetadata(path, signal) {
+            const segments = vaultKvV2PathSegments(path)
+            if (segments === null) {
+                throw new Error(
+                    `vault: secret path '${path}' is not a valid KV v2 path`
+                )
+            }
+            const response = await request(metadataPath(segments), {
+                method: 'GET',
+                token: await token(signal),
+                ...(signal === undefined ? {} : { signal }),
+            })
+            if (!response.ok) {
+                throw new Error(
+                    `vault: version metadata for secret '${path}' could not be read (HTTP ${String(response.status)})`
+                )
+            }
+            const parsed = readJson(await response.text())
+            const block = parsed?.data
+            const record =
+                typeof block === 'object' && block !== null
+                    ? (block as Record<string, unknown>)
+                    : null
+            const current =
+                record !== null &&
+                typeof record.current_version === 'number' &&
+                Number.isInteger(record.current_version)
+                    ? record.current_version
+                    : null
+            const rawVersions = record?.versions
+            const versions =
+                typeof rawVersions === 'object' && rawVersions !== null
+                    ? Object.keys(rawVersions as Record<string, unknown>)
+                          .map((value) => Number.parseInt(value, 10))
+                          .filter(
+                              (value) => Number.isInteger(value) && value > 0
+                          )
+                          .sort((left, right) => left - right)
+                    : []
+            return { currentVersion: current, versions }
+        },
+
         async resolve(reference, signal) {
             if (reference.mount !== config.mount) {
                 throw new Error(

@@ -31,6 +31,10 @@ import {
 
 import { previewCopy } from '../copy'
 import {
+    SECRET_CLASSIFICATION_LABEL,
+    SECRET_CLASSIFICATIONS,
+} from '../core/labels'
+import {
     usePreviewDependencyBindings,
     usePreviewSecretBindings,
     useRemovePreviewDependencyBinding,
@@ -50,6 +54,7 @@ import {
     previewSecretBindingValueLabel,
     previewSecretSourceLabel,
 } from '../pr-previews/model'
+import { ProtectionBindingsPanel } from './protection-bindings-panel'
 
 function SecretBindingsPanel({ serviceId }: { serviceId: string }) {
     const query = usePreviewSecretBindings(serviceId)
@@ -60,6 +65,9 @@ function SecretBindingsPanel({ serviceId }: { serviceId: string }) {
     const [value, setValue] = useState('')
     const [secretRef, setSecretRef] = useState('')
     const [required, setRequired] = useState(false)
+    const [classification, setClassification] =
+        useState<PreviewSecretBinding['classification']>('secret')
+    const [inheritFromBaseline, setInheritFromBaseline] = useState(false)
     const [formError, setFormError] = useState<string | null>(null)
     const [removing, setRemoving] = useState<PreviewSecretBinding | null>(null)
 
@@ -87,6 +95,20 @@ function SecretBindingsPanel({ serviceId }: { serviceId: string }) {
                     {previewSecretBindingValueLabel(row)}
                 </span>
             ),
+        },
+        {
+            id: 'classification',
+            header: previewCopy.secrets.columns.classification,
+            cell: (row) =>
+                SECRET_CLASSIFICATION_LABEL[row.classification ?? 'secret'],
+        },
+        {
+            id: 'inheritFromBaseline',
+            header: previewCopy.secrets.columns.inheritFromBaseline,
+            cell: (row) =>
+                row.inheritFromBaseline
+                    ? previewCopy.common.yes
+                    : previewCopy.common.no,
         },
         {
             id: 'required',
@@ -128,6 +150,8 @@ function SecretBindingsPanel({ serviceId }: { serviceId: string }) {
             key: key.trim(),
             source,
             required,
+            classification,
+            inheritFromBaseline,
             ...(value === '' ? {} : { value }),
             ...(source === 'literal' ? {} : { secretRef: secretRef.trim() }),
         }
@@ -137,6 +161,8 @@ function SecretBindingsPanel({ serviceId }: { serviceId: string }) {
                 setValue('')
                 setSecretRef('')
                 setRequired(false)
+                setClassification('secret')
+                setInheritFromBaseline(false)
             },
         })
     }
@@ -234,6 +260,32 @@ function SecretBindingsPanel({ serviceId }: { serviceId: string }) {
                                 />
                             </Field>
                         )}
+                        <Field
+                            label={
+                                previewCopy.secrets.fields.classification.label
+                            }
+                            hint={
+                                previewCopy.secrets.fields.classification
+                                    .description
+                            }
+                        >
+                            <Select
+                                value={classification}
+                                onValueChange={(next) => {
+                                    setClassification(
+                                        next as PreviewSecretBinding['classification']
+                                    )
+                                }}
+                                options={SECRET_CLASSIFICATIONS.map(
+                                    (value) => ({
+                                        value,
+                                        label: SECRET_CLASSIFICATION_LABEL[
+                                            value
+                                        ],
+                                    })
+                                )}
+                            />
+                        </Field>
                         <div className="flex items-end">
                             <Switch
                                 checked={required}
@@ -244,6 +296,20 @@ function SecretBindingsPanel({ serviceId }: { serviceId: string }) {
                                 description={
                                     previewCopy.secrets.fields.required
                                         .description
+                                }
+                            />
+                        </div>
+                        <div className="flex items-end">
+                            <Switch
+                                checked={inheritFromBaseline}
+                                onCheckedChange={setInheritFromBaseline}
+                                label={
+                                    previewCopy.secrets.fields
+                                        .inheritFromBaseline.label
+                                }
+                                description={
+                                    previewCopy.secrets.fields
+                                        .inheritFromBaseline.description
                                 }
                             />
                         </div>
@@ -638,12 +704,13 @@ function DependencyBindingsPanel({ serviceId }: { serviceId: string }) {
     )
 }
 
-/** Preview-scoped secret and dependency bindings for one service. */
+/** Preview-scoped secret, dependency and protection bindings for one service. */
 export function PreviewBindingsPanels({ serviceId }: { serviceId: string }) {
     return (
         <div className="space-y-4">
             <SecretBindingsPanel serviceId={serviceId} />
             <DependencyBindingsPanel serviceId={serviceId} />
+            <ProtectionBindingsPanel serviceId={serviceId} />
         </div>
     )
 }

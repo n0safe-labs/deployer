@@ -323,6 +323,15 @@ services:
             # has to say so itself.
             NODE_AGENT_SOCKET: ${NODE_AGENT_SOCKET:-/run/deployer-node/agent.sock}
             NODE_AGENT_ADMIN_SOCKET: ${NODE_AGENT_ADMIN_SOCKET:-/run/deployer-node-admin/admin.sock}
+            # Workload runtime door: explicit, off by default. When enabled the
+            # agent publishes the socket/token in the dedicated named volume and
+            # workloads mount it at /run/deployer-runtime.
+            NODE_AGENT_RUNTIME_ENABLED: ${NODE_AGENT_RUNTIME_ENABLED:-false}
+            NODE_AGENT_RUNTIME_SOCKET: ${NODE_AGENT_RUNTIME_SOCKET:-/run/deployer-runtime/runtime.sock}
+            NODE_AGENT_RUNTIME_VOLUME: ${NODE_AGENT_RUNTIME_VOLUME:-deployer-node-runtime}
+            NODE_AGENT_RUNTIME_TOKEN_PATH: ${NODE_AGENT_RUNTIME_TOKEN_PATH:-/run/deployer-runtime/token}
+            NODE_AGENT_SOCKET_UID: ${NODE_AGENT_SOCKET_UID:-1001}
+            NODE_AGENT_SOCKET_GID: ${NODE_AGENT_SOCKET_GID:-1001}
             # ── THE INSTALL AS A ONE-SHOT JOB (setup v2, phase B) ────────────────
             # ON, as in dev: the job migrates the database and seeds the first
             # administrator BEFORE the tier is released, so no service starts against a
@@ -373,6 +382,10 @@ services:
             # The mesh agent it starts, and the door it drives it through.
             - deployer-node-agent-run:/run/deployer-node
             - deployer-node-agent-admin:/run/deployer-node-admin
+            # The dedicated workload runtime door volume is declared here so the
+            # orchestrator can provision its ownership; the runtime runner mounts
+            # it into user workloads ONLY when NODE_AGENT_RUNTIME_ENABLED is on.
+            - deployer-node-runtime:/run/deployer-runtime
         # `host-gateway` is REQUIRED: the ingress publishes its entry port on the
         # HOST, so reachability has to be checked through the host gateway.
         extra_hosts:
@@ -483,6 +496,11 @@ volumes:
     # mount it by this exact name.
     deployer-node-agent-admin:
         name: deployer-node-agent-admin
+    # The workload runtime door's dedicated volume. Named literally like the
+    # agent volumes: the agent container and the workloads mount it by this
+    # exact name at /run/deployer-runtime.
+    deployer-node-runtime:
+        name: ${NODE_AGENT_RUNTIME_VOLUME:-deployer-node-runtime}
 
 # Turbo remote-cache credentials, read from the project environment (`.env`).
 # Consumed by `RUN --mount=type=secret` in the Dockerfiles, so they never land

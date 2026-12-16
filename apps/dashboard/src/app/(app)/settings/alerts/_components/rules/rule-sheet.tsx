@@ -29,6 +29,7 @@ import {
     comparatorOptions,
     conditionDraftIsComplete,
     conditionDraftsFromRule,
+    dryRunRefusalOf,
     emptyConditionDraft,
     legacyConditionSummaryOf,
     ruleTypeOptions,
@@ -527,7 +528,31 @@ export function AlertRuleSheet({
                         {copy.dryRun.button}
                     </Button>
                 </div>
-                {preview.error === null ? null : (
+                {preview.error === null ? null : dryRunRefusalOf(
+                      preview.error
+                  ) !== null ? (
+                    <InlineAlert
+                        tone="warn"
+                        title={
+                            dryRunRefusalOf(preview.error)?.title ??
+                            copy.dryRun.refused.title
+                        }
+                    >
+                        <p>
+                            {copy.dryRun.refused.reason(
+                                dryRunRefusalOf(preview.error)?.reason ??
+                                    'event_rule_not_dry_runnable'
+                            )}
+                        </p>
+                        <p>
+                            {copy.dryRun.refused.manualPath(
+                                dryRunRefusalOf(preview.error)?.manualPath ??
+                                    copy.dryRun.refused.fallback
+                            )}
+                        </p>
+                        <p>{copy.dryRun.refused.fallback}</p>
+                    </InlineAlert>
+                ) : (
                     <InlineAlert tone="danger" title={copy.dryRun.errorTitle}>
                         {errorMessage(preview.error)}
                     </InlineAlert>

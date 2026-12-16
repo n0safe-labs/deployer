@@ -2,6 +2,7 @@ import { desc, eq, lt } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import type { DbError } from '@deployer/effect-infra'
+import { retentionPolicies } from '@deployer/schema/global/platform/retention'
 import {
     dockerEventLogPolicies,
     dockerRuntimeActivities,
@@ -24,6 +25,70 @@ export const DOCKER_EVENT_LOG_POLICY_ID = 'fleet'
 export const DEFAULT_DOCKER_EVENT_LOG_RETENTION_DAYS = 7
 export const MIN_DOCKER_EVENT_LOG_RETENTION_DAYS = 1
 export const MAX_DOCKER_EVENT_LOG_RETENTION_DAYS = 365
+
+/** Same bounds the BFF enforces for the unified `docker_activity` retention scope. */
+export const DOCKER_ACTIVITY_RETENTION_MIN_DAYS = 1
+export const DOCKER_ACTIVITY_RETENTION_MAX_DAYS = 3_650
+
+export type DockerActivityRetentionPolicySource =
+    'policy' | 'docker_event_log_policy' | 'default'
+
+export type DockerActivityRetentionPolicy = {
+    /** False parks pruning without deleting the configured window. */
+    readonly enabled: boolean
+    /** False means the stored policy is malformed; pruning must not guess. */
+    readonly usable: boolean
+    /** Null when disabled or unusable; otherwise the effective whole-day window. */
+    readonly days: number | null
+    /** Why a unified policy row was unusable, or null when accepted. */
+    readonly configurationError: string | null
+    readonly source: DockerActivityRetentionPolicySource
+}
+
+type StoredDockerActivityRetentionPolicy = {
+    readonly enabled: boolean
+    readonly retentionDays: number
+    readonly retentionHours: number | null
+}
+
+/** Resolve a stored `retention_policies.docker_activity` row. */
+export function resolveDockerActivityRetentionPolicy(
+    policy: StoredDockerActivityRetentionPolicy
+): DockerActivityRetentionPolicy {
+    if (!policy.enabled) {
+        return {
+            enabled: false,
+            usable: true,
+            days: null,
+            configurationError: null,
+            source: 'policy',
+        }
+    }
+    const daysValid =
+        Number.isSafeInteger(policy.retentionDays) &&
+        policy.retentionDays >= DOCKER_ACTIVITY_RETENTION_MIN_DAYS &&
+        policy.retentionDays <= DOCKER_ACTIVITY_RETENTION_MAX_DAYS
+    const hasHours = (policy.retentionHours ?? null) !== null
+    if (!daysValid || hasHours) {
+        const message = !daysValid
+            ? `retention_days must be a whole number in [${String(DOCKER_ACTIVITY_RETENTION_MIN_DAYS)}, ${String(DOCKER_ACTIVITY_RETENTION_MAX_DAYS)}].`
+            : 'retention_hours is only supported for metric_samples.'
+        return {
+            enabled: true,
+            usable: false,
+            days: null,
+            configurationError: `retention_policies.docker_activity: ${message}`,
+            source: 'policy',
+        }
+    }
+    return {
+        enabled: true,
+        usable: true,
+        days: policy.retentionDays,
+        configurationError: null,
+        source: 'policy',
+    }
+}
 
 /** A configured retention window is accepted only when it is an integer in 1..365 days. */
 export function normalizeDockerEventLogRetentionDays(value: unknown): number {
@@ -63,7 +128,8 @@ export function isMissingEventLogPolicyTableError(error: unknown): boolean {
         const lowered = message.toLowerCase()
         if (
             lowered.includes('42p01') ||
-            (lowered.includes('docker_event_log_policies') &&
+            ((lowered.includes('docker_event_log_policies') ||
+                lowered.includes('retention_policies')) &&
                 lowered.includes('does not exist'))
         ) {
             return true
@@ -106,8 +172,62 @@ export type DockerRuntimeActivitiesStoreShape = {
     readonly deleteOlderThan: (
         cutoff: Date
     ) => Effect.Effect<number, DbError, DbRequirements>
-    /** The configured retention window in days, or 7 when absent, invalid or the policy table is not migrated. */
+    /**
+     * The unified `retention_policies.docker_activity` policy when a row exists;
+     * otherwise the legacy `docker_event_log_policies` row, else the 7-day default.
+     */
+    readonly retentionPolicy: () => Effect.Effect<
+        DockerActivityRetentionPolicy,
+        DbError,
+        DbRequirements
+    >
+    /** Back-compat day window: `retentionPolicy().days ?? 7`. */
     readonly retentionDays: () => Effect.Effect<number, DbError, DbRequirements>
+}
+
+type UnifiedPolicyRead =
+    StoredDockerActivityRetentionPolicy | 'missing-table' | null
+
+function readUnifiedDockerActivityRetentionPolicy(): Effect.Effect<
+    StoredDockerActivityRetentionPolicy | null,
+    DbError,
+    DbRequirements
+> {
+    return Effect.flatMap(RuntimeDb, (database) =>
+        database.use(async (db) => {
+            const rows = await db
+                .select({
+                    enabled: retentionPolicies.enabled,
+                    retentionDays: retentionPolicies.retentionDays,
+                    retentionHours: retentionPolicies.retentionHours,
+                })
+                .from(retentionPolicies)
+                .where(eq(retentionPolicies.scope, 'docker_activity'))
+                .limit(1)
+            return rows[0] ?? null
+        })
+    )
+}
+
+function readLegacyDockerActivityRetentionDays(): Effect.Effect<
+    number | null,
+    DbError,
+    DbRequirements
+> {
+    return Effect.flatMap(RuntimeDb, (database) =>
+        database.use(async (db) => {
+            const rows = await db
+                .select({
+                    retentionDays: dockerEventLogPolicies.retentionDays,
+                })
+                .from(dockerEventLogPolicies)
+                .where(
+                    eq(dockerEventLogPolicies.id, DOCKER_EVENT_LOG_POLICY_ID)
+                )
+                .limit(1)
+            return rows[0]?.retentionDays ?? null
+        })
+    )
 }
 
 /** Persisted docker runtime activities; a constant that reads the database from the Effect context when it runs. */
@@ -163,31 +283,55 @@ export class DockerRuntimeActivitiesStore extends Context.Service<
                 })
             )
 
-        retentionDays = () =>
-            Effect.flatMap(RuntimeDb, (database) =>
-                database.use(async (db) => {
-                    const rows = await db
-                        .select({
-                            retentionDays: dockerEventLogPolicies.retentionDays,
-                        })
-                        .from(dockerEventLogPolicies)
-                        .where(
-                            eq(
-                                dockerEventLogPolicies.id,
-                                DOCKER_EVENT_LOG_POLICY_ID
-                            )
+        retentionPolicy = (): Effect.Effect<
+            DockerActivityRetentionPolicy,
+            DbError,
+            DbRequirements
+        > =>
+            Effect.gen(function* () {
+                const unified: UnifiedPolicyRead =
+                    yield* readUnifiedDockerActivityRetentionPolicy().pipe(
+                        Effect.catchIf(
+                            (error: DbError) =>
+                                isMissingEventLogPolicyTableError(error),
+                            () => Effect.succeed('missing-table' as const)
                         )
-                        .limit(1)
-                    return normalizeDockerEventLogRetentionDays(
-                        rows[0]?.retentionDays
                     )
-                })
-            ).pipe(
-                Effect.catchIf(
-                    (error: DbError) =>
-                        isMissingEventLogPolicyTableError(error),
-                    () =>
-                        Effect.succeed(DEFAULT_DOCKER_EVENT_LOG_RETENTION_DAYS)
+                if (unified !== 'missing-table' && unified !== null) {
+                    return resolveDockerActivityRetentionPolicy(unified)
+                }
+
+                const legacyDays =
+                    yield* readLegacyDockerActivityRetentionDays().pipe(
+                        Effect.catchIf(
+                            (error: DbError) =>
+                                isMissingEventLogPolicyTableError(error),
+                            () => Effect.succeed(null)
+                        )
+                    )
+                if (legacyDays === null) {
+                    return {
+                        enabled: true,
+                        usable: true,
+                        days: DEFAULT_DOCKER_EVENT_LOG_RETENTION_DAYS,
+                        configurationError: null,
+                        source: 'default',
+                    }
+                }
+                return {
+                    enabled: true,
+                    usable: true,
+                    days: normalizeDockerEventLogRetentionDays(legacyDays),
+                    configurationError: null,
+                    source: 'docker_event_log_policy',
+                }
+            })
+
+        retentionDays = (): Effect.Effect<number, DbError, DbRequirements> =>
+            this.retentionPolicy().pipe(
+                Effect.map(
+                    (policy) =>
+                        policy.days ?? DEFAULT_DOCKER_EVENT_LOG_RETENTION_DAYS
                 )
             )
     }

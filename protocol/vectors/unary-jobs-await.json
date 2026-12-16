@@ -1,0 +1,25 @@
+{
+    "name": "unary-jobs-await",
+    "category": "unary",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/jobs/00000000-0000-4000-8000-0000000000f3/await",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json"
+        },
+        "body": "{\"timeoutMs\":100}"
+    },
+    "expect": {
+        "status": 200,
+        "json": {
+            "id": "00000000-0000-4000-8000-0000000000f3",
+            "status": "completed",
+            "result": {
+                "ok": true
+            }
+        }
+    },
+    "requires": "fake-agent"
+}
