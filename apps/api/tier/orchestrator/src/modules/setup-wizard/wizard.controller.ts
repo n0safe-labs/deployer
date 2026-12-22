@@ -257,11 +257,13 @@ export class WizardController {
                     'pre-account setup wizard; the setup claim token gates the setup host'
                 )
             )
-            .handler(({ input }) => ({
-                status: 201 as const,
-                headers: {},
-                body: this.mesh.previewJoinCode(input.code),
-            }))
+            .handler(({ input }) =>
+                Promise.resolve({
+                    status: 201 as const,
+                    headers: {},
+                    body: this.mesh.previewJoinCode(input.code),
+                })
+            )
     }
 
     // ─── Probes (forwarded — they need the API) ─────────────────────────────

@@ -76,7 +76,8 @@ function defaultRepository(over: Record<string, unknown> = {}) {
 function makeService(
     cluster: Record<string, unknown>,
     targetNodeId: string | null = 'node-a',
-    repositoryOver: Record<string, unknown> = {}
+    repositoryOver: Record<string, unknown> = {},
+    now: () => number = Date.now
 ) {
     const fleet = {
         getLocalNode: vi.fn(() =>
@@ -88,7 +89,7 @@ function makeService(
     }
     const effectFor = vi.fn(() => fleet)
     const repository = defaultRepository(repositoryOver)
-    const service = provideTo(new FleetService.live(), (effect) =>
+    const service = provideTo(new FleetService.live(now), (effect) =>
         effect.pipe(
             Effect.provideService(FleetClientsPort, {
                 effectFor,
@@ -1188,36 +1189,43 @@ describe('the fleet policies and image scan rollup', () => {
     })
 
     it('builds the rollup from repository data', async () => {
-        const { service } = makeService({}, 'node-a', {
-            imageScanRollupData: vi.fn(() =>
-                Effect.succeed({
-                    lifecycle: [
-                        {
-                            imageIdentifierNormalized: 'repo/api:1',
-                            currentGeneration: 1,
-                        },
-                    ],
-                    scans: [
-                        {
-                            imageIdentifierNormalized: 'repo/api:1',
-                            imageGeneration: 1,
-                            scanStatus: 'completed',
-                            vulnerabilities: [{ severity: 'high' }],
-                            scanSummary: {
-                                scanners: [
-                                    {
-                                        scanner: 'trivy',
-                                        status: 'completed',
-                                    },
-                                ],
+        const { service } = makeService(
+            {},
+            'node-a',
+            {
+                imageScanRollupData: vi.fn(() =>
+                    Effect.succeed({
+                        lifecycle: [
+                            {
+                                imageIdentifierNormalized: 'repo/api:1',
+                                currentGeneration: 1,
                             },
-                            lastUpdated: new Date('2026-12-15T09:00:00.000Z'),
-                        },
-                    ],
-                    policy: DEFAULT_SCAN_POLICY,
-                })
-            ),
-        })
+                        ],
+                        scans: [
+                            {
+                                imageIdentifierNormalized: 'repo/api:1',
+                                imageGeneration: 1,
+                                scanStatus: 'completed',
+                                vulnerabilities: [{ severity: 'high' }],
+                                scanSummary: {
+                                    scanners: [
+                                        {
+                                            scanner: 'trivy',
+                                            status: 'completed',
+                                        },
+                                    ],
+                                },
+                                lastUpdated: new Date(
+                                    '2026-12-15T09:00:00.000Z'
+                                ),
+                            },
+                        ],
+                        policy: DEFAULT_SCAN_POLICY,
+                    })
+                ),
+            },
+            () => Date.parse('2026-12-15T12:00:00.000Z')
+        )
 
         const rollup = await Effect.runPromise(service.imageScanRollup())
 
