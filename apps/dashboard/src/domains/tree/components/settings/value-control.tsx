@@ -1,7 +1,13 @@
 'use client'
 
 import { Plus, X } from 'lucide-react'
-import { useState, type KeyboardEvent } from 'react'
+import {
+    useEffect,
+    useRef,
+    useState,
+    type ComponentProps,
+    type KeyboardEvent,
+} from 'react'
 
 import {
     Button,
@@ -724,6 +730,18 @@ const newRow = (key = '', value = '', fresh = false): MapRow => {
     return { id: rowCounter, key, value, touched: false, fresh }
 }
 
+/** A text input that takes focus when its row was just added. */
+function FreshTextInput({
+    fresh,
+    ...props
+}: ComponentProps<typeof TextInput> & { readonly fresh: boolean }) {
+    const inputRef = useRef<HTMLInputElement>(null)
+    useEffect(() => {
+        if (fresh) inputRef.current?.focus({ preventScroll: true })
+    }, [fresh])
+    return <TextInput ref={inputRef} {...props} />
+}
+
 function MapControl({
     control,
     spec,
@@ -855,7 +873,8 @@ function MapControl({
                                 key={row.id}
                                 className="grid grid-cols-[minmax(0,1fr)_2rem] gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_2rem]"
                             >
-                                <TextInput
+                                <FreshTextInput
+                                    fresh={row.fresh}
                                     mono
                                     aria-label={`Name, row ${String(index + 1)}`}
                                     aria-invalid={keyShown !== null}
@@ -871,7 +890,6 @@ function MapControl({
                                     }
                                     value={row.key}
                                     disabled={disabled}
-                                    autoFocus={row.fresh}
                                     autoCapitalize="none"
                                     autoCorrect="off"
                                     spellCheck={false}

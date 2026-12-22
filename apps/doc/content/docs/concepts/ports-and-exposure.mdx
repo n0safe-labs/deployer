@@ -23,9 +23,9 @@ The ancestor level replaces the older idea of making a service global and granti
 A database in the shop service with exposure "service" is reachable from the shop web app and nothing else. Raising it to "group" lets the other services of its group reach it. Defaults come from the [primitive](/docs/concepts/primitives): a web app starts public, an API starts at group level, and a data component inside a stack starts at service level.
 
 <DocCallout tone="info" title="What exists today">
-    Today's screens offer process, service, project, global and public, with one
-    level of groups called projects. Group and ancestor exposure over a deeper
-    tree are Planned.
+    The exposure ladder is available end to end: process, service, group,
+    ancestor and public, over groups nested up to eight levels. A port exposed
+    to an ancestor is reachable from every service below that ancestor.
 </DocCallout>
 
 ## Declared or detected

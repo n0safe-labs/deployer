@@ -9,9 +9,9 @@ Deployer is a deployment platform you run on your own servers. You describe what
 What makes it different is that **everything is one graph**. A group, a service, an environment, a domain, a database, a load balancer, a preview, a git provider, an outside payment API and the platform's own services are all things in the same map, with the connections between them drawn. "What breaks if this database goes down?" and "does anything in production depend on staging?" have answers you can see.
 
 <DocCallout tone="info" title="Reading the state of each feature">
-    Pages describe the product as designed. A feature that is not available yet
-    is marked <b>Planned</b> where it appears, and the [status
-    page](/docs/reference/status) lists every one by theme.
+    Pages describe the product as it ships in this tree. A feature that is not
+    available yet is marked <b>Not available</b> where it appears, and the
+    [status page](/docs/reference/status) lists every one by theme.
 </DocCallout>
 
 ## The model in one picture
@@ -31,10 +31,11 @@ What makes it different is that **everything is one graph**. A group, a service,
 
 You create exactly two things: a **group** and a **service**. Groups hold groups and services, to any depth, the way directories hold directories and files. The company is the root group, and a team's product is simply a group. A service is always a leaf, and a path is its address, such as northwind/storefront/shop. Environments are not levels of the tree: groups declare them, and a service that opts in gets one instance per environment, such as shop@production. Settings flow down from group to group to service.
 
-<DocCallout tone="warning" title="Planned">
-    Today's screens show one level of groups, called projects, with their
-    services. Groups nested to any depth, settings that cascade and can be
-    enforced, and blueprints will arrive with the tree. See [Groups and
+<DocCallout tone="info" title="Available">
+    Groups nest up to eight levels and are addressed by path. Settings cascade
+    with override, merge, default and enforce modes and provenance, environments
+    are declared on groups, blueprints are stored on groups, and network
+    boundaries and ancestor exposure are enforced. See [Groups and
     settings](/docs/concepts/groups-and-settings) and the [status
     page](/docs/reference/status).
 </DocCallout>

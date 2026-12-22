@@ -1,7 +1,7 @@
 'use client'
 
 import { ChevronsUpDown, Folder, FolderOpen, Check } from 'lucide-react'
-import { useId, useMemo, useState } from 'react'
+import { useId, useMemo, useRef, useState } from 'react'
 
 import {
     cn,
@@ -45,6 +45,7 @@ export function GroupPicker({
 }) {
     const { state } = useTree()
     const listId = useId()
+    const searchRef = useRef<HTMLInputElement>(null)
     const [open, setOpen] = useState(false)
     const [query, setQuery] = useState('')
     const [active, setActive] = useState(0)
@@ -139,8 +140,15 @@ export function GroupPicker({
                     />
                 </button>
             </PopoverTrigger>
-            <PopoverContent className="w-[min(28rem,calc(100vw-1rem))] p-2">
+            <PopoverContent
+                className="w-[min(28rem,calc(100vw-1rem))] p-2"
+                onOpenAutoFocus={(event) => {
+                    event.preventDefault()
+                    searchRef.current?.focus()
+                }}
+            >
                 <input
+                    ref={searchRef}
                     type="text"
                     role="combobox"
                     aria-label="Search groups"
@@ -152,7 +160,6 @@ export function GroupPicker({
                             : `${listId}-${String(safeActive)}`
                     }
                     autoComplete="off"
-                    autoFocus
                     placeholder="Search by name or path"
                     value={query}
                     onChange={(event) => {

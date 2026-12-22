@@ -1,0 +1,98 @@
+# Docs governance
+
+This page owns two docs-governance mechanisms: the generated source-linked
+catalogue and the docs-same-change gate. The repository rule behind both is in
+root [`AGENTS.md`](../AGENTS.md): a new concept, route, contract, table or
+script updates its documentation in the same change set.
+
+## Source-linked catalogue
+
+[`docs/feature-catalogue.md`](./feature-catalogue.md) is **generated** from
+live repository sources. Never hand-edit it; re-run the generator with the
+source change and commit the diff. It is deterministic and sorted, and the
+script uses only `node:*` built-ins plus the existing workspace sources (no new
+dependencies).
+
+| Section | Source of truth | How it is derived |
+| --- | --- | --- |
+| Feature waves | `docs/feature-wave/[A-Z]00-roadmap.md`, `docs/feature-wave/*-integration.md` | Markdown `Bundle` tables (features, slots/migrations) and integration record headings, linked to the source line. |
+| Dashboard routes | `apps/dashboard/src/app/**/route.info.ts` | Route folder path with route groups such as `(app)` removed; `Route.name`, `page` and `layout` flags; linked to the `Route` declaration. The generated `src/routes/index.ts` registry is not imported or parsed. |
+| Contract packages | `packages/contracts/*/index.ts` barrels | Relative `export * from` / `export { … } from` statements, resolved to module files; test specs are excluded. |
+| Table ownership | `packages/schema/src/ownership/table-ownership.ts` | Imports `TABLE_OWNERSHIP`, `SHARED_TABLES` and `INFRASTRUCTURE_TABLES` (the module has no runtime imports) and groups tables by writer/owner with shared-reader and infrastructure notes. |
+
+Commands, from the repository root:
+
+```bash
+bun --bun scripts/gen-docs-catalogue.ts           # write docs/feature-catalogue.md (default)
+bun --bun scripts/gen-docs-catalogue.ts --check   # read-only; exit 1 when stale/missing
+```
+
+The generator's pure parsing/formatting functions live in
+[`scripts/gen-docs-catalogue.ts`](../scripts/gen-docs-catalogue.ts) and are
+covered by [`scripts/__tests__/gen-docs-catalogue.spec.ts`](../scripts/__tests__/gen-docs-catalogue.spec.ts).
+
+Limits, stated honestly: the catalogue is a source index, not a product
+narrative. Stale historical docs (`docs/feature-status/**`, dated audits and
+superseded setup notes) are intentionally not catalogue sources. A route added
+but not yet reflected in `src/routes/index.ts` still appears from its
+`route.info.ts` file; the generated registry remains a separate gate/derivation.
+
+## Docs-same-change gate
+
+[`scripts/check-docs-same-change.ts`](../scripts/check-docs-same-change.ts)
+maps changed source areas to the docs globs that must change in the same change
+set. Only mapped areas trigger; unrelated components, tests, root config and
+docs-only edits pass.
+
+| Rule | Sources that trigger it | A matching docs change |
+| --- | --- | --- |
+| `dashboard-route` | `apps/dashboard/src/app/**/route.info.ts`, `apps/dashboard/src/lib/nav/nav.ts`, `apps/dashboard/src/app/**/settings-areas.ts` | `docs/architecture/**`, `docs/feature-catalogue.md`, `docs/reference/**` or `apps/doc/content/docs/**` |
+| `contract` | `packages/contracts/**/index.ts` and `packages/contracts/**/modules/**/*.ts` (non-spec) | `docs/ORPC-TYPE-CONTRACTS.md`, `docs/architecture/**`, `docs/feature-catalogue.md`, `docs/reference/**` or `apps/doc/content/docs/reference/**` |
+| `schema-ownership` | `packages/schema/src/ownership/table-ownership.ts`, `packages/schema/src/global/**/*.ts` (non-spec), `packages/schema/migrations/global/**/*.sql` | `docs/architecture/**`, `docs/feature-catalogue.md`, `docs/reference/**` or `apps/doc/content/docs/reference/**` |
+| `script` | `scripts/**` source files (excluding `scripts/__tests__/**`, `scripts/lib/**`, `scripts/vitest.config.mts` and specs) | `docs/docs-governance.md`, `docs/README.md`, `docs/architecture/**`, `docs/runbooks/**` or `AGENTS.md` |
+| `feature-wave` | `docs/feature-wave/**` | `docs/feature-catalogue.md`, `docs/reference/**` or `apps/doc/content/docs/**` |
+
+Commands:
+
+```bash
+# Compare working tree against merge-base of origin/rewrite-v3 (default)
+bun --bun scripts/check-docs-same-change.ts
+# Explicit base ref or GitHub PR base env
+bun --bun scripts/check-docs-same-change.ts --base origin/rewrite-v3
+GITHUB_BASE_REF=rewrite-v3 bun --bun scripts/check-docs-same-change.ts
+# Synthetic path list (tests / local dry runs; no git call)
+bun --bun scripts/check-docs-same-change.ts --files docs/feature-wave/I00-roadmap.md,docs/feature-catalogue.md
+```
+
+Resolution details: `--base <ref>` wins, then `$GITHUB_BASE_REF` (tries
+`origin/<ref>` then `<ref>`), then `origin/rewrite-v3` / `rewrite-v3`. The
+script runs `git diff --name-only` against the merge-base (falling back to the
+base commit itself). If git is unavailable, the cwd is not a repository, or no
+base ref resolves, it prints `SKIP: docs-same-change — …` and exits `0` rather
+than inventing a failure. Violations name each source, the acceptable docs
+globs and a hint, and exit `1`. Malformed CLI arguments exit `2`.
+
+CI wiring (primary owns `ci.yml` and root `package.json`):
+
+- `checks.scripts`: add `check:docs-catalogue` and `check:docs-catalogue:test`
+  so stale generated docs fail CI.
+- Run the same-change gate in a job whose checkout has `fetch-depth: 0` (the
+  `build` job already does), passing `--base
+  "${{ github.event.pull_request.base.sha || github.event.before || 'origin/rewrite-v3' }}"`
+  with `GITHUB_BASE_REF: ${{ github.base_ref }}` in env. The reusable `checks`
+  job's checkout depth is not guaranteed, so do not rely on the default base
+  ref there.
+
+The pure mapping/glob functions and their pass/fail/edge-case coverage are in
+[`scripts/__tests__/check-docs-same-change.spec.ts`](../scripts/__tests__/check-docs-same-change.spec.ts);
+targeted runs use `scripts/vitest.config.mts`.
+
+## Archived superseded docs
+
+Superseded docs/checklists/prompts move under
+[`archive/docs/`](../archive/docs/README.md) with a one-line reason per file.
+The archive is outside the root workspaces, lint, format and build, and is
+historical only. The initial archived set is `EFFECT-MIGRATION-PROMPT.md`,
+`dashboard-tree-handoff-prompt.md`, `domain-system-deep-audit.md` and
+`enhancement-overview-50.md`; none had live inbound links. Do not archive
+canonical architecture pages, runbooks or `docs/feature-wave/**` records.

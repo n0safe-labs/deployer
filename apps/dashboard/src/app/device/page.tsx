@@ -2,7 +2,7 @@
 
 import { KeyRound } from 'lucide-react'
 import Link from 'next/link'
-import { useEffect, useState, type SyntheticEvent } from 'react'
+import { useEffect, useRef, useState, type SyntheticEvent } from 'react'
 
 import {
     Button,
@@ -75,6 +75,12 @@ export default function DevicePage() {
     const [claimed, setClaimed] = useState<ClaimedDevice | null>(null)
     const [error, setError] = useState<string | null>(null)
     const [busy, setBusy] = useState(false)
+    const codeRef = useRef<HTMLInputElement>(null)
+
+    useEffect(() => {
+        if (status !== 'ready') return
+        codeRef.current?.focus({ preventScroll: true })
+    }, [status])
 
     useEffect(() => {
         let cancelled = false
@@ -243,6 +249,7 @@ export default function DevicePage() {
 
                         <Field label="Device code">
                             <TextInput
+                                ref={codeRef}
                                 id="device-code"
                                 value={code}
                                 onChange={(event) => {
@@ -250,7 +257,6 @@ export default function DevicePage() {
                                 }}
                                 placeholder="ABCD-1234"
                                 autoComplete="one-time-code"
-                                autoFocus
                             />
                         </Field>
 

@@ -1,6 +1,6 @@
 ---
 title: Cost and usage
-description: 'What the usage view shows today, the budgets and showback that rate cost, and the cost per node that is still planned.'
+description: 'What the usage, billing, budgets and showback views show today, and what cost management is not built yet.'
 order: 7
 ---
 
@@ -19,14 +19,16 @@ The usage view shows what you are using. It is information, not a limit: nothing
     [Scaling](/docs/operate/scaling).
 </DocCallout>
 
-## Still planned
+## Not built yet
 
-<DocCallout tone="warning" title="Planned: cost per node">
-    Cost per node is still planned: cost will become a property of every node in
+<DocCallout tone="warning" title="Not available: cost per node">
+    Cost per node is not built yet: cost will become a property of every node in
     the graph, rolled up by group and owner. Showback by project, environment
-    and cost centre, and CSV export of that report, exist now under Settings →
-    Billing. Right-sizing advice and the levers that reduce cost, such as
-    sleeping when idle and spot capacity, are planned alongside it.
+    and cost centre, and CSV export of that report, are available under Settings
+    → Billing, alongside budgets with threshold alerts, billing plans and
+    invoices. Right-sizing advice and the levers that reduce cost, such as
+    sleeping when idle and spot capacity, are not built yet; idle previews and
+    services can sleep through the scaling settings.
 </DocCallout>
 
 For Northwind, the aim is a budget per team with alerts, and a view that shows what the Storefront team's services cost in each environment.

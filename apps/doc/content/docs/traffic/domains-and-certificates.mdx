@@ -20,16 +20,16 @@ You can set the zone and the DNS provider on the group (a lower group or the ser
 
 Before a domain is used, it is verified: the platform checks that you control the name. The Domains screen shows each domain with its verification state, so an unverified domain is visible rather than silently failing.
 
-<DocCallout tone="warning" title="Planned">
-    Writing DNS records from the platform, through the DNS provider of the
-    nearest group that connects one, is planned. Until then, create the records
-    at your DNS provider.
+<DocCallout tone="info" title="Available">
+    DNS records are written through the DNS provider connected on the nearest
+    group (or the service when overridden), using the provider's zones and
+    record set. Zone import and record sync are available under Network → DNS.
 </DocCallout>
 
-<DocCallout tone="warning" title="Planned">
-    Today's screens show one level of groups, called projects, each with a base
-    domain. A domain, a DNS provider and an issuer inherited from any ancestor
-    group will arrive with nested groups and settings that cascade.
+<DocCallout tone="info" title="Available">
+    Domains, DNS providers and certificate issuers are inherited from the
+    nearest ancestor group. Groups nest up to eight levels and settings cascade
+    with provenance.
 </DocCallout>
 
 ## Certificates
@@ -41,10 +41,12 @@ Each environment subdomain uses one wildcard certificate, so a new preview does 
 - **Private CA**: an internal certificate authority, for names that only exist inside your network.
 - **Bring your own**: a certificate you obtained yourself.
 
-<DocCallout tone="warning" title="Planned">
-    Wildcard certificates obtained through a DNS challenge, a private
-    certificate authority as an issuer, and wider choices of public issuers are
-    planned.
+<DocCallout tone="info" title="Certificates">
+    Wildcard certificates obtained through a DNS challenge, ACME automatic
+    renewal with recorded attempts, TLS policy settings, HTTP-01 challenge
+    solving and custom certificate upload/rotate/assign/revoke are available.
+    Public issuers are configured under Network → Certificates; a managed
+    private CA issuer is not built yet.
 </DocCallout>
 
 ## Layer 2: the address

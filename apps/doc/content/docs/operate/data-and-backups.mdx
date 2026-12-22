@@ -1,19 +1,19 @@
 ---
 title: Data and backups
-description: 'How data components keep their data, how they are released, and the backup and restore story that is still to come.'
+description: 'How data components keep their data, how they are released, and the backup and restore story.'
 order: 4
 ---
 
 Databases, caches, queues, object storage and search indexes are data components. They keep data on volumes, and they are treated more carefully than the parts of a stack that can be replaced freely.
 
-<DocCallout tone="warning" title="Platform backups are manual today">
-    The platform can snapshot its own global Postgres and the service volumes it
-    owns from the console (Backups and the service Runtime tab). Those snapshots
-    are encrypted at rest when a backup key is configured, and a manual restore
-    drill verifies one without touching live data. Per-engine schedules,
-    group-level backup policy, point-in-time recovery and multi-destination
-    replication are still planned. Until those exist, keep your own backups of
-    anything you cannot lose.
+<DocCallout tone="info" title="Backups and restore are available">
+    The platform snapshots its own global Postgres from Backups (schedule,
+    retention, restore drills, restore, optional primary and secondary
+    S3-compatible destinations). Managed databases have backup schedules,
+    offsite S3 destinations, point-in-time recovery, streaming replication/HA,
+    branches and volume backup schedules. Encryption is applied when a backup
+    key is configured. Keep your own copy of anything you cannot lose while you
+    verify the configured destinations.
 </DocCallout>
 
 ## How data is kept today
@@ -38,37 +38,37 @@ When you release a stack, data components are only touched when their image actu
 
 ## Storage and engines
 
-When you add a database in one click, you choose an engine preset: the image, the port, the volume and the sizes are filled in for you. The form leads with the questions that matter for data: engine, storage and, later, protection. You can still change the image, the volume size and the limits.
+When you add a database in one click, you choose an engine preset: the image, the port, the volume and the sizes are filled in for you. The form leads with the questions that matter for data: engine, storage and protection. You can still change the image, the volume size and the limits.
 
 A tool such as a database console can be attached to a data component and released and removed with it. See [Tools](/docs/concepts/tools).
 
-## What backups will do
+## What backups do today
 
-<DocCallout tone="warning" title="Planned for managed data components">
-    Everything below describes the planned per-data-component protection model.
-    Platform database and named service-volume backups are available today; the
-    schedules, destinations, alerts and point-in-time recovery below are not.
+<DocCallout tone="info" title="Available and not available">
+    Platform database and named service-volume backups, schedules, destinations,
+    alerts and point-in-time recovery are available; the table marks the few
+    items that are not built.
 </DocCallout>
 
-Every data component will declare its own protection. Backup schedules, retention and destinations will also be a section of a group, inherited by the data components below it: "back up every database daily and keep 30 days" is set once on the company group, and a service can tighten it. Backup destinations are providers connected on a group.
+Every data component can declare its own protection. Backup schedules, retention and destinations can also be set on a group and inherited by the data components below it: "back up every database daily and keep 30 days" is set once on the company group, and a service can tighten it. Backup destinations are configured as providers and under Backups.
 
-| Capability                    | What it will do                                                                                 |
-| ----------------------------- | ----------------------------------------------------------------------------------------------- |
-| Scheduled backups             | Per engine, on a schedule you set, with a retention by count, days or size                      |
-| Destinations                  | Several at once: S3, SFTP, WebDAV. Destinations are providers, like registries                  |
-| Alerts                        | A notification when a backup fails and when it recovers                                         |
-| Point-in-time recovery        | Pick a moment and get a database restored to it                                                 |
-| Volume snapshots              | A snapshot schedule per volume with retention; a deleted volume is kept for a grace period      |
-| Backup of the platform itself | A backup policy on the reserved `_internal` group, so the platform can be moved to a new server |
-| Backup before a release       | A step in the release flow that runs before the job that changes the data                       |
-| Replicas                      | A primary plus read replicas, each a copy with its own role                                     |
-| Connection pooling            | A pooler in front of the database, with storage that grows and upgrades handled as a release    |
-| Forks                         | A throwaway copy of a database for a preview or a test                                          |
-| Lifecycle jobs                | A job that runs when an environment is created or deleted, to seed a preview or clean up        |
+| Capability                    | What it does                                                                                    | State         |
+| ----------------------------- | ----------------------------------------------------------------------------------------------- | ------------- |
+| Scheduled backups             | Per engine, on a schedule you set, with a retention by count, days or size                      | Available     |
+| Destinations                  | Primary and secondary S3-compatible destinations, plus managed database offsite S3 destinations | Available     |
+| Alerts                        | A notification when a backup fails and when it recovers                                         | Available     |
+| Point-in-time recovery        | Pick a moment and get a database restored to it                                                 | Available     |
+| Volume snapshots              | A snapshot schedule per volume with retention; a deleted volume is kept for a grace period      | Available     |
+| Backup of the platform itself | Scheduled snapshots of the platform database with drills and restore under Backups              | Available     |
+| Backup before a release       | A step in the release flow that runs before the job that changes the data                       | Not available |
+| Replicas                      | A primary plus read replicas, each a copy with its own role                                     | Available     |
+| Connection pooling            | A pooler in front of the database, with storage that grows and upgrades handled as a release    | Not available |
+| Forks                         | A throwaway copy of a database for a preview or a test                                          | Available     |
+| Lifecycle jobs                | A job that runs when an environment is created or deleted, to seed a preview or clean up        | Not available |
 
-### A restore never overwrites
+### A database branch restores beside the source
 
-When you restore, Deployer will create a new component next to the old one. You compare the two, check the rows you wanted are there, then switch the service over. For Northwind, restoring Tuesday's orders database to recover deleted rows means a second database appears beside production, and the production one is untouched until you decide.
+A database branch restores a backup or PITR target into a new logical database next to the source; the source is untouched until you switch over. A platform database restore is explicitly destructive and confirms before overwriting the control-plane database.
 
 ## Next
 

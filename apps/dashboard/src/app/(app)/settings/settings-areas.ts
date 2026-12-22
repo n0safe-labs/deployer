@@ -1,4 +1,5 @@
 import {
+    Archive,
     BarChart3,
     Bell,
     BellRing,
@@ -46,6 +47,7 @@ import {
     SettingsOnCall,
     SettingsPreferences,
     SettingsRegistries,
+    SettingsRetention,
     SettingsSecrets,
     SettingsSecretsProviders,
     SettingsStatusPage,
@@ -309,6 +311,14 @@ export const SETTINGS_AREAS: readonly SettingsArea[] = [
         description:
             'The clusters service workloads can target, their credentials and routing defaults.',
         icon: Boxes,
+        group: 'platform',
+    },
+    {
+        href: SettingsRetention(),
+        title: 'Runtime-log retention',
+        description:
+            'Runtime-log retention policies, bounded enforcement runs and archive sink availability.',
+        icon: Archive,
         group: 'platform',
     },
 ]

@@ -5,10 +5,8 @@ import { orpc } from '@/lib/orpc'
 /**
  * Flat alias record for every `retention.*` procedure the screen calls.
  *
- * The contract namespace is added to `bffContract` by the H08 integration
- * snippet (`retention: bffRetentionContract`); until that wiring lands `orpc`
- * has no `retention` key and this module is only imported by the dashboard
- * route after the primary applies the snippet.
+ * The H08 `retention` namespace is composed into `bffContract`, so `orpc.retention`
+ * exposes the real contract procedures and input shapes.
  */
 export const retentionEndpoints = {
     policiesList: orpc.retention.policies.list,

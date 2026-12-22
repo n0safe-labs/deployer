@@ -12,10 +12,9 @@ The graph starts closed, on the children of the root group and nothing more. You
 
 When a connection leads to something hidden, Deployer lifts it to the nearest visible parent and merges it. Ten services in a closed group that call one database become one line labelled "10 links". Open the group and the ten lines appear.
 
-<DocCallout tone="info" title="One level of groups today">
-    Today's screens show one level of groups, called projects, with their
-    services. Opening groups to any depth is planned, together with nested
-    groups.
+<DocCallout tone="info" title="Groups nested to eight levels">
+    Groups nest up to eight levels and are addressed by path. Opening a group
+    reveals its subgroups and services at any depth.
 </DocCallout>
 
 ## Environment is a lens
@@ -75,14 +74,11 @@ The environment kind is what these findings key on, so a company that names its 
 
 Opening a service shows its instances, and opening an instance shows its components. A preview is drawn hanging off the instance it was cut from, not as an environment, and its dependencies are drawn as edges to a real instance, another preview, its own copy or a stub. This is how you see that a preview has its own throwaway database and a stubbed payment API.
 
-## The reserved internal group
+The reserved root group `_internal` holds the platform's own services. They appear in the graph like a customer's services, so "what does my API depend on?" has one answer whether the dependency is a customer database or the platform's own queue.
 
-The platform's own services live under the reserved root group `_internal`. They appear in the graph like a customer's services, so "what does my API depend on?" has one answer whether the dependency is a customer database or the platform's own queue.
+## Connections and topology
 
-<DocCallout tone="warning" title="Planned: live traffic">
-    The graph shows declared connections. It will also show live traffic on its
-    edges: request rates and errors between services.
-</DocCallout>
+The infrastructure graph shows the declared model. The [Requests](/docs/operate/monitoring-and-alerts) screen shows access-log traffic, errors and latency; live request rates and errors drawn on graph edges are not built yet.
 
 ## Next
 

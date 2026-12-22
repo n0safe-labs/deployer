@@ -63,6 +63,9 @@ jobs:
                 check:design-tokens:test
                 check:a11y-audit
                 check:a11y-audit:test
+                check:docs-catalogue
+                check:docs-catalogue:test
+                check:docs-same-change:test
             timeout-minutes: 30
         secrets:
             PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
@@ -105,6 +108,10 @@ jobs:
                   bun run test:runtime-conformance
                   bun run check:runtime-raw-protocol
                   bun run docs:api:check:runtime
+            - name: Docs same-change gate
+              run: bun run check:docs-same-change -- --base "${{ github.event.pull_request.base.sha || github.event.before || 'origin/rewrite-v3' }}"
+              env:
+                  GITHUB_BASE_REF: ${{ github.base_ref }}
             # The docs app is excluded from the Turbo build: its fumadocs
             # loader needs Node's module.registerHooks, and Turbo's Bun script
             # runner substitutes Bun. Run it with the Node 24 above.

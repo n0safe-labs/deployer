@@ -74,6 +74,7 @@ import * as NetworkProvidersProviderIdZonesZoneIdRoute from '@/app/(app)/network
 import * as NetworkRoutesRoute from '@/app/(app)/network/routes/route.info'
 import * as NetworkTunnelsRoute from '@/app/(app)/network/tunnels/route.info'
 import * as NotificationsRoute from '@/app/(app)/notifications/route.info'
+import * as OncallRoute from '@/app/(app)/oncall/route.info'
 import * as OrganizationsRoute from '@/app/(app)/organizations/route.info'
 import * as OrganizationsInvitationsRoute from '@/app/(app)/organizations/invitations/route.info'
 import * as OrganizationsMembersRoute from '@/app/(app)/organizations/members/route.info'
@@ -138,6 +139,7 @@ import * as SettingsNotificationsRoute from '@/app/(app)/settings/notifications/
 import * as SettingsOnCallRoute from '@/app/(app)/settings/on-call/route.info'
 import * as SettingsPreferencesRoute from '@/app/(app)/settings/preferences/route.info'
 import * as SettingsRegistriesRoute from '@/app/(app)/settings/registries/route.info'
+import * as SettingsRetentionRoute from '@/app/(app)/settings/retention/route.info'
 import * as SettingsSecretsRoute from '@/app/(app)/settings/secrets/route.info'
 import * as SettingsSecretsProvidersRoute from '@/app/(app)/settings/secrets/providers/route.info'
 import * as SettingsStatusPageRoute from '@/app/(app)/settings/status-page/route.info'
@@ -717,6 +719,14 @@ export const Notifications = makeRoute(
         ...NotificationsRoute.Route,
     },
     { page: NotificationsRoute.page, layout: NotificationsRoute.layout }
+)
+export const Oncall = makeRoute(
+    '/oncall',
+    {
+        ...defaultInfo,
+        ...OncallRoute.Route,
+    },
+    { page: OncallRoute.page, layout: OncallRoute.layout }
 )
 export const Organizations = makeRoute(
     '/organizations',
@@ -1320,6 +1330,17 @@ export const SettingsRegistries = makeRoute(
     {
         page: SettingsRegistriesRoute.page,
         layout: SettingsRegistriesRoute.layout,
+    }
+)
+export const SettingsRetention = makeRoute(
+    '/settings/retention',
+    {
+        ...defaultInfo,
+        ...SettingsRetentionRoute.Route,
+    },
+    {
+        page: SettingsRetentionRoute.page,
+        layout: SettingsRetentionRoute.layout,
     }
 )
 export const SettingsSecrets = makeRoute(

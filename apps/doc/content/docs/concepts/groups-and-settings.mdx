@@ -7,12 +7,13 @@ order: 2
 Deployer has exactly two things you create: a group and a service. This page explains how they nest, what every level can carry, and how a setting set high in the tree reaches the services below.
 
 <DocCallout tone="info" title="What exists today">
-    The tree is stored by the platform: groups nest, settings cascade with
-    provenance, environments are declared on groups, and blueprints pre-fill a
-    new service. Today's API still keeps the services of a project group on that
-    project row, and the screens that are not yet addressed by path show it.
-    Boundaries, enforced settings on every write and keeping the tree in Git are
-    the next steps; everything marked Planned below says what is still to come.
+    The tree is stored by the platform: groups nest up to eight levels, settings
+    cascade with override, merge, default and enforce modes, provenance and
+    ancestor `allow` narrowing, environments are declared on groups, and
+    blueprints are stored on groups (add-service prefill is not wired on every
+    screen yet). Boundaries and enforced settings are checked on write, and the
+    tree can be kept in a Git config repository with drift detection, plan,
+    apply and rollback under Settings → Config repository.
 </DocCallout>
 
 ## A tree of groups and services
@@ -103,14 +104,15 @@ A domain, a route, a load balancer, a network boundary, a preview, a Git provide
 - **Address.** The path is the name. The internal name is the path reversed: `shop.storefront.northwind.internal`.
 - **Domains.** If northwind owns `northwind.com` and storefront sets `shop.northwind.com`, a service below gets its own host name under it without anyone typing it.
 - **Defaults come from groups.** The domain comes from the nearest group that sets one. The DNS provider and the certificate issuer come from the nearest group that connects one. The same goes for the routing and edge baseline, runner and source defaults, tier, owner and approvals.
-- **Blueprints.** A group can say what a new service created in it starts with: stack, builder, runner, tier and owner. Add service opens pre-filled from the group it is opened in, and shows where each default came from.
+- **Blueprints.** A group can store what a new service created in it starts with: stack, builder, runner, tier and owner. Add-service prefill from the group blueprint is not wired on every screen yet; the blueprint is returned by the tree API.
 - **Moving.** Moving a service or a group re-resolves everything under it, and first shows what will change: domain, boundary, approvals, environments.
-- **Stored like directories.** Each group is a directory with one settings file, and each service is a directory with its components. The same tree can be edited in the interface and, as a planned step, kept in git so configuration changes are reviewed and rolled back like code.
+- **Stored like directories.** Each group is a directory with one settings file, and each service is a directory with its components. The same tree can be edited in the interface and kept in a Git config repository, where drift detection, plan, apply, rollback and publish preview/publish are available under Settings → Config repository.
 
-<DocCallout tone="info" title="Blueprints and moving">
-    Add service opens pre-filled from the group's blueprint, and moving a group
-    or service shows what re-resolves before it is applied. Keeping the same
-    tree in Git is the remaining planned step.
+<DocCallout tone="info" title="Blueprints, moving and Git">
+    Blueprints are stored per group in the tree API (add-service prefill is not
+    wired on every screen yet), moving a group or service shows what re-resolves
+    before it is applied, and the tree can be kept in a Git-backed config
+    repository with drift, plan, apply and rollback.
 </DocCallout>
 
 ## An example

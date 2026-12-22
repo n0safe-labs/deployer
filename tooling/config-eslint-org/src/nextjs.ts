@@ -41,6 +41,7 @@ export const JSX_A11Y_ENFORCED = [
     'mouse-events-have-key-events',
     'no-access-key',
     'no-aria-hidden-on-focusable',
+    'no-autofocus',
     'no-distracting-elements',
     'no-redundant-roles',
     'role-supports-aria-props',
@@ -56,8 +57,8 @@ export const JSX_A11Y_ENFORCED = [
  * The ratchet is shrink-only:
  *
  * 1. Fix every site of a rule in the workspaces that opted in (`strictA11y`).
- * 2. Run `bun run lint` in `apps/dashboard` (not a regex search: `no-autofocus` still has
- *    `autoFocus` sites, so a static search is not a lint baseline).
+ * 2. Run `bun run lint` in `apps/dashboard` (not a regex search: a static search is not
+ *    the lint baseline).
  * 3. With lint green, move the rule into {@link JSX_A11Y_ENFORCED}, delete it from
  *    `JSX_A11Y_BACKLOG`, and delete it here — all in one change.
  *
@@ -69,7 +70,6 @@ export const JSX_A11Y_BACKLOG_FROZEN = [
     'click-events-have-key-events',
     'interactive-supports-focus',
     'label-has-associated-control',
-    'no-autofocus',
     'no-noninteractive-element-interactions',
     'no-noninteractive-element-to-interactive-role',
     'no-noninteractive-tabindex',
@@ -87,7 +87,6 @@ export const JSX_A11Y_BACKLOG = [
     'click-events-have-key-events',
     'interactive-supports-focus',
     'label-has-associated-control',
-    'no-autofocus',
     'no-noninteractive-element-interactions',
     'no-noninteractive-element-to-interactive-role',
     'no-noninteractive-tabindex',

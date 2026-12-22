@@ -5,7 +5,6 @@ import { useState } from 'react'
 import type { RetentionPolicy } from '@deployer/bff-contracts/modules/retention/retention'
 import {
     Button,
-    errorMessage,
     Field,
     InlineAlert,
     KeyValueList,
@@ -17,6 +16,8 @@ import {
     TextInput,
     Time,
 } from '@deployer/ui/dashboard'
+
+import { isForbiddenError } from '@/lib/errors/http-errors'
 
 import { copy } from '../copy'
 import {
@@ -163,8 +164,8 @@ export function RuntimeLogRetentionPanel() {
     return (
         <div className="space-y-4">
             <Panel
-                title={copy.page.title}
-                description={copy.page.description}
+                title={copy.status.title}
+                description={copy.status.description}
                 actions={
                     <Button
                         size="sm"
@@ -183,6 +184,14 @@ export function RuntimeLogRetentionPanel() {
                 {status.isPending && status.data === undefined ? (
                     <div className="p-4">
                         <SkeletonRows rows={4} />
+                    </div>
+                ) : status.isError &&
+                  status.data === undefined &&
+                  isForbiddenError(status.error) ? (
+                    <div className="p-4">
+                        <InlineAlert title={copy.reads.deniedTitle}>
+                            {copy.reads.deniedMessage(copy.reads.statusWhat)}
+                        </InlineAlert>
                     </div>
                 ) : status.isError && status.data === undefined ? (
                     <div className="p-4">
@@ -226,7 +235,7 @@ export function RuntimeLogRetentionPanel() {
                                     ),
                                 },
                                 {
-                                    label: copy.status.archiveLabel,
+                                    label: copy.status.manualPathLabel,
                                     value: statusModel.manualPath,
                                     hidden: status.data.archive.available,
                                 },
@@ -284,6 +293,14 @@ export function RuntimeLogRetentionPanel() {
                 {policies.isPending && policies.data === undefined ? (
                     <div className="p-4">
                         <SkeletonRows rows={4} />
+                    </div>
+                ) : policies.isError &&
+                  policies.data === undefined &&
+                  isForbiddenError(policies.error) ? (
+                    <div className="p-4">
+                        <InlineAlert title={copy.reads.deniedTitle}>
+                            {copy.reads.deniedMessage(copy.reads.policiesWhat)}
+                        </InlineAlert>
                     </div>
                 ) : policies.isError && policies.data === undefined ? (
                     <div className="p-4">
@@ -494,6 +511,14 @@ export function RuntimeLogRetentionPanel() {
                 {runs.isPending && runs.data === undefined ? (
                     <div className="p-4">
                         <SkeletonRows rows={4} />
+                    </div>
+                ) : runs.isError &&
+                  runs.data === undefined &&
+                  isForbiddenError(runs.error) ? (
+                    <div className="p-4">
+                        <InlineAlert title={copy.reads.deniedTitle}>
+                            {copy.reads.deniedMessage(copy.reads.runsWhat)}
+                        </InlineAlert>
                     </div>
                 ) : runs.isError && runs.data === undefined ? (
                     <div className="p-4">

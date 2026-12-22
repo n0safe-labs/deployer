@@ -1,10 +1,10 @@
 ---
 title: Edge protection
-description: 'What sits in front of your routes: the middleware you can put on a route, and the planned edge policy.'
+description: 'What sits in front of your routes: the middleware you can put on a route, preview protection, and the edge policy that is not built yet.'
 order: 5
 ---
 
-The edge is where a request is judged before any routing happens. Middleware on a route is part of the routing design; most of the edge policy is planned. This page separates the two.
+The edge is where a request is judged before any routing happens. Middleware on a route is part of the routing design; preview protection bindings, tunnels, DNS records and CDN configuration are available. Firewall, managed rules and bot protection are not built yet. This page separates the two.
 
 ## Middleware on a route
 
@@ -25,9 +25,10 @@ A route can carry middlewares, applied in order. Order matters, and a middleware
 
 Layer 4 of the [request path](/docs/traffic/request-path) is the edge policy.
 
-<DocCallout tone="warning" title="Planned">
-    The edge policy is planned: the platform does not yet apply it. Everything
-    below is what it is designed to do.
+<DocCallout tone="warning" title="Not available: edge policy">
+    Firewall rules, managed rule sets and bot/DDoS protection are not built yet.
+    The table below is the target model; the middleware list above, preview
+    protection, DNS records, tunnels and CDN purge are available.
 </DocCallout>
 
 | Part                    | What it will do                                                                                              |
@@ -40,18 +41,21 @@ Layer 4 of the [request path](/docs/traffic/request-path) is the edge policy.
 
 The baseline set on the root group is meant to have managed rules on, a rate limit per client and DDoS protection on, and every service below inherits it. Rules sit in front of the entrypoints and appear in the [request trace](/docs/traffic/tracing-a-request).
 
-<DocCallout tone="warning" title="Planned">
-    Sign-in in front of previews and tools, using the company's identity
-    provider, is planned. So is sign-in on the admin paths of known tools in
-    every environment. A new preview is meant to be protected by default.
+<DocCallout tone="info" title="Preview protection">
+    Sign-in and link-token protection bindings for previews are available and
+    attached to preview routes when the referenced Traefik auth middleware can
+    be proven. Sign-in on the admin paths of known tools in every environment
+    and a default protection on every new preview are not built yet.
 </DocCallout>
 
-<DocCallout tone="warning" title="Planned">
-    More middleware kinds are planned: circuit breaker, retry, in-flight limit,
-    custom error pages, forward auth, request mirroring, and JWT and OIDC
-    checks. The model already has room for them. Static outbound addresses that
-    partners can allow-list, tunnels with no open port, and an operator VPN into
-    a boundary network are also planned.
+<DocCallout
+    tone="warning"
+    title="Not available: more middleware and outbound options"
+>
+    Circuit breaker, retry, in-flight limit, custom error pages, forward auth,
+    request mirroring, and JWT/OIDC middleware kinds are not built yet. Static
+    outbound addresses that partners can allow-list and an operator VPN into a
+    boundary network are also not built; Cloudflare-style tunnels are available.
 </DocCallout>
 
 ## Next

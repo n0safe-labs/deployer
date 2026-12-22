@@ -16,6 +16,8 @@ export default defineConfig(
                 'scripts/check-dashboard-polling.spec.ts',
                 'scripts/__tests__/check-design-tokens.spec.ts',
                 'scripts/__tests__/check-a11y-audit.spec.ts',
+                'scripts/__tests__/gen-docs-catalogue.spec.ts',
+                'scripts/__tests__/check-docs-same-change.spec.ts',
             ],
         },
     })

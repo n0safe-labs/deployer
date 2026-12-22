@@ -22,6 +22,7 @@ import {
     LayoutTemplate,
     MessageSquare,
     Network as NetworkIcon,
+    PhoneCall,
     Rocket,
     Route,
     Search as SearchIcon,
@@ -79,6 +80,7 @@ import {
     NetworkMiddlewares,
     NetworkProviders,
     NetworkRoutes,
+    Oncall,
     Organizations,
     PlatformHealth,
     Previews,
@@ -202,6 +204,12 @@ export const WORK: readonly NavItem[] = [
         icon: CalendarClock,
         key: 'x',
         descriptionKey: 'nav.schedules.description',
+    },
+    {
+        href: Oncall(),
+        labelKey: 'nav.onCall',
+        icon: PhoneCall,
+        descriptionKey: 'nav.onCall.description',
     },
     {
         href: Templates(),

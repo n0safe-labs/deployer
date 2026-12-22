@@ -43,6 +43,9 @@ export const en = {
     'nav.schedules': 'Schedules',
     'nav.schedules.description':
         'Cron jobs and one-shot tasks with pause, retries and run history',
+    'nav.onCall': 'On-call',
+    'nav.onCall.description':
+        'Who is on call now, active overrides and recent escalations',
     'nav.templates': 'Templates',
     'nav.templates.description':
         'One-click apps and databases with validation and upgrades',

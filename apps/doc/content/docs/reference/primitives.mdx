@@ -30,7 +30,7 @@ The last column is the runner kind a primitive normally runs as. The primitive a
 
 Inside a stack, a data component's ports default to this service, meaning only its siblings, not this group. The point of grouping is that the stack decides what it shows outside.
 
-Groups will also be able to set defaults for new components, such as a runner or a health probe, so every service below starts with them (planned). Port reach is described in [Ports and exposure](/docs/concepts/ports-and-exposure).
+Groups carry defaults for new components through the cascading settings sections, such as a runner or a health probe, so every service below starts with them; blueprints are stored per group in the tree API. Port reach is described in [Ports and exposure](/docs/concepts/ports-and-exposure).
 
 ## Starting stacks
 

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, type ReactNode, type RefObject } from 'react'
+import { useRef, useState, type ReactNode, type RefObject } from 'react'
 
 import type { ReleaseDetail } from '@deployer/bff-contracts'
 import {
@@ -83,6 +83,7 @@ function StatusSheet({
     openerRef?: RefObject<HTMLElement | null>
     children: ReactNode
 }) {
+    const closeRef = useRef<HTMLButtonElement>(null)
     return (
         <Sheet
             open
@@ -92,6 +93,10 @@ function StatusSheet({
         >
             <SheetContent
                 title={title}
+                onOpenAutoFocus={(event) => {
+                    event.preventDefault()
+                    closeRef.current?.focus()
+                }}
                 onCloseAutoFocus={(event) => {
                     const opener = openerRef?.current
                     if (opener instanceof HTMLElement && opener.isConnected) {
@@ -101,7 +106,7 @@ function StatusSheet({
                 }}
                 footer={
                     <SheetClose asChild>
-                        <Button autoFocus>Close</Button>
+                        <Button ref={closeRef}>Close</Button>
                     </SheetClose>
                 }
             >

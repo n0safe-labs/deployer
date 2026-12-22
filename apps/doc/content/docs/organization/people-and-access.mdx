@@ -1,6 +1,6 @@
 ---
 title: People and access
-description: 'Who can sign in, the roles that decide what they can do, single sign-on and SCIM provisioning, and the controls that are still planned.'
+description: 'Who can sign in, the roles that decide what they can do, single sign-on and SCIM provisioning, and the access controls still not built.'
 order: 1
 ---
 
@@ -26,26 +26,17 @@ A service that other groups use is an ordinary service whose port is exposed up
 to an ancestor, not a matter of who is a member. See
 [Shared and internal](/docs/concepts/shared-and-internal).
 
-<DocCallout tone="info" title="Scoped today, inherited later">
-    A role assignment names its scope. Project, environment and node scopes are
-    available now. A role set on a group and inherited automatically by
-    everything below it is planned; until then, assign the role at each scope
-    you want it to cover.
+<DocCallout tone="info" title="Scoped and inherited access">
+    A role assignment names its scope. Group grants are inherited down the group
+    tree, environment-scoped conditions are supported, and organization role
+    bindings and organization-wide MFA/passkey policy are available.
 </DocCallout>
 
 ## Single sign-on and SCIM
 
-Settings → Authentication adds an OIDC or OAuth2 provider. You can probe its
-discovery document before saving, set the client id and secret, scopes, e-mail
-domains, the claim that carries groups, group-to-role mappings, a default role,
-just-in-time provisioning and whether the provider is enabled. The client secret
-is write-only and sealed with the platform secret; a save reports that the auth
-runtime must restart because providers are registered at boot. The sign-in
-screen lists the enabled providers next to password and passkey sign-in.
+Settings → Authentication adds an OIDC, OAuth2 or SAML 2.0 provider. You can probe its discovery document or metadata before saving, set the client id and secret, scopes, e-mail domains, the claim that carries groups, group-to-role mappings, a default role, just-in-time provisioning and whether the provider is enabled. The client secret is write-only and sealed with the platform secret; a save reports that the auth runtime must restart because providers are registered at boot. The sign-in screen lists the enabled providers next to password and passkey sign-in.
 
-SCIM tokens are on the same screen. A token is shown once when it is created,
-can be revoked, and records when it was last used. The identity service serves
-the SCIM users and groups endpoints those tokens authenticate.
+SCIM tokens are on the same screen. A token is shown once when it is created, can be revoked, and records when it was last used. The identity service serves the SCIM users and groups endpoints those tokens authenticate, including tenant-scoped group grants and deprovisioning.
 
 ## Two-factor and passkeys
 
@@ -62,26 +53,25 @@ rename, rotate or revoke it. The raw value is shown once. Access → Audit recor
 changes to people, roles, keys and invitations; the log can be filtered,
 exported, and its hash chain verified.
 
-## Planned
+## Not built yet
 
-<DocCallout tone="warning" title="Planned: inherited and enforced access">
-    A role granted on a group will be inherited by everything below it and can
-    be limited to an environment kind. A lower level will be able to add people
-    but not loosen a restriction enforced above it.
+<DocCallout
+    tone="warning"
+    title="Not available: shell access apart from deploy"
+>
+    A production shell separate from deploy is not built yet. Group grants are
+    inherited down the tree, limited by environment kind conditions, and the
+    organization can require MFA or passkeys for everyone.
 </DocCallout>
 
-| Capability                          | What it will do                                                                                                           |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Roles inherited down the group tree | Grant once on a group, inherited by every group and service below it, limited to production, staging or development       |
-| Enforced two-factor                 | The company can require two-factor sign-in for everyone, rather than each person opting in                                |
-| Shell access apart from deploy      | Being able to deploy does not give a shell in production; a shell is granted on its own                                   |
-| Agent tokens with policies          | A token for an automated agent is a member with a policy, so it can act only within its role and its actions are recorded |
+| Capability                          | What it does                                                                                                        | State                 |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------- | --------------------- |
+| Roles inherited down the group tree | Grant once on a group, inherited by every group and service below it, limited to production, staging or development | Available             |
+| Enforced two-factor                 | The organization can require MFA or passkey sign-in for everyone, rather than each person opting in                 | Available             |
+| Shell access apart from deploy      | Being able to deploy does not give a shell in production; a shell is granted on its own                             | Not available         |
+| Agent tokens with policies          | Service accounts exist for machine identity; arbitrary agent policies are still limited                             | Available with limits |
 
-For Northwind, the aim is that teams own their groups, developers deploy to
-staging freely, production needs approval, and only the Platform team gets a
-production shell. Group membership, scoped roles, approvals, SSO/SCIM and the
-audit log exist today; inherited roles per environment kind and a separate
-production shell are planned. See
+For Northwind, teams own their groups, developers deploy to staging freely, production needs approval, and the Platform team manages both group grants and identity policy. Group membership, scoped roles, inherited grants, approvals, SSO/SAML/SCIM and the audit log exist today; a separate production shell is still not built. See
 [Policies and governance](/docs/organization/policies-and-governance).
 
 Where one company needs strong separation, such as another owner, account or

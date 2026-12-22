@@ -21,9 +21,10 @@ An environment is production, staging, development or anything else you define. 
 When an instance's settings resolve, the nearest level that sets a value wins. At the same level, a value scoped to an environment beats an unscoped one, and an enforced value from an ancestor cannot be loosened. "Replicas 2" on the group and "production: replicas 4" on the service gives 2 in staging and 4 in production.
 
 <DocCallout tone="info" title="What exists today">
-    Today's screens show environments per project, one level of groups.
-    Declaring them on any group, inheriting them, adding one lower down and
-    enforcing them are Planned.
+    Environments are declared on groups, inherited by the groups below, may be
+    added lower down with kind and promotion order, and are chosen by each
+    service. The override matrix, environment pause/resume, clone with
+    divergence diff, and environment-scoped and enforced settings are available.
 </DocCallout>
 
 ## The seven cases
@@ -74,13 +75,14 @@ A preview runs code nobody has reviewed yet. If it can write to production data,
 
 A preview gets its own host name, a route to the preview's own endpoint only, and a sign-in screen in front. A preview's route is never weighted into production traffic.
 
-<DocCallout tone="warning" title="Planned">
-    Access protection on previews and internal tools, using your company's
-    identity provider, is part of the edge work still ahead. Treat sign-in in
-    front of previews as something to confirm before you rely on it. Approvals
-    and freeze windows are available today as release settings; making them
-    policies on a group limited by environment kind is planned.
-    Environment-scoped access is planned too.
+<DocCallout tone="info" title="Preview protection and policy">
+    Preview policy, per-dependency wiring and unsafe-wiring findings are
+    available. Preview protection bindings support sign-in and link-token modes
+    and are attached to routes only when the middleware can be proven; a preview
+    without a bound protection stays visibly unprotected. Approvals and freeze
+    windows can be set on a group, inherited and enforced with environment-kind
+    scopes. Full preview sign-in through every identity provider still depends
+    on a configured auth middleware.
 </DocCallout>
 
 ## Next

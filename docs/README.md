@@ -6,6 +6,8 @@ published pages summarise.
 
 | Area | Start here |
 | --- | --- |
+| Governance | [`docs-governance.md`](./docs-governance.md) |
+| Source-linked catalogue | [`feature-catalogue.md`](./feature-catalogue.md) (generated) |
 | Architecture | [`architecture/README.md`](./architecture/README.md) |
 | Runbooks | [`runbooks/`](./runbooks/) |
 | QA / audits | [`qa/`](./qa/) |
@@ -16,4 +18,7 @@ published pages summarise.
 
 Historical migration and cutover notes are kept for the decision record; when a
 page describes a path that no longer exists, the current tree and the nearest
-`AGENTS.md` win.
+`AGENTS.md` win. Superseded docs and old prompts are listed under
+[`archive/docs/`](../archive/docs/README.md); see
+[`docs-governance.md`](./docs-governance.md) for how the generated catalogue
+and docs-same-change gate work.

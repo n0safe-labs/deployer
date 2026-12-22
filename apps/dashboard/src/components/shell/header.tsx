@@ -8,10 +8,12 @@ import { useBell } from '@/domains/inbox/hooks'
 import { LocaleSwitcher } from '@/i18n/components/locale-switcher'
 import { useT } from '@/i18n/core/provider'
 import { AppLink } from '@/lib/nav/app-link'
+import { docsUrl } from '@/lib/api/site-url'
 import { useSession } from '@/lib/auth'
 import { INBOX } from '@/lib/nav/nav'
 
 import { ConsoleNodeChip } from './console-node-chip'
+import { ShellDocsLink } from './docs-help-link'
 import { OrganizationSwitcher } from './organization-switcher'
 import { ThemeToggle } from './theme-toggle'
 
@@ -96,6 +98,7 @@ export function ShellHeader({
                     <Shortcut keys={['⌘', 'K']} className="max-sm:hidden" />
                 </Button>
                 <InboxLink />
+                <ShellDocsLink baseUrl={docsUrl()} />
                 <div className="hidden sm:block">
                     <LocaleSwitcher compact />
                 </div>

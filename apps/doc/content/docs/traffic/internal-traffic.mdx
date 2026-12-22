@@ -14,10 +14,11 @@ Where a port's exposure is group or ancestor and the component has several copie
 
 ## The order of checks
 
-<DocCallout tone="warning" title="Planned">
-    Boundaries are planned. Today's screens show one level of groups, called
-    projects, with shared services and grants. What follows is how the nearest
-    boundary will judge a connection.
+<DocCallout tone="info" title="Boundaries are available">
+    A group can be marked as a boundary with a network and a default stance
+    (allow inside the boundary, or deny all). A group that is not a boundary
+    inherits the nearest one above it. Shared services are ordinary services
+    exposed to an ancestor.
 </DocCallout>
 
 A group can be a boundary with a network and a default stance (allow inside the boundary, or deny all). A group that is not a boundary inherits the nearest one above it. When a connection is judged, the order is fixed:

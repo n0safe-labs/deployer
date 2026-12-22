@@ -40,11 +40,11 @@ The preview also resolves the file's variables and carries its runtime facts: a 
 
 The default is to split: every compose service becomes its own Deployer service. You choose that shape in the import preview, before anything is created. You can instead group several into one service with several components, which is the right shape for a web app, its worker and its database that are released together.
 
-| Choice                  | Result                                                                                                                                                   |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Split (default)         | One service per compose service                                                                                                                          |
-| Group                   | Several compose services become components of one service                                                                                                |
-| Split further (planned) | One compose service becomes several components, one per port (a broker's messaging port and its management port) or one per process (web, worker, clock) |
+| Choice                        | Result                                                                                                                                                   |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Split (default)               | One service per compose service                                                                                                                          |
+| Group                         | Several compose services become components of one service                                                                                                |
+| Split further (not available) | One compose service becomes several components, one per port (a broker's messaging port and its management port) or one per process (web, worker, clock) |
 
 For Northwind's driver tracking backend, the compose file has an API, a worker, a cache and a time-series database. Grouping them into one service lets them be released and removed together, and the stack decides what it shows to the outside.
 
@@ -74,12 +74,13 @@ A build context does not say which repository the code lives in. The component i
 
 Everything the import creates goes into the group you opened it from, so open Add service in the group that owns the stack, for example the storefront group of Northwind.
 
-<DocCallout tone="warning" title="Planned: the group's blueprint">
-    The imported services will start from the blueprint of that group, which
-    says what a new service created there begins with: stack, builder, runner,
-    tier and owner. The proposal will show where each default came from, and
-    what you confirm overrides it. Moving a service to another group later
-    re-resolves its settings and shows what changes first.
+<DocCallout tone="info" title="Group blueprint">
+    Blueprints are stored per group and returned by the tree API; keeping the
+    imported copy in the group's Git config repository and reviewing it as a
+    pull request is available under Settings → Config repository. Add-service
+    prefill from the blueprint is not wired on every screen yet. Moving a
+    service to another group re-resolves its settings and shows what changes
+    first.
 </DocCallout>
 
 ## Changing your mind later

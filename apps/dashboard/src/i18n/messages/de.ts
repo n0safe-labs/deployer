@@ -40,6 +40,9 @@ export const de: Record<MessageKey, string> = {
     'nav.schedules': 'Zeitpläne',
     'nav.schedules.description':
         'Cron-Jobs und einmalige Aufgaben mit Pause, Wiederholungen und Verlauf',
+    'nav.onCall': 'Bereitschaft',
+    'nav.onCall.description':
+        'Wer gerade Bereitschaft hat, aktive Vertretungen und letzte Eskalationen',
     'nav.templates': 'Vorlagen',
     'nav.templates.description':
         'Apps und Datenbanken mit einem Klick, inklusive Prüfung und Upgrades',
