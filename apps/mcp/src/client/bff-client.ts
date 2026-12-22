@@ -1,9 +1,9 @@
-import { API_KEY_PREFIX } from '@deployer/sdk'
 import { timeoutSignal } from '@deployer/orpc-utils/client/fetch-with-timeout'
+import type { FetchLikeCall } from '@deployer/orpc-utils/client/fetch-with-timeout'
+import { API_KEY_PREFIX } from '@deployer/sdk'
 
 import { BffError, messageFromBody } from '../lib/errors'
 
-import type { FetchLikeCall } from '@deployer/orpc-utils/client/fetch-with-timeout'
 
 /**
  * The fetch shape this client accepts. It is the shared `FetchLikeCall` from

@@ -317,7 +317,7 @@ export type GuardrailBundlePolicy = z.output<typeof guardrailBundlePolicySchema>
 
 export const guardrailSignedBundleSchema = z.object({
     version: z.literal(1),
-    issuedAt: z.string().datetime(),
+    issuedAt: z.iso.datetime(),
     policies: z.array(guardrailBundlePolicySchema),
     digest: z.string().regex(/^[a-f0-9]{64}$/),
     signature: z.string().regex(/^[a-f0-9]{64}$/),

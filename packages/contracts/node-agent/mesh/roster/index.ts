@@ -2,22 +2,22 @@ import { oc } from '@orpc/contract'
 import { openapi } from '@orpc/openapi'
 
 import { meshRosterAuditContract } from './audit'
-import {
-    meshAdmissionsContract,
-    nodeAgentMeshDescribeAdmissionContract,
-} from './member-admission'
 import { meshRosterBlockContract, meshRosterUnblockContract } from './block'
 import { meshCheckContract } from './check'
 import { meshCosignContract } from './cosign'
 import { meshCredentialContract } from './credential'
 import { meshRosterExchangeContract } from './exchange'
 import { meshJoinContract } from './join'
-import { meshRevokeContract } from './revoke'
-import { meshRotateContract } from './rotate'
+import {
+    meshAdmissionsContract,
+    nodeAgentMeshDescribeAdmissionContract,
+} from './member-admission'
 import {
     meshRosterPlatformSecretContract,
     meshRosterRetirePlatformSecretContract,
 } from './platform-secret'
+import { meshRevokeContract } from './revoke'
+import { meshRotateContract } from './rotate'
 import { meshRosterSecretsContract } from './secrets'
 import { meshSettingContract } from './setting'
 import { meshTokenContract } from './token'

@@ -1,7 +1,8 @@
+import { ToolExecutionError } from '../tools/types'
+
 import { approvalBindingFor } from './approval-binding'
 import { BffError, describeBffError } from './errors'
 import { safeMessage } from './redact'
-import { ToolExecutionError } from '../tools/types'
 
 import type { ApprovalRequestBinding } from './approval-binding'
 import type { ToolContext } from '../tools/types'
@@ -179,7 +180,7 @@ export async function requireActionApproval(
         throw error
     }
     const record = asRecord(response)
-    if (record === null || record.allowed !== true) {
+    if (record?.allowed !== true) {
         throw new ToolExecutionError(approvalRequireRefusal(null))
     }
 }

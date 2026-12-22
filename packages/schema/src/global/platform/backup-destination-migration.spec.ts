@@ -170,9 +170,7 @@ describe('0381 backup destinations migration', () => {
             ])
         )
 
-        const bindingColumns = columnsOf(
-            bindingsConfig as unknown as typeof destinationsConfig
-        )
+        const bindingColumns = columnsOf(bindingsConfig)
         for (const column of [
             'schedule_id',
             'organization_id',

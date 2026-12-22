@@ -24,7 +24,7 @@ export type SloRollbackComparator = z.output<typeof sloRollbackComparatorSchema>
 export const sloRollbackObjectiveSchema = z.object({
     metric: z.string().trim().min(1).max(200),
     comparator: sloRollbackComparatorSchema,
-    threshold: z.number().finite(),
+    threshold: z.number(),
     target: z.number().gt(0).lt(1),
 })
 export type SloRollbackObjective = z.output<typeof sloRollbackObjectiveSchema>

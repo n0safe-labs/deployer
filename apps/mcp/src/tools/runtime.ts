@@ -15,8 +15,8 @@ import { planHashFor, type BffWrite } from '../lib/plans'
 import { optionalBoolean, optionalId, requiredString } from './args'
 import { ToolExecutionError, ToolInputError } from './types'
 
-import type { McpConfig } from '../config/config'
 import type { ToolDefinition } from './types'
+import type { McpConfig } from '../config/config'
 
 const DEFAULT_RUNTIME_SOCKET = '/run/deployer-runtime/runtime.sock'
 const DEFAULT_RUNTIME_TOKEN_FILE = '/run/deployer-runtime-token/token'

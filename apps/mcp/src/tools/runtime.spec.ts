@@ -1,9 +1,9 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import {
     createServer,
     type IncomingMessage,
     type ServerResponse,
 } from 'node:http'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -12,11 +12,13 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { BffClient, type FetchLike } from '../client/bff-client'
 import { approvalBindingFor } from '../lib/approval-binding'
 import { PlanStore } from '../lib/plans'
-import { tools, toolsByName } from './index'
+
 import { resolveRuntimeTarget } from './runtime'
 
-import type { McpConfig } from '../config/config'
+import { tools, toolsByName } from './index'
+
 import type { ToolContext } from './types'
+import type { McpConfig } from '../config/config'
 
 const cleanups: (() => Promise<void> | void)[] = []
 

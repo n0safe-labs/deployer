@@ -59,7 +59,6 @@ const driftErrors = (e: (code?: string) => ErrorDefinitionBuilder) => [
 
 const policyOps = standard.zod(driftPolicySchema, 'driftPolicy')
 const policyListOps = standard.zod(driftPolicySchema.array(), 'driftPolicyList')
-const reportOps = standard.zod(driftReportSchema, 'driftReport')
 const reportDetailOps = standard.zod(
     driftReportDetailSchema,
     'driftReportDetail'

@@ -15,7 +15,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto'
 const ELEVATION_GRANT_KEY_PURPOSE = 'deployer:exec-elevation:v1'
 const ELEVATION_GRANT_MAX_LIFETIME_MS = 3_600_000
 
-export type ElevationGrantInput = {
+export interface ElevationGrantInput {
     readonly elevationId: string
     readonly grantId: string
     readonly actorId: string
@@ -33,7 +33,7 @@ export type ElevationGrantPayload = ElevationGrantInput & {
     readonly kind: 'exec_elevation'
 }
 
-export type VerifyElevationGrantOptions = {
+export interface VerifyElevationGrantOptions {
     /** Epoch milliseconds; defaults to the wall clock. */
     readonly now?: number
     /** When supplied, the token must be bound to exactly this node (or null). */

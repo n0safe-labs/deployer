@@ -24,7 +24,6 @@ const IMAGE_DIGEST = `ghcr.io/acme/api@sha256:${'a'.repeat(64)}`
 const OTHER_IMAGE_DIGEST = `ghcr.io/acme/web@sha256:${'b'.repeat(64)}`
 const STATEMENT_HASH = 'c'.repeat(64)
 const JOB_ID = '11111111-1111-4111-8111-111111111111'
-const WORKER_ID = '22222222-2222-4222-8222-222222222222'
 
 const statement = {
     type: BUILD_SANDBOX_ATTESTATION_TYPE,

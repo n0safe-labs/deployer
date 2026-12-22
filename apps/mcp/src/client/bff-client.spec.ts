@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 
-import { BffClient } from './bff-client'
 import { BffError, describeBffError } from '../lib/errors'
 import { redactSecrets, safeMessage } from '../lib/redact'
+
+import { BffClient } from './bff-client'
 
 import type { FetchLike } from './bff-client'
 

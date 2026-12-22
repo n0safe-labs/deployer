@@ -39,7 +39,10 @@ export const builderMemberLabelsSchema = z
         z
             .string()
             .max(512)
-            .refine((value) => !/[\r\n\u0000]/.test(value))
+            .refine(
+                (value) =>
+                    !/[\r\n]/.test(value) && !value.includes('\u0000')
+            )
     )
     .refine(
         (value) => Object.keys(value).length <= 64,
@@ -52,7 +55,8 @@ export const builderMemberEndpointSchema = z
     .max(512)
     .refine(
         (value) =>
-            !/[\r\n\u0000]/.test(value) &&
+            !/[\r\n]/.test(value) &&
+            !value.includes('\u0000') &&
             !CONTROL_SOCKET_VALUE.test(value) &&
             !/DOCKER_HOST/i.test(value),
         'Builder endpoint must not name a Docker/control socket'

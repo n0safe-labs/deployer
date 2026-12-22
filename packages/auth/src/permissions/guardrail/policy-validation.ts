@@ -6,8 +6,8 @@ import {
 } from '../../authz'
 import { validatedDFilterSchema } from '../../rules/rule-validator/rule-validator'
 
-import type { DFilter } from '../../rules/types'
 import type { GuardrailLimit, GuardrailRequirement } from './guardrail'
+import type { DFilter } from '../../rules/types'
 
 /** A stored guardrail policy is bounded so a malformed row cannot become a denial-of-service or bypass. */
 export const GUARDRAIL_ID_MAX = 128
@@ -852,7 +852,7 @@ export function validateStoredGuardrailPolicy(
         value: {
             ...value,
             id: input.id,
-            builtin: input.builtin ?? false,
+            builtin: typeof input.builtin === 'boolean' ? input.builtin : false,
         },
     }
 }

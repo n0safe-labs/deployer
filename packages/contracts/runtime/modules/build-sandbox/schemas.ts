@@ -77,7 +77,7 @@ export const buildSandboxLabelValueSchema = z
     .string()
     .max(512)
     .refine(
-        (value) => !/[\r\n\u0000]/.test(value),
+        (value) => !/[\r\n]/.test(value) && !value.includes('\u0000'),
         'Label values must be single-line'
     )
 
@@ -119,7 +119,8 @@ export const buildWorkerEndpointSchema = z
     .max(512)
     .refine(
         (value) =>
-            !/[\r\n\u0000]/.test(value) &&
+            !/[\r\n]/.test(value) &&
+            !value.includes('\u0000') &&
             !CONTROL_SOCKET_VALUE.test(value) &&
             !/DOCKER_HOST/i.test(value),
         'Builder endpoint must not name a Docker/control socket'

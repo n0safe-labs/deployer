@@ -114,9 +114,16 @@ export function formatSource(source: string, filename: string): string {
             {
                 input: source,
                 encoding: 'utf8',
+                // Generated types exceed spawnSync's 1 MiB default stdout
+                // buffer; exceeding it truncates output while status stays 0.
+                maxBuffer: 64 * 1024 * 1024,
             }
         )
-        if (result.status !== 0 || typeof result.stdout !== 'string') {
+        if (
+            result.error !== undefined ||
+            result.status !== 0 ||
+            typeof result.stdout !== 'string'
+        ) {
             return source
         }
         return result.stdout

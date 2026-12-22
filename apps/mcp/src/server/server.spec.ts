@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 
 import { McpServer } from './server'
 
-import type { FetchLike } from '../client/bff-client'
 import type { JsonRpcResponse } from './server'
+import type { FetchLike } from '../client/bff-client'
 
 const CONFIG = {
     apiUrl: 'https://bff.example',

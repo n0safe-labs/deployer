@@ -4,9 +4,9 @@ import { getTableConfig } from 'drizzle-orm/pg-core'
 import { describe, expect, it } from 'vitest'
 
 import { GLOBAL_MIGRATIONS_DIR, listGlobalMigrations } from '../../migrations'
+import { platformAuditEvents } from '../platform/platform-audit'
 
 import { authAuditEvents } from './audit'
-import { platformAuditEvents } from '../platform/platform-audit'
 
 const migrations = listGlobalMigrations(GLOBAL_MIGRATIONS_DIR)
 const migration = migrations.find((candidate) =>

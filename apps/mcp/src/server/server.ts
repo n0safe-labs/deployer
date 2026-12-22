@@ -1,10 +1,15 @@
+import { isRecord } from '@n0safe-labs/type-guards'
+
 import { DeployerClient, isDeployerError } from '@deployer/sdk'
 
-import { isRecord } from '@n0safe-labs/type-guards'
 
 import { BffClient } from '../client/bff-client'
 import { describeBffError, BffError } from '../lib/errors'
 import { PlanStore } from '../lib/plans'
+import { validateArguments } from '../lib/validate'
+import { tools, toolsByName } from '../tools/index'
+import { ToolExecutionError, ToolInputError } from '../tools/types'
+
 import {
     MCP_PROTOCOL_VERSION,
     MCP_SERVER_NAME,
@@ -18,9 +23,6 @@ import {
     resources,
     resourceTemplates,
 } from './resources'
-import { tools, toolsByName } from '../tools/index'
-import { ToolExecutionError, ToolInputError } from '../tools/types'
-import { validateArguments } from '../lib/validate'
 
 import type { FetchLike } from '../client/bff-client'
 import type { McpConfig } from '../config/config'

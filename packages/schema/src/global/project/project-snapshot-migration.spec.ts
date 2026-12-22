@@ -67,7 +67,9 @@ describe('I05-5 0392 project time machine migration', () => {
                 expect(sql).toContain(`"${column.name}"`)
             }
             for (const index of config.indexes) {
-                expect(sql).toContain(`"${index.config.name}"`)
+                const indexName = index.config.name
+                expect(indexName).toBeDefined()
+                expect(sql).toContain(`"${String(indexName)}"`)
             }
             for (const check of config.checks) {
                 expect(sql).toContain(`"${check.name}"`)

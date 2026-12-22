@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto'
 
+import { describe, expect, it } from 'vitest'
+
 import { canonicalJson } from '@deployer/shared-utils/canonical-json'
 import { sha256Hex } from '@deployer/shared-utils/hash-node'
-import { describe, expect, it } from 'vitest'
 
 import {
     approvalActionHash,

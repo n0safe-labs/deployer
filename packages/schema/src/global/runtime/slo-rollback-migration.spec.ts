@@ -62,7 +62,8 @@ describe('0388 SLO rollback migration', () => {
                 expect(flat).toContain(`"${checkName}"`)
             }
             for (const indexName of indexNamesOf(table)) {
-                expect(flat).toContain(`"${indexName}"`)
+                expect(indexName).toBeDefined()
+                expect(flat).toContain(`"${String(indexName)}"`)
             }
             expect(config.name.length).toBeGreaterThan(0)
         }

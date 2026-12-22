@@ -628,7 +628,7 @@ const executeOps = standard.zod(
 )
 
 /** Execute one allowlisted engine capability. Admin door only. */
-export const engineBrokerExecuteContract = executeOps
+export const nodeEngineBrokerExecuteContract = executeOps
     .create({ bodySchema: engineBrokerRequestSchema })
     .path('/engine-broker/execute')
     .summary('Execute one allowlisted engine capability')
@@ -637,6 +637,6 @@ export const engineBrokerExecuteContract = executeOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-export const engineBrokerContract = oc.router({
-    execute: engineBrokerExecuteContract,
+export const nodeEngineBrokerContract = oc.router({
+    execute: nodeEngineBrokerExecuteContract,
 })

@@ -5,7 +5,7 @@ import {
     ENGINE_BROKER_VERBS,
     engineBrokerAuditRecordSchema,
     engineBrokerCapabilitySchema,
-    engineBrokerContract,
+    nodeEngineBrokerContract as engineBrokerContract,
     engineBrokerCreateContainerResultSchema,
     engineBrokerInspectContainerResultSchema,
     engineBrokerLogsResultSchema,

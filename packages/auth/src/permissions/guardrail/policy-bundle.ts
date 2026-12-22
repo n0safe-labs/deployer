@@ -129,10 +129,6 @@ function normalizePolicy(raw: unknown): PolicyBundlePolicy {
 export function canonicalPolicyBundle(
     input: PolicyBundleInput
 ): PolicyBundlePayload {
-    const version = input.version ?? POLICY_BUNDLE_VERSION
-    if (version !== POLICY_BUNDLE_VERSION) {
-        throw new Error('policy bundle: unsupported version')
-    }
     if (
         typeof input.issuedAt !== 'string' ||
         input.issuedAt.trim().length === 0 ||
