@@ -11,6 +11,7 @@ import {
 } from 'drizzle-orm/pg-core'
 
 import { projects, services } from '../project/deployment'
+
 import { deployments } from './deployment'
 
 /**
@@ -60,7 +61,7 @@ export const deploymentRuntimeBindings = pgTable(
         socketMode: integer('socket_mode').notNull().default(432),
         tokenPath: text('token_path')
             .notNull()
-            .default('/run/deployer-runtime/token'),
+            .default('/run/deployer-runtime-token/token'),
         /** Token file mode, octal stored as integer (0400 = 256). */
         tokenMode: integer('token_mode').notNull().default(256),
         status: text('status')

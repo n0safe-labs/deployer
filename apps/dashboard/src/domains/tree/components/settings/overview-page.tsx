@@ -14,6 +14,8 @@ import { Reason } from './reason'
 import { ownEntries } from './sections'
 import { summarise } from './value-editor'
 
+import { ViolationsPanel } from './violations-panel'
+
 import type { SchemaEditorContext } from './types'
 import type { SettingSpec } from '../../schema/types'
 import type { SettingEntry } from '../../core/types'
@@ -136,6 +138,8 @@ export function OverviewPage({
                     and what cannot be changed yet.
                 </p>
             </div>
+
+            <ViolationsPanel ctx={ctx} />
 
             {own.length === 0 ? (
                 <div className="border-border bg-card rounded-lg border border-dashed">

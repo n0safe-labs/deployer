@@ -1,5 +1,14 @@
+import { evaluateCondition } from './conditions'
+
 import type { Permission } from './definition'
-import type { CapabilitySet, Condition, Decision, Facts, Scope } from './types'
+import type {
+    CapabilitySet,
+    Condition,
+    ConditionRefusal,
+    Decision,
+    Facts,
+    Scope,
+} from './types'
 
 /**
  * The decision, and it is PURE.
@@ -31,9 +40,17 @@ export function decide(input: {
         }
     }
 
-    const failed = conditionFailure(condition, facts)
-    if (failed !== null) {
-        return { allowed: false, reason: failed, permission, scope }
+    if (condition !== undefined) {
+        const verdict = evaluateCondition(condition, facts)
+        if (!verdict.ok) {
+            return {
+                allowed: false,
+                reason: verdict.reason,
+                permission,
+                scope,
+                conditionRefusal: verdict.refusal,
+            }
+        }
     }
 
     return {
@@ -41,6 +58,7 @@ export function decide(input: {
         reason: `granted by ${capabilities.sources.join(', ') || 'a direct permission'}`,
         permission,
         scope,
+        conditionRefusal: null,
     }
 }
 
@@ -61,22 +79,16 @@ export function conditionFailure(
     facts: Facts
 ): string | null {
     if (condition === undefined) return null
+    const verdict = evaluateCondition(condition, facts)
+    return verdict.ok ? null : verdict.reason
+}
 
-    // The member only exists with `ownerOnly: true`, so the `in` check is the whole test — and an absent owner is
-    // not the actor, so one comparison covers both refusals.
-    if ('ownerOnly' in condition && facts.ownerId !== facts.actorId) {
-        return 'owner only'
-    }
-
-    if (
-        'notEnvironment' in condition &&
-        condition.notEnvironment !== undefined
-    ) {
-        const kind = facts.environmentKind ?? null
-        if (kind !== null && condition.notEnvironment.includes(kind)) {
-            return `not allowed in ${kind}`
-        }
-    }
-
-    return null
+/** The typed refusal code a condition produces, or null when it holds. */
+export function conditionRefusal(
+    condition: Condition | undefined,
+    facts: Facts
+): ConditionRefusal | null {
+    if (condition === undefined) return null
+    const verdict = evaluateCondition(condition, facts)
+    return verdict.ok ? null : verdict.refusal
 }

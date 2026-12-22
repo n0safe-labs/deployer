@@ -35,6 +35,7 @@ import {
     templateRollouts,
     templateVerifications,
 } from '@deployer/schema/global/project/template-marketplace'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { listBuilder } from '@deployer/shared/core/utils/drizzle-filter/drizzle-filter.utils'
 
 import {
@@ -43,7 +44,6 @@ import {
 } from '@/modules/project/domain/project/project.errors'
 import { attempt } from '@/modules/project/project-effects'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ProjectDb } from '@project/core/database/project-db'
 
 type TemplateRow = typeof deploymentTemplates.$inferSelect

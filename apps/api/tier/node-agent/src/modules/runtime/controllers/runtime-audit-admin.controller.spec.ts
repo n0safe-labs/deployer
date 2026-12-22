@@ -15,6 +15,7 @@ import {
 } from '../../../local/runtime-audit-store/runtime-audit-store'
 import { SERVICE_DOOR_PROCEDURES } from '../../../transport/service-door'
 import { NodeIdentity } from '../../mesh/services/node-identity.service'
+import { NodeState } from '../../node/services/node-state/node-state.service'
 import { RuntimeAuditService } from '../services/runtime-audit.service'
 
 import { RuntimeAuditAdminController } from './runtime-audit-admin.controller'
@@ -37,16 +38,38 @@ function world(store: RuntimeGovernanceStoreShape) {
     const audit = new RuntimeAuditService.live(store)
     return {
         audit,
-        context: (options: { nodeDoor?: boolean; door?: string } = {}) => ({
-            ...effectContext(
-                Context.empty().pipe(
-                    Context.add(NodeIdentity, { nodeId: 'node-a' }),
-                    Context.add(RuntimeAuditService, audit as never)
-                )
-            ),
-            nodeDoor: options.nodeDoor ?? true,
-            door: options.door ?? 'admin',
-        }),
+        context: (
+            options: {
+                nodeDoor?: boolean
+                door?: string
+                platformNodeId?: string
+            } = {}
+        ) => {
+            const context = Context.empty().pipe(
+                Context.add(NodeIdentity, { nodeId: 'node-a' }),
+                Context.add(RuntimeAuditService, audit as never)
+            )
+            return {
+                ...effectContext(
+                    options.platformNodeId === undefined
+                        ? context
+                        : context.pipe(
+                              Context.add(NodeState, {
+                                  state: () =>
+                                      Effect.succeed({
+                                          agentId: 'node-a',
+                                          configured: true,
+                                          config: {
+                                              nodeId: options.platformNodeId,
+                                          },
+                                      }),
+                              } as never)
+                          )
+                ),
+                nodeDoor: options.nodeDoor ?? true,
+                door: options.door ?? 'admin',
+            }
+        },
     }
 }
 
@@ -191,6 +214,25 @@ describe('RuntimeAuditAdminController', () => {
                 context({ nodeDoor: true, door: 'admin' })
             )
         ).resolves.toMatchObject({ nodeId: 'node-a', ok: true })
+        await run(store.close())
+    })
+
+    it('addresses the configured platform node id when setup assigned one', async () => {
+        const store = await openRuntimeGovernanceStore(freshDir())
+        const { context } = world(store)
+        const controller = new RuntimeAuditAdminController()
+        const platformNodeId = '11111111-1111-4111-8111-111111111111'
+
+        await expect(
+            callProcedure(controller.verify(), {}, context({ platformNodeId }))
+        ).resolves.toMatchObject({ nodeId: platformNodeId, ok: true })
+        await expect(
+            callProcedure(
+                controller.retentionStats(),
+                {},
+                context({ platformNodeId })
+            )
+        ).resolves.toMatchObject({ nodeId: platformNodeId })
         await run(store.close())
     })
 })

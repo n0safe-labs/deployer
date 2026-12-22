@@ -19,6 +19,7 @@ type PolicyRow = typeof authMfaPolicy.$inferSelect
 
 const updated: PolicyRow = {
     id: 'platform',
+    organizationId: null,
     enabled: true,
     factor: 'either',
     roles: [],

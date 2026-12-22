@@ -1,7 +1,6 @@
+import { ORPCError } from '@orpc/server'
 import { Cause, Effect, Exit, Option } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
-
-import { ORPCError } from '@orpc/server'
 
 import type { ResourceCommentRow } from '@deployer/schema/global/project/resource-comment'
 

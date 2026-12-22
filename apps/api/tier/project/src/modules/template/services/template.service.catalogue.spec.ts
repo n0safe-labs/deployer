@@ -5,11 +5,11 @@ import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { TemplateStore } from '../repositories/template.repository'
 
+import { TemplateServiceImpl } from './template/template.service'
 import {
     TEMPLATE_CATALOGUE_REVISION,
     TEMPLATE_CATALOGUE_VERSIONS,
 } from './template-catalogue/template-catalogue'
-import { TemplateServiceImpl } from './template/template.service'
 
 import type { TemplateStoreShape } from '../repositories/template.repository'
 

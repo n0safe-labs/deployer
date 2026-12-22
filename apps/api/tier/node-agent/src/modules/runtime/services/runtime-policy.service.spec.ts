@@ -328,6 +328,69 @@ describe('RuntimePolicyService', () => {
         })
     })
 
+    it('describes a configured or loaded effective policy without weakening authorize', async () => {
+        const policy = {
+            allowedFeatures: ['identity', 'config'],
+            deniedProcedures: ['logs.query'],
+            allowedScopes: ['identity', 'config.read'],
+            scopeKind: 'organization',
+            scopeRef: 'org-1',
+            revision: 3,
+        }
+        const staticService = new RuntimePolicyService.live({
+            effectivePolicy: policy,
+        })
+        await expect(
+            Effect.runPromise(staticService.describeEffectivePolicy())
+        ).resolves.toEqual(policy)
+
+        const loaded: string[] = []
+        const loaderService = new RuntimePolicyService.live({
+            loadEffectivePolicy: (input) => {
+                loaded.push(input.procedure)
+                return Effect.succeed(policy)
+            },
+        })
+        const input = {
+            workload: principal(),
+            method: 'GET',
+            pathname: '/api/v1/meta/whoami',
+            procedure: '/v1/meta/whoami',
+            mutation: false,
+            requestId: 'req-whoami',
+        }
+        await expect(
+            Effect.runPromise(loaderService.describeEffectivePolicy(input))
+        ).resolves.toEqual(policy)
+        expect(loaded).toEqual(['/v1/meta/whoami'])
+
+        const noPolicy = new RuntimePolicyService.live()
+        await expect(
+            Effect.runPromise(noPolicy.describeEffectivePolicy(input))
+        ).resolves.toBeNull()
+
+        const nullLoader = new RuntimePolicyService.live({
+            loadEffectivePolicy: () => Effect.succeed(null),
+        })
+        await expect(
+            Effect.runPromise(nullLoader.describeEffectivePolicy(input))
+        ).resolves.toBeNull()
+
+        const failingLoader = new RuntimePolicyService.live({
+            loadEffectivePolicy: () => Effect.fail(new Error('unavailable')),
+        })
+        await expect(
+            Effect.runPromise(failingLoader.describeEffectivePolicy(input))
+        ).resolves.toBeNull()
+        // Introspection must not loosen authorize's fail-closed denial.
+        await expect(authorize(failingLoader, '/v1/meta')).resolves.toEqual({
+            allowed: false,
+            action: 'meta.info',
+            scope: null,
+            mode: 'enforce',
+        })
+    })
+
     it('allows according to a loaded effective policy', async () => {
         const loaded: string[] = []
         const service = new RuntimePolicyService.live({

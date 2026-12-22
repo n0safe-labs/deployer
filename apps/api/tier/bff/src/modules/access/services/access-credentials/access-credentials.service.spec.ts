@@ -23,6 +23,8 @@ function makeService(
     overrides: {
         preview?: ReturnType<typeof vi.fn>
         accept?: ReturnType<typeof vi.fn>
+        apiKeyCreate?: ReturnType<typeof vi.fn>
+        apiKeyRotate?: ReturnType<typeof vi.fn>
     } = {}
 ) {
     const preview =
@@ -45,10 +47,15 @@ function makeService(
                 role: 'operator',
             })
         )
+    const apiKeyCreate = overrides.apiKeyCreate ?? vi.fn()
+    const apiKeyRotate = overrides.apiKeyRotate ?? vi.fn()
     const service = provideTo(new AccessCredentialsService.live(), (effect) =>
         effect.pipe(
             Effect.provideService(IdentityReadsPort, {
-                effect: { invitation: { preview, accept } },
+                effect: {
+                    invitation: { preview, accept },
+                    apiKey: { create: apiKeyCreate, rotate: apiKeyRotate },
+                },
             } as unknown as IdentityReadsPort['Service']),
             // The service class also composes API-key scope names through this port; the
             // invitation procedures never reach it, but the class's context names it.
@@ -58,7 +65,7 @@ function makeService(
             )
         )
     )
-    return { service, preview, accept }
+    return { service, preview, accept, apiKeyCreate, apiKeyRotate }
 }
 
 describe('previewInvitation', () => {
@@ -143,5 +150,106 @@ describe('acceptInvitation', () => {
                 service.acceptInvitation('t'.repeat(43), 'Ada', 'correct horse')
             )
         ).rejects.toThrow()
+    })
+})
+
+describe('API key allowlists', () => {
+    const storedKey = {
+        id: 'k-1',
+        name: 'ci-deploy',
+        start: 'dk_abc',
+        role: 'viewer',
+        permissions: ['service:deploy'],
+        scope: { type: 'platform' as const },
+        ipAllowlist: ['203.0.113.0/24'],
+        rotatedFromId: null,
+        rotatedToId: null,
+        rotationEndsAt: null,
+        expiresAt: new Date('2027-01-01T00:00:00Z'),
+        createdAt: new Date('2026-12-01T00:00:00Z'),
+        lastUsedAt: null,
+        enabled: true,
+        revokedAt: null,
+    }
+
+    it('forwards the create allowlist to identity and carries it on the mapped key', async () => {
+        const apiKeyCreate = vi.fn((_input: unknown) =>
+            Effect.succeed({ apiKey: storedKey, key: 'dk_secret' })
+        )
+        const { service } = makeService({ apiKeyCreate })
+
+        const answer = await Effect.runPromise(
+            service.mintKey('ci-deploy', 'viewer', 30, { type: 'platform' }, [
+                '203.0.113.0/24',
+            ])
+        )
+
+        expect(apiKeyCreate).toHaveBeenCalledWith({
+            name: 'ci-deploy',
+            role: 'viewer',
+            expiresInDays: 30,
+            scope: { type: 'platform' },
+            ipAllowlist: ['203.0.113.0/24'],
+        })
+        expect(answer.apiKey.ipAllowlist).toEqual(['203.0.113.0/24'])
+        expect(answer.key).toBe('dk_secret')
+    })
+
+    it('omits the create allowlist when the caller did not send one', async () => {
+        const apiKeyCreate = vi.fn((_input: unknown) =>
+            Effect.succeed({ apiKey: storedKey, key: 'dk_secret' })
+        )
+        const { service } = makeService({ apiKeyCreate })
+
+        await Effect.runPromise(
+            service.mintKey('ci-deploy', 'viewer', 30, { type: 'platform' })
+        )
+
+        expect(apiKeyCreate.mock.calls[0]?.[0]).not.toHaveProperty(
+            'ipAllowlist'
+        )
+    })
+
+    it('forwards a rotate allowlist override, including an empty clear list', async () => {
+        const apiKeyRotate = vi.fn(() =>
+            Effect.succeed({
+                apiKey: { ...storedKey, ipAllowlist: [] },
+                key: 'dk_new',
+                rotated: storedKey,
+            })
+        )
+        const { service } = makeService({ apiKeyRotate })
+
+        const answer = await Effect.runPromise(
+            service.rotateKey('k-1', { overlapHours: 24, ipAllowlist: [] })
+        )
+
+        expect(apiKeyRotate).toHaveBeenCalledWith({
+            params: { id: 'k-1' },
+            body: { overlapHours: 24, ipAllowlist: [] },
+        })
+        expect(answer.apiKey.ipAllowlist).toEqual([])
+        expect(answer.key).toBe('dk_new')
+    })
+
+    it('preserves the stored allowlist when rotate sends no override', async () => {
+        const apiKeyRotate = vi.fn(() =>
+            Effect.succeed({
+                apiKey: { ...storedKey, id: 'k-2' },
+                key: 'dk_new',
+                rotated: storedKey,
+            })
+        )
+        const { service } = makeService({ apiKeyRotate })
+
+        const answer = await Effect.runPromise(
+            service.rotateKey('k-1', { overlapHours: 24 })
+        )
+
+        expect(apiKeyRotate).toHaveBeenCalledWith({
+            params: { id: 'k-1' },
+            body: { overlapHours: 24 },
+        })
+        expect(answer.apiKey.ipAllowlist).toEqual(['203.0.113.0/24'])
     })
 })

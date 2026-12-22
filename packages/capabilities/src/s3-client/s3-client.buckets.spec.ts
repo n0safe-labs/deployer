@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+    S3ObjectTooLargeError,
     createS3Client,
     createS3ServiceClient,
     S3_MAX_PRESIGN_SECONDS,
@@ -431,5 +432,211 @@ describe('S3 bucket client: bounded listing', () => {
         expect(listing.objects).toHaveLength(4)
         expect(listing.truncated).toBe(true)
         expect(listing.sizeBytes).toBe(4)
+    })
+})
+
+describe('S3 bucket client: paginated object browser listing', () => {
+    it('sends prefix, delimiter, max-keys and continuation token and parses common prefixes', async () => {
+        const xml =
+            '<ListBucketResult><IsTruncated>true</IsTruncated>' +
+            '<NextContinuationToken>tok+&amp;en</NextContinuationToken>' +
+            '<Contents><Key>app/reports/a &amp; b.csv</Key><Size>12</Size><ETag>&quot;e1&quot;</ETag></Contents>' +
+            '<CommonPrefixes><Prefix>app/reports/2026/</Prefix></CommonPrefixes>' +
+            '<CommonPrefixes><Prefix>app/reports/2026/</Prefix></CommonPrefixes>' +
+            '</ListBucketResult>'
+        const { fetch, calls } = recordingFetch(() =>
+            response(200, { body: xml })
+        )
+        const page = await bucketClient(fetch).listObjectsPage({
+            prefix: 'reports',
+            delimiter: '/',
+            continuationToken: 'prev',
+            maxKeys: 25,
+        })
+        const url = new URL(calls[0]?.url ?? '')
+        expect(url.searchParams.get('list-type')).toBe('2')
+        expect(url.searchParams.get('prefix')).toBe('app/reports')
+        expect(url.searchParams.get('delimiter')).toBe('/')
+        expect(url.searchParams.get('max-keys')).toBe('25')
+        expect(url.searchParams.get('continuation-token')).toBe('prev')
+        expect(page.objects).toEqual([
+            {
+                key: 'app/reports/a & b.csv',
+                sizeBytes: 12,
+                etag: 'e1',
+            },
+        ])
+        expect(page.commonPrefixes).toEqual(['app/reports/2026/'])
+        expect(page.nextContinuationToken).toBe('tok+&en')
+        expect(page.isTruncated).toBe(true)
+    })
+
+    it('returns an empty page only from a real 2xx empty listing and rejects invalid bounds', async () => {
+        const empty = recordingFetch(() =>
+            response(200, {
+                body: '<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>',
+            })
+        )
+        await expect(
+            bucketClient(empty.fetch).listObjectsPage()
+        ).resolves.toEqual({
+            objects: [],
+            commonPrefixes: [],
+            nextContinuationToken: null,
+            isTruncated: false,
+        })
+        expect(empty.calls[0]?.url).toContain('max-keys=100')
+
+        const { fetch } = recordingFetch(() => response(200))
+        await expect(
+            bucketClient(fetch).listObjectsPage({ maxKeys: 1001 })
+        ).rejects.toThrow(TypeError)
+        await expect(
+            bucketClient(fetch).listObjectsPage({ delimiter: 'a\nb' })
+        ).rejects.toThrow(TypeError)
+        await expect(
+            bucketClient(fetch).listObjectsPage({ maxKeys: 0 })
+        ).rejects.toThrow(TypeError)
+    })
+
+    it('surfaces a provider failure as S3RequestError without credentials', async () => {
+        const { fetch } = recordingFetch(() =>
+            response(503, {
+                body: '<Error><Code>SlowDown</Code><Message>retry &amp; wait</Message></Error>',
+            })
+        )
+        const error = await bucketClient(fetch)
+            .listObjectsPage({ prefix: 'reports/' })
+            .catch((cause: unknown) => cause)
+        expect(error).toBeInstanceOf(Error)
+        expect((error as { status?: number }).status).toBe(503)
+        expect((error as Error).message).toContain('SlowDown')
+        expect((error as Error).message).not.toContain(
+            CREDENTIALS.secretAccessKey
+        )
+    })
+})
+
+describe('S3 bucket client: bounded reads and conditional delete', () => {
+    it('refuses an oversized content-length before reading the body', async () => {
+        let arrayBufferCalled = false
+        let cancelled = false
+        const fetch: S3Fetch = () =>
+            Promise.resolve({
+                ok: true,
+                status: 200,
+                headers: {
+                    get: (name) =>
+                        name.toLowerCase() === 'content-length' ? '9999' : null,
+                },
+                body: {
+                    getReader: () => ({
+                        read: () => Promise.resolve({ done: true }),
+                        cancel: () => {
+                            cancelled = true
+                            return Promise.resolve()
+                        },
+                        releaseLock: () => undefined,
+                    }),
+                    cancel: () => {
+                        cancelled = true
+                        return Promise.resolve()
+                    },
+                },
+                text: () => Promise.resolve(''),
+                arrayBuffer: () => {
+                    arrayBufferCalled = true
+                    return Promise.resolve(new ArrayBuffer(9999))
+                },
+            })
+        const error = await bucketClient(fetch)
+            .getObject('large.bin', { maxBytes: 16 })
+            .catch((cause: unknown) => cause)
+        expect(error).toBeInstanceOf(S3ObjectTooLargeError)
+        expect((error as S3ObjectTooLargeError).maxBytes).toBe(16)
+        expect((error as S3ObjectTooLargeError).observedBytes).toBe(9999)
+        expect(arrayBufferCalled).toBe(false)
+        expect(cancelled).toBe(true)
+    })
+
+    it('reads chunks up to the cap and aborts a chunked overflow', async () => {
+        const chunks = [new Uint8Array([1, 2, 3]), new Uint8Array([4, 5, 6])]
+        let index = 0
+        let cancelCalled: boolean
+        const streamResponse: S3FetchResponse = {
+            ok: true,
+            status: 200,
+            headers: { get: () => null },
+            body: {
+                getReader: () => ({
+                    read: () => {
+                        if (index >= chunks.length) {
+                            return Promise.resolve({ done: true })
+                        }
+                        const value = chunks[index]
+                        index += 1
+                        return Promise.resolve({
+                            done: false,
+                            value: value as Uint8Array,
+                        })
+                    },
+                    cancel: () => {
+                        cancelCalled = true
+                        return Promise.resolve()
+                    },
+                    releaseLock: () => undefined,
+                }),
+            },
+            text: () => Promise.resolve(''),
+            arrayBuffer: () => Promise.resolve(new ArrayBuffer(0)),
+        }
+        const ok = await bucketClient(() =>
+            Promise.resolve(streamResponse)
+        ).getObject('chunks.bin', { maxBytes: 6 })
+        expect(ok?.body).toEqual(new Uint8Array([1, 2, 3, 4, 5, 6]))
+
+        index = 0
+        cancelCalled = false
+        const overflow = await bucketClient(() =>
+            Promise.resolve(streamResponse)
+        )
+            .getObject('chunks.bin', { maxBytes: 5 })
+            .catch((cause: unknown) => cause)
+        expect(overflow).toBeInstanceOf(S3ObjectTooLargeError)
+        expect((overflow as S3ObjectTooLargeError).observedBytes).toBe(6)
+        expect(cancelCalled).toBe(true)
+    })
+
+    it('caps an arrayBuffer fallback and rejects invalid maxBytes', async () => {
+        const { fetch } = recordingFetch(() =>
+            response(200, { bytes: new Uint8Array(8) })
+        )
+        const error = await bucketClient(fetch)
+            .getObject('large.bin', { maxBytes: 4 })
+            .catch((cause: unknown) => cause)
+        expect(error).toBeInstanceOf(S3ObjectTooLargeError)
+        await expect(
+            bucketClient(fetch).getObject('a.bin', { maxBytes: -1 })
+        ).rejects.toThrow(TypeError)
+    })
+
+    it('sends If-Match on conditional deleteObject and validates it', async () => {
+        const { fetch, calls } = recordingFetch(() => response(204))
+        await expect(
+            bucketClient(fetch).deleteObject('a.bin', { ifMatch: 'etag-1' })
+        ).resolves.toBe(true)
+        expect(calls[0]?.method).toBe('DELETE')
+        expect(calls[0]?.headers['if-match']).toBe('etag-1')
+        await expect(
+            bucketClient(fetch).deleteObject('a.bin', {
+                ifMatch: 'bad\nvalue',
+            })
+        ).rejects.toThrow(TypeError)
+        const absent = recordingFetch(() => response(404))
+        await expect(
+            bucketClient(absent.fetch).deleteObject('a.bin', {
+                ifMatch: 'etag-1',
+            })
+        ).resolves.toBe(false)
     })
 })

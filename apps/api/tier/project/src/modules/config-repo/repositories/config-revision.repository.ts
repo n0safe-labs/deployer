@@ -7,10 +7,8 @@ import {
     environmentRulesSchema,
     environmentTypeSchema,
 } from '@deployer/contracts-entities'
-import {
-    normalizeReleasePolicy,
-    type ConfigRepoAppliedProject,
-} from '@deployer/project-contracts'
+import type { ConfigRepoAppliedProject } from '@deployer/project-contracts/modules/config-repo/index'
+import { normalizeReleasePolicy } from '@deployer/project-contracts/modules/manifest/release-policy/release-policy'
 import { user } from '@deployer/schema/global/identity/auth'
 import {
     configRevisions,
@@ -25,6 +23,7 @@ import { environments } from '@deployer/schema/global/project/environment'
 import { groups } from '@deployer/schema/global/project/group'
 import { serviceReleasePolicies } from '@deployer/schema/global/project/release-policy'
 import type { GlobalDatabase } from '@deployer/shared/core/modules/database/global/global-database/global-database.service'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 
 import {
@@ -44,7 +43,6 @@ import {
     defaultRunnerConfig,
 } from '@/modules/service/services/service-config-defaults'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ProjectDb } from '@project/core/database/project-db'
 
 const defaultEnvironmentRules = environmentRulesSchema.parse({})

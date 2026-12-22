@@ -332,6 +332,7 @@ describe('runtime procedure registry', () => {
             'logs.read',
             'logs.write',
             'metrics.read',
+            'metrics.write',
             'usage.read',
             'health.read',
             'health.report',
@@ -355,6 +356,17 @@ describe('runtime procedure registry', () => {
             'auth.peer',
             'auth.verify',
             'access_log.read',
+            'gateway.exchange',
+            'gateway.read',
+            'gateway.revoke',
+            'network.read',
+            'network.manage',
+            'webhooks.read',
+            'webhooks.manage',
+            'cdn.read',
+            'cdn.write',
+            'sidecars.read',
+            'sidecars.manage',
         ])
         expect(runtimeScopeSchema.options).toEqual([...RUNTIME_SCOPE_CATALOGUE])
         expect(RUNTIME_SERVED_FEATURES).toEqual([
@@ -375,6 +387,11 @@ describe('runtime procedure registry', () => {
             'events',
             'auth',
             'access_log',
+            'gateway',
+            'network',
+            'webhooks',
+            'cdn',
+            'sidecars',
         ])
         expect(runtimeFeatureSchema.options).toEqual([
             'identity',
@@ -394,6 +411,11 @@ describe('runtime procedure registry', () => {
             'secrets',
             'auth',
             'access_log',
+            'gateway',
+            'network',
+            'webhooks',
+            'cdn',
+            'sidecars',
         ])
     })
 })
@@ -455,6 +477,77 @@ describe('runtime deployment and additive whoami fields', () => {
             runtimeWhoamiSchema.safeParse({
                 ...old,
                 organizationId: 'bad',
+            }).success
+        ).toBe(false)
+    })
+
+    it('accepts additive claims, features, effective policy and quota introspection', () => {
+        const base = {
+            workloadId: 'wl_1',
+            serviceId: 'api',
+            deploymentId: 'dep_1',
+            projectId: 'prj_1',
+            environment: 'production',
+            node: 'node_a',
+            scopes: ['identity', 'usage.read'],
+            protocolVersion: 1,
+        }
+        expect(
+            runtimeWhoamiSchema.safeParse({
+                ...base,
+                gen: 2,
+                exp: 1_900_000_000,
+                jti: 'credential-1',
+                aud: 'deployer-runtime',
+                nodes: ['node_a', 'node_b'],
+                features: ['identity', 'usage'],
+                effectivePolicy: {
+                    allowedFeatures: ['identity', 'usage'],
+                    deniedProcedures: ['logs.query'],
+                    allowedScopes: ['identity', 'usage.read'],
+                    scopeKind: 'organization',
+                    scopeRef: 'org_1',
+                    revision: 3,
+                },
+                quota: {
+                    source: 'runtime_policy',
+                    requestWindowMs: 60_000,
+                    requestMax: 10,
+                    mutationWindowMs: 60_000,
+                    mutationMax: 5,
+                    maxConcurrency: 2,
+                    maxStreams: 1,
+                    policyId: 'policy-1',
+                    scopeKind: 'workload',
+                    scopeRef: 'wl_1',
+                    revision: 4,
+                    fetchedAt: '2026-01-01T00:00:00.000Z',
+                    leaseRetryAfterMs: 500,
+                },
+            }).success
+        ).toBe(true)
+        expect(
+            runtimeWhoamiSchema.safeParse({
+                ...base,
+                gen: 0,
+                exp: -1,
+                jti: '',
+                aud: 'other',
+                nodes: [],
+            }).success
+        ).toBe(false)
+        expect(
+            runtimeWhoamiSchema.safeParse({
+                ...base,
+                features: ['not-a-feature'],
+            }).success
+        ).toBe(false)
+        expect(
+            runtimeWhoamiSchema.safeParse({
+                ...base,
+                quota: {
+                    source: 'default_fallback',
+                },
             }).success
         ).toBe(false)
     })

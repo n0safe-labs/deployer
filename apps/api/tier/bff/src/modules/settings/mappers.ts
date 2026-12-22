@@ -300,6 +300,13 @@ export type AppInstanceLike = {
     status: 'active' | 'stale' | 'revoked'
     lastSeenAt: DateLike
     createdAt: DateLike
+    expiresAt?: DateLike
+    revokedAt?: DateLike | null
+    tokenGeneration?: number
+    claims?: {
+        readonly kind: 'app_instance'
+        readonly scopes: readonly string[]
+    }
 }
 
 export function toAppInstance(instance: AppInstanceLike): SettingAppInstance {
@@ -310,6 +317,28 @@ export function toAppInstance(instance: AppInstanceLike): SettingAppInstance {
         status: instance.status,
         lastSeenAt: iso(instance.lastSeenAt),
         createdAt: iso(instance.createdAt),
+        ...(instance.expiresAt === undefined
+            ? {}
+            : { expiresAt: iso(instance.expiresAt) }),
+        ...(instance.revokedAt === undefined
+            ? {}
+            : {
+                  revokedAt:
+                      instance.revokedAt === null
+                          ? null
+                          : iso(instance.revokedAt),
+              }),
+        ...(instance.tokenGeneration === undefined
+            ? {}
+            : { tokenGeneration: instance.tokenGeneration }),
+        ...(instance.claims === undefined
+            ? {}
+            : {
+                  claims: {
+                      kind: instance.claims.kind,
+                      scopes: [...instance.claims.scopes],
+                  },
+              }),
     }
 }
 

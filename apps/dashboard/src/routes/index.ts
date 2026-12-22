@@ -13,6 +13,7 @@ import * as AccessAuditRoute from '@/app/(app)/access/audit/route.info'
 import * as AccessInvitationsRoute from '@/app/(app)/access/invitations/route.info'
 import * as AccessKeysRoute from '@/app/(app)/access/keys/route.info'
 import * as AccessReviewRoute from '@/app/(app)/access/review/route.info'
+import * as AccessReviewerRoute from '@/app/access/reviewer/route.info'
 import * as AccessRolesRoute from '@/app/(app)/access/roles/route.info'
 import * as AccessUsersRoute from '@/app/(app)/access/users/route.info'
 import * as AccessUsersUserIdRoute from '@/app/(app)/access/users/[userId]/route.info'
@@ -89,6 +90,8 @@ import * as RequestsRoute from '@/app/(app)/requests/route.info'
 import * as SchedulesRoute from '@/app/(app)/schedules/route.info'
 import * as SearchRoute from '@/app/(app)/search/route.info'
 import * as ServicesRoute from '@/app/(app)/services/route.info'
+import * as StacksRoute from '@/app/(app)/stacks/route.info'
+import * as StacksStackIdRoute from '@/app/(app)/stacks/[stackId]/route.info'
 import * as ServicesServiceIdRoute from '@/app/(app)/services/[serviceId]/route.info'
 import * as ServicesServiceIdBuildRoute from '@/app/(app)/services/[serviceId]/build/route.info'
 import * as ServicesServiceIdComponentsRoute from '@/app/(app)/services/[serviceId]/components/route.info'
@@ -106,7 +109,9 @@ import * as SettingsRoute from '@/app/(app)/settings/route.info'
 import * as SettingsAccountRoute from '@/app/(app)/settings/account/route.info'
 import * as SettingsAlertsRoute from '@/app/(app)/settings/alerts/route.info'
 import * as SettingsAuthenticationRoute from '@/app/(app)/settings/authentication/route.info'
+import * as SettingsAuditStreamsRoute from '@/app/(app)/settings/audit-streams/route.info'
 import * as SettingsBuildServersRoute from '@/app/(app)/settings/build-servers/route.info'
+import * as SettingsConfigRepoRoute from '@/app/(app)/settings/config-repo/route.info'
 import * as SettingsCompanyRoute from '@/app/(app)/settings/company/route.info'
 import * as SettingsDiagnosticsRoute from '@/app/(app)/settings/diagnostics/route.info'
 import * as SettingsEmailRoute from '@/app/(app)/settings/email/route.info'
@@ -120,6 +125,7 @@ import * as SettingsIntegrationsGitRoute from '@/app/(app)/settings/integrations
 import * as SettingsIntegrationsGithubCallbackRoute from '@/app/(app)/settings/integrations/github/callback/route.info'
 import * as SettingsIntegrationsGithubInstallCallbackRoute from '@/app/(app)/settings/integrations/github/install-callback/route.info'
 import * as SettingsIntegrationsNotificationsRoute from '@/app/(app)/settings/integrations/notifications/route.info'
+import * as SettingsInboundWebhooksRoute from '@/app/(app)/settings/inbound-webhooks/route.info'
 import * as SettingsIntegrationsWebhooksRoute from '@/app/(app)/settings/integrations/webhooks/route.info'
 import * as SettingsKubernetesRoute from '@/app/(app)/settings/kubernetes/route.info'
 import * as SettingsLogDrainsRoute from '@/app/(app)/settings/log-drains/route.info'
@@ -213,6 +219,14 @@ export const AccessReview = makeRoute(
         ...AccessReviewRoute.Route,
     },
     { page: AccessReviewRoute.page, layout: AccessReviewRoute.layout }
+)
+export const AccessReviewer = makeRoute(
+    '/access/reviewer',
+    {
+        ...defaultInfo,
+        ...AccessReviewerRoute.Route,
+    },
+    { page: AccessReviewerRoute.page, layout: AccessReviewerRoute.layout }
 )
 export const AccessRoles = makeRoute(
     '/access/roles',
@@ -1013,6 +1027,28 @@ export const SettingsAuthentication = makeRoute(
         layout: SettingsAuthenticationRoute.layout,
     }
 )
+export const SettingsAuditStreams = makeRoute(
+    '/settings/audit-streams',
+    {
+        ...defaultInfo,
+        ...SettingsAuditStreamsRoute.Route,
+    },
+    {
+        page: SettingsAuditStreamsRoute.page,
+        layout: SettingsAuditStreamsRoute.layout,
+    }
+)
+export const SettingsConfigRepo = makeRoute(
+    '/settings/config-repo',
+    {
+        ...defaultInfo,
+        ...SettingsConfigRepoRoute.Route,
+    },
+    {
+        page: SettingsConfigRepoRoute.page,
+        layout: SettingsConfigRepoRoute.layout,
+    }
+)
 export const SettingsBuildServers = makeRoute(
     '/settings/build-servers',
     {
@@ -1069,6 +1105,17 @@ export const SettingsFlags = makeRoute(
         ...SettingsFlagsRoute.Route,
     },
     { page: SettingsFlagsRoute.page, layout: SettingsFlagsRoute.layout }
+)
+export const SettingsInboundWebhooks = makeRoute(
+    '/settings/inbound-webhooks',
+    {
+        ...defaultInfo,
+        ...SettingsInboundWebhooksRoute.Route,
+    },
+    {
+        page: SettingsInboundWebhooksRoute.page,
+        layout: SettingsInboundWebhooksRoute.layout,
+    }
 )
 export const SettingsIntegrations = makeRoute(
     '/settings/integrations',
@@ -1342,6 +1389,22 @@ export const Shared = makeRoute(
         ...SharedRoute.Route,
     },
     { page: SharedRoute.page, layout: SharedRoute.layout }
+)
+export const Stacks = makeRoute(
+    '/stacks',
+    {
+        ...defaultInfo,
+        ...StacksRoute.Route,
+    },
+    { page: StacksRoute.page, layout: StacksRoute.layout }
+)
+export const StacksStackId = makeRoute(
+    '/stacks/[stackId]',
+    {
+        ...defaultInfo,
+        ...StacksStackIdRoute.Route,
+    },
+    { page: StacksStackIdRoute.page, layout: StacksStackIdRoute.layout }
 )
 export const Storage = makeRoute(
     '/storage',

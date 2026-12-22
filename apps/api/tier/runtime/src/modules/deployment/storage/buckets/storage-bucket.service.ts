@@ -1,22 +1,34 @@
-import { Effect, Context, Result } from 'effect'
+import { randomUUID } from 'node:crypto'
+
+import { Cause, Context, Effect, Result } from 'effect'
 
 import {
+    S3ObjectTooLargeError,
     createS3Client,
     createS3ServiceClient,
     type S3Client,
     type S3ServiceClient,
 } from '@deployer/capabilities'
-import type {
-    StorageBucketCorsPutInput,
-    StorageBucketCorsRule,
-    StorageBucketCreateInput,
-    StorageBucketDeleteInput,
-    StorageBucketLifecyclePutInput,
-    StorageBucketLifecycleRule,
-    StorageBucketListQuery,
-    StorageBucketPresignInput,
-    StorageBucketPresignPutInput,
-    StorageBucketView,
+import {
+    STORAGE_OBJECT_MAX_DOWNLOAD_BYTES,
+    STORAGE_OBJECT_MAX_UPLOAD_BYTES,
+    type StorageBucketCorsPutInput,
+    type StorageBucketCorsRule,
+    type StorageBucketCreateInput,
+    type StorageBucketDeleteInput,
+    type StorageBucketLifecyclePutInput,
+    type StorageBucketLifecycleRule,
+    type StorageBucketListQuery,
+    type StorageBucketMeasureAllInput,
+    type StorageBucketMeasureAllResult,
+    type StorageBucketObjectDeleteInput,
+    type StorageBucketObjectDownloadInput,
+    type StorageBucketObjectListQuery,
+    type StorageBucketObjectStatQuery,
+    type StorageBucketObjectUploadInput,
+    type StorageBucketPresignInput,
+    type StorageBucketPresignPutInput,
+    type StorageBucketView,
 } from '@deployer/runtime-contracts/modules/storage-buckets'
 
 import {
@@ -36,12 +48,20 @@ import {
     deriveBucketStatusFromProbe,
     encodeCredentialMaterial,
     normalizeBucketPrefix,
+    relativeBucketKey,
     safeBucketErrorText,
+    validateBucketKey,
     validateBucketName,
+    validateContinuationToken,
     validateCorsRules,
+    validateExpectedEtag,
     validateLifecycleRules,
+    validateListDelimiter,
+    validateObjectContentType,
+    validateObjectListPrefix,
     validatePresignInput,
     validateRetentionDays,
+    validateUploadBase64,
 } from './bucket/bucket.rules'
 import { ObjectStorageConfigPort } from './object-storage-config.port'
 import { ObjectStorageUnavailable } from './object-storage-unavailable.error'
@@ -62,9 +82,16 @@ export type StorageBucketError =
 
 const MAX_METERED_OBJECTS = 100_000
 const MAX_SWEEP_BUCKETS = 200
+const MEASURE_LEASE_MS = 5 * 60 * 1000
 const DELETE_BATCH = 1_000
+const MAX_LIST_LIMIT = 1000
 const UUID_SHAPE =
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+function objectStorageUnavailableReason(config: ObjectStorageConfig): string {
+    const missing = config.reason ?? 'Object storage is not configured'
+    return `${missing}; dependency: object-storage provider; manual path: set OBJECT_STORAGE_ENDPOINT, OBJECT_STORAGE_ACCESS_KEY_ID and OBJECT_STORAGE_SECRET_ACCESS_KEY on the runtime, then restart it (or manage the bucket out of band)`
+}
 
 type Attempt<T> =
     | { readonly ok: true; readonly value: T }
@@ -133,8 +160,7 @@ export class StorageBucketServiceImpl {
             ) {
                 return yield* Effect.fail(
                     new ObjectStorageUnavailable({
-                        reason:
-                            config.reason ?? 'Object storage is not configured',
+                        reason: objectStorageUnavailableReason(config),
                     })
                 )
             }
@@ -185,6 +211,89 @@ export class StorageBucketServiceImpl {
                     : { fetch: transport.fetch }),
                 now: transport.now,
             })
+        })
+    }
+
+    /**
+     * Resolve the credential-bearing bucket and an S3 client for object-browser
+     * operations. Missing provider configuration/endpoint is a typed 424 naming
+     * the dependency and manual path; an unreadable credential is typed 400.
+     */
+    private objectClient(
+        id: string,
+        options: {
+            readonly requireReady?: boolean
+            readonly measure?: boolean
+        } = {}
+    ) {
+        return Effect.gen({ self: this }, function* () {
+            const repository = yield* StorageBucketRepository
+            const config = yield* ObjectStorageConfigPort
+            const transport = yield* BucketS3Transport
+            if (!config.available) {
+                return yield* Effect.fail(
+                    new ObjectStorageUnavailable({
+                        reason: objectStorageUnavailableReason(config),
+                    })
+                )
+            }
+            const record = yield* repository.findByIdWithCredential(id)
+            if (record === null) {
+                return yield* Effect.fail(
+                    new RuntimeNotFound({
+                        reason: `Storage bucket "${id}" was not found`,
+                    })
+                )
+            }
+            if (options.requireReady) {
+                if (record.status !== 'ready') {
+                    return yield* Effect.fail(
+                        new RuntimeInvalid({
+                            reason: `Bucket "${record.name}" is ${record.status}; only a ready bucket can sign or transfer objects`,
+                        })
+                    )
+                }
+            } else if (options.measure) {
+                if (
+                    record.status === 'provisioning' ||
+                    record.status === 'deleting'
+                ) {
+                    return yield* Effect.fail(
+                        new RuntimeConflict({
+                            reason: `Bucket "${record.name}" is ${record.status}; metering runs only on a provisioned bucket`,
+                        })
+                    )
+                }
+            } else if (
+                record.status !== 'ready' &&
+                record.status !== 'degraded'
+            ) {
+                return yield* Effect.fail(
+                    new RuntimeInvalid({
+                        reason: `Bucket "${record.name}" is ${record.status}; object operations need a ready or degraded bucket`,
+                    })
+                )
+            }
+            if (record.endpoint.trim() === '') {
+                return yield* Effect.fail(
+                    new ObjectStorageUnavailable({
+                        reason: 'The bucket has no object-storage endpoint; dependency: object-storage provider; manual path: configure OBJECT_STORAGE_ENDPOINT and recreate or repair the bucket row',
+                    })
+                )
+            }
+            if (!record.hasSecret || record.sealedSecret.trim() === '') {
+                return yield* Effect.fail(
+                    new RuntimeInvalid({
+                        reason: `Bucket "${record.name}" has no readable credential; rotate it before use`,
+                    })
+                )
+            }
+            const client = yield* this.bucketClient(
+                record,
+                record.sealedSecret,
+                transport
+            )
+            return { record, client, config, transport }
         })
     }
 
@@ -308,33 +417,30 @@ export class StorageBucketServiceImpl {
                 attempt(() => service.createBucket(name.value, { region }))
             )
             if (!created.ok) {
-                // A 409 is idempotent ONLY when this same provisioning attempt
-                // already owns the backend bucket; another row owning it is a conflict.
                 if (statusFromError(created.error) === 409) {
                     const owner = yield* repository.findByBackendBucket(
                         config.endpoint ?? '',
                         name.value
                     )
-                    if (owner !== null && owner.id !== row.id) {
-                        return yield* this.markFailed(
-                            repository,
-                            row.id,
-                            created.error,
-                            new RuntimeConflict({
-                                reason: `The backend bucket "${name.value}" already exists and is owned by another managed bucket`,
-                            })
-                        )
-                    }
-                } else {
+                    const reason =
+                        owner !== null && owner.id !== row.id
+                            ? `The backend bucket "${name.value}" already exists and is owned by another managed bucket`
+                            : `The backend bucket "${name.value}" already exists on the object-storage backend; refusing to adopt an existing bucket`
                     return yield* this.markFailed(
                         repository,
                         row.id,
                         created.error,
-                        new RuntimeConflict({
-                            reason: `Could not create the bucket "${name.value}": ${safeBucketErrorText(created.error)}`,
-                        })
+                        new RuntimeConflict({ reason })
                     )
                 }
+                return yield* this.markFailed(
+                    repository,
+                    row.id,
+                    created.error,
+                    new RuntimeConflict({
+                        reason: `Could not create the bucket "${name.value}": ${safeBucketErrorText(created.error)}`,
+                    })
+                )
             }
 
             // 2. A per-bucket credential: MinIO mints one, external S3 is
@@ -741,11 +847,26 @@ export class StorageBucketServiceImpl {
             }
             const repository = yield* StorageBucketRepository
             const transport = yield* BucketS3Transport
+            const config = yield* ObjectStorageConfigPort
+            if (!config.available) {
+                return yield* Effect.fail(
+                    new ObjectStorageUnavailable({
+                        reason: objectStorageUnavailableReason(config),
+                    })
+                )
+            }
             const record = yield* repository.findByIdWithCredential(id)
             if (record === null) {
                 return yield* Effect.fail(
                     new RuntimeNotFound({
                         reason: `Storage bucket "${id}" was not found`,
+                    })
+                )
+            }
+            if (record.endpoint.trim() === '') {
+                return yield* Effect.fail(
+                    new ObjectStorageUnavailable({
+                        reason: 'The bucket has no object-storage endpoint; dependency: object-storage provider; manual path: configure OBJECT_STORAGE_ENDPOINT and recreate or repair the bucket row',
                     })
                 )
             }
@@ -785,6 +906,399 @@ export class StorageBucketServiceImpl {
                 )
             }
             return signed.value
+        })
+    }
+
+    // ── Object browser (H08) ────────────────────────────────────────────────
+
+    objectsList(id: string, query: StorageBucketObjectListQuery) {
+        return Effect.gen({ self: this }, function* () {
+            const prefix = validateObjectListPrefix(query.prefix)
+            if (!prefix.ok) {
+                return yield* Effect.fail(
+                    new RuntimeInvalid({ reason: prefix.reason })
+                )
+            }
+            const delimiter = validateListDelimiter(query.delimiter)
+            if (!delimiter.ok) {
+                return yield* Effect.fail(
+                    new RuntimeInvalid({ reason: delimiter.reason })
+                )
+            }
+            const token = validateContinuationToken(query.continuationToken)
+            if (!token.ok) {
+                return yield* Effect.fail(
+                    new RuntimeInvalid({ reason: token.reason })
+                )
+            }
+            if (
+                !Number.isSafeInteger(query.limit) ||
+                query.limit < 1 ||
+                query.limit > MAX_LIST_LIMIT
+            ) {
+                return yield* Effect.fail(
+                    new RuntimeInvalid({
+                        reason: `List limit must be between 1 and ${String(MAX_LIST_LIMIT)}`,
+                    })
+                )
+            }
+            const { record, client } = yield* this.objectClient(id)
+            const page = yield* Effect.promise(() =>
+                attempt(() =>
+                    client.listObjectsPage({
+                        ...(prefix.value === null
+                            ? {}
+                            : { prefix: prefix.value }),
+                        ...(delimiter.value === null
+                            ? {}
+                            : { delimiter: delimiter.value }),
+                        continuationToken: token.value,
+                        maxKeys: query.limit,
+                    })
+                )
+            )
+            if (!page.ok) {
+                return yield* Effect.fail(
+                    new RuntimeConflict({
+                        reason: `Could not list objects in "${record.name}": ${safeBucketErrorText(page.error)}`,
+                    })
+                )
+            }
+            return {
+                bucketId: record.id,
+                prefix: prefix.value,
+                delimiter: delimiter.value,
+                objects: page.value.objects.map((object) => ({
+                    key: relativeBucketKey(object.key, record.prefix),
+                    sizeBytes: object.sizeBytes,
+                    etag: object.etag,
+                })),
+                commonPrefixes: page.value.commonPrefixes.map((common) =>
+                    relativeBucketKey(common, record.prefix)
+                ),
+                nextContinuationToken: page.value.nextContinuationToken,
+                isTruncated: page.value.isTruncated,
+            }
+        })
+    }
+
+    objectsStat(id: string, query: StorageBucketObjectStatQuery) {
+        return Effect.gen({ self: this }, function* () {
+            const key = validateBucketKey(query.key)
+            if (!key.ok) {
+                return yield* Effect.fail(
+                    new RuntimeInvalid({ reason: key.reason })
+                )
+            }
+            const { record, client } = yield* this.objectClient(id)
+            const head = yield* Effect.promise(() =>
+                attempt(() => client.headObject(key.value))
+            )
+            if (!head.ok) {
+                return yield* Effect.fail(
+                    new RuntimeConflict({
+                        reason: `Could not read the object metadata in "${record.name}": ${safeBucketErrorText(head.error)}`,
+                    })
+                )
+            }
+            if (head.value === null) {
+                return yield* Effect.fail(
+                    new RuntimeNotFound({
+                        reason: `Object "${key.value}" was not found in bucket "${record.name}"`,
+                    })
+                )
+            }
+            return {
+                bucketId: record.id,
+                key: key.value,
+                sizeBytes: head.value.sizeBytes,
+                etag: head.value.etag,
+                sha256: head.value.sha256,
+                contentType: head.value.contentType,
+            }
+        })
+    }
+
+    objectsDownload(id: string, input: StorageBucketObjectDownloadInput) {
+        return Effect.gen({ self: this }, function* () {
+            const key = validateBucketKey(input.key)
+            if (!key.ok) {
+                return yield* Effect.fail(
+                    new RuntimeInvalid({ reason: key.reason })
+                )
+            }
+            const { record, client } = yield* this.objectClient(id, {
+                requireReady: true,
+            })
+            const head = yield* Effect.promise(() =>
+                attempt(() => client.headObject(key.value))
+            )
+            if (!head.ok) {
+                return yield* Effect.fail(
+                    new RuntimeConflict({
+                        reason: `Could not inspect "${key.value}" in "${record.name}": ${safeBucketErrorText(head.error)}`,
+                    })
+                )
+            }
+            if (head.value === null) {
+                return yield* Effect.fail(
+                    new RuntimeNotFound({
+                        reason: `Object "${key.value}" was not found in bucket "${record.name}"`,
+                    })
+                )
+            }
+            if (
+                head.value.sizeBytes !== null &&
+                head.value.sizeBytes > STORAGE_OBJECT_MAX_DOWNLOAD_BYTES
+            ) {
+                return yield* Effect.fail(
+                    new RuntimeInvalid({
+                        reason: `Object "${key.value}" is ${String(head.value.sizeBytes)} bytes, above the ${String(STORAGE_OBJECT_MAX_DOWNLOAD_BYTES)} byte download limit; use objects.presignGet for a signed download URL`,
+                    })
+                )
+            }
+            const object = yield* Effect.promise(() =>
+                attempt(() =>
+                    client.getObject(key.value, {
+                        maxBytes: STORAGE_OBJECT_MAX_DOWNLOAD_BYTES,
+                    })
+                )
+            )
+            if (!object.ok) {
+                if (object.error instanceof S3ObjectTooLargeError) {
+                    return yield* Effect.fail(
+                        new RuntimeInvalid({
+                            reason: `Object "${key.value}" is above the ${String(STORAGE_OBJECT_MAX_DOWNLOAD_BYTES)} byte download limit; use objects.presignGet for a signed download URL`,
+                        })
+                    )
+                }
+                return yield* Effect.fail(
+                    new RuntimeConflict({
+                        reason: `Could not download "${key.value}" from "${record.name}": ${safeBucketErrorText(object.error)}`,
+                    })
+                )
+            }
+            if (object.value === null) {
+                return yield* Effect.fail(
+                    new RuntimeNotFound({
+                        reason: `Object "${key.value}" was not found in bucket "${record.name}"`,
+                    })
+                )
+            }
+            return {
+                bucketId: record.id,
+                key: key.value,
+                sizeBytes: object.value.body.byteLength,
+                etag: object.value.etag ?? head.value.etag,
+                sha256: object.value.sha256 ?? head.value.sha256,
+                contentType: object.value.contentType ?? head.value.contentType,
+                bodyBase64: Buffer.from(object.value.body).toString('base64'),
+            }
+        })
+    }
+
+    objectsUpload(id: string, input: StorageBucketObjectUploadInput) {
+        return Effect.gen({ self: this }, function* () {
+            const key = validateBucketKey(input.key)
+            if (!key.ok) {
+                return yield* Effect.fail(
+                    new RuntimeInvalid({ reason: key.reason })
+                )
+            }
+            const body = validateUploadBase64(
+                input.bodyBase64,
+                STORAGE_OBJECT_MAX_UPLOAD_BYTES
+            )
+            if (!body.ok) {
+                return yield* Effect.fail(
+                    new RuntimeInvalid({ reason: body.reason })
+                )
+            }
+            const contentType = validateObjectContentType(input.contentType)
+            if (!contentType.ok) {
+                return yield* Effect.fail(
+                    new RuntimeInvalid({ reason: contentType.reason })
+                )
+            }
+            const bytes = new Uint8Array(
+                Buffer.from(body.value.base64, 'base64')
+            )
+            if (bytes.byteLength > STORAGE_OBJECT_MAX_UPLOAD_BYTES) {
+                return yield* Effect.fail(
+                    new RuntimeInvalid({
+                        reason: `Upload exceeds the ${String(STORAGE_OBJECT_MAX_UPLOAD_BYTES)} byte limit; use objects.presignPut for a signed upload URL`,
+                    })
+                )
+            }
+            const { record, client } = yield* this.objectClient(id, {
+                requireReady: true,
+            })
+            const uploaded = yield* Effect.promise(() =>
+                attempt(() =>
+                    client.putObject(key.value, bytes, {
+                        ...(contentType.value === null
+                            ? {}
+                            : { contentType: contentType.value }),
+                    })
+                )
+            )
+            if (!uploaded.ok) {
+                return yield* Effect.fail(
+                    new RuntimeConflict({
+                        reason: `Could not upload "${key.value}" to "${record.name}": ${safeBucketErrorText(uploaded.error)}`,
+                    })
+                )
+            }
+            return {
+                bucketId: record.id,
+                key: key.value,
+                sizeBytes: uploaded.value.sizeBytes,
+                etag: uploaded.value.etag,
+                sha256: uploaded.value.sha256,
+                contentType: uploaded.value.contentType,
+            }
+        })
+    }
+
+    objectsPresignGet(id: string, input: StorageBucketPresignInput) {
+        return this.objectPresign(id, input, 'GET')
+    }
+
+    objectsPresignPut(id: string, input: StorageBucketPresignPutInput) {
+        return this.objectPresign(id, input, 'PUT')
+    }
+
+    private objectPresign(
+        id: string,
+        input: StorageBucketPresignInput | StorageBucketPresignPutInput,
+        method: 'GET' | 'PUT'
+    ) {
+        return Effect.gen({ self: this }, function* () {
+            const validated = validatePresignInput({
+                key: input.key,
+                expiresSeconds: input.expiresSeconds,
+            })
+            if (!validated.ok) {
+                return yield* Effect.fail(
+                    new RuntimeInvalid({ reason: validated.reason })
+                )
+            }
+            const contentType =
+                'contentType' in input ? input.contentType : undefined
+            if (contentType !== undefined) {
+                const checked = validateObjectContentType(contentType)
+                if (!checked.ok) {
+                    return yield* Effect.fail(
+                        new RuntimeInvalid({ reason: checked.reason })
+                    )
+                }
+            }
+            const { record, client } = yield* this.objectClient(id, {
+                requireReady: true,
+            })
+            const signed = yield* Effect.promise(() =>
+                attempt(() =>
+                    method === 'GET'
+                        ? client.presignGetObject(
+                              validated.value.key,
+                              validated.value.expiresSeconds
+                          )
+                        : client.presignPutObject(
+                              validated.value.key,
+                              validated.value.expiresSeconds,
+                              contentType
+                          )
+                )
+            )
+            if (!signed.ok) {
+                return yield* Effect.fail(
+                    new RuntimeConflict({
+                        reason: `Could not sign the URL for "${record.name}": ${safeBucketErrorText(signed.error)}`,
+                    })
+                )
+            }
+            return signed.value
+        })
+    }
+
+    objectsDelete(id: string, input: StorageBucketObjectDeleteInput) {
+        return Effect.gen({ self: this }, function* () {
+            if (input.confirm !== true) {
+                return yield* Effect.fail(
+                    new RuntimeInvalid({
+                        reason: 'Deleting an object requires explicit confirmation (confirm: true)',
+                    })
+                )
+            }
+            const key = validateBucketKey(input.key)
+            if (!key.ok) {
+                return yield* Effect.fail(
+                    new RuntimeInvalid({ reason: key.reason })
+                )
+            }
+            const expectedEtag = validateExpectedEtag(input.expectedEtag)
+            if (!expectedEtag.ok) {
+                return yield* Effect.fail(
+                    new RuntimeInvalid({ reason: expectedEtag.reason })
+                )
+            }
+            const { record, client } = yield* this.objectClient(id)
+            const head = yield* Effect.promise(() =>
+                attempt(() => client.headObject(key.value))
+            )
+            if (!head.ok) {
+                return yield* Effect.fail(
+                    new RuntimeConflict({
+                        reason: `Could not inspect "${key.value}" in "${record.name}": ${safeBucketErrorText(head.error)}`,
+                    })
+                )
+            }
+            if (head.value === null) {
+                return yield* Effect.fail(
+                    new RuntimeNotFound({
+                        reason: `Object "${key.value}" was not found in bucket "${record.name}"`,
+                    })
+                )
+            }
+            if (
+                expectedEtag.value !== null &&
+                (head.value.etag === null ||
+                    head.value.etag !== expectedEtag.value)
+            ) {
+                return yield* Effect.fail(
+                    new RuntimeConflict({
+                        reason: `Object "${key.value}" changed (expected ETag ${expectedEtag.value}, live ETag ${head.value.etag ?? 'absent'}); refresh the object metadata and retry`,
+                    })
+                )
+            }
+            const deleted = yield* Effect.promise(() =>
+                attempt(() =>
+                    client.deleteObject(
+                        key.value,
+                        expectedEtag.value === null
+                            ? {}
+                            : { ifMatch: expectedEtag.value }
+                    )
+                )
+            )
+            if (!deleted.ok) {
+                const etagConflict = statusFromError(deleted.error) === 412
+                return yield* Effect.fail(
+                    new RuntimeConflict({
+                        reason: etagConflict
+                            ? `Object "${key.value}" changed before delete (conditional If-Match refused); refresh the object metadata and retry`
+                            : `Could not delete "${key.value}" from "${record.name}": ${safeBucketErrorText(deleted.error)}`,
+                    })
+                )
+            }
+            if (!deleted.value) {
+                return yield* Effect.fail(
+                    new RuntimeNotFound({
+                        reason: `Object "${key.value}" was not found in bucket "${record.name}"`,
+                    })
+                )
+            }
+            return { success: true, key: key.value }
         })
     }
 
@@ -1053,14 +1567,13 @@ export class StorageBucketServiceImpl {
                 bucketId: record.id,
                 sizeBytes: record.sizeBytes,
                 objectCount: record.objectCount,
-                measuredAt:
-                    record.lastMeasuredAt?.toISOString() ??
-                    record.updatedAt.toISOString(),
-                truncated: false,
+                measuredAt: record.lastMeasuredAt?.toISOString() ?? null,
+                truncated: record.lastMeasureTruncated,
                 samples: samples.map((sample) => ({
                     measuredAt: sample.measuredAt.toISOString(),
                     sizeBytes: sample.sizeBytes,
                     objectCount: sample.objectCount,
+                    truncated: sample.truncated,
                 })),
             }
         })
@@ -1069,30 +1582,9 @@ export class StorageBucketServiceImpl {
     measure(id: string) {
         return Effect.gen({ self: this }, function* () {
             const repository = yield* StorageBucketRepository
-            const transport = yield* BucketS3Transport
-            const record = yield* repository.findByIdWithCredential(id)
-            if (record === null) {
-                return yield* Effect.fail(
-                    new RuntimeNotFound({
-                        reason: `Storage bucket "${id}" was not found`,
-                    })
-                )
-            }
-            if (
-                record.status === 'provisioning' ||
-                record.status === 'deleting'
-            ) {
-                return yield* Effect.fail(
-                    new RuntimeConflict({
-                        reason: `Bucket "${record.name}" is ${record.status}; metering runs only on a provisioned bucket`,
-                    })
-                )
-            }
-            const client = yield* this.bucketClient(
-                record,
-                record.sealedSecret,
-                transport
-            )
+            const { record, client, transport } = yield* this.objectClient(id, {
+                measure: true,
+            })
             const listing = yield* Effect.promise(() =>
                 attempt(() =>
                     client.listAllObjects('', {
@@ -1118,6 +1610,7 @@ export class StorageBucketServiceImpl {
                 sizeBytes: listing.value.sizeBytes,
                 objectCount: listing.value.objects.length,
                 measuredAt,
+                truncated: listing.value.truncated,
             })
             return {
                 bucketId: updated.id,
@@ -1129,30 +1622,189 @@ export class StorageBucketServiceImpl {
         })
     }
 
-    measureAll() {
+    measureAll(
+        input: StorageBucketMeasureAllInput = {},
+        actorId: string | null = null
+    ) {
         return Effect.gen({ self: this }, function* () {
             const repository = yield* StorageBucketRepository
-            const candidates =
-                yield* repository.measurementCandidates(MAX_SWEEP_BUCKETS)
-            const failed: { bucketId: string; reason: string }[] = []
-            let measured = 0
-            for (const candidate of candidates) {
-                const result = yield* this.measure(candidate.id).pipe(
-                    Effect.result
-                )
-                if (Result.isSuccess(result)) {
-                    measured += 1
-                } else {
-                    failed.push({
-                        bucketId: candidate.id,
-                        reason: safeBucketErrorText(result.failure),
+            const transport = yield* BucketS3Transport
+            const owner = randomUUID()
+            const claimedAt = transport.now()
+            const claim = yield* repository.claimMeasureLease(
+                owner,
+                claimedAt,
+                MEASURE_LEASE_MS
+            )
+            if (!claim.acquired) {
+                const holder =
+                    claim.owner === null
+                        ? 'another sweep'
+                        : `lease ${claim.owner}`
+                const until =
+                    claim.expiresAt === null
+                        ? ''
+                        : ` until ${claim.expiresAt.toISOString()}`
+                return yield* Effect.fail(
+                    new RuntimeConflict({
+                        reason: `measure_in_progress: a measure-all sweep is already running (${holder}${until}); wait for it or retry after the lease expires`,
                     })
-                }
+                )
             }
+
+            let runId: string | null = null
+            let measuredProgress = 0
+            let failedProgress: { bucketId: string; reason: string }[] = []
+            let truncatedProgress = false
+            const sweep = Effect.gen({ self: this }, function* () {
+                const run = yield* repository.createMeasureRun({
+                    trigger: input.trigger ?? 'manual',
+                    actorId,
+                    startedAt: claimedAt,
+                })
+                runId = run.id
+                const candidates = yield* repository.measurementCandidates(
+                    MAX_SWEEP_BUCKETS + 1
+                )
+                const truncated = candidates.length > MAX_SWEEP_BUCKETS
+                truncatedProgress = truncated
+                const visited = candidates.slice(0, MAX_SWEEP_BUCKETS)
+                const failed: { bucketId: string; reason: string }[] = []
+                let measured = 0
+                let leaseLostReason: string | null = null
+                for (const candidate of visited) {
+                    const renewed = yield* repository.renewMeasureLease(
+                        owner,
+                        transport.now(),
+                        MEASURE_LEASE_MS
+                    )
+                    if (renewed === null) {
+                        leaseLostReason = `measure_lease_lost: sweep lease ownership was lost or expired after ${String(measured)} of ${String(visited.length)} buckets (next bucket "${candidate.name}"); stopped safely`
+                        break
+                    }
+                    const result = yield* this.measure(candidate.id).pipe(
+                        Effect.result
+                    )
+                    if (Result.isSuccess(result)) {
+                        measured += 1
+                    } else {
+                        failed.push({
+                            bucketId: candidate.id,
+                            reason: safeBucketErrorText(result.failure),
+                        })
+                    }
+                    measuredProgress = measured
+                    failedProgress = failed.map((failure) => ({ ...failure }))
+                }
+                const status =
+                    leaseLostReason !== null
+                        ? measured > 0
+                            ? ('partial' as const)
+                            : ('failed' as const)
+                        : failed.length === 0
+                          ? ('succeeded' as const)
+                          : measured === 0
+                            ? ('failed' as const)
+                            : ('partial' as const)
+                const error =
+                    leaseLostReason !== null
+                        ? safeBucketErrorText(leaseLostReason)
+                        : failed.length === 0
+                          ? null
+                          : safeBucketErrorText(
+                                `${String(failed.length)} of ${String(visited.length)} bucket(s) failed: ${failed[0]?.reason ?? 'unknown error'}`
+                            )
+                const finished = yield* repository.finishMeasureRun(run.id, {
+                    status,
+                    measured,
+                    failed,
+                    truncated,
+                    error,
+                    finishedAt: transport.now(),
+                })
+                return {
+                    runId: finished.id,
+                    status,
+                    measured,
+                    failed,
+                    truncated,
+                } satisfies StorageBucketMeasureAllResult
+            })
+
+            const guarded = sweep.pipe(
+                Effect.catchCause((cause) =>
+                    Effect.gen(function* () {
+                        if (runId !== null) {
+                            const reason = safeBucketErrorText(
+                                Cause.pretty(cause)
+                            )
+                            yield* repository
+                                .finishMeasureRun(runId, {
+                                    status:
+                                        measuredProgress > 0
+                                            ? 'partial'
+                                            : 'failed',
+                                    measured: measuredProgress,
+                                    failed: failedProgress,
+                                    truncated: truncatedProgress,
+                                    error: `measure_sweep_failed: ${reason}`,
+                                    finishedAt: transport.now(),
+                                })
+                                .pipe(Effect.ignore)
+                        }
+                        return yield* Effect.failCause(cause)
+                    })
+                ),
+                Effect.ensuring(
+                    repository
+                        .releaseMeasureLease(owner, transport.now())
+                        .pipe(Effect.ignore)
+                )
+            )
+            return yield* guarded
+        })
+    }
+
+    measureRuns(limit: number) {
+        return Effect.gen({ self: this }, function* () {
+            if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+                return yield* Effect.fail(
+                    new RuntimeInvalid({
+                        reason: 'Measure run limit must be between 1 and 100',
+                    })
+                )
+            }
+            const repository = yield* StorageBucketRepository
+            const transport = yield* BucketS3Transport
+            const runs = yield* repository.listMeasureRuns(limit)
+            const state = yield* repository.getMeasureState()
+            const now = transport.now()
+            const lease =
+                state.owner !== null &&
+                state.expiresAt !== null &&
+                state.expiresAt.getTime() > now.getTime()
+                    ? {
+                          owner: state.owner,
+                          expiresAt: state.expiresAt.toISOString(),
+                      }
+                    : null
             return {
-                measured,
-                failed,
-                truncated: candidates.length >= MAX_SWEEP_BUCKETS,
+                data: runs.map((run) => ({
+                    id: run.id,
+                    trigger: run.trigger,
+                    status: run.status,
+                    measured: run.measured,
+                    failed: run.failed.map((failure) => ({
+                        bucketId: failure.bucketId,
+                        reason: failure.reason,
+                    })),
+                    truncated: run.truncated,
+                    error: run.error,
+                    actorId: run.actorId,
+                    startedAt: run.startedAt.toISOString(),
+                    finishedAt: run.finishedAt?.toISOString() ?? null,
+                })),
+                lease,
             }
         })
     }
@@ -1225,8 +1877,7 @@ export class StorageBucketServiceImpl {
             if (!config.available) {
                 return yield* Effect.fail(
                     new ObjectStorageUnavailable({
-                        reason:
-                            config.reason ?? 'Object storage is not configured',
+                        reason: objectStorageUnavailableReason(config),
                     })
                 )
             }

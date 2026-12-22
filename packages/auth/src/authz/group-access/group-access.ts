@@ -1,3 +1,5 @@
+import { capabilitiesOfRole, type Permission } from '../definition'
+
 /**
  * Effective access on the group tree.
  *
@@ -68,6 +70,110 @@ export function groupRoleToProjectRole(
             return 'deployer'
         case 'viewer':
             return 'member'
+    }
+}
+
+/**
+ * The project-role capabilities a group-ladder role maps onto, or `null` when the
+ * role is unknown/invalid or yields no catalog permissions. One mapping for explain,
+ * live snapshot folding and seeding.
+ */
+export function groupGrantPermissions(
+    role: string
+): readonly Permission[] | null {
+    if (!isGroupRole(role)) return null
+    const permissions = capabilitiesOfRole(groupRoleToProjectRole(role))
+    return permissions.length === 0 ? null : permissions
+}
+
+export interface GroupGrantChainNode {
+    readonly id: string
+    readonly parentId: string | null
+    readonly projectId: string | null
+    readonly organizationId?: string | null
+}
+
+export type GroupGrantChainResolution =
+    | {
+          readonly ok: true
+          readonly groupId: string
+          readonly chain: readonly GroupGrantChainNode[]
+          readonly root: GroupGrantChainNode
+          readonly rootGroupId: string
+          readonly projectId: string
+      }
+    | {
+          readonly ok: false
+          readonly reason:
+              | 'missing'
+              | 'cycle'
+              | 'depth-exceeded'
+              | 'unattached'
+              | 'project-missing'
+              | 'tenant-mismatch'
+      }
+
+/**
+ * Walk `groups.parent_id` from a grant's group to its project root, failing closed on a
+ * missing row, cycle, depth overflow, unattached root or tenant mismatch.
+ */
+export function resolveGroupGrantChain(input: {
+    readonly groupId: string
+    readonly lookupGroup: (id: string) => GroupGrantChainNode | null | undefined
+    readonly lookupProject?: (
+        projectId: string
+    ) => { readonly organizationId: string | null } | null | undefined
+    readonly maxDepth?: number
+}): GroupGrantChainResolution {
+    const limit = input.maxDepth ?? 8
+    const seen = new Set<string>()
+    const chain: GroupGrantChainNode[] = []
+    let cursor = input.groupId
+    let rootOrganizationId: string | null | undefined
+
+    for (;;) {
+        if (seen.has(cursor)) return { ok: false, reason: 'cycle' }
+        if (chain.length >= limit)
+            return { ok: false, reason: 'depth-exceeded' }
+        seen.add(cursor)
+        const node = input.lookupGroup(cursor)
+        if (node === null || node === undefined)
+            return { ok: false, reason: 'missing' }
+        if (node.organizationId !== undefined) {
+            if (rootOrganizationId === undefined)
+                rootOrganizationId = node.organizationId
+            else if (
+                rootOrganizationId !== null &&
+                node.organizationId !== null &&
+                rootOrganizationId !== node.organizationId
+            )
+                return { ok: false, reason: 'tenant-mismatch' }
+        }
+        chain.push(node)
+        if (node.projectId !== null) {
+            const rootOrganization = rootOrganizationId ?? null
+            if (input.lookupProject !== undefined) {
+                const project = input.lookupProject(node.projectId)
+                if (project === null || project === undefined)
+                    return { ok: false, reason: 'project-missing' }
+                if (
+                    rootOrganization !== null &&
+                    project.organizationId !== null &&
+                    project.organizationId !== rootOrganization
+                )
+                    return { ok: false, reason: 'tenant-mismatch' }
+            }
+            return {
+                ok: true,
+                groupId: input.groupId,
+                chain,
+                root: node,
+                rootGroupId: node.id,
+                projectId: node.projectId,
+            }
+        }
+        if (node.parentId === null) return { ok: false, reason: 'unattached' }
+        cursor = node.parentId
     }
 }
 

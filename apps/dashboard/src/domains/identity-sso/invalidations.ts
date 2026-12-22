@@ -11,7 +11,7 @@ import { identitySsoEndpoints, type IdentitySsoEndpoints } from './endpoints'
  * `providersProbe` deliberately has no entry: it is a submit-once computation whose answer is shown in place.
  */
 type IdentitySsoQueryKeyFactories = Pick<
-    { [K in keyof IdentitySsoEndpoints]: () => QueryKey },
+    { [K in keyof IdentitySsoEndpoints]: { (): QueryKey; key(): QueryKey } },
     | 'providersList'
     | 'publicProviders'
     | 'providersStatus'
@@ -19,6 +19,7 @@ type IdentitySsoQueryKeyFactories = Pick<
     | 'scimTokensList'
     | 'scimGroupsList'
     | 'securityPolicyGet'
+    | 'securityPolicyGetOrganization'
 >
 
 const allReads = (keys: IdentitySsoQueryKeyFactories): QueryKey[] => [
@@ -29,6 +30,7 @@ const allReads = (keys: IdentitySsoQueryKeyFactories): QueryKey[] => [
     keys.scimTokensList(),
     keys.scimGroupsList(),
     keys.securityPolicyGet(),
+    keys.securityPolicyGetOrganization.key(),
 ]
 
 export const identitySsoInvalidations = defineInvalidations(
@@ -45,5 +47,7 @@ export const identitySsoInvalidations = defineInvalidations(
         scimTokensRevoke: ({ keys }) => allReads(keys),
         scimGroupsSetRole: ({ keys }) => allReads(keys),
         securityPolicyUpdate: ({ keys }) => allReads(keys),
+        securityPolicyUpdateOrganization: ({ keys }) => allReads(keys),
+        securityPolicyClearOrganization: ({ keys }) => allReads(keys),
     }
 )

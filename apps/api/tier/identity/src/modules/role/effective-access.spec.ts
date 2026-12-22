@@ -342,7 +342,7 @@ describe('conditions', () => {
         expect(evaluate([grant({ condition })])).toEqual(
             expect.objectContaining({
                 allowed: false,
-                conditionRefusal: 'missing-request-fact',
+                conditionRefusal: 'client_ip_unavailable',
             })
         )
         expect(
@@ -393,7 +393,7 @@ describe('conditions', () => {
             expect(evaluateGrantCondition(v4, facts())).toEqual(
                 expect.objectContaining({
                     ok: false,
-                    refusal: 'missing-request-fact',
+                    refusal: 'client_ip_unavailable',
                 })
             )
             expect(evaluateGrantCondition(v4, facts('10.1.2.3'))).toEqual({
@@ -483,7 +483,7 @@ describe('conditions', () => {
             expect(evaluateGrantCondition(v4, facts())).toEqual(
                 expect.objectContaining({
                     ok: false,
-                    refusal: 'missing-request-fact',
+                    refusal: 'client_ip_unavailable',
                 })
             )
             for (const ip of ['10.0.0.10', '10.0.0.15', '10.0.0.20']) {

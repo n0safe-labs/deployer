@@ -1,0 +1,50 @@
+{
+    "name": "unary-network-ports-list",
+    "category": "unary",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/network/ports",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "json": {
+            "serviceId": "svc_conformance",
+            "deploymentId": "dep_conformance",
+            "environment": "test",
+            "publications": [
+                {
+                    "id": "00000000-0000-4000-8000-000000000922",
+                    "leaseId": "00000000-0000-4000-8000-000000000921",
+                    "targetPort": 8080,
+                    "publicPort": 30080,
+                    "publicHost": "ports.conformance.example",
+                    "protocol": "tcp",
+                    "publicUrl": "https://ports.conformance.example:30080",
+                    "status": "exposed",
+                    "processId": "00000000-0000-4000-8000-0000000000f1",
+                    "sidecarId": null,
+                    "ingress": {
+                        "provider": "traefik",
+                        "routeId": "route_port_conformance",
+                        "routeName": "public-port-30080"
+                    },
+                    "refusal": null,
+                    "expiresAt": "2026-01-02T01:00:00.000Z",
+                    "releasedAt": null,
+                    "createdAt": "2026-01-02T00:00:00.000Z",
+                    "updatedAt": "2026-01-02T00:00:00.000Z"
+                }
+            ],
+            "quota": {
+                "maxActive": 8,
+                "active": 1
+            },
+            "generatedAt": "2026-01-02T00:00:00.000Z"
+        }
+    },
+    "requires": "fake-agent"
+}

@@ -13,6 +13,12 @@ import type {
  * outcome. Nothing here is persisted as-is.
  */
 
+/** Additive source/stream filters; older rows may omit them. */
+export type LogDrainRecordFilter = LogDrainFilter & {
+    readonly source?: string | null
+    readonly stream?: string | null
+}
+
 export type LogDrainRecord = {
     readonly id: string
     /** Null for a service/container log line whose deployment is not labelled. */
@@ -28,6 +34,13 @@ export type LogDrainRecord = {
     readonly step: string | null
     readonly stage: string | null
     readonly timestamp: Date
+    /** Additive structured-log metadata (app emit lines carry these). */
+    readonly source?: string | null
+    readonly stream?: string | null
+    readonly fields?: Readonly<Record<string, unknown>> | null
+    readonly traceId?: string | null
+    readonly traceparent?: string | null
+    readonly organizationId?: string | null
 }
 
 export type LogDrainDestination = {
@@ -40,7 +53,7 @@ export type LogDrainDestination = {
     readonly headers: Readonly<Record<string, string>> | null
     /** Decrypted bearer token. */
     readonly token: string | null
-    readonly filters: LogDrainFilter
+    readonly filters: LogDrainRecordFilter
     readonly batchSize: number
     readonly flushIntervalMs: number
     readonly createdAt: Date

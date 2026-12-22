@@ -748,6 +748,245 @@ export const organizationEffectiveAccessContract = effectiveAccessOps
     ])
     .build()
 
+// ─── Service accounts ───────────────────────────────────────────────────────
+
+export const organizationServiceAccountStatusSchema = z.enum([
+    'active',
+    'revoked',
+])
+export type OrganizationServiceAccountStatus = z.output<
+    typeof organizationServiceAccountStatusSchema
+>
+
+export const organizationServiceAccountScopeTypeSchema = z.enum([
+    'project',
+    'group',
+    'environment',
+])
+export type OrganizationServiceAccountScopeType = z.output<
+    typeof organizationServiceAccountScopeTypeSchema
+>
+
+export const organizationServiceAccountTokenSchema = z.object({
+    id: z.string(),
+    serviceAccountId: z.string(),
+    name: z.string().nullable(),
+    tokenPrefix: z.string(),
+    role: z.string(),
+    roleLabel: z.string(),
+    expiresAt: z.string(),
+    revokedAt: z.string().nullable(),
+    rotatedFromId: z.string().nullable(),
+    rotatedToId: z.string().nullable(),
+    lastUsedAt: z.string().nullable(),
+    createdAt: z.string(),
+})
+export type OrganizationServiceAccountToken = z.output<
+    typeof organizationServiceAccountTokenSchema
+>
+
+export const organizationServiceAccountMembershipSchema = z.object({
+    id: z.string(),
+    scopeType: organizationServiceAccountScopeTypeSchema,
+    scopeId: z.string(),
+    role: z.string(),
+    roleLabel: z.string(),
+    createdAt: z.string(),
+})
+export type OrganizationServiceAccountMembership = z.output<
+    typeof organizationServiceAccountMembershipSchema
+>
+
+/** One service account as the screen reads it. Tokens/raw hashes never appear here. */
+export const organizationServiceAccountSchema = z.object({
+    id: z.string(),
+    organizationId: z.string(),
+    name: z.string(),
+    description: z.string().nullable(),
+    role: z.string(),
+    roleLabel: z.string(),
+    status: organizationServiceAccountStatusSchema,
+    createdBy: z.string().nullable(),
+    expiresAt: z.string().nullable(),
+    revokedAt: z.string().nullable(),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+    tokens: z.array(organizationServiceAccountTokenSchema),
+    memberships: z.array(organizationServiceAccountMembershipSchema),
+})
+export type OrganizationServiceAccount = z.output<
+    typeof organizationServiceAccountSchema
+>
+
+export const organizationServiceAccountsSchema = z.object({
+    items: z.array(organizationServiceAccountSchema),
+    total: z.number().int().nonnegative(),
+})
+export type OrganizationServiceAccounts = z.output<
+    typeof organizationServiceAccountsSchema
+>
+
+export const organizationServiceAccountIssuedTokenSchema = z.object({
+    /** Raw bearer token, shown once. Never present on an account/token read. */
+    token: z.string(),
+    tokenId: z.string(),
+    tokenPrefix: z.string(),
+    tokenMetadata: organizationServiceAccountTokenSchema,
+})
+export type OrganizationServiceAccountIssuedToken = z.output<
+    typeof organizationServiceAccountIssuedTokenSchema
+>
+
+export const organizationServiceAccountRotatedTokenSchema = z.object({
+    token: z.string(),
+    tokenId: z.string(),
+    tokenPrefix: z.string(),
+    tokenMetadata: organizationServiceAccountTokenSchema,
+    rotated: organizationServiceAccountTokenSchema,
+})
+export type OrganizationServiceAccountRotatedToken = z.output<
+    typeof organizationServiceAccountRotatedTokenSchema
+>
+
+export const organizationServiceAccountMembershipInputSchema = z
+    .object({
+        scopeType: organizationServiceAccountScopeTypeSchema,
+        scopeId: z.string().trim().min(1).max(256),
+        role: z.string().trim().min(1).max(64),
+    })
+    .strict()
+
+export const organizationServiceAccountCreateBodySchema = z
+    .object({
+        name: z.string().trim().min(1).max(80),
+        description: z.string().trim().max(500).nullable().optional(),
+        role: z.string().trim().min(1).max(64),
+        expiresInDays: z.number().int().min(1).max(365).optional(),
+        memberships: z
+            .array(organizationServiceAccountMembershipInputSchema)
+            .max(50)
+            .optional(),
+    })
+    .strict()
+export type OrganizationServiceAccountCreateBody = z.input<
+    typeof organizationServiceAccountCreateBodySchema
+>
+
+export const organizationServiceAccountMintTokenBodySchema = z
+    .object({
+        name: z.string().trim().min(1).max(100).nullable().optional(),
+        expiresInDays: z.number().int().min(1).max(365).optional(),
+    })
+    .strict()
+export type OrganizationServiceAccountMintTokenBody = z.input<
+    typeof organizationServiceAccountMintTokenBodySchema
+>
+
+export const organizationServiceAccountRotateTokenBodySchema = z
+    .object({
+        expiresInDays: z.number().int().min(1).max(365).optional(),
+        overlapHours: z.number().int().min(1).max(72).optional(),
+    })
+    .strict()
+export type OrganizationServiceAccountRotateTokenBody = z.input<
+    typeof organizationServiceAccountRotateTokenBodySchema
+>
+
+const serviceAccountParams = organizationParams.extend({
+    accountId: z.string().min(1),
+})
+const serviceAccountTokenParams = serviceAccountParams.extend({
+    tokenId: z.string().min(1),
+})
+
+const serviceAccountOps = standard.zod(
+    organizationServiceAccountSchema,
+    'organizationServiceAccount'
+)
+const serviceAccountTokenOps = standard.zod(
+    organizationServiceAccountTokenSchema,
+    'organizationServiceAccountToken'
+)
+
+export const bffOrganizationServiceAccountsListContract = serviceAccountOps
+    .list()
+    .path('/organizations/{organizationId}/service-accounts')
+    .input((b) => b.params(organizationParams))
+    .output(organizationServiceAccountsSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const organizationServiceAccountGetContract = serviceAccountOps
+    .read({ idFieldName: 'accountId' })
+    .path('/organizations/{organizationId}/service-accounts/{accountId}')
+    .input((b) => b.params(serviceAccountParams))
+    .output(organizationServiceAccountSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const organizationServiceAccountCreateContract = serviceAccountOps
+    .create({ bodySchema: organizationServiceAccountCreateBodySchema })
+    .path('/organizations/{organizationId}/service-accounts')
+    .input((b) =>
+        b
+            .params(organizationParams)
+            .body(organizationServiceAccountCreateBodySchema)
+    )
+    .output(organizationServiceAccountSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const organizationServiceAccountRevokeContract = serviceAccountOps
+    .delete({ idFieldName: 'accountId' })
+    .path('/organizations/{organizationId}/service-accounts/{accountId}')
+    .input((b) => b.params(serviceAccountParams))
+    .output(z.object({ revoked: z.literal(true) }))
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const organizationServiceAccountMintTokenContract =
+    serviceAccountTokenOps
+        .create({ bodySchema: organizationServiceAccountMintTokenBodySchema })
+        .path(
+            '/organizations/{organizationId}/service-accounts/{accountId}/tokens'
+        )
+        .input((b) =>
+            b
+                .params(serviceAccountParams)
+                .body(organizationServiceAccountMintTokenBodySchema)
+        )
+        .output(organizationServiceAccountIssuedTokenSchema)
+        .errors((e) => [...standardDomainErrorContracts(e)])
+        .build()
+
+export const organizationServiceAccountRotateTokenContract =
+    serviceAccountTokenOps
+        .create({
+            bodySchema: organizationServiceAccountRotateTokenBodySchema,
+        })
+        .path(
+            '/organizations/{organizationId}/service-accounts/{accountId}/tokens/{tokenId}/rotate'
+        )
+        .input((b) =>
+            b
+                .params(serviceAccountTokenParams)
+                .body(organizationServiceAccountRotateTokenBodySchema)
+        )
+        .output(organizationServiceAccountRotatedTokenSchema)
+        .errors((e) => [...standardDomainErrorContracts(e)])
+        .build()
+
+export const organizationServiceAccountRevokeTokenContract =
+    serviceAccountTokenOps
+        .delete({ idFieldName: 'tokenId' })
+        .path(
+            '/organizations/{organizationId}/service-accounts/{accountId}/tokens/{tokenId}'
+        )
+        .input((b) => b.params(serviceAccountTokenParams))
+        .output(z.object({ revoked: z.literal(true) }))
+        .errors((e) => [...standardDomainErrorContracts(e)])
+        .build()
+
 export const organizationsContract = oc.router({
     context: organizationContextContract,
     list: bffOrganizationListContract,
@@ -771,6 +1010,15 @@ export const organizationsContract = oc.router({
     roleBindingCreate: organizationRoleBindingCreateContract,
     roleBindingRemove: organizationRoleBindingRemoveContract,
     effectiveAccess: organizationEffectiveAccessContract,
+    serviceAccounts: oc.router({
+        list: bffOrganizationServiceAccountsListContract,
+        get: organizationServiceAccountGetContract,
+        create: organizationServiceAccountCreateContract,
+        revoke: organizationServiceAccountRevokeContract,
+        mintToken: organizationServiceAccountMintTokenContract,
+        rotateToken: organizationServiceAccountRotateTokenContract,
+        revokeToken: organizationServiceAccountRevokeTokenContract,
+    }),
 })
 
 export type OrganizationsContract = typeof organizationsContract

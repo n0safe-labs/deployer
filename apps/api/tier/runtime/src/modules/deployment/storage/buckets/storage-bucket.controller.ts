@@ -423,7 +423,7 @@ export class StorageBucketController {
                     'the storage bucket service meters every project, so this is a platform-operator sweep'
                 )
             )
-            .effect(function* ({ context }) {
+            .effect(function* ({ input, context }) {
                 if (!isPlatformOperator(context)) {
                     return yield* Effect.fail(
                         new RuntimeForbidden({
@@ -432,7 +432,190 @@ export class StorageBucketController {
                     )
                 }
                 const buckets = yield* StorageBucketService
-                return yield* buckets.measureAll()
+                return yield* buckets.measureAll(input, callerId(context))
+            })
+    }
+
+    @Implement(storageBucketContract.measureRuns)
+    measureRuns() {
+        return procedure(storageBucketContract.measureRuns)
+            .use(requireAuth())
+            .use(
+                accessDeferred(
+                    'the measure-all run ledger is global and visible to platform operators'
+                )
+            )
+            .effect(function* ({ input, context }) {
+                if (!isPlatformOperator(context)) {
+                    return yield* Effect.fail(
+                        new RuntimeForbidden({
+                            reason: 'Reading measure-all runs requires a platform operator',
+                        })
+                    )
+                }
+                const buckets = yield* StorageBucketService
+                return yield* buckets.measureRuns(input.query.limit)
+            })
+    }
+
+    @Implement(storageBucketContract.objects.list)
+    objectsList() {
+        return procedure(storageBucketContract.objects.list)
+            .use(requireAuth())
+            .use(
+                accessDeferred(
+                    'the storage bucket service checks project membership before it lists objects'
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const buckets = yield* StorageBucketService
+                const access = yield* ProjectAccessService
+                const bucket = yield* buckets.findById(input.params.bucketId)
+                yield* assertBucketAccess(bucket, context, access, [
+                    ...READ_ROLES,
+                ])
+                return yield* buckets.objectsList(
+                    input.params.bucketId,
+                    input.query
+                )
+            })
+    }
+
+    @Implement(storageBucketContract.objects.stat)
+    objectsStat() {
+        return procedure(storageBucketContract.objects.stat)
+            .use(requireAuth())
+            .use(
+                accessDeferred(
+                    'the storage bucket service checks project membership before it reads object metadata'
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const buckets = yield* StorageBucketService
+                const access = yield* ProjectAccessService
+                const bucket = yield* buckets.findById(input.params.bucketId)
+                yield* assertBucketAccess(bucket, context, access, [
+                    ...READ_ROLES,
+                ])
+                return yield* buckets.objectsStat(
+                    input.params.bucketId,
+                    input.query
+                )
+            })
+    }
+
+    @Implement(storageBucketContract.objects.download)
+    objectsDownload() {
+        return procedure(storageBucketContract.objects.download)
+            .use(requireAuth())
+            .use(
+                accessDeferred(
+                    'the storage bucket service checks project membership before it downloads an object'
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const buckets = yield* StorageBucketService
+                const access = yield* ProjectAccessService
+                const bucket = yield* buckets.findById(input.params.bucketId)
+                yield* assertBucketAccess(bucket, context, access, [
+                    ...READ_ROLES,
+                ])
+                return yield* buckets.objectsDownload(
+                    input.params.bucketId,
+                    input.body
+                )
+            })
+    }
+
+    @Implement(storageBucketContract.objects.upload)
+    objectsUpload() {
+        return procedure(storageBucketContract.objects.upload)
+            .use(requireAuth())
+            .use(
+                accessDeferred(
+                    'the storage bucket service checks project manage access before it uploads an object'
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const buckets = yield* StorageBucketService
+                const access = yield* ProjectAccessService
+                const bucket = yield* buckets.findById(input.params.bucketId)
+                yield* assertBucketAccess(bucket, context, access, [
+                    ...MANAGE_ROLES,
+                ])
+                return yield* buckets.objectsUpload(
+                    input.params.bucketId,
+                    input.body
+                )
+            })
+    }
+
+    @Implement(storageBucketContract.objects.presignGet)
+    objectsPresignGet() {
+        return procedure(storageBucketContract.objects.presignGet)
+            .use(requireAuth())
+            .use(
+                accessDeferred(
+                    'the storage bucket service checks project membership before it signs an object URL'
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const buckets = yield* StorageBucketService
+                const access = yield* ProjectAccessService
+                const bucket = yield* buckets.findById(input.params.bucketId)
+                yield* assertBucketAccess(bucket, context, access, [
+                    ...READ_ROLES,
+                ])
+                return yield* buckets.objectsPresignGet(
+                    input.params.bucketId,
+                    input.body
+                )
+            })
+    }
+
+    @Implement(storageBucketContract.objects.presignPut)
+    objectsPresignPut() {
+        return procedure(storageBucketContract.objects.presignPut)
+            .use(requireAuth())
+            .use(
+                accessDeferred(
+                    'the storage bucket service checks project manage access before it signs an upload URL'
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const buckets = yield* StorageBucketService
+                const access = yield* ProjectAccessService
+                const bucket = yield* buckets.findById(input.params.bucketId)
+                yield* assertBucketAccess(bucket, context, access, [
+                    ...MANAGE_ROLES,
+                ])
+                return yield* buckets.objectsPresignPut(
+                    input.params.bucketId,
+                    input.body
+                )
+            })
+    }
+
+    @Implement(storageBucketContract.objects.delete)
+    objectsDelete() {
+        return procedure(storageBucketContract.objects.delete)
+            .use(requireAuth())
+            .use(
+                accessDeferred(
+                    'the storage bucket service checks project manage access before it deletes an object'
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const buckets = yield* StorageBucketService
+                const access = yield* ProjectAccessService
+                const bucket = yield* buckets.findById(input.params.bucketId)
+                yield* assertBucketAccess(bucket, context, access, [
+                    ...MANAGE_ROLES,
+                ])
+                return yield* buckets.objectsDelete(
+                    input.params.bucketId,
+                    input.body
+                )
             })
     }
 

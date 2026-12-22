@@ -4,6 +4,12 @@ import { join } from 'node:path'
 
 import { afterEach, describe, expect, it } from 'vitest'
 
+import {
+    RUNTIME_SCOPE_CATALOGUE,
+    RUNTIME_SERVED_FEATURES,
+    RUNTIME_USAGE_QUOTA_DEFAULTS,
+} from '@deployer/runtime-app-contracts'
+
 import { RuntimeClient } from '../client'
 import {
     RuntimeHttpError,
@@ -89,6 +95,11 @@ describe('FakeRuntimeAgent', () => {
                 'events',
                 'auth',
                 'access_log',
+                'gateway',
+                'network',
+                'webhooks',
+                'cdn',
+                'sidecars',
             ],
         })
         await expect(client.whoami()).resolves.toEqual({
@@ -102,6 +113,21 @@ describe('FakeRuntimeAgent', () => {
             protocolVersion: 1,
             organizationId: '00000000-0000-4000-8000-000000000001',
             environmentId: '00000000-0000-4000-8000-000000000002',
+            gen: 1,
+            exp: 1_900_000_000,
+            jti: 'cred_conformance_1',
+            aud: 'deployer-runtime',
+            nodes: ['node_conformance'],
+            features: [...RUNTIME_SERVED_FEATURES],
+            effectivePolicy: {
+                allowedFeatures: [...RUNTIME_SERVED_FEATURES],
+                deniedProcedures: [],
+                allowedScopes: [...RUNTIME_SCOPE_CATALOGUE],
+                scopeKind: 'workload',
+                scopeRef: 'wl_conformance',
+                revision: 1,
+            },
+            quota: { ...RUNTIME_USAGE_QUOTA_DEFAULTS },
         })
         await expect(
             client.discovery.resolve({ params: { name: 'worker' } })
@@ -118,6 +144,148 @@ describe('FakeRuntimeAgent', () => {
                 expect.objectContaining({ id: 'cur_1' }),
             ]),
             truncated: false,
+        })
+    })
+
+    it('exposes configurable whoami claims, policy and quota on whoami and usage', async () => {
+        const agent = await startAgent({
+            whoami: {
+                gen: 7,
+                jti: 'cred_custom',
+                features: ['identity', 'usage'],
+                effectivePolicy: {
+                    allowedFeatures: ['identity', 'usage'],
+                    deniedProcedures: ['logs.query'],
+                    allowedScopes: ['identity', 'usage.read'],
+                    scopeKind: 'organization',
+                    scopeRef: 'org_custom',
+                    revision: 3,
+                },
+                quota: {
+                    source: 'runtime_policy',
+                    requestWindowMs: 120_000,
+                    requestMax: 10,
+                    mutationWindowMs: 60_000,
+                    mutationMax: 4,
+                    maxConcurrency: 3,
+                    maxStreams: 1,
+                    policyId: 'policy_custom',
+                    scopeKind: 'workload',
+                    scopeRef: 'wl_conformance',
+                    revision: 9,
+                    fetchedAt: '2026-01-01T00:00:00.000Z',
+                    leaseRetryAfterMs: 250,
+                },
+            },
+        })
+        const client = makeClient(agent, { token: 'tok_app_full' })
+
+        await expect(client.whoami()).resolves.toMatchObject({
+            gen: 7,
+            jti: 'cred_custom',
+            features: ['identity', 'usage'],
+            effectivePolicy: {
+                allowedFeatures: ['identity', 'usage'],
+                deniedProcedures: ['logs.query'],
+                allowedScopes: ['identity', 'usage.read'],
+                scopeKind: 'organization',
+                scopeRef: 'org_custom',
+                revision: 3,
+            },
+            quota: {
+                source: 'runtime_policy',
+                policyId: 'policy_custom',
+                revision: 9,
+            },
+        })
+        await expect(client.usage.get()).resolves.toMatchObject({
+            quota: {
+                source: 'runtime_policy',
+                requestMax: 10,
+                mutationMax: 4,
+                policyId: 'policy_custom',
+                scopeKind: 'workload',
+                scopeRef: 'wl_conformance',
+                revision: 9,
+                fetchedAt: '2026-01-01T00:00:00.000Z',
+                leaseRetryAfterMs: 250,
+                used: { requests: 5, mutations: 1 },
+                remaining: { requests: 5, mutations: 3 },
+            },
+        })
+    })
+
+    it('includes metrics.write on full app tokens and serves H05 fixtures', async () => {
+        const agent = await startAgent()
+        const client = makeClient(agent, { token: 'tok_app_full' })
+
+        const whoami = await client.whoami()
+        expect(whoami.scopes).toContain('metrics.write')
+        expect(whoami.scopes).toHaveLength(42)
+        await expect(client.metrics.scrapeConfig.get()).resolves.toMatchObject({
+            configured: false,
+            version: 0,
+        })
+        await expect(client.metricsCollectors.list()).resolves.toMatchObject({
+            collectors: [
+                expect.objectContaining({ id: 'metric-history' }),
+                expect.objectContaining({ id: 'kubernetes-logs' }),
+                expect.objectContaining({ id: 'kubernetes-metrics' }),
+                expect.objectContaining({ id: 'nomad-logs' }),
+                expect.objectContaining({ id: 'nomad-metrics' }),
+            ],
+        })
+        await expect(client.accessLog.sources()).resolves.toMatchObject({
+            sources: expect.arrayContaining([
+                expect.objectContaining({ source: 'traefik' }),
+            ]),
+        })
+    })
+
+    it('serves configurable usage policy fixtures and quota-policy failures', async () => {
+        const agent = await startAgent()
+        const client = makeClient(agent, { token: 'tok_app_full' })
+        const transport = unixSocketFetch({ socketPath: agent.socketPath })
+        try {
+            const policy = await transport('http://deployer/api/v1/usage', {
+                headers: {
+                    authorization: 'Bearer tok_app_full',
+                    'x-deployer-runtime-version': '1',
+                    'x-deployer-test-case': 'runtime-policy',
+                },
+            })
+            expect(policy.status).toBe(200)
+            await expect(policy.json()).resolves.toMatchObject({
+                quota: {
+                    source: 'runtime_policy',
+                    policyId: 'policy_conformance_1',
+                    scopeKind: 'workload',
+                    scopeRef: 'wl_conformance',
+                    revision: 2,
+                    fetchedAt: '2026-01-01T00:00:00.000Z',
+                    leaseRetryAfterMs: 500,
+                    remaining: { requests: 5, mutations: 4 },
+                },
+            })
+
+            const failed = await transport('http://deployer/api/v1/usage', {
+                headers: {
+                    authorization: 'Bearer tok_app_full',
+                    'x-deployer-runtime-version': '1',
+                    'x-deployer-test-case': 'quota-policy-unavailable',
+                },
+            })
+            expect(failed.status).toBe(503)
+            await expect(failed.json()).resolves.toMatchObject({
+                code: 'UNAVAILABLE',
+                reason: 'quota_policy_unavailable',
+                retryable: true,
+            })
+        } finally {
+            transport.close()
+        }
+        await expect(client.usage.get()).resolves.toMatchObject({
+            quota: { source: 'runtime_defaults' },
         })
     })
 
@@ -300,6 +468,11 @@ describe('FakeRuntimeAgent', () => {
             'events',
             'auth',
             'access_log',
+            'gateway',
+            'network',
+            'webhooks',
+            'cdn',
+            'sidecars',
         ])
     })
 

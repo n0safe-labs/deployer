@@ -1,0 +1,30 @@
+{
+    "name": "unary-sidecars-logs",
+    "category": "unary",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/sidecars/00000000-0000-4000-8000-0000000009a1/logs",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "json": {
+            "sidecarId": "00000000-0000-4000-8000-0000000009a1",
+            "lines": [
+                {
+                    "id": "slog_conformance_1",
+                    "sidecarId": "00000000-0000-4000-8000-0000000009a1",
+                    "at": "2026-01-02T00:00:00.000Z",
+                    "stream": "stdout",
+                    "level": "info",
+                    "message": "sidecar started [secret redacted]"
+                }
+            ],
+            "generatedAt": "2026-01-02T00:00:00.000Z"
+        }
+    },
+    "requires": "fake-agent"
+}

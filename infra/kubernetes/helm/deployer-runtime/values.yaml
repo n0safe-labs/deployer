@@ -8,11 +8,12 @@ rbac:
     create: true
 
 runtime:
-    # Explicit workload runtime socket door switch. The runner also requires an
-    # explicit hostPath (KUBERNETES_RUNTIME_DOOR_HOST_PATH) when enabled.
-    enabled: true
+    # Explicit workload runtime socket door switch, off by default so the
+    # operator opts in. The runner also requires an explicit hostPath
+    # (KUBERNETES_RUNTIME_DOOR_HOST_PATH) when enabled.
+    enabled: false
     socketPath: /run/deployer-runtime/runtime.sock
-    tokenPath: /run/deployer-runtime/token
+    tokenPath: /run/deployer-runtime-token/token
     volumeName: deployer-node-runtime
     # Host directory where the node agent publishes the runtime socket and token.
     hostPath: /var/lib/deployer/node-agent/runtime

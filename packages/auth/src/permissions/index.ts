@@ -6,6 +6,16 @@ export {
     type PermissionCatalogue,
     type PermissionStore,
 } from './permission-store'
+export {
+    catalogueAssignments,
+    type CatalogueAssignmentRow,
+} from './catalogue-assignments'
+export {
+    parseNodeSelector,
+    resolveNodeSelector,
+    type NodeInventoryEntry,
+    type NodeSelectorResolution,
+} from './node-selector'
 export { compileScopeFilter } from './visibility/visibility'
 export {
     evaluate,

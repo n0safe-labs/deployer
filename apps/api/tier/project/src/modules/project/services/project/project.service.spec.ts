@@ -48,6 +48,7 @@ import {
     type ProjectPlan,
 } from '@deployer/contracts-entities'
 import { ApprovalGuard } from '@deployer/shared/core/modules/approval/approval.guard'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { resolvePreviewPolicy } from '@deployer/shared/core/modules/deployment/preview-policy'
 
 import { ActivityStore } from '@/modules/activity/repositories/activity.repository'
@@ -55,7 +56,6 @@ import { ActivityRecorder } from '@/modules/activity/services/activity-recorder.
 import { ConfigRevisionStore } from '@/modules/config-history/repositories/config-history.repository'
 import { ConfigHistoryService } from '@/modules/config-history/services/config-history.service'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ProjectDb } from '@project/core/database/project-db'
 import type { CoreEventSyncShape } from '@project/core/ports/core-event-sync.port'
 import { CoreEventSync } from '@project/core/ports/core-event-sync.port'

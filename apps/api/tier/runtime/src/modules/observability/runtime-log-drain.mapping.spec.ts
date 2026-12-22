@@ -38,6 +38,8 @@ describe('runtime log drain mapping', () => {
             step: null,
             stage: null,
             timestamp: new Date('2026-12-15T10:00:00.000Z'),
+            source: 'container',
+            stream: 'stdout',
         })
     })
 

@@ -5,7 +5,6 @@ import { basename, join } from 'node:path'
 import { Context, Effect } from 'effect'
 
 import { CliError } from '../../runtime/output-errors/errors'
-
 import {
     backupScriptPath,
     resolveBackupDir,

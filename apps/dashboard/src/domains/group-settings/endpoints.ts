@@ -9,6 +9,7 @@ export const groupSettingsEndpoints = {
     groupSettingsRead: orpc.groups.settings.read,
     groupSettingsPatch: orpc.groups.settings.patch,
     groupSettingsExplain: orpc.groups.settings.explain,
+    groupSettingsViolations: orpc.groups.settings.violations,
 } as const
 
 export type GroupSettingsEndpoints = typeof groupSettingsEndpoints

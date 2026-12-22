@@ -66,6 +66,8 @@ export const dockerContract = oc
 
 export * from './cleanup'
 export * from './swarm'
+export { composeStacksContract } from './stacks/contracts'
+export * from './stacks'
 
 export type DockerContract = typeof dockerContract
 

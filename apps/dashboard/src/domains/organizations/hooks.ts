@@ -9,6 +9,9 @@ import type {
     OrganizationMember,
     OrganizationRoleBinding,
     OrganizationRoleBindingListQuery,
+    OrganizationServiceAccount,
+    OrganizationServiceAccountIssuedToken,
+    OrganizationServiceAccountRotatedToken,
     OrganizationSummary,
 } from '@deployer/bff-contracts/modules/organizations'
 
@@ -22,6 +25,7 @@ import {
 } from './active-organization'
 import { organizationsEndpoints } from './endpoints'
 import { organizationsInvalidations } from './invalidations'
+import { SERVICE_ACCOUNTS_COPY } from './models/service-accounts-copy'
 
 /**
  * The Organizations (tenancy) data, one hook per screen read and one per action.
@@ -104,6 +108,20 @@ export function useOrganizationRoleBindings(
             input: {
                 params: { organizationId: organizationId ?? '' },
                 query,
+            },
+        }),
+        enabled: organizationId !== null && organizationId !== '',
+        placeholderData: keepPreviousData,
+        staleTime: 15_000,
+    })
+}
+
+/** The service accounts and token metadata of one organization. */
+export function useServiceAccounts(organizationId: string | null) {
+    return useQuery({
+        ...organizationsEndpoints.serviceAccounts.queryOptions({
+            input: {
+                params: { organizationId: organizationId ?? '' },
             },
         }),
         enabled: organizationId !== null && organizationId !== '',
@@ -455,5 +473,103 @@ export function useRemoveRoleBinding(onRemoved?: () => void) {
         }),
         label: 'Remove role binding',
         success: 'Role binding removed',
+    })
+}
+
+// ── Service account actions ────────────────────────────────────────────────
+
+export function useCreateServiceAccount(
+    onCreated?: (account: OrganizationServiceAccount) => void
+) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        organizationsEndpoints,
+        organizationsInvalidations,
+        qc
+    )
+    return useMutationToast({
+        ...enhanced.serviceAccountCreate.mutationOptions({
+            onSuccess: (account) => {
+                onCreated?.(account)
+            },
+        }),
+        label: SERVICE_ACCOUNTS_COPY.create.submit,
+        success: SERVICE_ACCOUNTS_COPY.create.success,
+    })
+}
+
+export function useRevokeServiceAccount(onRevoked?: () => void) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        organizationsEndpoints,
+        organizationsInvalidations,
+        qc
+    )
+    return useMutationToast({
+        ...enhanced.serviceAccountRevoke.mutationOptions({
+            onSuccess: () => {
+                onRevoked?.()
+            },
+        }),
+        label: SERVICE_ACCOUNTS_COPY.revokeAccount.confirm,
+        success: SERVICE_ACCOUNTS_COPY.revokeAccount.success,
+    })
+}
+
+export function useMintServiceAccountToken(
+    onMinted?: (issued: OrganizationServiceAccountIssuedToken) => void
+) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        organizationsEndpoints,
+        organizationsInvalidations,
+        qc
+    )
+    return useMutationToast({
+        ...enhanced.serviceAccountTokenMint.mutationOptions({
+            onSuccess: (issued) => {
+                onMinted?.(issued)
+            },
+        }),
+        label: SERVICE_ACCOUNTS_COPY.mint.submit,
+        success: SERVICE_ACCOUNTS_COPY.mint.success,
+    })
+}
+
+export function useRotateServiceAccountToken(
+    onRotated?: (rotated: OrganizationServiceAccountRotatedToken) => void
+) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        organizationsEndpoints,
+        organizationsInvalidations,
+        qc
+    )
+    return useMutationToast({
+        ...enhanced.serviceAccountTokenRotate.mutationOptions({
+            onSuccess: (rotated) => {
+                onRotated?.(rotated)
+            },
+        }),
+        label: SERVICE_ACCOUNTS_COPY.rotate.submit,
+        success: SERVICE_ACCOUNTS_COPY.rotate.success,
+    })
+}
+
+export function useRevokeServiceAccountToken(onRevoked?: () => void) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        organizationsEndpoints,
+        organizationsInvalidations,
+        qc
+    )
+    return useMutationToast({
+        ...enhanced.serviceAccountTokenRevoke.mutationOptions({
+            onSuccess: () => {
+                onRevoked?.()
+            },
+        }),
+        label: SERVICE_ACCOUNTS_COPY.revokeToken.confirm,
+        success: SERVICE_ACCOUNTS_COPY.revokeToken.success,
     })
 }

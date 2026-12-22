@@ -1,5 +1,5 @@
 import { Context } from 'effect'
-import { and, asc, eq, isNull, or, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, isNull, isNotNull, or, sql } from 'drizzle-orm'
 
 import type { WorkloadAssertionClaims } from '@deployer/runtime-app-contracts'
 import { services } from '@deployer/schema/global/project/deployment'
@@ -9,6 +9,12 @@ import {
     runtimeAppAuditEvents,
     type RuntimeAppAuditEventInsert,
 } from '@deployer/schema/global/runtime/runtime-app-audit'
+import {
+    runtimeAppOwnedSecretBindings,
+    runtimeAppOwnedSecrets,
+    type RuntimeAppOwnedSecretBindingRow,
+    type RuntimeAppOwnedSecretRow,
+} from '@deployer/schema/global/runtime/runtime-app-secret-write'
 import {
     runtimeAppSecretGrants,
     runtimeAppSecretLeases,
@@ -112,6 +118,24 @@ export type RuntimeAppSecretsRepositoryShape = {
     readonly rotateEnvironmentVariable: (
         input: RuntimeSecretRotateVariableInput
     ) => Promise<RuntimeSecretRotateVariableResult | null>
+    /** H03 app-owned secret helpers (optional for legacy fake repositories). */
+    readonly ownedSecrets?: (
+        claims: WorkloadAssertionClaims
+    ) => Promise<RuntimeAppOwnedSecretRow[]>
+    readonly ownedSecretByName?: (
+        claims: WorkloadAssertionClaims,
+        name: string
+    ) => Promise<RuntimeAppOwnedSecretRow | null>
+    readonly ownedBindingForDeployment?: (
+        claims: WorkloadAssertionClaims,
+        secretId: string
+    ) => Promise<RuntimeAppOwnedSecretBindingRow | null>
+    readonly activeReadLeaseForBinding?: (
+        claims: WorkloadAssertionClaims,
+        ref: string,
+        bindingId: string,
+        now: Date
+    ) => Promise<RuntimeAppSecretLeaseRow | null>
 }
 
 /**
@@ -249,7 +273,10 @@ export class RuntimeAppSecretsRepository extends Context.Service<
                             runtimeAppSecretGrants.organizationId,
                             claims.organizationId
                         ),
-                        eq(runtimeAppSecretGrants.secretRef, ref),
+                        or(
+                            eq(runtimeAppSecretGrants.secretRef, ref),
+                            isNotNull(runtimeAppSecretGrants.pathPrefix)
+                        ),
                         or(
                             isNull(runtimeAppSecretGrants.projectId),
                             eq(
@@ -269,6 +296,13 @@ export class RuntimeAppSecretsRepository extends Context.Service<
                             eq(
                                 runtimeAppSecretGrants.serviceId,
                                 claims.serviceId
+                            )
+                        ),
+                        or(
+                            isNull(runtimeAppSecretGrants.deploymentId),
+                            eq(
+                                runtimeAppSecretGrants.deploymentId,
+                                claims.deploymentId
                             )
                         )
                     )
@@ -367,6 +401,130 @@ export class RuntimeAppSecretsRepository extends Context.Service<
                     id: environmentVariables.id,
                     secretVersion: environmentVariables.secretVersion,
                 })
+            return rows[0] ?? null
+        }
+
+        async ownedSecrets(
+            claims: WorkloadAssertionClaims
+        ): Promise<RuntimeAppOwnedSecretRow[]> {
+            return this.databaseService.db
+                .select()
+                .from(runtimeAppOwnedSecrets)
+                .where(
+                    and(
+                        eq(
+                            runtimeAppOwnedSecrets.organizationId,
+                            claims.organizationId
+                        ),
+                        eq(runtimeAppOwnedSecrets.projectId, claims.projectId),
+                        eq(
+                            runtimeAppOwnedSecrets.environmentId,
+                            claims.environmentId
+                        ),
+                        eq(runtimeAppOwnedSecrets.serviceId, claims.serviceId),
+                        eq(runtimeAppOwnedSecrets.status, 'active')
+                    )
+                )
+                .orderBy(asc(runtimeAppOwnedSecrets.name))
+        }
+
+        async ownedSecretByName(
+            claims: WorkloadAssertionClaims,
+            name: string
+        ): Promise<RuntimeAppOwnedSecretRow | null> {
+            const rows = await this.databaseService.db
+                .select()
+                .from(runtimeAppOwnedSecrets)
+                .where(
+                    and(
+                        eq(
+                            runtimeAppOwnedSecrets.organizationId,
+                            claims.organizationId
+                        ),
+                        eq(runtimeAppOwnedSecrets.projectId, claims.projectId),
+                        eq(
+                            runtimeAppOwnedSecrets.environmentId,
+                            claims.environmentId
+                        ),
+                        eq(runtimeAppOwnedSecrets.serviceId, claims.serviceId),
+                        eq(runtimeAppOwnedSecrets.name, name)
+                    )
+                )
+                .limit(1)
+            return rows[0] ?? null
+        }
+
+        async ownedBindingForDeployment(
+            claims: WorkloadAssertionClaims,
+            secretId: string
+        ): Promise<RuntimeAppOwnedSecretBindingRow | null> {
+            const rows = await this.databaseService.db
+                .select()
+                .from(runtimeAppOwnedSecretBindings)
+                .where(
+                    and(
+                        eq(
+                            runtimeAppOwnedSecretBindings.organizationId,
+                            claims.organizationId
+                        ),
+                        eq(
+                            runtimeAppOwnedSecretBindings.projectId,
+                            claims.projectId
+                        ),
+                        eq(
+                            runtimeAppOwnedSecretBindings.environmentId,
+                            claims.environmentId
+                        ),
+                        eq(
+                            runtimeAppOwnedSecretBindings.serviceId,
+                            claims.serviceId
+                        ),
+                        eq(
+                            runtimeAppOwnedSecretBindings.deploymentId,
+                            claims.deploymentId
+                        ),
+                        eq(
+                            runtimeAppOwnedSecretBindings.workloadId,
+                            claims.sub
+                        ),
+                        eq(runtimeAppOwnedSecretBindings.secretId, secretId)
+                    )
+                )
+                .orderBy(desc(runtimeAppOwnedSecretBindings.createdAt))
+                .limit(1)
+            return rows[0] ?? null
+        }
+
+        async activeReadLeaseForBinding(
+            claims: WorkloadAssertionClaims,
+            ref: string,
+            bindingId: string,
+            now: Date
+        ): Promise<RuntimeAppSecretLeaseRow | null> {
+            const rows = await this.databaseService.db
+                .select()
+                .from(runtimeAppSecretLeases)
+                .where(
+                    and(
+                        eq(
+                            runtimeAppSecretLeases.organizationId,
+                            claims.organizationId
+                        ),
+                        eq(runtimeAppSecretLeases.serviceId, claims.serviceId),
+                        eq(
+                            runtimeAppSecretLeases.deploymentId,
+                            claims.deploymentId
+                        ),
+                        eq(runtimeAppSecretLeases.workloadId, claims.sub),
+                        eq(runtimeAppSecretLeases.secretRef, ref),
+                        eq(runtimeAppSecretLeases.secretKind, 'app_owned'),
+                        eq(runtimeAppSecretLeases.action, 'read'),
+                        eq(runtimeAppSecretLeases.status, 'active'),
+                        eq(runtimeAppSecretLeases.bindingId, bindingId),
+                        sql`${runtimeAppSecretLeases.expiresAt} > ${now}`
+                    )
+                )
+                .limit(1)
             return rows[0] ?? null
         }
     }

@@ -88,7 +88,11 @@ export type MemoryG04State = {
     eventListenerCloseCount: number
 }
 
-export type MemoryG04Repository = RuntimeAppG04RepositoryShape & {
+export type MemoryG04Repository = {
+    -readonly [
+        K in keyof RuntimeAppG04RepositoryShape
+    ]: RuntimeAppG04RepositoryShape[K]
+} & {
     state: MemoryG04State
     notifyJobs(): void
     notifyEvents(): void
@@ -744,6 +748,10 @@ export function makeMemoryG04Repository(): MemoryG04Repository {
 
 export type FakeEngine = ProcessEnginePortShape & {
     calls: string[]
+    signalInputs: Array<{
+        readonly containerId: string
+        readonly signal: string
+    }>
     containers: Map<
         string,
         {
@@ -751,6 +759,16 @@ export type FakeEngine = ProcessEnginePortShape & {
             name: string
             labels: Record<string, string>
             status: string
+            user?: string
+            privileged?: boolean
+            readonlyRootfs?: boolean
+            capDrop?: string[]
+            capAdd?: string[]
+            securityOpt?: string[]
+            seccompProfile?: 'RuntimeDefault' | 'unconfined' | 'unknown'
+            networkMode?: string
+            image?: string
+            health?: 'healthy' | 'unhealthy' | 'unknown' | null
         }
     >
     execResult: {
@@ -768,6 +786,11 @@ export type FakeEngine = ProcessEnginePortShape & {
     failLogs: boolean
     failTask: boolean
     failList: boolean
+    failInspect: boolean
+    failSignal: boolean
+    signalInvalid: boolean
+    mismatchOnCreate: boolean
+    seccompOnCreate?: 'RuntimeDefault' | 'unconfined' | 'unknown' | 'missing'
     ownershipMismatchOnCreate: boolean
     occupiedPorts: Set<string>
     createInputs: Array<{ spec: unknown; name: string }>
@@ -777,6 +800,7 @@ export function makeFakeEngine(): FakeEngine {
     let counter = 0
     const engine: FakeEngine = {
         calls: [],
+        signalInputs: [],
         containers: new Map(),
         execResult: {
             exitCode: 0,
@@ -800,6 +824,10 @@ export function makeFakeEngine(): FakeEngine {
         failLogs: false,
         failTask: false,
         failList: false,
+        failInspect: false,
+        failSignal: false,
+        signalInvalid: false,
+        mismatchOnCreate: false,
         ownershipMismatchOnCreate: false,
         occupiedPorts: new Set(),
         createInputs: [],
@@ -820,11 +848,53 @@ export function makeFakeEngine(): FakeEngine {
             }
             counter += 1
             const containerId = `container_${String(counter)}`
+            const spec = input.spec as {
+                readonly User?: string
+                readonly Image?: string
+                readonly seccompProfile?: string
+                readonly HostConfig?: {
+                    readonly Privileged?: boolean
+                    readonly ReadonlyRootfs?: boolean
+                    readonly CapDrop?: string[]
+                    readonly CapAdd?: string[]
+                    readonly SecurityOpt?: string[]
+                    readonly NetworkMode?: string
+                }
+            }
+            const specSeccomp: 'RuntimeDefault' | 'unconfined' | 'unknown' =
+                spec.seccompProfile === 'RuntimeDefault' ||
+                spec.seccompProfile === 'unconfined'
+                    ? spec.seccompProfile
+                    : 'unknown'
+            const seccompProfile =
+                engine.seccompOnCreate === undefined
+                    ? specSeccomp
+                    : engine.seccompOnCreate === 'missing'
+                      ? undefined
+                      : engine.seccompOnCreate
             engine.containers.set(containerId, {
                 id: containerId,
                 name: input.name,
                 labels: { ...input.spec.Labels },
                 status: 'created',
+                user: spec.User,
+                privileged: engine.mismatchOnCreate
+                    ? true
+                    : spec.HostConfig?.Privileged,
+                readonlyRootfs: spec.HostConfig?.ReadonlyRootfs,
+                capDrop: spec.HostConfig?.CapDrop
+                    ? [...spec.HostConfig.CapDrop]
+                    : undefined,
+                capAdd: spec.HostConfig?.CapAdd
+                    ? [...spec.HostConfig.CapAdd]
+                    : undefined,
+                securityOpt: spec.HostConfig?.SecurityOpt
+                    ? [...spec.HostConfig.SecurityOpt]
+                    : undefined,
+                seccompProfile,
+                networkMode: spec.HostConfig?.NetworkMode,
+                image: spec.Image,
+                health: 'unknown',
             })
             return { containerId }
         },
@@ -839,7 +909,30 @@ export function makeFakeEngine(): FakeEngine {
             }
             existing.status = 'running'
         },
+        async signalProcess(containerId, signal) {
+            engine.calls.push(`signalProcess:${signal}`)
+            engine.signalInputs.push({ containerId, signal })
+            if (engine.failSignal) {
+                throw new ProcessEngineError('unavailable', 'signal failed')
+            }
+            if (engine.signalInvalid) {
+                throw new ProcessEngineError('invalid', 'signal unsupported')
+            }
+            const existing = engine.containers.get(containerId)
+            if (existing === undefined) {
+                throw new ProcessEngineError('not_found', 'missing')
+            }
+            if (signal === 'SIGTERM') {
+                existing.status = 'stopped'
+            } else if (signal === 'SIGKILL') {
+                existing.status = 'exited'
+            }
+        },
         async inspectProcess(containerId) {
+            engine.calls.push('inspectProcess')
+            if (engine.failInspect) {
+                throw new ProcessEngineError('unavailable', 'inspect failed')
+            }
             const existing = engine.containers.get(containerId)
             if (existing === undefined) {
                 throw new ProcessEngineError('not_found', 'missing')
@@ -848,6 +941,16 @@ export function makeFakeEngine(): FakeEngine {
                 id: existing.id,
                 status: existing.status,
                 labels: existing.labels,
+                health: existing.health ?? 'unknown',
+                user: existing.user,
+                privileged: existing.privileged,
+                readonlyRootfs: existing.readonlyRootfs,
+                capDrop: existing.capDrop,
+                capAdd: existing.capAdd,
+                securityOpt: existing.securityOpt,
+                seccompProfile: existing.seccompProfile,
+                networkMode: existing.networkMode,
+                image: existing.image,
             }
         },
         async removeProcess(containerId) {

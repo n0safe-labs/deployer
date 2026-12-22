@@ -215,6 +215,33 @@ describe('the node settings write surface', () => {
     })
 })
 
+describe('the node app-instance rotation', () => {
+    it('forwards rotation to fleet and returns the minted token shape with an ISO expiry', async () => {
+        const rotateAppInstance = vi.fn(() =>
+            Effect.succeed({
+                status: 201,
+                body: {
+                    instanceId: 'inst-1',
+                    appToken: 'raw-token',
+                    expiresAt: new Date('2026-12-17T00:00:00.000Z'),
+                    tokenGeneration: 2,
+                },
+            })
+        )
+        const { service } = makeService({ rotateAppInstance })
+
+        await expect(
+            Effect.runPromise(service.rotateAppInstance('inst-1'))
+        ).resolves.toEqual({
+            instanceId: 'inst-1',
+            appToken: 'raw-token',
+            expiresAt: '2026-12-17T00:00:00.000Z',
+            tokenGeneration: 2,
+        })
+        expect(rotateAppInstance).toHaveBeenCalledWith({ instanceId: 'inst-1' })
+    })
+})
+
 describe('the node overview managed-web read', () => {
     const PUBLIC_STATE = {
         enabled: true,

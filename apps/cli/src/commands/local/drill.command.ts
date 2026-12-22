@@ -8,8 +8,8 @@ import { CommandUsageError } from '../../runtime/output-errors/errors'
 import { CliCommand, globalOptions } from '../cli-command'
 
 import type { SnapshotDrillResult } from '../../local/lifecycle/local-snapshot.service'
-import type { CommandResult } from '../../runtime/output-errors/cli-output'
 import type { CommandError } from '../../runtime/command/effect-command'
+import type { CommandResult } from '../../runtime/output-errors/cli-output'
 
 const drillInput = z.object({
     args: z.array(z.string()).max(1),

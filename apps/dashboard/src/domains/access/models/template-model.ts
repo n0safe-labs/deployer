@@ -7,8 +7,10 @@
  */
 
 import type {
+    AccessEffectiveDecision,
     AccessEffectiveExplain,
     AccessRoleTemplate,
+    AccessRoleViolation,
     AccessSimulation,
 } from '@deployer/bff-contracts'
 
@@ -197,7 +199,94 @@ export interface EffectiveRow {
     source: string | null
     role: string | null
     condition: string | null
+    conditionRefusal: AccessEffectiveDecision['conditionRefusal']
+    violations: readonly AccessRoleViolation[]
     expiresAt: string | null
+}
+
+/**
+ * Typed fail-closed refusals from a verdict, combining the top-level list with any per-decision
+ * entries and de-duplicating by identity. Old identity output that omitted `violations` maps to
+ * an empty list rather than an invented violation.
+ */
+export function liveViolations(input: {
+    readonly violations?: readonly AccessRoleViolation[] | undefined
+    readonly decisions: readonly {
+        readonly violations?: readonly AccessRoleViolation[] | undefined
+    }[]
+}): AccessRoleViolation[] {
+    const seen = new Set<string>()
+    const result: AccessRoleViolation[] = []
+    for (const violation of [
+        ...(input.violations ?? []),
+        ...input.decisions.flatMap((decision) => decision.violations ?? []),
+    ]) {
+        const key = [
+            violation.code,
+            violation.permission ?? '',
+            violation.grantId ?? '',
+            violation.dependency ?? '',
+            violation.detail,
+        ].join('\u0000')
+        if (seen.has(key)) continue
+        seen.add(key)
+        result.push(violation)
+    }
+    return result
+}
+
+/** Human label for a typed violation code; an unknown future code falls back to itself. */
+export function violationLabel(code: AccessRoleViolation['code']): string {
+    switch (code) {
+        case 'client_ip_unavailable':
+            return 'Client IP unavailable'
+        case 'node_selector_unresolved':
+            return 'Node selector unresolved'
+        case 'condition_not_met':
+            return 'Condition not met'
+        case 'unknown_condition':
+            return 'Unknown condition'
+        case 'missing_request_fact':
+            return 'Missing request fact'
+        default:
+            return code
+    }
+}
+
+/** Tone mark for a violation: missing dependencies and unknown conditions fault, un-met warns idle. */
+export function violationTone(
+    code: AccessRoleViolation['code']
+): 'fault' | 'idle' {
+    return code === 'condition_not_met' ? 'idle' : 'fault'
+}
+
+/** One line naming what a violation blocked and why. */
+export function violationSummary(
+    violation: Pick<AccessRoleViolation, 'permission' | 'grantId' | 'detail'>
+): string {
+    const permission =
+        violation.permission === null ? '' : ` · ${violation.permission}`
+    const grant =
+        violation.grantId === null ? '' : ` · grant ${violation.grantId}`
+    return `${violation.detail}${permission}${grant}`
+}
+
+/** Label for a decision's condition refusal; null when no condition refused it. */
+export function conditionRefusalLabel(
+    refusal: AccessEffectiveDecision['conditionRefusal']
+): string | null {
+    switch (refusal) {
+        case 'missing-request-fact':
+            return 'Missing request fact'
+        case 'client_ip_unavailable':
+            return 'Client IP unavailable'
+        case 'unknown-condition':
+            return 'Unknown condition'
+        case 'condition-not-met':
+            return 'Condition not met'
+        default:
+            return null
+    }
 }
 
 /**
@@ -236,6 +325,8 @@ export function effectiveRows(explain: AccessEffectiveExplain): EffectiveRow[] {
                 decision.conditions.length > 0
                     ? decision.conditions.join('; ')
                     : (grant?.condition?.summary ?? null),
+            conditionRefusal: decision.conditionRefusal ?? null,
+            violations: [...(decision.violations ?? [])],
             expiresAt: decision.expiresAt ?? grant?.expiresAt ?? null,
         })
     }
@@ -249,6 +340,8 @@ export function effectiveRows(explain: AccessEffectiveExplain): EffectiveRow[] {
             source: null,
             role: null,
             condition: null,
+            conditionRefusal: null,
+            violations: [],
             expiresAt: null,
         })
     }
@@ -261,6 +354,8 @@ export function effectiveRows(explain: AccessEffectiveExplain): EffectiveRow[] {
             source: null,
             role: null,
             condition: null,
+            conditionRefusal: null,
+            violations: [],
             expiresAt: null,
         })
     }

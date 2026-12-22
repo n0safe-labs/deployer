@@ -2,15 +2,15 @@ import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
 import { accessDeferred, procedure } from '@deployer/nest-effect'
-import { configRepoContract } from '@deployer/project-contracts'
+import { configRepoContract } from '@deployer/project-contracts/modules/config-repo/index'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
-
 import {
     actorFromContext,
     isPlatformAdmin,
 } from '@deployer/shared/core/utils/actor.utils'
 
 import { ConfigRepoForbidden } from '../domain/config-repo.errors'
+import { ConfigRepoConnectionsService } from '../services/config-repo-connections.service'
 import { ConfigRepoService } from '../services/config-repo.service'
 
 const DEFERRED =
@@ -207,6 +207,41 @@ export class ConfigRepoController {
                 assertOperator(context)
                 const configRepo = yield* ConfigRepoService
                 return yield* configRepo.publishPreview(input)
+            })
+    }
+
+    @Implement(configRepoContract.connections)
+    connections() {
+        return procedure(configRepoContract.connections)
+            .use(requireAuth())
+            .use(accessDeferred(DEFERRED))
+            .effect(function* () {
+                const connections = yield* ConfigRepoConnectionsService
+                return yield* connections.list()
+            })
+    }
+
+    @Implement(configRepoContract.connect)
+    connect() {
+        return procedure(configRepoContract.connect)
+            .use(requireAuth())
+            .use(accessDeferred(DEFERRED))
+            .effect(function* ({ input, context }) {
+                const actor = assertOperator(context)
+                const connections = yield* ConfigRepoConnectionsService
+                return yield* connections.connect(input, actor)
+            })
+    }
+
+    @Implement(configRepoContract.disconnect)
+    disconnect() {
+        return procedure(configRepoContract.disconnect)
+            .use(requireAuth())
+            .use(accessDeferred(DEFERRED))
+            .effect(function* ({ input, context }) {
+                const actor = assertOperator(context)
+                const connections = yield* ConfigRepoConnectionsService
+                return yield* connections.disconnect(input, actor)
             })
     }
 

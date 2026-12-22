@@ -11,6 +11,7 @@ import { stepUpContract } from '@deployer/identity-contracts'
 import { assertNodeScope } from '../../../core/node-scope'
 import {
     bodyOf,
+    iso,
     toAppInstance,
     toManagedWeb,
     toMeshAgent,
@@ -193,6 +194,27 @@ class NodeServiceImpl {
                 })
             const body = bodyOf<{ revoked: boolean }>(answer)
             return { revoked: body.revoked }
+        })
+    }
+
+    rotateAppInstance(instanceId: string) {
+        return Effect.gen(function* () {
+            const clients = yield* SettingsClientsPort
+            const answer = yield* clients
+                .effectFor('fleet', platformContract)
+                .rotateAppInstance({ instanceId })
+            const body = bodyOf<{
+                instanceId: string
+                appToken: string
+                expiresAt: Date | string
+                tokenGeneration: number
+            }>(answer)
+            return {
+                instanceId: body.instanceId,
+                appToken: body.appToken,
+                expiresAt: iso(body.expiresAt),
+                tokenGeneration: body.tokenGeneration,
+            }
         })
     }
 

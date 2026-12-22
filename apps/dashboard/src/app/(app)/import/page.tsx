@@ -19,6 +19,13 @@ import {
 } from '@deployer/ui/dashboard'
 
 import {
+    STACKS_CLASSES,
+    STACKS_COPY,
+    STACKS_PATHS,
+} from '@/domains/stacks/copy'
+import { AppLink } from '@/lib/nav/app-link'
+
+import {
     ImportApplyPlanPanel,
     ImportNeedsValuePanel,
     ImportWarningsPanel,
@@ -174,6 +181,15 @@ export default function ImportPage() {
                 title="Import configuration"
                 description="Read a compose file, a Coolify/Dokploy export, or a Heroku/Render/Vercel/Fly configuration and preview the deployer.yaml it produces. Preview is not apply: the server result below is the only proof an import ran."
             />
+
+            <div className={STACKS_CLASSES.meta}>
+                <AppLink
+                    className={STACKS_CLASSES.stackLink}
+                    href={STACKS_PATHS.list}
+                >
+                    {STACKS_COPY.importLink}
+                </AppLink>
+            </div>
 
             <Panel
                 title="Source"

@@ -68,6 +68,10 @@ import {
     skippedSecurityScan,
 } from '../deployment-security-scan/deployment-security-scan.policy'
 import {
+    createDeploymentCredentialPlacementResolver,
+    type DeploymentManifestPlacementRepository,
+} from '../workload-token/deployment-credential-placement.resolver'
+import {
     createDeploymentWorkloadCredentialLifecycleService,
     type IssueLifecycleWorkloadCredentialInput,
     type WorkloadCredentialLifecycleServiceShape,
@@ -113,7 +117,7 @@ export type DeploymentExecutionWorkflowOptions = {
     readonly tokenFileGid?: number | null
     readonly resolveCredentialPlacement?: (
         deploymentId: string
-    ) => Promise<readonly string[]>
+    ) => Promise<readonly string[] | null | undefined>
 }
 
 type WorkloadCredentialIssuer = {
@@ -241,18 +245,24 @@ export class DeploymentExecutionWorkflowImpl {
             WorkloadTokenServiceShape | WorkloadCredentialLifecycleServiceShape,
         private readonly workloadCredentialOptions: DeploymentExecutionWorkflowOptions = {}
     ) {
+        const resolveCredentialPlacement =
+            workloadCredentialOptions.resolveCredentialPlacement ??
+            createDeploymentCredentialPlacementResolver({
+                deploymentRepository: this
+                    .deploymentRepository as DeploymentManifestPlacementRepository,
+                host: this.host,
+            })
+        this.resolveCredentialPlacement = resolveCredentialPlacement
         this.workloadTokenService =
             workloadTokenService ??
             createDeploymentWorkloadCredentialLifecycleService(this.host, {
-                ...(workloadCredentialOptions.resolveCredentialPlacement ===
-                undefined
-                    ? {}
-                    : {
-                          resolvePlacement:
-                              workloadCredentialOptions.resolveCredentialPlacement,
-                      }),
+                resolvePlacement: resolveCredentialPlacement,
             })
     }
+
+    private readonly resolveCredentialPlacement: (
+        deploymentId: string
+    ) => Promise<readonly string[] | null | undefined>
 
     /**
      * G05 F1: workload credential lifecycle port. Production default mints
@@ -3336,14 +3346,49 @@ export class DeploymentExecutionWorkflowImpl {
         // sync all throw typed errors here: this attempt is inside the
         // lifecycle try, so it fails loudly instead of launching a workload
         // with no scoped runtime identity.
-        const targetNodes = this.resolveCredentialTargetNodeIds(result)
+        const explicitTargets = this.resolveCredentialTargetNodeIds(result)
+        let placementNodeIds = explicitTargets.placementNodeIds
+        if (
+            explicitTargets.targetNodeIds === undefined &&
+            placementNodeIds === undefined
+        ) {
+            let persistedPlacement: readonly string[] | null | undefined
+            try {
+                persistedPlacement = await this.resolveCredentialPlacement(
+                    identity.deploymentId
+                )
+            } catch (error) {
+                if (
+                    error instanceof WorkloadCredentialTargetError ||
+                    error instanceof WorkloadCredentialSyncError
+                ) {
+                    throw error
+                }
+                throw new WorkloadCredentialSyncError({
+                    reason: `could not resolve placement for deployment '${identity.deploymentId}': ${
+                        error instanceof Error && error.message.length > 0
+                            ? error.message
+                            : 'the placement resolver is unavailable'
+                    }`,
+                })
+            }
+            if (
+                persistedPlacement !== null &&
+                persistedPlacement !== undefined
+            ) {
+                placementNodeIds = persistedPlacement
+            }
+        }
         const issued = await this.workloadTokenService.issueForDeployment({
             serviceId: identity.serviceId,
             deploymentId: identity.deploymentId,
             projectId: identity.projectId,
             environment: identity.environment ?? '',
             environmentId: identity.environmentId,
-            ...targetNodes,
+            ...(explicitTargets.targetNodeIds === undefined
+                ? {}
+                : { targetNodeIds: explicitTargets.targetNodeIds }),
+            ...(placementNodeIds === undefined ? {} : { placementNodeIds }),
         })
         const token = issued.token
 
@@ -3351,8 +3396,8 @@ export class DeploymentExecutionWorkflowImpl {
         // host directory mounted read-only at /run/deployer-runtime, preserving
         // the previous token for rotation overlap. A write failure is a typed
         // WorkloadTokenFileError and fails the deployment loudly (never
-        // swallowed). The legacy DEPLOYER_RUNTIME_TOKEN env is kept for
-        // backwards compatibility alongside the token-file env/mount.
+        // swallowed). The file is the ONLY delivery path: no raw token env is
+        // injected, and any user-supplied DEPLOYER_RUNTIME_TOKEN is stripped.
         const baseDir = (
             this.workloadCredentialOptions.tokenFileBaseDir ??
             defaultWorkloadTokenBaseDir
@@ -3396,13 +3441,17 @@ export class DeploymentExecutionWorkflowImpl {
         // Precedence: the injected DEPLOYER_* vars spread LAST over a COPY of
         // the user's env map, so they win over any user-supplied values for
         // the same keys in that base map (both runners receive this map as
-        // their base user env). The shared upstream map
-        // (`runtimeEnvironmentVariables`, also fed to the pre/post-deploy
-        // lifecycle containers) is never mutated — lifecycle/migration
-        // containers must not receive the workload token.
-        const environmentVariables: Record<string, string> = {
+        // their base user env). DEPLOYER_RUNTIME_TOKEN is never injected or
+        // forwarded: the token file is the only delivery path. The shared
+        // upstream map (`runtimeEnvironmentVariables`, also fed to the
+        // pre/post-deploy lifecycle containers) is never mutated —
+        // lifecycle/migration containers must not receive the workload token.
+        const baseEnvironmentVariables: Record<string, string> = {
             ...(runtimeEnvironmentVariables ?? {}),
-            DEPLOYER_RUNTIME_TOKEN: token,
+        }
+        delete baseEnvironmentVariables.DEPLOYER_RUNTIME_TOKEN
+        const environmentVariables: Record<string, string> = {
+            ...baseEnvironmentVariables,
             ...delivery.env,
             DEPLOYER_RUNTIME_SOCKET: NODE_AGENT_RUNTIME_SOCKET,
             DEPLOYER_PLATFORM: 'deployer',

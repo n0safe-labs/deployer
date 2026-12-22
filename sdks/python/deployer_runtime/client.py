@@ -23,7 +23,7 @@ from .transport import (
 )
 
 DEFAULT_SOCKET_PATH = "/run/deployer-runtime/runtime.sock"
-DEFAULT_TOKEN_FILE = "/run/deployer-runtime/token"
+DEFAULT_TOKEN_FILE = "/run/deployer-runtime-token/token"
 DEFAULT_TIMEOUT_SECONDS = 30.0
 
 
@@ -37,12 +37,15 @@ def _defined(value: Optional[str]) -> Optional[str]:
 class RuntimeClient(object):
     """Runtime API client bound to one Unix socket and workload credential.
 
-    Token precedence: explicit ``token``, then ``DEPLOYER_RUNTIME_TOKEN``, then
-    the token file (explicit ``token_file``, ``DEPLOYER_RUNTIME_TOKEN_FILE``, or
-    fallback ``/run/deployer-runtime/token``). Deployer sets
-    ``DEPLOYER_RUNTIME_TOKEN_FILE`` to ``/run/deployer-runtime-token/token``.
-    The token file is re-read for every request so credential rotation is
-    picked up without rebuilding the client.
+    Token precedence: explicit ``token``, then the token file (explicit
+    ``token_file``, ``DEPLOYER_RUNTIME_TOKEN_FILE``, or fallback
+    ``/run/deployer-runtime-token/token``), then ``DEPLOYER_RUNTIME_TOKEN`` only
+    when the token file is unreadable or empty. Deployer mounts the token
+    directory read-only at ``/run/deployer-runtime-token`` and sets
+    ``DEPLOYER_RUNTIME_TOKEN_FILE=/run/deployer-runtime-token/token`` (rotation
+    overlap ``_PREVIOUS`` is writer-side; this client reads only the current
+    file). The token file is re-read for every request so credential rotation
+    is picked up without rebuilding the client.
     """
 
     def __init__(
@@ -61,7 +64,8 @@ class RuntimeClient(object):
         )
         self.socket_path = configured_socket or DEFAULT_SOCKET_PATH
         self._socket_configured = configured_socket is not None
-        self._token = _defined(token) or _defined(
+        self._token = _defined(token)
+        self._environment_token = _defined(
             source.get("DEPLOYER_RUNTIME_TOKEN")
         )
         self.token_file = (
@@ -94,7 +98,10 @@ class RuntimeClient(object):
     def current_token(self) -> Optional[str]:
         if self._token is not None:
             return self._token
-        return read_token_file(self.token_file)
+        file_token = read_token_file(self.token_file)
+        if file_token is not None:
+            return file_token
+        return self._environment_token
 
     def is_available(self) -> bool:
         """Synchronous, no network: configured socket, live socket, token."""

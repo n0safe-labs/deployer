@@ -5,8 +5,8 @@ import z from 'zod/v4'
 import type { FleetActivity } from '@deployer/bff-contracts'
 
 import { forEachStream } from '../../../client/streams'
-import { CliOutput } from '../../../runtime/output-errors/cli-output'
 import { Command, Option } from '../../../runtime/command/effect-command'
+import { CliOutput } from '../../../runtime/output-errors/cli-output'
 import { CommandUsageError } from '../../../runtime/output-errors/errors'
 import { CliCommand, globalOptions } from '../../cli-command'
 
@@ -14,8 +14,8 @@ import { EventsCommandService } from './events.service'
 
 import type { BffClient } from '../../../client/bff-client'
 import type { CredentialStore } from '../../../client/credential-store'
-import type { CommandResult } from '../../../runtime/output-errors/cli-output'
 import type { CommandError } from '../../../runtime/command/effect-command'
+import type { CommandResult } from '../../../runtime/output-errors/cli-output'
 
 type Requirements =
     EventsCommandService | BffClient | CredentialStore | CliOutput

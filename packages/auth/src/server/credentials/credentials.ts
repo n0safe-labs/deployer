@@ -20,8 +20,9 @@ import {
     type MfaMethods,
 } from '../../authz/actor/actor'
 import { capabilitiesOfRole, isPermission } from '../../authz/definition'
-
 import { apiKeyFromHeaders } from '../plugins'
+
+import { evaluateIpAllowlist } from './ip-allowlist'
 
 import type { Risk } from '../../authz/builder/builder'
 import type { Permission } from '../../authz/definition'
@@ -152,7 +153,21 @@ export interface TokenConstraints {
     readonly readOnly?: boolean
     /** CIDRs (`10.0.0.0/8`) or exact addresses. Absent means "any address". */
     readonly ipAllow?: readonly string[]
+    /** API-key column spelling (`apikey.ipAllowlist`); same semantics as `ipAllow`. */
+    readonly ipAllowlist?: readonly string[]
     readonly expiresAt?: Date
+}
+
+/** Why a token cannot authenticate. `reason` is server-side; the caller gets a coarse boolean from the verifier. */
+export type TokenRefusalCode =
+    | 'owner_disabled'
+    | 'token_expired'
+    | 'client_ip_unavailable'
+    | 'ip_not_allowed'
+
+export interface TokenRefusal {
+    readonly code: TokenRefusalCode
+    readonly reason: string
 }
 
 export interface ApiTokenRecord {
@@ -216,62 +231,29 @@ export function tokenRefusal(input: {
     readonly owner: ApiTokenRecord['owner']
     readonly ip?: string
     readonly now?: Date
-}): string | null {
+}): TokenRefusal | null {
     const { constraints, owner } = input
     if (owner.banned === true || owner.disabledAt != null) {
-        return 'owner is disabled'
+        return { code: 'owner_disabled', reason: 'owner is disabled' }
     }
     const now = input.now ?? new Date()
     if (constraints.expiresAt !== undefined && constraints.expiresAt <= now) {
-        return 'token expired'
+        return { code: 'token_expired', reason: 'token expired' }
     }
-    if (constraints.ipAllow !== undefined) {
-        if (input.ip === undefined) return 'token requires a source address'
-        if (!ipAllowed(input.ip, constraints.ipAllow)) {
-            return 'source address not allowed'
+    const allowlist = constraints.ipAllowlist ?? constraints.ipAllow
+    if (allowlist !== undefined) {
+        const verdict = evaluateIpAllowlist({
+            allowlist,
+            ...(input.ip === undefined ? {} : { clientIp: input.ip }),
+        })
+        if (!verdict.allowed) {
+            return { code: verdict.code, reason: verdict.reason }
         }
     }
     return null
 }
 
-/** Parse a dotted IPv4 address, or null. */
-function ipv4(value: string): number | null {
-    const parts = value.split('.')
-    if (parts.length !== 4) return null
-    let result = 0
-    for (const part of parts) {
-        if (!/^\d{1,3}$/u.test(part)) return null
-        const octet = Number(part)
-        if (octet > 255) return null
-        result = result * 256 + octet
-    }
-    return result
-}
-
-/**
- * Whether `ip` matches an allowlist entry: an exact address or an IPv4 CIDR.
- *
- * A malformed entry or an address family we do not parse (IPv6 CIDR) is NOT a match, so a typo can only narrow access,
- * never widen it. An exact IPv6 string still matches itself.
- */
-export function ipAllowed(ip: string, allow: readonly string[]): boolean {
-    for (const entry of allow) {
-        const slash = entry.indexOf('/')
-        if (slash === -1) {
-            if (entry === ip) return true
-            continue
-        }
-
-        const base = ipv4(entry.slice(0, slash))
-        const address = ipv4(ip)
-        if (base === null || address === null) continue
-        const bits = Number(entry.slice(slash + 1))
-        if (!Number.isInteger(bits) || bits < 0 || bits > 32) continue
-        const mask = bits === 0 ? 0 : (0xffffffff << (32 - bits)) >>> 0
-        if ((base & mask) >>> 0 === (address & mask) >>> 0) return true
-    }
-    return false
-}
+export { ipAllowed } from './ip-allowlist'
 
 /** The API-key verifier: `x-api-key` or `Authorization: Bearer dk_…`. */
 export function apiTokenVerifier(options: {

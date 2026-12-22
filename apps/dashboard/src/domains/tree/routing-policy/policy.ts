@@ -551,6 +551,169 @@ export function effectiveValue(
     }
 }
 
+/** One choice in the per-row narrowing editor: whether the levels above still allow it, and why not. */
+export interface NarrowingChoice {
+    value: string
+    label: string
+    hint?: string
+    available: boolean
+    reason: string | null
+}
+
+/**
+ * The options a group may keep in its `allow` for a select or multiselect: the schema's own
+ * universe, with options the levels ABOVE excluded disabled and attributed to the group that
+ * excluded them (`includeSelf: false`). Existing restrictions never widen.
+ */
+export function narrowingChoicesFor(
+    state: TreeState,
+    nodeId: string,
+    spec: SettingSpec,
+    ctx: SchemaContext,
+    envKind: EnvKind | null = null
+): NarrowingChoice[] {
+    const base = baseOptionsOf(spec, state, nodeId, ctx)
+    const parent = constraintOf(state, nodeId, spec.key, envKind, false)
+    return base.map((option) => {
+        if (parent.values === null || parent.values.includes(option.value)) {
+            return {
+                value: option.value,
+                label: option.label,
+                ...(option.hint === undefined ? {} : { hint: option.hint }),
+                available: !option.disabled,
+                reason: option.disabled ? (option.reason ?? null) : null,
+            }
+        }
+        const step = parent.steps.find(
+            (entry) =>
+                entry.allow.kind === 'values' &&
+                !entry.allow.values.includes(option.value)
+        )
+        const by =
+            step === undefined
+                ? 'A group above'
+                : nameOfNode(state, step.nodeId)
+        const keptValues =
+            step !== undefined && step.allow.kind === 'values'
+                ? step.allow.values
+                : []
+        const kept = base
+            .filter((entry) => keptValues.includes(entry.value))
+            .map((entry) => entry.label)
+        return {
+            value: option.value,
+            label: option.label,
+            ...(option.hint === undefined ? {} : { hint: option.hint }),
+            available: false,
+            reason: `${by} limits this to ${kept.length > 0 ? kept.join(', ') : 'nothing'}.`,
+        }
+    })
+}
+
+export interface RangeAllowView {
+    /** The levels above this node allow (range intersection); null when they do not narrow by range. */
+    parent: Range | null
+    /** This node's own range allow, if one is stored for the scope. */
+    own: Range | null
+    /** The groups whose range allows shaped `parent`. */
+    limitedBy: { nodeId: string; groupName: string }[]
+    /** This node has a values allow instead, so a range editor is not offered. */
+    valuesLimited: boolean
+}
+
+/** The range narrowing context for one node/key/scope (ancestor bounds + this node's own allow). */
+export function rangeAllowFor(
+    state: TreeState,
+    nodeId: string,
+    key: string,
+    envKind: EnvKind | null = null
+): RangeAllowView {
+    const parent = constraintOf(state, nodeId, key, envKind, false)
+    const ownEntry = state.settings.find(
+        (entry) =>
+            entry.nodeId === nodeId &&
+            entry.key === key &&
+            entry.envKind === envKind
+    )
+    const ownAllow = ownEntry?.allow ?? null
+    return {
+        parent: parent.range,
+        own:
+            ownAllow !== null && ownAllow.kind === 'range'
+                ? {
+                      ...(ownAllow.min === undefined
+                          ? {}
+                          : { min: ownAllow.min }),
+                      ...(ownAllow.max === undefined
+                          ? {}
+                          : { max: ownAllow.max }),
+                  }
+                : null,
+        limitedBy: [
+            ...new Map(
+                parent.steps
+                    .filter((step) => step.allow.kind === 'range')
+                    .map((step) => [
+                        step.nodeId,
+                        {
+                            nodeId: step.nodeId,
+                            groupName: nameOfNode(state, step.nodeId),
+                        },
+                    ])
+            ).values(),
+        ],
+        valuesLimited: parent.values !== null,
+    }
+}
+
+/** One allow in words, for the ladder, summary and tooltip. */
+export function allowText(
+    allow: Allow | null | undefined,
+    spec?: SettingSpec
+): string {
+    if (allow === null || allow === undefined) return 'No limit'
+    if (allow.kind === 'values') {
+        if (allow.values.length === 0) return 'Nothing allowed'
+        return allow.values.join(', ')
+    }
+    const show = (amount: number) =>
+        spec?.control.type === 'duration'
+            ? formatMinutes(amount)
+            : String(amount)
+    const { min, max } = allow
+    if (min !== undefined && max !== undefined)
+        return `${show(min)} to ${show(max)}`
+    if (min !== undefined) return `${show(min)} or more`
+    if (max !== undefined) return `${show(max)} or less`
+    return 'No limit'
+}
+
+/** The stored allow at exactly this node, key and scope, if any. */
+export function ownAllowOf(
+    state: TreeState,
+    nodeId: string,
+    key: string,
+    envKind: EnvKind | null = null
+): Allow | null {
+    const entry = state.settings.find(
+        (candidate) =>
+            candidate.nodeId === nodeId &&
+            candidate.key === key &&
+            candidate.envKind === envKind
+    )
+    return entry?.allow ?? null
+}
+
+/** Rung statuses from the policy ladder, used by the settings ladder UI. */
+export function narrowingRungsOf(
+    state: TreeState,
+    nodeId: string,
+    key: string,
+    envKind: EnvKind | null = null
+): Rung[] {
+    return ladderOf(state, nodeId, key, envKind)
+}
+
 // ── the ladder ───────────────────────────────────────────────────────────────
 
 /**

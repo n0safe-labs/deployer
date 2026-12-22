@@ -2,6 +2,8 @@ import { createHash, createHmac } from 'node:crypto'
 
 import { describe, expect, it } from 'vitest'
 
+import { parseSecretRef, resolveSecretRefs } from '../secret-ref/secret-ref'
+
 import {
     AWS_ACCESS_KEY_ID_ENV,
     AWS_REGION_ENV,
@@ -10,7 +12,6 @@ import {
     awsSecretConfigFromEnv,
     awsSecretProvider,
 } from './aws-secret-provider'
-import { parseSecretRef, resolveSecretRefs } from '../secret-ref/secret-ref'
 
 import type {
     AwsCredentials,

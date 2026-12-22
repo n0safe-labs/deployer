@@ -1,0 +1,187 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "additionalProperties": false,
+      "properties": {
+        "line": {
+          "additionalProperties": false,
+          "properties": {
+            "at": {
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+              "type": "string"
+            },
+            "containerId": {
+              "type": "string"
+            },
+            "containerName": {
+              "type": "string"
+            },
+            "cursor": {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            },
+            "fields": {
+              "additionalProperties": {},
+              "propertyNames": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "format": {
+              "enum": [
+                "text",
+                "structured",
+                "json",
+                "fields"
+              ],
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "level": {
+              "enum": [
+                "trace",
+                "debug",
+                "info",
+                "warn",
+                "error",
+                "fatal"
+              ],
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            },
+            "source": {
+              "enum": [
+                "docker",
+                "kubernetes",
+                "nomad",
+                "process",
+                "local-file"
+              ],
+              "type": "string"
+            },
+            "stream": {
+              "enum": [
+                "stdout",
+                "stderr"
+              ],
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            },
+            "truncated": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "id",
+            "cursor",
+            "at",
+            "containerId",
+            "containerName",
+            "source",
+            "stream",
+            "level",
+            "format"
+          ],
+          "type": "object"
+        },
+        "type": {
+          "const": "line",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "line"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "enum": [
+            "log_source_unavailable",
+            "log_stream_failed",
+            "cursor_expired",
+            "cursor_invalid",
+            "backpressure"
+          ],
+          "type": "string"
+        },
+        "details": {
+          "additionalProperties": {},
+          "propertyNames": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "message": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "retryable": {
+          "type": "boolean"
+        },
+        "type": {
+          "const": "error",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "code",
+        "message",
+        "retryable"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+          "type": "string"
+        },
+        "cursor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reason": {
+          "enum": [
+            "completed",
+            "until_reached",
+            "source_closed",
+            "cancelled",
+            "backpressure"
+          ],
+          "type": "string"
+        },
+        "type": {
+          "const": "end",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "cursor",
+        "reason",
+        "at"
+      ],
+      "type": "object"
+    }
+  ]
+}

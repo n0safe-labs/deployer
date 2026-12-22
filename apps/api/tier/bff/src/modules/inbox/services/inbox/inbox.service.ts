@@ -39,6 +39,18 @@ export const DEFAULT_INBOX_TIMEOUT_MS = 3_500
 
 const iso = (value: string | Date): string => new Date(value).toISOString()
 
+const approvalLink = (id: string): string =>
+    `/inbox?approval=${encodeURIComponent(id)}`
+
+const isApprovalExpired = (
+    status: string,
+    expiresAt: string | Date,
+    nowMs: number = Date.now()
+): boolean =>
+    status === 'expired' ||
+    ((status === 'pending' || status === 'approved') &&
+        new Date(expiresAt).getTime() <= nowMs)
+
 /**
  * The Inbox screen's reads and writes.
  *
@@ -175,6 +187,7 @@ class InboxServiceImpl {
                     query: { status: 'pending', limit: APPROVAL_PAGE },
                 })
             )
+            const now = Date.now()
             const list: InboxApprovalList = {
                 items: (page?.data ?? []).map((request) => ({
                     id: request.id,
@@ -184,6 +197,20 @@ class InboxServiceImpl {
                     reason: request.reason,
                     scope: request.scope,
                     actionHash: request.actionHash,
+                    actionType: request.actionType ?? null,
+                    actionId: request.actionId ?? null,
+                    resourceHash: request.resourceHash ?? null,
+                    status: request.status,
+                    expired: isApprovalExpired(
+                        request.status,
+                        request.expiresAt,
+                        now
+                    ),
+                    consumedAt:
+                        request.consumedAt === null
+                            ? null
+                            : iso(request.consumedAt),
+                    to: approvalLink(request.id),
                     approvals: request.approvals,
                     requiredApprovals: request.requiredApprovals,
                     createdAt: iso(request.createdAt),
@@ -213,6 +240,16 @@ class InboxServiceImpl {
             const result: InboxApprovalDecision = {
                 id: decided.id,
                 status: decided.status,
+                actionType: decided.actionType ?? null,
+                actionId: decided.actionId ?? null,
+                resourceHash: decided.resourceHash ?? null,
+                expired: isApprovalExpired(decided.status, decided.expiresAt),
+                expiresAt: iso(decided.expiresAt),
+                consumedAt:
+                    decided.consumedAt === null
+                        ? null
+                        : iso(decided.consumedAt),
+                to: approvalLink(decided.id),
                 approvals: decided.approvals,
                 requiredApprovals: decided.requiredApprovals,
             }

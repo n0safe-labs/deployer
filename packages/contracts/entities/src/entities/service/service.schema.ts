@@ -41,6 +41,32 @@ import {
 export const envVariableScopeSchema = z.enum(['build', 'runtime', 'both'])
 export type EnvVariableScope = z.infer<typeof envVariableScopeSchema>
 
+/** H07: persisted service lifecycle. Only active services may deploy. */
+export const serviceStateSchema = z.enum(['active', 'draft'])
+export type ServiceState = z.infer<typeof serviceStateSchema>
+
+/** H07: what a draft was meant to be, mirroring the dashboard readiness Intent. */
+export const serviceDraftIntentSchema = z.union([
+    z.object({ kind: z.literal('any-service') }),
+    z.object({
+        kind: z.literal('service'),
+        primitive: z.string(),
+        source: z.enum(['git', 'image', 'template', 'none']),
+        privateImage: z.boolean().optional(),
+        publicPorts: z.boolean(),
+        runner: z.enum(['container', 'function', 'job']).optional(),
+        secrets: z.boolean().optional(),
+    }),
+])
+export type ServiceDraftIntent = z.infer<typeof serviceDraftIntentSchema>
+
+/** H07: blockers and intent stored on a draft service row; cleared when published. */
+export const serviceDraftSetupSchema = z.object({
+    unmet: z.array(z.string()),
+    intent: serviceDraftIntentSchema.optional(),
+})
+export type ServiceDraftSetup = z.infer<typeof serviceDraftSetupSchema>
+
 /**
  * Plain refinement-free object shape (NO superRefine, NO lazy `children`).
  * Safe for `.shape` access and for `.omit()/.partial()` in create/update
@@ -184,6 +210,11 @@ export const serviceObjectShape = z.object({
     /** Per-service preview resolution template (how previews of THIS service resolve). */
     preview: previewSourceTemplateSchema.nullable(),
     isActive: z.boolean(),
+    /** H07: 'draft' rows are persisted but not deployable; read DTOs always fill it. */
+    state: serviceStateSchema.optional(),
+    revision: z.number().int().min(1).optional(),
+    setup: serviceDraftSetupSchema.nullable().optional(),
+    createdBy: z.string().nullable().optional(),
     metadata: z.record(z.string(), z.unknown()).nullable(),
     // ==========================================
     // HIERARCHY (sub-services)
@@ -196,6 +227,14 @@ export const serviceObjectShape = z.object({
     depth: z.number().int().nonnegative().default(0),
     createdAt: z.string(),
     updatedAt: z.string(),
+})
+
+/** H07: the draft DTO shape shared by project and BFF draft contracts. */
+export const serviceDraftViewShape = serviceObjectShape.extend({
+    state: serviceStateSchema,
+    revision: z.number().int().min(1),
+    setup: serviceDraftSetupSchema.nullable(),
+    createdBy: z.string().nullable(),
 })
 
 /** Refined variant: validates providerConfig/builderConfig against the ids. */

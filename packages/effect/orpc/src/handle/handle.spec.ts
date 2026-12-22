@@ -8,12 +8,13 @@ import {
     domainError,
 } from '@n0safe-labs/effect-core'
 
-import { handle } from './handle'
 import {
     actorFromContext,
     correlationFromContext,
     provideRequest,
 } from '../request-context'
+
+import { handle } from './handle'
 
 class Missing extends domainError('Missing', 'not_found')() {}
 

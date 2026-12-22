@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "available": {
+      "type": "boolean"
+    },
+    "dependency": {
+      "type": "string"
+    },
+    "eventCount": {
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "manualPath": {
+      "type": "string"
+    },
+    "reason": {
+      "type": "string"
+    },
+    "source": {
+      "enum": [
+        "traefik",
+        "docker",
+        "kubernetes",
+        "nomad"
+      ],
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "available",
+        "unavailable",
+        "refused",
+        "not_checked"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "source",
+    "available",
+    "status"
+  ],
+  "type": "object"
+}

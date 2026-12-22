@@ -475,7 +475,12 @@ export class RuntimeAppPeerService extends Context.Service<
                 }
 
                 const key = yield* self
-                    .db(() => repository.findKeyByKeyId(parsed.keyId))
+                    .db(() =>
+                        repository.findKeyByKeyId(
+                            claims.organizationId,
+                            parsed.keyId
+                        )
+                    )
                     .pipe(Effect.catch((error) => deny(error)))
                 if (key === null) {
                     return yield* deny(
@@ -575,11 +580,20 @@ export class RuntimeAppPeerService extends Context.Service<
                     input.assertion,
                     candidateSecrets,
                     {
-                        audiences: [parsed.aud],
+                        audiences: [input.audience],
                         nowSeconds,
                     }
                 )
                 if (!verified.ok) {
+                    if (verified.reason === 'wrong_audience') {
+                        return yield* deny(
+                            forbidden(
+                                'wrong_audience',
+                                'Peer assertion audience does not match the verifier audience'
+                            ),
+                            key.grantId
+                        )
+                    }
                     return yield* deny(
                         unauthenticated(
                             verified.reason,
@@ -589,6 +603,16 @@ export class RuntimeAppPeerService extends Context.Service<
                     )
                 }
                 const assertionClaims = verified.claims
+
+                if (assertionClaims.keyGeneration !== key.generation) {
+                    return yield* deny(
+                        unauthenticated(
+                            'key_generation_mismatch',
+                            'Peer assertion key generation does not match the stored key'
+                        ),
+                        key.grantId
+                    )
+                }
 
                 if (assertionClaims.aud !== input.audience) {
                     return yield* deny(

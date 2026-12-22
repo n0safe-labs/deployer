@@ -25,11 +25,13 @@ import {
 import { ServiceClientModule } from './clients/service-client.module'
 import { AccessModule } from './modules/access/access.module'
 import { AccessReviewModule } from './modules/access-review/access-review.module'
+import { AcmeHttp01Module } from './modules/acme-http01/acme-http01.module'
 import { BffActivityModule } from './modules/activity/activity.module'
 import { AiModule } from './modules/ai/ai.module'
 import { AlertsModule } from './modules/alerts/alerts.module'
 import { AttentionMaintenanceModule } from './modules/attention/attention-maintenance.module'
 import { AttentionOwnershipModule } from './modules/attention/attention-ownership.module'
+import { AuditStreamModule } from './modules/audit-stream/audit-stream.module'
 import { AuthSessionModule } from './modules/auth/auth-session.module'
 import { BackupsModule } from './modules/backups/backups.module'
 import { BillingModule } from './modules/billing/billing.module'
@@ -42,6 +44,8 @@ import { CdnModule } from './modules/cdn/cdn.module'
 import { ChatopsModule } from './modules/chatops/chatops.module'
 import { BffCommentsModule } from './modules/comments/comments.module'
 import { ConfigModule } from './modules/config/config.module'
+import { ConfigRepoModule } from './modules/config-repo/config-repo.module'
+import { ConnectorsModule } from './modules/connectors/connectors.module'
 import { ContainersModule } from './modules/containers/containers.module'
 import { DatabasesModule } from './modules/databases/databases.module'
 import { DeclarativeModule } from './modules/declarative/declarative.module'
@@ -55,6 +59,7 @@ import { EnvironmentCloneModule } from './modules/environment-clone/environment-
 import { EnvironmentDiffModule } from './modules/environment-diff/environment-diff.module'
 import { EnvironmentMatrixModule } from './modules/environment-matrix/environment-matrix.module'
 import { EnvironmentPauseModule } from './modules/environment-pause/environment-pause.module'
+import { FailoverExecutionModule } from './modules/failover-execution/failover-execution.module'
 import { FlagsModule } from './modules/flags/flags.module'
 import { FleetModule } from './modules/fleet/fleet.module'
 import { GroupAccessModule } from './modules/group-access/group-access.module'
@@ -62,6 +67,7 @@ import { GroupsModule } from './modules/groups/groups.module'
 import { PlatformHealthModule } from './modules/health/platform-health.module'
 import { I18nModule } from './modules/i18n/i18n.module'
 import { IdentitySsoModule } from './modules/identity-sso/identity-sso.module'
+import { InboundWebhooksModule } from './modules/inbound-webhooks/inbound-webhooks.module'
 import { InboxModule } from './modules/inbox/inbox.module'
 import { IngressModule } from './modules/ingress/ingress.module'
 import { IntegrationsModule } from './modules/integrations/integrations.module'
@@ -71,7 +77,9 @@ import { LogsModule } from './modules/logs/logs.module'
 import { MeshModule } from './modules/mesh/mesh.module'
 import { MeshViewModule } from './modules/mesh-view/mesh-view.module'
 import { MeteringModule } from './modules/metering/metering.module'
+import { MonitoringModule } from './modules/monitoring/monitoring.module'
 import { NetworkModule } from './modules/network/network.module'
+import { NodeTelemetryModule } from './modules/node-telemetry/node-telemetry.module'
 import { NotificationsModule } from './modules/notifications/notifications.module'
 import { OnCallModule } from './modules/on-call/on-call.module'
 import { OnboardingModule } from './modules/onboarding/onboarding.module'
@@ -83,8 +91,10 @@ import { PreviewsModule } from './modules/previews/previews.module'
 import { ProjectsModule } from './modules/projects/projects.module'
 import { ProvisioningModule } from './modules/provisioning/provisioning.module'
 import { RegistriesModule } from './modules/registries/registries.module'
+import { RegistryMutationsModule } from './modules/registry-mutations/registry-mutations.module'
 import { ReleasesModule } from './modules/releases/releases.module'
 import { RequestsModule } from './modules/requests/requests.module'
+import { RuntimeLogRetentionModule } from './modules/retention/retention.module'
 import { RunbooksModule } from './modules/runbooks/runbooks.module'
 import { RuntimeAppGovernanceModule } from './modules/runtime-app/runtime-app-governance.module'
 import { RuntimeAppWorkloadCredentialsModule } from './modules/runtime-app/runtime-app-workload-credentials.module'
@@ -110,6 +120,10 @@ import { UploadsModule } from './modules/uploads/uploads.module'
 import { UsageModule } from './modules/usage/usage.module'
 import { WebhooksModule } from './modules/webhooks/webhooks.module'
 import { WorkloadIdentityModule } from './modules/workload-identity/workload-identity.module'
+import { StacksModule } from './modules/stacks/stacks.module'
+import { TracesModule } from './modules/traces/traces.module'
+import { StatusDomainsModule } from './modules/status-domains/status-domains.module'
+import { ScheduleExecutorsModule } from './modules/schedule-executors/schedule-executors.module'
 
 // The setup wizard's backend reads and writes sealed columns through this
 // process, and its `onModuleInit` queries run before any later hook could
@@ -304,6 +318,20 @@ export class BffModule extends createModuleContext({
         SystemModule,
         PlatformHealthModule,
         PlatformMetricsModule,
+        ConfigRepoModule,
+        StacksModule,
+        ConnectorsModule,
+        MonitoringModule,
+        RuntimeLogRetentionModule,
+        TracesModule,
+        AuditStreamModule,
+        StatusDomainsModule,
+        InboundWebhooksModule,
+        AcmeHttp01Module,
+        FailoverExecutionModule,
+        NodeTelemetryModule,
+        ScheduleExecutorsModule,
+        RegistryMutationsModule,
     ],
     providers: [
         // Services compose project-scoped reads, so the gate evaluates the SAME project-scoped

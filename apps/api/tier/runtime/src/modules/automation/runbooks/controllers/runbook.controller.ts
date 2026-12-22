@@ -226,6 +226,12 @@ export class RunbookController {
                     ...(input.body.dedupeKey === undefined
                         ? {}
                         : { dedupeKey: input.body.dedupeKey }),
+                    ...(input.body.organizationId === undefined
+                        ? {}
+                        : { organizationId: input.body.organizationId }),
+                    ...(input.body.dryRun === undefined
+                        ? {}
+                        : { dryRun: input.body.dryRun }),
                 })
             })
     }

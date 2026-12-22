@@ -12,6 +12,8 @@ import {
     RuntimeConfigPreconditionError,
     RuntimeConfigService,
     checkConfigIfMatch,
+    configConditionalNotModified,
+    etagMatchesIfNoneMatch,
     sanitizeConfigSnapshot,
     sanitizeConfigWatchEvent,
 } from './runtime-config.service'
@@ -222,6 +224,41 @@ describe('config sanitization helpers', () => {
                 reason: 'etag_mismatch',
             })
         }
+    })
+
+    it('evaluates config conditional headers with ETag precedence and HTTP-date matching', () => {
+        const lastModified = '2026-01-01T00:00:00.500Z'
+        expect(etagMatchesIfNoneMatch('"rev_1"', 'W/"rev_1"')).toBe(true)
+        expect(etagMatchesIfNoneMatch('"rev_1"', '"x", *')).toBe(true)
+        expect(
+            configConditionalNotModified({
+                etag: '"rev_1"',
+                lastModified,
+                ifNoneMatch: '"rev_1"',
+            })
+        ).toBe(true)
+        expect(
+            configConditionalNotModified({
+                etag: '"rev_1"',
+                lastModified,
+                ifNoneMatch: '"rev_2"',
+                ifModifiedSince: 'Thu, 01 Jan 2026 00:00:00 GMT',
+            })
+        ).toBe(false)
+        expect(
+            configConditionalNotModified({
+                etag: '"rev_1"',
+                lastModified,
+                ifModifiedSince: 'Thu, 01 Jan 2026 00:00:00 GMT',
+            })
+        ).toBe(true)
+        expect(
+            configConditionalNotModified({
+                etag: '"rev_1"',
+                lastModified,
+                ifModifiedSince: 'garbage',
+            })
+        ).toBe(false)
     })
 })
 

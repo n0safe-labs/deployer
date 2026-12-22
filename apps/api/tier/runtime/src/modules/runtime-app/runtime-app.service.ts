@@ -1,15 +1,26 @@
 import { Context, Effect } from 'effect'
 
 import {
+    RUNTIME_FLAG_EVALUATE_BATCH_MAX_ITEMS,
     domainAppContextSchema,
     domainAppPolicySchema,
+    runtimeFlagEvaluateBatchOutputSchema,
+    runtimeFlagKeySchema,
+    type RuntimeConfigHistoryPage,
     type RuntimeConfigSnapshot,
     type RuntimeConfigWatchEvent,
+    type RuntimeConfigWatchHistoryEvent,
+    type RuntimeConfigWatchPollResponse,
     type RuntimeDeployment,
+    type RuntimeFlagEvaluateBatchInput,
+    type RuntimeFlagEvaluateBatchOutput,
     type RuntimeFlagEvaluation,
     type RuntimeFlagEvaluateInput,
+    type RuntimeFlagHistoryPage,
     type RuntimeFlagSnapshot,
     type RuntimeFlagWatchEvent,
+    type RuntimeFlagWatchHistoryEvent,
+    type RuntimeFlagWatchPollResponse,
     type RuntimeLogHistoryCursor,
     type WorkloadAssertionClaims,
 } from '@deployer/runtime-app-contracts'
@@ -62,6 +73,27 @@ import {
     type RuntimeAppRepositoryShape,
 } from './runtime-app.repository'
 import {
+    resolveWatchWaitMs,
+    watchScopeForConfig,
+    watchScopeForFlags,
+    type RuntimeAppWatchEnv,
+    type RuntimeAppWatchScopeDescriptor,
+} from './runtime-app.h05-watch.rules'
+import type {
+    RuntimeAppWatchCursorRecord,
+    RuntimeAppWatchEventRecord,
+    RuntimeAppWatchHead,
+} from './runtime-app.h05-watch.repository'
+import {
+    WatchWaitHub,
+    commitWatchSnapshot,
+    issueWatchCursor,
+    pollWatch,
+    readWatchHistory,
+    resolveWatchCursorRow,
+    validateWatchCursorSequence,
+} from './runtime-app.h05-watch.service'
+import {
     resolveRuntimeLogRetention,
     runtimeLogRetentionCutoffFor,
     type StoredRuntimeLogPolicy,
@@ -111,6 +143,32 @@ export type DomainAppPolicy = ReturnType<typeof domainAppPolicySchema.parse>
 export type RuntimeAppConfigWatchItem =
     SnapshotWatchItem<RuntimeConfigWatchEvent>
 export type RuntimeAppFlagsWatchItem = SnapshotWatchItem<RuntimeFlagWatchEvent>
+
+export type RuntimeConfigHistoryInput = {
+    readonly after?: string | undefined
+    readonly limit?: number | undefined
+}
+
+export type RuntimeConfigWatchPollInput = {
+    readonly after?: string | undefined
+    readonly waitMs?: number | undefined
+    readonly ifNoneMatch?: string | undefined
+    readonly ifModifiedSince?: string | undefined
+}
+
+export type RuntimeFlagHistoryInput = {
+    readonly after?: string | undefined
+    readonly limit?: number | undefined
+    readonly subjectId?: string | undefined
+}
+
+export type RuntimeFlagWatchPollInput = {
+    readonly after?: string | undefined
+    readonly waitMs?: number | undefined
+    readonly subjectId?: string | undefined
+    readonly ifNoneMatch?: string | undefined
+    readonly ifModifiedSince?: string | undefined
+}
 
 export type RuntimeLogHistoryStreamItem = {
     readonly cursor: string
@@ -263,6 +321,47 @@ export type RuntimeAppServiceShape = {
         RuntimeAppServiceError,
         RuntimeAppServiceRequirements
     >
+    readonly flagsEvaluateBatch: (
+        claims: WorkloadAssertionClaims,
+        input: RuntimeFlagEvaluateBatchInput,
+        headerSubject?: string | null
+    ) => Effect.Effect<
+        RuntimeFlagEvaluateBatchOutput,
+        RuntimeAppServiceError,
+        RuntimeAppServiceRequirements
+    >
+    readonly configHistory: (
+        claims: WorkloadAssertionClaims,
+        query?: RuntimeConfigHistoryInput
+    ) => Effect.Effect<
+        RuntimeConfigHistoryPage,
+        RuntimeAppServiceError,
+        RuntimeAppServiceRequirements
+    >
+    readonly configWatchPoll: (
+        claims: WorkloadAssertionClaims,
+        query?: RuntimeConfigWatchPollInput
+    ) => Effect.Effect<
+        RuntimeConfigWatchPollResponse,
+        RuntimeAppServiceError,
+        RuntimeAppServiceRequirements
+    >
+    readonly flagsHistory: (
+        claims: WorkloadAssertionClaims,
+        query?: RuntimeFlagHistoryInput
+    ) => Effect.Effect<
+        RuntimeFlagHistoryPage,
+        RuntimeAppServiceError,
+        RuntimeAppServiceRequirements
+    >
+    readonly flagsWatchPoll: (
+        claims: WorkloadAssertionClaims,
+        query?: RuntimeFlagWatchPollInput
+    ) => Effect.Effect<
+        RuntimeFlagWatchPollResponse,
+        RuntimeAppServiceError,
+        RuntimeAppServiceRequirements
+    >
     readonly effectivePolicy: (
         claims: WorkloadAssertionClaims
     ) => Effect.Effect<
@@ -353,7 +452,9 @@ export type RuntimeAppServiceShape = {
 
 export type RuntimeAppServiceOptions = {
     readonly hub?: SnapshotWatchHub
+    readonly waitHub?: WatchWaitHub
     readonly now?: () => Date
+    readonly env?: RuntimeAppWatchEnv
 }
 
 function toServiceError(cause: unknown): RuntimeAppServiceError {
@@ -369,12 +470,12 @@ function toServiceError(cause: unknown): RuntimeAppServiceError {
 }
 
 function attemptApp<T>(
-    fn: () => Promise<T>
+    fn: (signal: AbortSignal) => Promise<T>
 ): Effect.Effect<T, RuntimeAppServiceError> {
     return Effect.tryPromise({
         try: async (signal) => {
             signal.throwIfAborted()
-            const result = await fn()
+            const result = await fn(signal)
             signal.throwIfAborted()
             return result
         },
@@ -422,6 +523,86 @@ const RUNTIME_USAGE_RANGE_MS = {
     '7d': 7 * 24 * 60 * 60 * 1000,
     '30d': 30 * 24 * 60 * 60 * 1000,
 } as const
+
+function configWatchEventFromSnapshot(
+    snapshot: RuntimeConfigSnapshot
+): RuntimeConfigWatchEvent {
+    return {
+        revision: snapshot.revision,
+        etag: snapshot.etag,
+        updatedAt: snapshot.updatedAt,
+        changedKeys: [],
+        env: snapshot.env,
+        settings: snapshot.settings,
+        redactedKeys: snapshot.redactedKeys,
+    }
+}
+
+function configWatchEventFromRecord(
+    record: RuntimeAppWatchEventRecord
+): RuntimeConfigWatchEvent {
+    const payload = record.event as unknown as RuntimeConfigWatchEvent
+    return {
+        revision: payload.revision ?? record.revision,
+        etag: payload.etag ?? record.etag,
+        updatedAt: payload.updatedAt,
+        changedKeys: record.changedKeys,
+        env: payload.env ?? {},
+        settings: payload.settings ?? {},
+        redactedKeys: payload.redactedKeys ?? [],
+    }
+}
+
+function configHistoryEventFromRecord(
+    record: RuntimeAppWatchEventRecord,
+    cursor: string
+): RuntimeConfigWatchHistoryEvent {
+    return {
+        ...configWatchEventFromRecord(record),
+        sequence: record.sequence,
+        cursor,
+        lastModified: record.lastModified.toISOString(),
+    }
+}
+
+function flagsWatchEventFromSnapshot(
+    snapshot: RuntimeFlagSnapshot
+): RuntimeFlagWatchEvent {
+    return {
+        version: snapshot.version,
+        etag: snapshot.etag,
+        generatedAt: snapshot.generatedAt,
+        subjectId: snapshot.subjectId,
+        changedKeys: [],
+        flags: snapshot.flags,
+    }
+}
+
+function flagsWatchEventFromRecord(
+    record: RuntimeAppWatchEventRecord
+): RuntimeFlagWatchEvent {
+    const payload = record.event as unknown as RuntimeFlagWatchEvent
+    return {
+        version: payload.version ?? record.revision,
+        etag: payload.etag ?? record.etag,
+        generatedAt: payload.generatedAt,
+        subjectId: payload.subjectId ?? null,
+        changedKeys: record.changedKeys,
+        flags: payload.flags ?? [],
+    }
+}
+
+function flagsHistoryEventFromRecord(
+    record: RuntimeAppWatchEventRecord,
+    cursor: string
+): RuntimeFlagWatchHistoryEvent {
+    return {
+        ...flagsWatchEventFromRecord(record),
+        sequence: record.sequence,
+        cursor,
+        lastModified: record.lastModified.toISOString(),
+    }
+}
 
 function retentionFromFor(
     policy: StoredRuntimeLogPolicy | null,
@@ -528,11 +709,138 @@ export class RuntimeAppService extends Context.Service<
 >()('runtime/RuntimeAppService') {
     static readonly live = class RuntimeAppServiceImpl implements RuntimeAppServiceShape {
         private readonly hub: SnapshotWatchHub
+        private readonly waitHub: WatchWaitHub
         private readonly now: () => Date
+        private readonly env: RuntimeAppWatchEnv
 
         constructor(options: RuntimeAppServiceOptions = {}) {
             this.hub = options.hub ?? new SnapshotWatchHub()
+            this.waitHub = options.waitHub ?? new WatchWaitHub()
             this.now = options.now ?? (() => new Date())
+            this.env = options.env ?? process.env
+        }
+
+        private async loadConfigSnapshot(
+            repository: RuntimeAppRepositoryShape,
+            claims: WorkloadAssertionClaims
+        ): Promise<RuntimeConfigSnapshot> {
+            const record = await repository.deployment(claims)
+            if (record === null) {
+                throw new RuntimeAppNotFoundError('deployment_not_found')
+            }
+            buildDeploymentMetadata({
+                claims,
+                deployment: record.deployment,
+                service: record.service,
+                manifest: record.deployment.releaseManifest,
+            })
+            const manifest = record.deployment.releaseManifest
+            if (missingManifest(manifest)) {
+                throw new RuntimeAppNotFoundError('release_manifest_missing')
+            }
+            const environmentValues =
+                await repository.nonSecretEnvironmentValues(claims)
+            return buildConfigSnapshot({
+                manifest,
+                deployment: record.deployment,
+                environmentValues,
+                injectedEnv: runtimeInjectedEnv(claims),
+            })
+        }
+
+        private async commitConfigSnapshot(
+            repository: RuntimeAppRepositoryShape,
+            claims: WorkloadAssertionClaims,
+            now: Date
+        ): Promise<{
+            readonly scope: RuntimeAppWatchScopeDescriptor
+            readonly snapshot: RuntimeConfigSnapshot
+            readonly head: RuntimeAppWatchHead
+            readonly event: RuntimeAppWatchEventRecord | null
+        }> {
+            const scope = watchScopeForConfig(claims)
+            const snapshot = await this.loadConfigSnapshot(repository, claims)
+            const eventPayload = configWatchEventFromSnapshot(snapshot)
+            const committed = await commitWatchSnapshot(repository, {
+                scope,
+                revision: snapshot.revision,
+                etag: snapshot.etag,
+                lastModified: now,
+                now,
+                event: eventPayload as unknown as Record<string, unknown>,
+                initialChangedKeys: initialConfigChangedKeys(snapshot),
+                diff: (previous) =>
+                    diffConfigKeys(
+                        previous as unknown as RuntimeConfigWatchEvent,
+                        eventPayload
+                    ),
+                env: this.env,
+            })
+            return {
+                scope,
+                snapshot,
+                head: committed.head,
+                event: committed.event,
+            }
+        }
+
+        private async loadFlagsSnapshot(
+            repository: RuntimeAppRepositoryShape,
+            claims: WorkloadAssertionClaims,
+            subject: string | null,
+            now: Date
+        ): Promise<RuntimeFlagSnapshot> {
+            const rows = await repository.flagsForWorkload(claims)
+            return buildFlagsSnapshot({
+                claims,
+                rows,
+                subjectId: subject,
+                now,
+            })
+        }
+
+        private async commitFlagsSnapshot(
+            repository: RuntimeAppRepositoryShape,
+            claims: WorkloadAssertionClaims,
+            subject: string | null,
+            now: Date
+        ): Promise<{
+            readonly scope: RuntimeAppWatchScopeDescriptor
+            readonly snapshot: RuntimeFlagSnapshot
+            readonly head: RuntimeAppWatchHead
+            readonly event: RuntimeAppWatchEventRecord | null
+        }> {
+            const scope = watchScopeForFlags(claims, subject)
+            const snapshot = await this.loadFlagsSnapshot(
+                repository,
+                claims,
+                subject,
+                now
+            )
+            const eventPayload = flagsWatchEventFromSnapshot(snapshot)
+            const committed = await commitWatchSnapshot(repository, {
+                scope,
+                revision: snapshot.version,
+                etag: snapshot.etag,
+                lastModified: now,
+                now,
+                event: eventPayload as unknown as Record<string, unknown>,
+                initialChangedKeys: [
+                    ...new Set(snapshot.flags.map((flag) => flag.key)),
+                ],
+                diff: (previous) =>
+                    diffFlagKeys(
+                        previous as unknown as RuntimeFlagWatchEvent,
+                        eventPayload
+                    ),
+                env: this.env,
+            })
+            return {
+                scope,
+                snapshot,
+                head: committed.head,
+                event: committed.event,
+            }
         }
 
         context(
@@ -673,6 +981,351 @@ export class RuntimeAppService extends Context.Service<
             })
         }
 
+        flagsEvaluateBatch(
+            claims: WorkloadAssertionClaims,
+            input: RuntimeFlagEvaluateBatchInput,
+            headerSubject?: string | null
+        ): ReturnType<RuntimeAppServiceShape['flagsEvaluateBatch']> {
+            return Effect.gen({ self: this }, function* () {
+                if (
+                    !Array.isArray(input.items) ||
+                    input.items.length === 0 ||
+                    input.items.length > RUNTIME_FLAG_EVALUATE_BATCH_MAX_ITEMS
+                ) {
+                    return yield* Effect.fail(
+                        new RuntimeAppInvalidArgumentError(
+                            'invalid_batch_size',
+                            `Flag evaluation batches must contain 1–${RUNTIME_FLAG_EVALUATE_BATCH_MAX_ITEMS} items`
+                        )
+                    )
+                }
+                const topSubject = yield* attemptAppSync(() =>
+                    normalizeFlagSubject(
+                        input.subjectId ?? headerSubject ?? undefined
+                    )
+                )
+                const repository = yield* RuntimeAppRepository
+                const now = this.now()
+                const rows = yield* attemptApp(() =>
+                    repository.flagsForWorkload(claims)
+                )
+                const snapshot = yield* attemptAppSync(() =>
+                    buildFlagsSnapshot({
+                        claims,
+                        rows,
+                        subjectId: topSubject,
+                        now,
+                    })
+                )
+                const rowsByKey = new Map<string, typeof rows>()
+                for (const row of rows) {
+                    const existing = rowsByKey.get(row.key)
+                    if (existing === undefined) rowsByKey.set(row.key, [row])
+                    else existing.push(row)
+                }
+                const results = input.items.map((item, index) => {
+                    const key = runtimeFlagKeySchema.safeParse(item.key)
+                    if (!key.success) {
+                        return {
+                            index,
+                            key: item.key,
+                            ok: false as const,
+                            error: {
+                                code: 'INVALID_ARGUMENT' as const,
+                                reason: 'invalid_flag_key' as const,
+                                message:
+                                    'Use lowercase letters, digits, dots, dashes or underscores (1–120 characters, starting with a letter or digit).',
+                            },
+                        }
+                    }
+                    let subject: string | null
+                    try {
+                        subject = normalizeFlagSubject(
+                            item.subjectId ?? topSubject ?? undefined
+                        )
+                    } catch (error) {
+                        if (!(error instanceof RuntimeAppInvalidSubjectError)) {
+                            throw error
+                        }
+                        return {
+                            index,
+                            key: item.key,
+                            ok: false as const,
+                            error: {
+                                code: 'INVALID_ARGUMENT' as const,
+                                reason: 'invalid_subject' as const,
+                                message: 'Invalid flag subject identifier',
+                            },
+                        }
+                    }
+                    try {
+                        const evaluation = evaluateFlags({
+                            claims,
+                            rows: rowsByKey.get(item.key) ?? [],
+                            input: {
+                                key: item.key,
+                                fallback: item.fallback,
+                                ...(subject === null
+                                    ? {}
+                                    : { subjectId: subject }),
+                            },
+                            headerSubject: subject,
+                        })
+                        return {
+                            index,
+                            key: item.key,
+                            ok: true as const,
+                            evaluation,
+                        }
+                    } catch (error) {
+                        if (error instanceof RuntimeAppInvalidSubjectError) {
+                            return {
+                                index,
+                                key: item.key,
+                                ok: false as const,
+                                error: {
+                                    code: 'INVALID_ARGUMENT' as const,
+                                    reason: 'invalid_subject' as const,
+                                    message: 'Invalid flag subject identifier',
+                                },
+                            }
+                        }
+                        return {
+                            index,
+                            key: item.key,
+                            ok: false as const,
+                            error: {
+                                code: 'FAILED_PRECONDITION' as const,
+                                reason: 'evaluation_failed' as const,
+                                message: 'Flag evaluation failed',
+                            },
+                        }
+                    }
+                })
+                return yield* attemptAppSync(() =>
+                    runtimeFlagEvaluateBatchOutputSchema.parse({
+                        etag: snapshot.etag,
+                        version: snapshot.version,
+                        generatedAt: snapshot.generatedAt,
+                        subjectId: topSubject,
+                        results,
+                    })
+                )
+            })
+        }
+
+        configHistory(
+            claims: WorkloadAssertionClaims,
+            query: RuntimeConfigHistoryInput = {}
+        ): ReturnType<RuntimeAppServiceShape['configHistory']> {
+            return Effect.gen({ self: this }, function* () {
+                const repository = yield* RuntimeAppRepository
+                const scope = watchScopeForConfig(claims)
+                const now = this.now()
+                const env = this.env
+                const page = yield* attemptApp(async () =>
+                    readWatchHistory<RuntimeConfigWatchHistoryEvent>({
+                        persistence: repository,
+                        scope,
+                        after: query.after ?? null,
+                        limit: query.limit,
+                        now,
+                        env,
+                        ensureCurrent: async () =>
+                            (
+                                await this.commitConfigSnapshot(
+                                    repository,
+                                    claims,
+                                    now
+                                )
+                            ).head,
+                        toHistoryEvent: (record, cursor) =>
+                            configHistoryEventFromRecord(record, cursor),
+                    })
+                )
+                return {
+                    events: page.events,
+                    nextCursor: page.nextCursor,
+                    hasMore: page.hasMore,
+                    retentionFrom: page.retentionFrom,
+                    generatedAt: page.generatedAt,
+                }
+            })
+        }
+
+        configWatchPoll(
+            claims: WorkloadAssertionClaims,
+            query: RuntimeConfigWatchPollInput = {}
+        ): ReturnType<RuntimeAppServiceShape['configWatchPoll']> {
+            return Effect.gen({ self: this }, function* () {
+                const repository = yield* RuntimeAppRepository
+                const scope = watchScopeForConfig(claims)
+                const env = this.env
+                const now = this.now
+                const waitMs = resolveWatchWaitMs(query.waitMs, env)
+                const outcome = yield* attemptApp((signal) =>
+                    pollWatch<
+                        RuntimeConfigSnapshot,
+                        RuntimeConfigWatchHistoryEvent
+                    >({
+                        persistence: repository,
+                        scope,
+                        after: query.after ?? null,
+                        waitMs,
+                        ifNoneMatch: query.ifNoneMatch ?? null,
+                        ifModifiedSince: query.ifModifiedSince ?? null,
+                        now,
+                        env,
+                        waitHub: this.waitHub,
+                        listen: (onChange) =>
+                            repository.listenRuntimeAppChanges(onChange),
+                        signal,
+                        loadCurrent: async () => {
+                            const committed = await this.commitConfigSnapshot(
+                                repository,
+                                claims,
+                                now()
+                            )
+                            return {
+                                head: committed.head,
+                                snapshot: committed.snapshot,
+                            }
+                        },
+                        toHistoryEvent: (record, cursor) =>
+                            configHistoryEventFromRecord(record, cursor),
+                    })
+                )
+                return {
+                    httpStatus: outcome.httpStatus,
+                    notModified: outcome.notModified,
+                    timedOut: outcome.timedOut,
+                    cursor: outcome.cursor,
+                    revision: outcome.head.revision,
+                    etag: outcome.head.etag,
+                    lastModified: outcome.head.lastModified.toISOString(),
+                    ...(outcome.event === undefined
+                        ? {}
+                        : { event: outcome.event }),
+                    ...(outcome.snapshot === undefined
+                        ? {}
+                        : { snapshot: outcome.snapshot }),
+                    ...(outcome.changedKeys === undefined
+                        ? {}
+                        : { changedKeys: outcome.changedKeys }),
+                }
+            })
+        }
+
+        flagsHistory(
+            claims: WorkloadAssertionClaims,
+            query: RuntimeFlagHistoryInput = {}
+        ): ReturnType<RuntimeAppServiceShape['flagsHistory']> {
+            return Effect.gen({ self: this }, function* () {
+                const subject = yield* attemptAppSync(() =>
+                    normalizeFlagSubject(query.subjectId ?? null)
+                )
+                const repository = yield* RuntimeAppRepository
+                const scope = watchScopeForFlags(claims, subject)
+                const now = this.now()
+                const env = this.env
+                const page = yield* attemptApp(async () =>
+                    readWatchHistory<RuntimeFlagWatchHistoryEvent>({
+                        persistence: repository,
+                        scope,
+                        after: query.after ?? null,
+                        limit: query.limit,
+                        now,
+                        env,
+                        ensureCurrent: async () =>
+                            (
+                                await this.commitFlagsSnapshot(
+                                    repository,
+                                    claims,
+                                    subject,
+                                    now
+                                )
+                            ).head,
+                        toHistoryEvent: (record, cursor) =>
+                            flagsHistoryEventFromRecord(record, cursor),
+                    })
+                )
+                return {
+                    events: page.events,
+                    nextCursor: page.nextCursor,
+                    hasMore: page.hasMore,
+                    retentionFrom: page.retentionFrom,
+                    generatedAt: page.generatedAt,
+                }
+            })
+        }
+
+        flagsWatchPoll(
+            claims: WorkloadAssertionClaims,
+            query: RuntimeFlagWatchPollInput = {}
+        ): ReturnType<RuntimeAppServiceShape['flagsWatchPoll']> {
+            return Effect.gen({ self: this }, function* () {
+                const subject = yield* attemptAppSync(() =>
+                    normalizeFlagSubject(query.subjectId ?? null)
+                )
+                const repository = yield* RuntimeAppRepository
+                const scope = watchScopeForFlags(claims, subject)
+                const env = this.env
+                const now = this.now
+                const waitMs = resolveWatchWaitMs(query.waitMs, env)
+                const outcome = yield* attemptApp((signal) =>
+                    pollWatch<
+                        RuntimeFlagSnapshot,
+                        RuntimeFlagWatchHistoryEvent
+                    >({
+                        persistence: repository,
+                        scope,
+                        after: query.after ?? null,
+                        waitMs,
+                        ifNoneMatch: query.ifNoneMatch ?? null,
+                        ifModifiedSince: query.ifModifiedSince ?? null,
+                        now,
+                        env,
+                        waitHub: this.waitHub,
+                        listen: (onChange) =>
+                            repository.listenRuntimeAppChanges(onChange),
+                        signal,
+                        loadCurrent: async () => {
+                            const committed = await this.commitFlagsSnapshot(
+                                repository,
+                                claims,
+                                subject,
+                                now()
+                            )
+                            return {
+                                head: committed.head,
+                                snapshot: committed.snapshot,
+                            }
+                        },
+                        toHistoryEvent: (record, cursor) =>
+                            flagsHistoryEventFromRecord(record, cursor),
+                    })
+                )
+                return {
+                    httpStatus: outcome.httpStatus,
+                    notModified: outcome.notModified,
+                    timedOut: outcome.timedOut,
+                    cursor: outcome.cursor,
+                    version: outcome.head.revision,
+                    etag: outcome.head.etag,
+                    lastModified: outcome.head.lastModified.toISOString(),
+                    ...(outcome.event === undefined
+                        ? {}
+                        : { event: outcome.event }),
+                    ...(outcome.snapshot === undefined
+                        ? {}
+                        : { snapshot: outcome.snapshot }),
+                    ...(outcome.changedKeys === undefined
+                        ? {}
+                        : { changedKeys: outcome.changedKeys }),
+                }
+            })
+        }
+
         effectivePolicy(
             claims: WorkloadAssertionClaims
         ): ReturnType<RuntimeAppServiceShape['effectivePolicy']> {
@@ -694,69 +1347,90 @@ export class RuntimeAppService extends Context.Service<
             return Effect.gen({ self: this }, function* () {
                 const repository = yield* RuntimeAppRepository
                 const hub = this.hub
-                const scopeKey = [
-                    'config',
-                    claims.organizationId,
-                    claims.deploymentId,
-                    claims.serviceId,
-                    claims.projectId,
-                    claims.environmentId,
-                ].join(':')
-                const load = async () => {
-                    const record = await repository.deployment(claims)
-                    if (record === null) {
-                        throw new RuntimeAppNotFoundError(
-                            'deployment_not_found'
+                const env = this.env
+                const now = this.now
+                const scope = watchScopeForConfig(claims)
+                const iterator = yield* attemptApp(async () => {
+                    let cursorRow: RuntimeAppWatchCursorRecord | null = null
+                    if (after !== undefined && after !== null) {
+                        cursorRow = await resolveWatchCursorRow(
+                            repository,
+                            scope,
+                            after,
+                            now()
                         )
                     }
-                    buildDeploymentMetadata({
+                    const initial = await this.commitConfigSnapshot(
+                        repository,
                         claims,
-                        deployment: record.deployment,
-                        service: record.service,
-                        manifest: record.deployment.releaseManifest,
-                    })
-                    const manifest = record.deployment.releaseManifest
-                    if (missingManifest(manifest)) {
-                        throw new RuntimeAppNotFoundError(
-                            'release_manifest_missing'
+                        now()
+                    )
+                    if (cursorRow !== null) {
+                        await validateWatchCursorSequence(
+                            repository,
+                            scope,
+                            cursorRow,
+                            initial.head,
+                            now()
                         )
                     }
-                    const environmentValues =
-                        await repository.nonSecretEnvironmentValues(claims)
-                    const snapshot = buildConfigSnapshot({
-                        manifest,
-                        deployment: record.deployment,
-                        environmentValues,
-                        injectedEnv: runtimeInjectedEnv(claims),
-                    })
-                    const event: RuntimeConfigWatchEvent = {
-                        revision: snapshot.revision,
-                        etag: snapshot.etag,
-                        updatedAt: snapshot.updatedAt,
-                        changedKeys: [],
-                        env: snapshot.env,
-                        settings: snapshot.settings,
-                        redactedKeys: snapshot.redactedKeys,
-                    }
-                    return {
-                        revision: snapshot.revision,
-                        etag: snapshot.etag,
-                        event,
-                    }
-                }
-                const iterator = yield* attemptApp(() =>
-                    hub.open<RuntimeConfigWatchEvent>({
-                        scopeKey,
-                        cursorPrefix: 'config',
-                        after,
-                        load,
-                        diff: (previous, next) =>
-                            diffConfigKeys(previous, next),
-                        initialKeys: (event) => initialConfigChangedKeys(event),
+                    return hub.open<RuntimeConfigWatchEvent>({
+                        scopeKey: scope.scopeKey,
+                        afterSequence: cursorRow?.lastSequence ?? null,
+                        commit: async () => {
+                            const committed = await this.commitConfigSnapshot(
+                                repository,
+                                claims,
+                                now()
+                            )
+                            return {
+                                headSequence: committed.head.sequence,
+                                event:
+                                    committed.event === null
+                                        ? null
+                                        : {
+                                              sequence:
+                                                  committed.event.sequence,
+                                              event: configWatchEventFromRecord(
+                                                  committed.event
+                                              ),
+                                          },
+                            }
+                        },
+                        latestEvent: async () => {
+                            const record = await repository.latestWatchEvent(
+                                scope.scopeKey
+                            )
+                            return record === null
+                                ? null
+                                : {
+                                      sequence: record.sequence,
+                                      event: configWatchEventFromRecord(record),
+                                  }
+                        },
+                        listEventsAfter: async (afterSequence, limit) => {
+                            const rows = await repository.listWatchEventsAfter(
+                                scope.scopeKey,
+                                afterSequence,
+                                limit
+                            )
+                            return rows.map((record) => ({
+                                sequence: record.sequence,
+                                event: configWatchEventFromRecord(record),
+                            }))
+                        },
+                        issueCursor: (sequence) =>
+                            issueWatchCursor(
+                                repository,
+                                scope,
+                                sequence,
+                                now(),
+                                env
+                            ),
                         listen: (onChange) =>
                             repository.listenRuntimeAppChanges(onChange),
                     })
-                )
+                })
                 return iterator
             })
         }
@@ -772,52 +1446,92 @@ export class RuntimeAppService extends Context.Service<
                 )
                 const repository = yield* RuntimeAppRepository
                 const hub = this.hub
+                const env = this.env
                 const now = this.now
-                const scopeKey = [
-                    'flags',
-                    claims.organizationId,
-                    claims.deploymentId,
-                    claims.serviceId,
-                    claims.projectId,
-                    claims.environmentId,
-                    subject ?? '',
-                ].join(':')
-                const load = async () => {
-                    const rows = await repository.flagsForWorkload(claims)
-                    const snapshot = buildFlagsSnapshot({
+                const scope = watchScopeForFlags(claims, subject)
+                const iterator = yield* attemptApp(async () => {
+                    let cursorRow: RuntimeAppWatchCursorRecord | null = null
+                    if (after !== undefined && after !== null) {
+                        cursorRow = await resolveWatchCursorRow(
+                            repository,
+                            scope,
+                            after,
+                            now()
+                        )
+                    }
+                    const initial = await this.commitFlagsSnapshot(
+                        repository,
                         claims,
-                        rows,
-                        subjectId: subject,
-                        now: now(),
-                    })
-                    const event: RuntimeFlagWatchEvent = {
-                        version: snapshot.version,
-                        etag: snapshot.etag,
-                        generatedAt: snapshot.generatedAt,
-                        subjectId: snapshot.subjectId,
-                        changedKeys: [],
-                        flags: snapshot.flags,
+                        subject,
+                        now()
+                    )
+                    if (cursorRow !== null) {
+                        await validateWatchCursorSequence(
+                            repository,
+                            scope,
+                            cursorRow,
+                            initial.head,
+                            now()
+                        )
                     }
-                    return {
-                        revision: snapshot.version,
-                        etag: snapshot.etag,
-                        event,
-                    }
-                }
-                const iterator = yield* attemptApp(() =>
-                    hub.open<RuntimeFlagWatchEvent>({
-                        scopeKey,
-                        cursorPrefix: 'flags',
-                        after,
-                        load,
-                        diff: (previous, next) => diffFlagKeys(previous, next),
-                        initialKeys: (event) => [
-                            ...new Set(event.flags.map((flag) => flag.key)),
-                        ],
+                    return hub.open<RuntimeFlagWatchEvent>({
+                        scopeKey: scope.scopeKey,
+                        afterSequence: cursorRow?.lastSequence ?? null,
+                        commit: async () => {
+                            const committed = await this.commitFlagsSnapshot(
+                                repository,
+                                claims,
+                                subject,
+                                now()
+                            )
+                            return {
+                                headSequence: committed.head.sequence,
+                                event:
+                                    committed.event === null
+                                        ? null
+                                        : {
+                                              sequence:
+                                                  committed.event.sequence,
+                                              event: flagsWatchEventFromRecord(
+                                                  committed.event
+                                              ),
+                                          },
+                            }
+                        },
+                        latestEvent: async () => {
+                            const record = await repository.latestWatchEvent(
+                                scope.scopeKey
+                            )
+                            return record === null
+                                ? null
+                                : {
+                                      sequence: record.sequence,
+                                      event: flagsWatchEventFromRecord(record),
+                                  }
+                        },
+                        listEventsAfter: async (afterSequence, limit) => {
+                            const rows = await repository.listWatchEventsAfter(
+                                scope.scopeKey,
+                                afterSequence,
+                                limit
+                            )
+                            return rows.map((record) => ({
+                                sequence: record.sequence,
+                                event: flagsWatchEventFromRecord(record),
+                            }))
+                        },
+                        issueCursor: (sequence) =>
+                            issueWatchCursor(
+                                repository,
+                                scope,
+                                sequence,
+                                now(),
+                                env
+                            ),
                         listen: (onChange) =>
                             repository.listenRuntimeAppChanges(onChange),
                     })
-                )
+                })
                 return iterator
             })
         }

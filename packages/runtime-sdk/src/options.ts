@@ -7,9 +7,10 @@ export const DEFAULT_SOCKET_PATH = '/run/deployer-runtime/runtime.sock'
 
 /**
  * Fallback token file when neither an explicit `tokenFile` option nor
- * `DEPLOYER_RUNTIME_TOKEN_FILE` is set. Deployments set the env var.
+ * `DEPLOYER_RUNTIME_TOKEN_FILE` is set. Workloads mount the same directory at
+ * `/run/deployer-runtime-token`.
  */
-export const DEFAULT_TOKEN_FILE = '/run/deployer-runtime/token'
+export const DEFAULT_TOKEN_FILE = '/run/deployer-runtime-token/token'
 
 /** The deadline for one unary call; `0` disables it. */
 export const DEFAULT_TIMEOUT_MS = 30_000
@@ -37,6 +38,12 @@ export type RuntimeCallOptions = {
     readonly subjectId?: string | undefined
     /** Adds a W3C `traceparent` header for request trace propagation. */
     readonly traceparent?: string | undefined
+    /** Adds an HTTP `If-None-Match` conditional header. */
+    readonly ifNoneMatch?: string | undefined
+    /** Adds an HTTP `If-Modified-Since` conditional header. */
+    readonly ifModifiedSince?: string | undefined
+    /** Extra request headers; never overrides auth, version or SDK headers. */
+    readonly headers?: Readonly<Record<string, string>> | undefined
 }
 
 export type RuntimeStreamOptions = RuntimeCallOptions & {
@@ -61,7 +68,7 @@ export type RuntimeStreamOptions = RuntimeCallOptions & {
 export type RuntimeClientOptions = {
     /** Overrides `DEPLOYER_RUNTIME_SOCKET`. */
     readonly socketPath?: string
-    /** Overrides `DEPLOYER_RUNTIME_TOKEN`; wins over `tokenFile`. */
+    /** Explicit workload token; wins over the token file and `DEPLOYER_RUNTIME_TOKEN`. */
     readonly token?: string
     /** Overrides `DEPLOYER_RUNTIME_TOKEN_FILE`; falls back to `DEFAULT_TOKEN_FILE`. */
     readonly tokenFile?: string
@@ -124,10 +131,15 @@ export type ResolvedRuntimeOptions = {
     /** True only when an option or `DEPLOYER_RUNTIME_SOCKET` supplied it. */
     readonly socketConfigured: boolean
     /**
-     * The explicit option or environment token. Never read from `tokenFile`
-     * here: the file is per-call, so rotation is picked up.
+     * The explicit `token` option. Never read from the environment or
+     * `tokenFile` here: the file is per-call, so rotation is picked up.
      */
     readonly token: string | undefined
+    /**
+     * Legacy `DEPLOYER_RUNTIME_TOKEN` fallback, used only when no token file
+     * value can be read.
+     */
+    readonly environmentToken: string | undefined
     /**
      * The explicit `tokenFile` option, else `DEPLOYER_RUNTIME_TOKEN_FILE`,
      * else `DEFAULT_TOKEN_FILE`.
@@ -219,9 +231,10 @@ export function resolveRuntimeOptions(
     const socketConfigured =
         optionSocketPath !== undefined || environment.socketPath !== undefined
 
-    // An explicit empty token means "no token" rather than an error: a caller
-    // can pass an optional env lookup through without branching first.
-    const token = defined(options.token) ?? environment.token
+    // An explicit empty token means "no token option" rather than an error: a
+    // caller can pass an optional env lookup through without branching first.
+    // The env token stays a separate legacy fallback behind the token file.
+    const token = defined(options.token)
     const tokenFile =
         defined(options.tokenFile) ??
         environment.tokenFile ??
@@ -239,6 +252,7 @@ export function resolveRuntimeOptions(
         socketPath,
         socketConfigured,
         token,
+        environmentToken: environment.token,
         tokenFile,
         timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
         protocolDeclared,
@@ -306,6 +320,24 @@ export function resolveCallOptions(
     }
     if (options.traceparent?.trim() === '') {
         throw new TypeError('RuntimeClient: traceparent must not be empty.')
+    }
+    if (options.ifNoneMatch?.trim() === '') {
+        throw new TypeError('RuntimeClient: ifNoneMatch must not be empty.')
+    }
+    if (options.ifModifiedSince?.trim() === '') {
+        throw new TypeError('RuntimeClient: ifModifiedSince must not be empty.')
+    }
+    for (const [name, value] of Object.entries(options.headers ?? {})) {
+        if (name.trim() === '' || /[\r\n]/u.test(name)) {
+            throw new TypeError(
+                'RuntimeClient: header names must be non-empty tokens.'
+            )
+        }
+        if (/[\r\n]/u.test(value)) {
+            throw new TypeError(
+                `RuntimeClient: header "${name}" must not contain CR or LF.`
+            )
+        }
     }
     return options
 }

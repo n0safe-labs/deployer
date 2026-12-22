@@ -5,14 +5,14 @@ import z from 'zod/v4'
 import type { FleetIssuedToken } from '@deployer/bff-contracts'
 
 import {
-    CliOutput,
-    type CommandResult,
-} from '../../../runtime/output-errors/cli-output'
-import {
     Command,
     Option,
     SubCommand,
 } from '../../../runtime/command/effect-command'
+import {
+    CliOutput,
+    type CommandResult,
+} from '../../../runtime/output-errors/cli-output'
 import { CommandUsageError } from '../../../runtime/output-errors/errors'
 import { CliCommand, globalOptions } from '../../cli-command'
 
@@ -25,8 +25,8 @@ import {
 
 import type { BffClient } from '../../../client/bff-client'
 import type { CredentialStore } from '../../../client/credential-store'
-import type { CliOutputShape } from '../../../runtime/output-errors/cli-output'
 import type { CommandError } from '../../../runtime/command/effect-command'
+import type { CliOutputShape } from '../../../runtime/output-errors/cli-output'
 
 type Requirements = MeshCommandService | BffClient | CredentialStore | CliOutput
 

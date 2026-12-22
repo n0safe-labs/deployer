@@ -1,16 +1,24 @@
 import { createModuleContext, effectHostProvider } from '@deployer/nest-effect'
 import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
 import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
+import {
+    DatabasePort,
+    type DatabaseShape,
+} from '@deployer/shared/core/modules/database/storage'
 
 import { ActivityDomainModule } from '@/modules/activity/activity.module'
 import { ConfigHistoryModule } from '@/modules/config-history/config-history.module'
 import { ProjectDomainModule } from '@/modules/project/project.module'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-
 import { ConfigRepoController } from './controllers/config-repo.controller'
+import { ConfigRepoConnectionStore } from './repositories/config-repo-connection.repository'
 import { ConfigRepoStore } from './repositories/config-revision.repository'
+import { ConfigRepoConnectionsService } from './services/config-repo-connections.service'
 import { ConfigRepoGit } from './services/config-repo-git'
+import {
+    ConfigRepoGitFactory,
+    ConfigRepoGitResolver,
+} from './services/config-repo-git-resolver'
 import { ConfigRepoService } from './services/config-repo.service'
 
 /**
@@ -44,10 +52,48 @@ export class ConfigRepoModule extends createModuleContext(
                     ),
                 inject: [EnvService],
             },
+            {
+                provide: ConfigRepoGitFactory,
+                useValue: new ConfigRepoGitFactory.live(),
+            },
+            {
+                provide: ConfigRepoConnectionStore,
+                useValue: ConfigRepoConnectionStore.live,
+            },
+            {
+                provide: ConfigRepoGitResolver,
+                useFactory: (
+                    env: EnvService,
+                    store: InstanceType<typeof ConfigRepoConnectionStore.live>,
+                    database: DatabaseShape,
+                    factory: InstanceType<typeof ConfigRepoGitFactory.live>
+                ) =>
+                    new ConfigRepoGitResolver.live(
+                        env,
+                        store,
+                        database,
+                        factory
+                    ),
+                inject: [
+                    EnvService,
+                    ConfigRepoConnectionStore,
+                    DatabasePort,
+                    ConfigRepoGitFactory,
+                ],
+            },
             { provide: ConfigRepoStore, useValue: ConfigRepoStore.live },
+            {
+                provide: ConfigRepoConnectionsService,
+                useValue: ConfigRepoConnectionsService.live,
+            },
             { provide: ConfigRepoService, useValue: ConfigRepoService.live },
         ],
-        exports: [ConfigRepoStore, ConfigRepoService],
+        exports: [
+            ConfigRepoStore,
+            ConfigRepoService,
+            ConfigRepoConnectionsService,
+            ConfigRepoConnectionStore,
+        ],
     },
     DatabasePort
 ) {}

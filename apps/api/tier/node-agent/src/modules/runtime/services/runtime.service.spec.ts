@@ -2,7 +2,10 @@ import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import type { WorkloadPrincipal } from '@deployer/effect-unix'
-import type { RuntimeLogLine } from '@deployer/runtime-app-contracts'
+import {
+    RUNTIME_USAGE_QUOTA_DEFAULTS,
+    type RuntimeLogLine,
+} from '@deployer/runtime-app-contracts'
 
 import {
     DockerEngine,
@@ -24,13 +27,23 @@ import {
     type MeshClockShape,
 } from '../../mesh/services/mesh-clock.service'
 import { NodeIdentity } from '../../mesh/services/node-identity.service'
+import { NodeState } from '../../node/services/node-state/node-state.service'
 
 import {
     RuntimeDiscoveryHealth,
     RuntimeDiscoveryWaitTimeoutError,
     type RuntimeDiscoveryHealthShape,
 } from './runtime-discovery-health.service'
+import { RuntimeDomainGateway } from './runtime-domain-gateway.service'
+import { RuntimeGovernanceGateway } from './runtime-governance-gateway.service'
 import { RuntimeLogCursorInvalid } from './runtime-log-cursor'
+import { RuntimePolicyService } from './runtime-policy.service'
+import {
+    RuntimeQuotaPolicyService,
+    type RuntimeQuotaPolicyResolution,
+    type RuntimeQuotaPolicyServiceShape,
+} from './runtime-quota-policy.service'
+import { RUNTIME_QUOTA_DEFAULTS } from './runtime-quota.service'
 import {
     resolveRuntimeFeatures,
     RuntimeFeatureConfigError,
@@ -225,6 +238,70 @@ const principal: WorkloadPrincipal = {
     expiresAt: FAR_FUTURE,
 }
 
+const defaultQuotaResolution = (
+    overrides: Partial<RuntimeQuotaPolicyResolution> = {}
+): RuntimeQuotaPolicyResolution => ({
+    config: RUNTIME_QUOTA_DEFAULTS,
+    source: 'default',
+    policyId: null,
+    scopeKind: null,
+    scopeRef: null,
+    revision: null,
+    fetchedAt: FIXED_NOW,
+    workloadKey: JSON.stringify([principal.workloadId, principal.deploymentId]),
+    ...overrides,
+})
+
+function fakeQuotaPolicy(
+    overrides: Partial<RuntimeQuotaPolicyServiceShape> = {}
+): RuntimeQuotaPolicyServiceShape {
+    return {
+        failureMode: 'fail_closed',
+        syncEnabled: true,
+        sync: () => Effect.succeed(defaultQuotaResolution()),
+        syncIfNeeded: () => Effect.succeed(defaultQuotaResolution()),
+        resolveConfig: () => Effect.succeed(RUNTIME_QUOTA_DEFAULTS),
+        cached: () => null,
+        invalidate: () => undefined,
+        ...overrides,
+    }
+}
+
+function runWhoami(
+    service: RuntimeService['Service'],
+    workload: WorkloadPrincipal,
+    input?: Parameters<RuntimeService['Service']['whoami']>[1],
+    options: {
+        readonly policy?: RuntimePolicyService['Service']
+        readonly quotaPolicy?: RuntimeQuotaPolicyService['Service']
+    } = {}
+) {
+    let effect = service.whoami(workload, input)
+    if (options.policy !== undefined) {
+        effect = effect.pipe(
+            Effect.provideService(RuntimePolicyService, options.policy)
+        )
+    }
+    if (options.quotaPolicy !== undefined) {
+        effect = effect.pipe(
+            Effect.provideService(
+                RuntimeQuotaPolicyService,
+                options.quotaPolicy
+            ),
+            Effect.provideService(
+                RuntimeGovernanceGateway,
+                {} as RuntimeGovernanceGateway['Service']
+            ),
+            Effect.provideService(
+                RuntimeDomainGateway,
+                {} as RuntimeDomainGateway['Service']
+            ),
+            Effect.provideService(NodeState, {} as NodeState['Service'])
+        )
+    }
+    return Effect.runPromise(effect)
+}
+
 const collect = async (
     iterable: AsyncIterable<RuntimeLogLine>
 ): Promise<RuntimeLogLine[]> => {
@@ -259,6 +336,11 @@ describe('RuntimeService', () => {
                 'events',
                 'auth',
                 'access_log',
+                'gateway',
+                'network',
+                'webhooks',
+                'cdn',
+                'sidecars',
             ],
         })
     })
@@ -290,6 +372,11 @@ describe('RuntimeService', () => {
             'events',
             'auth',
             'access_log',
+            'gateway',
+            'network',
+            'webhooks',
+            'cdn',
+            'sidecars',
         ])
         expect(resolveRuntimeFeatures('')).toEqual([
             'identity',
@@ -309,6 +396,11 @@ describe('RuntimeService', () => {
             'events',
             'auth',
             'access_log',
+            'gateway',
+            'network',
+            'webhooks',
+            'cdn',
+            'sidecars',
         ])
         expect(resolveRuntimeFeatures(' Logs , IDENTITY,logs ')).toEqual([
             'logs',
@@ -337,7 +429,7 @@ describe('RuntimeService', () => {
                 )
                 expect(configError.message).toContain(feature)
                 expect(configError.message).toContain(
-                    'identity, discovery, config, flags, logs, metrics, usage, health, storage, database, secrets, processes, jobs, schedules, events, auth, access_log'
+                    'identity, discovery, config, flags, logs, metrics, usage, health, storage, database, secrets, processes, jobs, schedules, events, auth, access_log, gateway, network, webhooks, cdn, sidecars'
                 )
             }
         }
@@ -357,6 +449,30 @@ describe('RuntimeService', () => {
             node: 'node-a',
             scopes: ['identity', 'discovery'],
             protocolVersion: 1,
+            features: [
+                'identity',
+                'discovery',
+                'config',
+                'flags',
+                'logs',
+                'metrics',
+                'usage',
+                'health',
+                'storage',
+                'database',
+                'secrets',
+                'processes',
+                'jobs',
+                'schedules',
+                'events',
+                'auth',
+                'access_log',
+                'gateway',
+                'network',
+                'webhooks',
+                'cdn',
+                'sidecars',
+            ],
         })
         // Scopes are copied, not aliased.
         expect(whoami.scopes).not.toBe(principal.scopes)
@@ -385,6 +501,146 @@ describe('RuntimeService', () => {
         )
         expect(empty).not.toHaveProperty('organizationId')
         expect(empty).not.toHaveProperty('environmentId')
+    })
+
+    it('includes configured features, claims, effective policy and quota introspection', async () => {
+        const claimed = {
+            ...principal,
+            gen: 3,
+            exp: 1_900_000_000,
+            jti: 'credential-1',
+            aud: 'deployer-runtime',
+            nodes: ['node-a', 'node-b'],
+        } as WorkloadPrincipal
+        const effectivePolicy = {
+            allowedFeatures: ['identity', 'usage'],
+            deniedProcedures: ['logs.query'],
+            allowedScopes: ['identity', 'usage.read'],
+            scopeKind: 'organization',
+            scopeRef: 'org-1',
+            revision: 5,
+        }
+        const policy = new RuntimePolicyService.live({
+            effectivePolicy,
+        })
+        const resolution = defaultQuotaResolution({
+            config: {
+                requestWindowMs: 120_000,
+                requestMax: 10,
+                mutationWindowMs: 60_000,
+                mutationMax: 4,
+                maxConcurrency: 3,
+                maxStreams: 1,
+                leaseRetryAfterMs: 500,
+            },
+            source: 'policy',
+            policyId: 'policy-1',
+            scopeKind: 'workload',
+            scopeRef: 'wl-1',
+            revision: 9,
+            fetchedAt: Date.parse('2026-01-01T00:00:00.000Z'),
+        })
+        const quotaPolicy = fakeQuotaPolicy({
+            syncIfNeeded: () => Effect.succeed(resolution),
+        })
+        const call = {
+            workload: claimed,
+            requestId: 'req-whoami',
+            traceparent: null,
+        }
+        const whoami = await runWhoami(
+            new RuntimeService.live({ features: ['identity', 'usage'] }),
+            claimed,
+            {
+                call,
+                policy: {
+                    workload: claimed,
+                    method: 'GET',
+                    pathname: '/api/v1/meta/whoami',
+                    procedure: '/v1/meta/whoami',
+                    mutation: false,
+                    requestId: 'req-whoami',
+                },
+            },
+            { policy, quotaPolicy }
+        )
+        expect(whoami).toMatchObject({
+            workloadId: 'wl-1',
+            features: ['identity', 'usage'],
+            gen: 3,
+            exp: 1_900_000_000,
+            jti: 'credential-1',
+            aud: 'deployer-runtime',
+            nodes: ['node-a', 'node-b'],
+            effectivePolicy,
+            quota: {
+                source: 'runtime_policy',
+                requestWindowMs: 120_000,
+                requestMax: 10,
+                mutationWindowMs: 60_000,
+                mutationMax: 4,
+                maxConcurrency: 3,
+                maxStreams: 1,
+                policyId: 'policy-1',
+                scopeKind: 'workload',
+                scopeRef: 'wl-1',
+                revision: 9,
+                fetchedAt: '2026-01-01T00:00:00.000Z',
+            },
+        })
+    })
+
+    it('omits unavailable policy and quota instead of fabricating them', async () => {
+        const failingPolicy = new RuntimePolicyService.live({
+            loadEffectivePolicy: () => Effect.fail(new Error('policy down')),
+        })
+        const failingQuota = fakeQuotaPolicy({
+            syncIfNeeded: () =>
+                Effect.succeed(
+                    defaultQuotaResolution({ source: 'default_fallback' })
+                ),
+        })
+        const whoami = await runWhoami(
+            new RuntimeService.live({ features: ['identity'] }),
+            principal,
+            {
+                call: {
+                    workload: principal,
+                    requestId: 'req-1',
+                    traceparent: null,
+                },
+                policy: {
+                    workload: principal,
+                    method: 'GET',
+                    pathname: '/api/v1/meta/whoami',
+                    procedure: '/v1/meta/whoami',
+                    mutation: false,
+                    requestId: 'req-1',
+                },
+            },
+            { policy: failingPolicy, quotaPolicy: failingQuota }
+        )
+        expect(whoami).toMatchObject({ features: ['identity'] })
+        expect(whoami).not.toHaveProperty('effectivePolicy')
+        expect(whoami).not.toHaveProperty('quota')
+
+        const disabled = await runWhoami(
+            new RuntimeService.live({ features: ['identity'] }),
+            principal,
+            {
+                call: {
+                    workload: principal,
+                    requestId: 'req-1',
+                    traceparent: null,
+                },
+            },
+            {
+                policy: new RuntimePolicyService.live(),
+                quotaPolicy: fakeQuotaPolicy({ syncEnabled: false }),
+            }
+        )
+        expect(disabled.effectivePolicy).toBeUndefined()
+        expect(disabled.quota).toEqual(RUNTIME_USAGE_QUOTA_DEFAULTS)
     })
 
     it('resolves a service to the least-loaded replica and counts its replicas', async () => {

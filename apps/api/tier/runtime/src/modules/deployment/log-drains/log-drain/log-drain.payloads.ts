@@ -1,12 +1,86 @@
 import type { LogDrainKind, LogDrainLevel } from '@deployer/runtime-contracts'
 
-import { knownSecretsOf, outboundMessage } from './log-drain.rules'
+import {
+    knownSecretsOf,
+    outboundMessage,
+    redactLogLine,
+} from './log-drain.rules'
 
 import type { LogDrainDestination, LogDrainRecord } from './log-drain.types'
 
-/** One record as it leaves the platform: no internal metadata, redacted message. */
-type OutboundRecord = Omit<LogDrainRecord, 'message'> & {
+/** One record as it leaves the platform: no internal metadata, redacted message/fields. */
+type OutboundRecord = Omit<LogDrainRecord, 'message' | 'fields'> & {
     readonly message: string
+    readonly fields: Readonly<Record<string, unknown>> | null
+}
+
+const MAX_FIELD_KEYS = 32
+const MAX_FIELD_DEPTH = 3
+const MAX_FIELD_STRING = 1024
+const MAX_FIELDS_JSON_BYTES = 4096
+const SECRET_FIELD_KEY =
+    /(authorization|cookie|password|passwd|secret|token|api[_-]?key|private[_-]?key|credential)/i
+
+function redactFieldValue(
+    value: unknown,
+    known: readonly string[],
+    depth: number
+): unknown {
+    if (
+        value === null ||
+        typeof value === 'number' ||
+        typeof value === 'boolean'
+    )
+        return value
+    if (typeof value === 'string') {
+        const redacted = redactLogLine(value, known)
+        return redacted.length <= MAX_FIELD_STRING
+            ? redacted
+            : `${redacted.slice(0, MAX_FIELD_STRING)}…`
+    }
+    if (depth >= MAX_FIELD_DEPTH) return '[truncated]'
+    if (Array.isArray(value)) {
+        return value
+            .slice(0, 10)
+            .map((entry) => redactFieldValue(entry, known, depth + 1))
+    }
+    if (typeof value === 'object') {
+        const out: Record<string, unknown> = {}
+        let count = 0
+        for (const [key, child] of Object.entries(
+            value as Record<string, unknown>
+        )) {
+            if (count >= MAX_FIELD_KEYS) break
+            if (SECRET_FIELD_KEY.test(key)) continue
+            out[key] = redactFieldValue(child, known, depth + 1)
+            count += 1
+        }
+        return out
+    }
+    return undefined
+}
+
+function outboundFields(
+    record: LogDrainRecord,
+    known: readonly string[]
+): Readonly<Record<string, unknown>> | null {
+    if (record.fields === undefined || record.fields === null) return null
+    const redacted = redactFieldValue(record.fields, known, 0)
+    if (
+        redacted === null ||
+        typeof redacted !== 'object' ||
+        Array.isArray(redacted)
+    ) {
+        return null
+    }
+    const serialized = JSON.stringify(redacted)
+    if (
+        serialized === undefined ||
+        Buffer.byteLength(serialized, 'utf8') <= MAX_FIELDS_JSON_BYTES
+    ) {
+        return redacted as Readonly<Record<string, unknown>>
+    }
+    return { truncated: true }
 }
 
 export type LogDrainPayload = {
@@ -22,6 +96,7 @@ function outboundRecords(
     return records.map((record) => ({
         ...record,
         message: outboundMessage(record, known),
+        fields: outboundFields(record, known),
     }))
 }
 
@@ -48,6 +123,23 @@ function toWebhookBody(
             step: record.step,
             stage: record.stage,
             timestamp: record.timestamp.toISOString(),
+            ...(record.source === undefined || record.source === null
+                ? {}
+                : { source: record.source }),
+            ...(record.stream === undefined || record.stream === null
+                ? {}
+                : { stream: record.stream }),
+            ...(record.fields === null ? {} : { fields: record.fields }),
+            ...(record.traceId === undefined || record.traceId === null
+                ? {}
+                : { traceId: record.traceId }),
+            ...(record.traceparent === undefined || record.traceparent === null
+                ? {}
+                : { traceparent: record.traceparent }),
+            ...(record.organizationId === undefined ||
+            record.organizationId === null
+                ? {}
+                : { organizationId: record.organizationId }),
         })),
     }
 }
@@ -109,6 +201,22 @@ function toLokiBody(records: readonly OutboundRecord[]): unknown {
         if (record.phase !== null) metadata.phase = record.phase
         if (record.step !== null) metadata.step = record.step
         if (record.stage !== null) metadata.stage = record.stage
+        if (record.source !== undefined && record.source !== null)
+            metadata.source = record.source
+        if (record.stream !== undefined && record.stream !== null)
+            metadata.stream = record.stream
+        if (record.traceId !== undefined && record.traceId !== null)
+            metadata.trace_id = record.traceId
+        if (record.traceparent !== undefined && record.traceparent !== null)
+            metadata.traceparent = record.traceparent
+        if (
+            record.organizationId !== undefined &&
+            record.organizationId !== null
+        )
+            metadata.organization_id = record.organizationId
+        if (record.fields !== null && Object.keys(record.fields).length > 0) {
+            metadata.fields = JSON.stringify(record.fields)
+        }
         entry.values.push([nanoseconds(record), record.message, metadata])
         streams.set(key, entry)
     }
@@ -220,6 +328,65 @@ function toOtlpBody(records: readonly OutboundRecord[]): unknown {
                                               record.stage
                                           ),
                                       ]),
+                                ...(record.source === undefined ||
+                                record.source === null
+                                    ? []
+                                    : [
+                                          stringAttribute(
+                                              'log.source',
+                                              record.source
+                                          ),
+                                      ]),
+                                ...(record.stream === undefined ||
+                                record.stream === null
+                                    ? []
+                                    : [
+                                          stringAttribute(
+                                              'log.stream',
+                                              record.stream
+                                          ),
+                                      ]),
+                                ...(record.traceId === undefined ||
+                                record.traceId === null
+                                    ? []
+                                    : [
+                                          stringAttribute(
+                                              'trace.id',
+                                              record.traceId
+                                          ),
+                                      ]),
+                                ...(record.traceparent === undefined ||
+                                record.traceparent === null
+                                    ? []
+                                    : [
+                                          stringAttribute(
+                                              'log.traceparent',
+                                              record.traceparent
+                                          ),
+                                      ]),
+                                ...(record.organizationId === undefined ||
+                                record.organizationId === null
+                                    ? []
+                                    : [
+                                          stringAttribute(
+                                              'organization.id',
+                                              record.organizationId
+                                          ),
+                                      ]),
+                                ...(record.fields === null
+                                    ? []
+                                    : Object.entries(record.fields)
+                                          .slice(0, MAX_FIELD_KEYS)
+                                          .map(([key, value]) =>
+                                              stringAttribute(
+                                                  `log.fields.${key}`,
+                                                  typeof value === 'string'
+                                                      ? value
+                                                      : (JSON.stringify(
+                                                            value
+                                                        ) ?? '')
+                                              )
+                                          )),
                             ]
                             return {
                                 timeUnixNano: nanoseconds(record),

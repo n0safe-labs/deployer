@@ -1,0 +1,59 @@
+{
+    "name": "unary-metrics-collectors-list",
+    "category": "unary",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/metrics/collectors",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "application/json"
+        },
+        "json": {
+            "collectors": [
+                {
+                    "id": "metric-history",
+                    "provider": "runtime",
+                    "kind": "history",
+                    "enabled": true,
+                    "availability": "available"
+                },
+                {
+                    "id": "kubernetes-logs",
+                    "provider": "kubernetes",
+                    "kind": "logs",
+                    "enabled": true,
+                    "availability": "refused"
+                },
+                {
+                    "id": "kubernetes-metrics",
+                    "provider": "kubernetes",
+                    "kind": "metrics",
+                    "enabled": true,
+                    "availability": "refused"
+                },
+                {
+                    "id": "nomad-logs",
+                    "provider": "nomad",
+                    "kind": "logs",
+                    "enabled": true,
+                    "availability": "refused"
+                },
+                {
+                    "id": "nomad-metrics",
+                    "provider": "nomad",
+                    "kind": "metrics",
+                    "enabled": true,
+                    "availability": "refused"
+                }
+            ],
+            "generatedAt": "2026-01-02T00:00:00.000Z"
+        }
+    },
+    "requires": "fake-agent"
+}

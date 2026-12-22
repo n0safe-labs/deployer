@@ -195,6 +195,7 @@ export type StatusPageSubscriberRecord = {
     readonly confirmedAt: Date | null
     readonly unsubscribedAt: Date | null
     readonly createdAt: Date
+    readonly updatedAt: Date
 }
 
 export type StatusPageDeliveryRecord = {

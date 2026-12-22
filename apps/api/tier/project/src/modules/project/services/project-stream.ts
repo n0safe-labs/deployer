@@ -4,8 +4,8 @@ import type {
     ProjectStreamEvent,
     ProjectStreamQueryInput,
 } from '@deployer/project-contracts/modules/project/stream'
-
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+
 import { CoreEventSync } from '@project/core/ports/core-event-sync.port'
 
 import {

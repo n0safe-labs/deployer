@@ -20,6 +20,7 @@ import { releasePolicyOf } from '@/domains/source/models/rules'
 import { realProjectOf } from '@/domains/tree/components/path-crumbs'
 import { useReadiness } from '@/domains/tree/components/setup/use-readiness'
 import { markDraft } from '@/domains/tree/core/drafts-store'
+import { draftSetupFor } from './draft-request'
 import { visibleEnvironments } from '@/domains/tree/environments/environments'
 import {
     groupById,
@@ -112,7 +113,8 @@ function apiBuilderOf(
 function bodyOf(
     name: string,
     draft: ComponentDraft,
-    connections: readonly SourceConnection[]
+    connections: readonly SourceConnection[],
+    draftSetup?: CreateBody['draft']
 ): CreateBody {
     const info = primitiveInfo(draft.primitive)
     const kind =
@@ -515,8 +517,6 @@ export function CreateServiceSheet({
                     serviceId: service.id,
                 })
             )
-            if (sent.draft !== null)
-                markDraft(service.id, sent.draft.unmet, sent.draft.intent)
             apply(
                 (current) =>
                     setServiceEnvironments(
@@ -589,9 +589,6 @@ export function CreateServiceSheet({
                 },
                 `Imported ${String(createdList.length)} compose ${createdList.length === 1 ? 'service' : 'services'}`
             )
-            if (sent.draft !== null)
-                for (const row of createdList)
-                    markDraft(row.id, sent.draft.unmet, sent.draft.intent)
             reset()
             onOpenChange(false)
             const first = createdList[0]
@@ -706,7 +703,8 @@ export function CreateServiceSheet({
                     ),
                 `Saved ${name.trim()} as a draft`
             )
-            markDraft(id, unmet, intent)
+            const legacy = draftSetupFor(unmet, intent)
+            if (legacy !== undefined) markDraft(id, legacy.unmet, legacy.intent)
             reset()
             onOpenChange(false)
             return
@@ -737,7 +735,12 @@ export function CreateServiceSheet({
                 ? (launch.components[0]?.volumes ?? [])
                 : []
         created.mutate({
-            body: bodyOf(name.trim(), first, connections),
+            body: bodyOf(
+                name.trim(),
+                first,
+                connections,
+                draftSetupFor(unmet, intent)
+            ),
             projectId,
             volumes,
             releasePolicy: releasePolicyOf(first.source),
@@ -782,8 +785,10 @@ export function CreateServiceSheet({
                     ),
                 `Saved ${String(createdDrafts.length)} services as drafts`
             )
-            for (const service of createdDrafts)
-                markDraft(service.id, unmet, intent)
+            const legacy = draftSetupFor(unmet, intent)
+            if (legacy !== undefined)
+                for (const service of createdDrafts)
+                    markDraft(service.id, legacy.unmet, legacy.intent)
             reset()
             onOpenChange(false)
             return
@@ -802,7 +807,12 @@ export function CreateServiceSheet({
             const started = startDraft(draft, defaults).draft
             return [
                 {
-                    body: bodyOf(slugOf(service.name), started, connections),
+                    body: bodyOf(
+                        slugOf(service.name),
+                        started,
+                        connections,
+                        draftSetupFor(unmet, intent)
+                    ),
                     projectId,
                     volumes: service.components[0]?.volumes ?? [],
                     releasePolicy: releasePolicyOf(started.source),

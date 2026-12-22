@@ -1,0 +1,21 @@
+{
+    "name": "error-network-hostname-invalid-id",
+    "category": "error",
+    "request": {
+        "method": "DELETE",
+        "path": "/api/v1/network/hostnames/not-a-uuid",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 400,
+        "errorCode": "INVALID_ARGUMENT",
+        "json": {
+            "code": "INVALID_ARGUMENT",
+            "reason": "invalid_request_id"
+        }
+    },
+    "requires": "fake-agent"
+}

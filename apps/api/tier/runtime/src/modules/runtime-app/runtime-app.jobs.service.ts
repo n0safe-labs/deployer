@@ -40,6 +40,7 @@ import {
     toRuntimeJob,
     type RuntimeJobRecord,
 } from './runtime-app.g04.rules'
+import { sanitizeJobError, syntheticJobClaims } from './runtime-app.jobs.rules'
 
 export type RuntimeAppJobsServiceOptions = {
     readonly now?: () => Date
@@ -122,21 +123,33 @@ export type RuntimeAppJobsServiceShape = {
         jobId: string,
         workerId: string,
         error: string,
-        options?: { readonly now?: Date }
+        options?: {
+            readonly now?: Date
+            readonly permanent?: boolean
+            readonly backoffBaseMs?: number
+            readonly backoffMaxMs?: number
+            readonly result?: unknown
+        }
     ) => Effect.Effect<
         RuntimeJob,
         RuntimeAppG04ServiceError,
         RuntimeAppJobsRequirements
     >
     readonly recoverExpiredLeases: (
-        now?: Date
+        now?: Date,
+        options?: {
+            readonly limit?: number
+            readonly backoffBaseMs?: number
+            readonly backoffMaxMs?: number
+        }
     ) => Effect.Effect<
         RuntimeJob[],
         RuntimeAppG04ServiceError,
         RuntimeAppJobsRequirements
     >
     readonly expireJobs: (
-        now?: Date
+        now?: Date,
+        options?: { readonly limit?: number }
     ) => Effect.Effect<
         RuntimeJob[],
         RuntimeAppG04ServiceError,
@@ -251,44 +264,174 @@ export class RuntimeAppJobsService extends Context.Service<
         }
 
         private expireIfDue(
-            repository: Pick<
-                RuntimeAppG04RepositoryShape,
-                'updateJob' | 'markOpenAttempts'
-            >,
+            repository: RuntimeAppG04RepositoryShape,
             row: RuntimeJobRecord,
             now: Date
-        ): Effect.Effect<RuntimeJobRecord> {
+        ): Effect.Effect<RuntimeJobRecord, RuntimeAppG03UnavailableError> {
             const active = row.status === 'queued' || row.status === 'leased'
             if (!active || row.expiresAt.getTime() > now.getTime()) {
                 return Effect.succeed(row)
             }
-            return Effect.promise(async () => {
-                try {
-                    await repository.markOpenAttempts(row.id, {
-                        status: 'expired',
-                        finishedAt: now,
-                        error: 'ttl_expired',
-                    })
-                    const updated = await repository.updateJob(null, row.id, {
-                        status: 'failed',
-                        error: 'ttl_expired',
-                        leaseOwner: null,
-                        leaseExpiresAt: null,
-                        completedAt: now,
-                        updatedAt: now,
-                    })
-                    return (
-                        updated ?? {
-                            ...row,
-                            status: 'failed' as const,
-                            error: 'ttl_expired',
-                            completedAt: now,
-                            updatedAt: now,
+            return Effect.gen({ self: this }, function* () {
+                const updated =
+                    repository.expireJobIfDue !== undefined
+                        ? yield* storeCall(() =>
+                              repository.expireJobIfDue!({
+                                  jobId: row.id,
+                                  now,
+                              })
+                          )
+                        : yield* Effect.gen(function* () {
+                              yield* storeCall(() =>
+                                  repository.markOpenAttempts(row.id, {
+                                      status: 'expired',
+                                      finishedAt: now,
+                                      error: 'ttl_expired',
+                                  })
+                              )
+                              return yield* storeCall(() =>
+                                  repository.updateJob(null, row.id, {
+                                      status: 'failed',
+                                      error: 'ttl_expired',
+                                      leaseOwner: null,
+                                      leaseExpiresAt: null,
+                                      heartbeatAt: null,
+                                      completedAt: now,
+                                      updatedAt: now,
+                                  })
+                              )
+                          })
+                if (updated === null) {
+                    const current = yield* storeCall(() =>
+                        repository.getJobById(row.id)
+                    )
+                    return current ?? row
+                }
+                if (
+                    updated.status === 'failed' &&
+                    updated.error === 'ttl_expired'
+                ) {
+                    const claims = syntheticJobClaims(updated)
+                    yield* this.audit(
+                        repository,
+                        claims,
+                        'jobs.expire',
+                        'allowed',
+                        updated.id,
+                        'ttl_expired',
+                        {
+                            jobId: updated.id,
+                            attempts: updated.attempts,
                         }
                     )
-                } catch {
-                    return row
+                    yield* Effect.promise(() =>
+                        emitInternalEvent(
+                            repository,
+                            eventScopeFromJob(updated),
+                            {
+                                eventId: `job:${updated.id}:failed:ttl:${String(updated.attempts)}`,
+                                type: 'app.job.failed',
+                                category: 'job',
+                                source: 'job',
+                                payload: {
+                                    jobId: updated.id,
+                                    attempts: updated.attempts,
+                                    retry: false,
+                                    error: 'ttl_expired',
+                                },
+                                publishedAt: now,
+                            }
+                        )
+                    )
                 }
+                return updated
+            })
+        }
+
+        private cancelRefusal(
+            repository: Pick<
+                RuntimeAppG04RepositoryShape,
+                'recordAudit' | 'getJob'
+            >,
+            claims: WorkloadAssertionClaims,
+            jobId: string,
+            current: RuntimeJobRecord | null
+        ): Effect.Effect<RuntimeJob, RuntimeAppG04ServiceError> {
+            return Effect.gen({ self: this }, function* () {
+                if (current === null) {
+                    yield* this.audit(
+                        repository,
+                        claims,
+                        'jobs.cancel',
+                        'denied',
+                        jobId,
+                        'job_not_found'
+                    )
+                    return yield* Effect.fail(
+                        new RuntimeAppG03NotFoundError(
+                            'job_not_found',
+                            'Job not found'
+                        )
+                    )
+                }
+                if (current.status === 'cancelled') {
+                    yield* this.audit(
+                        repository,
+                        claims,
+                        'jobs.cancel',
+                        'allowed',
+                        jobId,
+                        null,
+                        { replayed: true }
+                    )
+                    return toRuntimeJob(current)
+                }
+                if (current.status === 'completed') {
+                    yield* this.audit(
+                        repository,
+                        claims,
+                        'jobs.cancel',
+                        'denied',
+                        jobId,
+                        'job_already_completed'
+                    )
+                    return yield* Effect.fail(
+                        new RuntimeAppG03ConflictError(
+                            'job_already_completed',
+                            'Job already completed'
+                        )
+                    )
+                }
+                if (current.status === 'failed') {
+                    yield* this.audit(
+                        repository,
+                        claims,
+                        'jobs.cancel',
+                        'denied',
+                        jobId,
+                        'job_already_failed'
+                    )
+                    return yield* Effect.fail(
+                        new RuntimeAppG03ConflictError(
+                            'job_already_failed',
+                            'Job already failed'
+                        )
+                    )
+                }
+                yield* this.audit(
+                    repository,
+                    claims,
+                    'jobs.cancel',
+                    'denied',
+                    jobId,
+                    'job_not_cancellable'
+                )
+                return yield* Effect.fail(
+                    new RuntimeAppG03ConflictError(
+                        'job_not_cancellable',
+                        'Job is no longer cancellable'
+                    )
+                )
             })
         }
 
@@ -611,92 +754,71 @@ export class RuntimeAppJobsService extends Context.Service<
                 const repository = yield* RuntimeAppG04Repository
                 const config = yield* RuntimeAppG04Config
                 const now = this.now(config)
-                const row = yield* storeCall(() =>
-                    repository.getJob(claims, jobId)
-                )
-                if (row === null) {
-                    yield* this.audit(
-                        repository,
-                        claims,
-                        'jobs.cancel',
-                        'denied',
-                        jobId,
-                        'job_not_found'
+                let finalRow: RuntimeJobRecord | null = null
+                if (repository.cancelJobIfActive !== undefined) {
+                    finalRow = yield* storeCall(() =>
+                        repository.cancelJobIfActive!({
+                            jobId,
+                            claims,
+                            now,
+                        })
                     )
-                    return yield* Effect.fail(
-                        new RuntimeAppG03NotFoundError(
-                            'job_not_found',
-                            'Job not found'
+                    if (finalRow === null) {
+                        const current = yield* storeCall(() =>
+                            repository.getJob(claims, jobId)
                         )
-                    )
-                }
-                if (row.status === 'cancelled') {
-                    yield* this.audit(
-                        repository,
-                        claims,
-                        'jobs.cancel',
-                        'allowed',
-                        jobId,
-                        null,
-                        {
-                            replayed: true,
-                        }
-                    )
-                    return toRuntimeJob(row)
-                }
-                if (row.status === 'completed') {
-                    yield* this.audit(
-                        repository,
-                        claims,
-                        'jobs.cancel',
-                        'denied',
-                        jobId,
-                        'job_already_completed'
-                    )
-                    return yield* Effect.fail(
-                        new RuntimeAppG03ConflictError(
-                            'job_already_completed',
-                            'Job already completed'
+                        return yield* this.cancelRefusal(
+                            repository,
+                            claims,
+                            jobId,
+                            current
                         )
+                    }
+                } else {
+                    const row = yield* storeCall(() =>
+                        repository.getJob(claims, jobId)
                     )
-                }
-                if (row.status === 'failed') {
-                    yield* this.audit(
-                        repository,
-                        claims,
-                        'jobs.cancel',
-                        'denied',
-                        jobId,
-                        'job_already_failed'
-                    )
-                    return yield* Effect.fail(
-                        new RuntimeAppG03ConflictError(
-                            'job_already_failed',
-                            'Job already failed'
+                    if (
+                        row === null ||
+                        row.status === 'cancelled' ||
+                        row.status === 'completed' ||
+                        row.status === 'failed'
+                    ) {
+                        return yield* this.cancelRefusal(
+                            repository,
+                            claims,
+                            jobId,
+                            row
                         )
+                    }
+                    const updated = yield* storeCall(() =>
+                        repository.updateJob(claims, jobId, {
+                            status: 'cancelled',
+                            cancelledAt: now,
+                            leaseOwner: null,
+                            leaseExpiresAt: null,
+                            updatedAt: now,
+                        })
                     )
-                }
-                const updated = yield* storeCall(() =>
-                    repository.updateJob(claims, jobId, {
-                        status: 'cancelled',
-                        cancelledAt: now,
-                        leaseOwner: null,
-                        leaseExpiresAt: null,
-                        updatedAt: now,
-                    })
-                )
-                yield* storeCall(() =>
-                    repository.markOpenAttempts(jobId, {
-                        status: 'stale',
-                        finishedAt: now,
-                        error: 'cancelled',
-                    })
-                )
-                const finalRow = updated ?? {
-                    ...row,
-                    status: 'cancelled' as const,
-                    cancelledAt: now,
-                    updatedAt: now,
+                    if (updated === null) {
+                        const current = yield* storeCall(() =>
+                            repository.getJob(claims, jobId)
+                        )
+                        return yield* this.cancelRefusal(
+                            repository,
+                            claims,
+                            jobId,
+                            current
+                        )
+                    }
+                    yield* storeCall(() =>
+                        repository.markOpenAttempts(jobId, {
+                            status: 'stale',
+                            finishedAt: now,
+                            error: 'cancelled',
+                        })
+                    )
+                    finalRow = updated
                 }
                 yield* this.audit(
                     repository,
@@ -706,16 +828,20 @@ export class RuntimeAppJobsService extends Context.Service<
                     jobId
                 )
                 yield* Effect.promise(() =>
-                    emitInternalEvent(repository, eventScopeFromJob(finalRow), {
-                        eventId: `job:${jobId}:cancelled`,
-                        type: 'app.job.cancelled',
-                        category: 'job',
-                        source: 'job',
-                        payload: { jobId, name: finalRow.name },
-                        publishedAt: now,
-                    })
+                    emitInternalEvent(
+                        repository,
+                        eventScopeFromJob(finalRow!),
+                        {
+                            eventId: `job:${jobId}:cancelled`,
+                            type: 'app.job.cancelled',
+                            category: 'job',
+                            source: 'job',
+                            payload: { jobId, name: finalRow!.name },
+                            publishedAt: now,
+                        }
+                    )
                 )
-                return toRuntimeJob(finalRow)
+                return toRuntimeJob(finalRow!)
             })
         }
 
@@ -983,7 +1109,13 @@ export class RuntimeAppJobsService extends Context.Service<
             jobId: string,
             workerId: string,
             error: string,
-            options?: { readonly now?: Date }
+            options?: {
+                readonly now?: Date
+                readonly permanent?: boolean
+                readonly backoffBaseMs?: number
+                readonly backoffMaxMs?: number
+                readonly result?: unknown
+            }
         ): Effect.Effect<
             RuntimeJob,
             RuntimeAppG04ServiceError,
@@ -994,7 +1126,16 @@ export class RuntimeAppJobsService extends Context.Service<
                 const config = yield* RuntimeAppG04Config
                 const now = options?.now ?? this.now(config)
                 const row = yield* storeCall(() =>
-                    repository.failJob({ jobId, workerId, now, error })
+                    repository.failJob({
+                        jobId,
+                        workerId,
+                        now,
+                        error,
+                        permanent: options?.permanent,
+                        backoffBaseMs: options?.backoffBaseMs,
+                        backoffMaxMs: options?.backoffMaxMs,
+                        result: options?.result,
+                    })
                 )
                 if (row === null) {
                     return yield* Effect.fail(
@@ -1016,7 +1157,7 @@ export class RuntimeAppJobsService extends Context.Service<
                             name: row.name,
                             attempts: row.attempts,
                             retry,
-                            error: error.slice(0, 200),
+                            error: sanitizeJobError(error, 200),
                         },
                         publishedAt: now,
                     })
@@ -1026,7 +1167,12 @@ export class RuntimeAppJobsService extends Context.Service<
         }
 
         recoverExpiredLeases(
-            nowInput?: Date
+            nowInput?: Date,
+            options?: {
+                readonly limit?: number
+                readonly backoffBaseMs?: number
+                readonly backoffMaxMs?: number
+            }
         ): Effect.Effect<
             RuntimeJob[],
             RuntimeAppG04ServiceError,
@@ -1037,7 +1183,7 @@ export class RuntimeAppJobsService extends Context.Service<
                 const config = yield* RuntimeAppG04Config
                 const now = nowInput ?? this.now(config)
                 const rows = yield* storeCall(() =>
-                    repository.recoverExpiredLeases(now)
+                    repository.recoverExpiredLeases(now, options)
                 )
                 for (const row of rows) {
                     const retry = row.status === 'queued'
@@ -1051,7 +1197,7 @@ export class RuntimeAppJobsService extends Context.Service<
                                 jobId: row.id,
                                 attempts: row.attempts,
                                 retry,
-                                error: 'lease_expired',
+                                error: row.error ?? 'lease_expired',
                             },
                             publishedAt: now,
                         })
@@ -1062,7 +1208,8 @@ export class RuntimeAppJobsService extends Context.Service<
         }
 
         expireJobs(
-            nowInput?: Date
+            nowInput?: Date,
+            options?: { readonly limit?: number }
         ): Effect.Effect<
             RuntimeJob[],
             RuntimeAppG04ServiceError,
@@ -1072,7 +1219,9 @@ export class RuntimeAppJobsService extends Context.Service<
                 const repository = yield* RuntimeAppG04Repository
                 const config = yield* RuntimeAppG04Config
                 const now = nowInput ?? this.now(config)
-                const rows = yield* storeCall(() => repository.expireJobs(now))
+                const rows = yield* storeCall(() =>
+                    repository.expireJobs(now, options?.limit)
+                )
                 for (const row of rows) {
                     yield* Effect.promise(() =>
                         emitInternalEvent(repository, eventScopeFromJob(row), {

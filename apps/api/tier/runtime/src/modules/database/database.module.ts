@@ -4,6 +4,10 @@ import {
     serviceLifecycle,
 } from '@deployer/nest-effect'
 import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
+import {
+    GlobalDatabaseService,
+    type GlobalDatabaseServiceShape,
+} from '@deployer/shared/core/modules/database/services/global-database.service'
 import { CoreDockerModule } from '@deployer/shared/core/modules/docker/docker.module'
 import { NodeConfigSnapshot } from '@deployer/shared/core/modules/node-state/node-config.snapshot'
 import type { NodeConfigSnapshotShape } from '@deployer/shared/core/modules/node-state/node-config.snapshot'
@@ -46,6 +50,13 @@ import { HaReconciler } from './services/ha-reconciler/ha-reconciler.service'
 import { HaService } from './services/ha/ha.service'
 import { ManagedDatabaseLifecycleService } from './services/managed-database-lifecycle/managed-database-lifecycle.service'
 import { ManagedDatabaseService } from './services/managed-database/managed-database.service'
+import {
+    ManagedDatabaseNonDockerRepository,
+    ManagedDatabaseNonDockerRepositoryImpl,
+    ManagedDatabaseNonDockerSourcePort,
+    liveManagedDatabaseNonDockerSource,
+} from './services/managed-database-non-docker/managed-database-non-docker.repository'
+import { ManagedDatabaseNonDockerLifecycleService } from './services/managed-database-non-docker/managed-database-non-docker.service'
 import { PitrScheduler } from './services/pitr-scheduler/pitr-scheduler.service'
 import { PitrService } from './services/pitr/pitr.service'
 import { PlatformDbBackupScheduler } from './services/platform-db-backup-scheduler/platform-db-backup-scheduler.service'
@@ -111,6 +122,22 @@ export class DatabaseDomainModule extends createModuleContext({
         {
             provide: ManagedDatabaseLifecycleService,
             useValue: ManagedDatabaseLifecycleService.live,
+        },
+        {
+            provide: ManagedDatabaseNonDockerRepository,
+            useFactory: (database: GlobalDatabaseServiceShape) =>
+                new ManagedDatabaseNonDockerRepositoryImpl(database),
+            inject: [GlobalDatabaseService],
+        },
+        {
+            provide: ManagedDatabaseNonDockerSourcePort,
+            useFactory: (database: GlobalDatabaseServiceShape) =>
+                liveManagedDatabaseNonDockerSource(database),
+            inject: [GlobalDatabaseService],
+        },
+        {
+            provide: ManagedDatabaseNonDockerLifecycleService,
+            useClass: ManagedDatabaseNonDockerLifecycleService.live,
         },
         {
             provide: HaService,
@@ -197,5 +224,11 @@ export class DatabaseDomainModule extends createModuleContext({
     // C08 create ledger row), so the pair must travel together — a module
     // that claims `ManagedDatabaseService` without exporting/providing
     // `DatabaseOperationStore` leaves the requirement unmet.
-    exports: [ManagedDatabaseService, DatabaseOperationStore],
+    exports: [
+        ManagedDatabaseService,
+        DatabaseOperationStore,
+        ManagedDatabaseNonDockerRepository,
+        ManagedDatabaseNonDockerSourcePort,
+        ManagedDatabaseNonDockerLifecycleService,
+    ],
 }) {}

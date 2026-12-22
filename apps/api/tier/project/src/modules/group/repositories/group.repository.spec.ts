@@ -273,4 +273,85 @@ describe('GroupStore version guard', () => {
             )
         ).toBe(true)
     })
+
+    it('rejects a patch with an undeclared key inside its transaction and writes nothing', async () => {
+        const fake = fakeDatabase([rootRow(2)])
+        await expect(
+            run(
+                GroupStore.live.patchSettings('owner-1', {
+                    groupId: ROOT_ID,
+                    set: { 'domains.domian': 'example.com' },
+                    unset: [],
+                    enforced: false,
+                    envKind: null,
+                }),
+                fake.db
+            )
+        ).rejects.toMatchObject({ _tag: 'ProjectInvalid' })
+        expect(fake.updates).toHaveLength(0)
+        expect(fake.deletes).toHaveLength(0)
+    })
+
+    it('rejects a widening allow in a whole-tree apply before writing', async () => {
+        const fake = fakeDatabase([rootRow(1)])
+        const childId = '22222222-2222-4222-8222-222222222222'
+        const input = {
+            expectedVersion: 1,
+            groups: [
+                {
+                    id: ROOT_ID,
+                    parentId: null,
+                    name: 'Company',
+                    slug: 'company',
+                    description: null,
+                    projectId: null,
+                    reserved: false,
+                },
+                {
+                    id: childId,
+                    parentId: ROOT_ID,
+                    name: 'Shop',
+                    slug: 'shop',
+                    description: null,
+                    projectId: null,
+                    reserved: false,
+                },
+            ],
+            services: [],
+            settings: [],
+            allows: [
+                {
+                    id: '11111111-1111-4111-8111-111111111113',
+                    groupId: ROOT_ID,
+                    key: 'releases.rollout',
+                    envKind: null,
+                    allow: { kind: 'values', values: ['rolling'] },
+                },
+                {
+                    id: '11111111-1111-4111-8111-111111111114',
+                    groupId: childId,
+                    key: 'releases.rollout',
+                    envKind: null,
+                    allow: {
+                        kind: 'values',
+                        values: ['rolling', 'canary'],
+                    },
+                },
+            ],
+            environments: [],
+            serviceEnvironments: [],
+            blueprints: [],
+            ports: [],
+            bindings: [],
+            policies: [],
+        } as never
+        await expect(
+            run(GroupStore.live.apply('owner-1', input), fake.db)
+        ).rejects.toMatchObject({
+            _tag: 'GroupSettingAllowViolation',
+            violation: { code: 'allow_widen', policyGroupId: ROOT_ID },
+        })
+        expect(fake.updates).toHaveLength(0)
+        expect(fake.deletes).toHaveLength(0)
+    })
 })

@@ -1,0 +1,54 @@
+{
+    "name": "unary-cdn-purges-list",
+    "category": "unary",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/cdn/purges",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "json": {
+            "purges": [
+                {
+                    "id": "00000000-0000-4000-8000-000000000971",
+                    "kind": "urls",
+                    "targets": {
+                        "urls": [
+                            "https://api.example.com/"
+                        ]
+                    },
+                    "hosts": [
+                        "api.example.com"
+                    ],
+                    "configIds": [
+                        "00000000-0000-4000-8000-000000000972"
+                    ],
+                    "status": "succeeded",
+                    "hostResults": [
+                        {
+                            "host": "api.example.com",
+                            "configId": "00000000-0000-4000-8000-000000000972",
+                            "provider": "cloudflare",
+                            "status": "purged",
+                            "reasonCode": null,
+                            "detail": {}
+                        }
+                    ],
+                    "refusal": null,
+                    "idempotencyKey": null,
+                    "requestFingerprint": "eca97e24dfe0bbfb2d4e585fed3fcdbf50783a06e65dd45add2ec7d6c6bc87dc",
+                    "createdAt": "2026-01-02T00:00:00.000Z",
+                    "updatedAt": "2026-01-02T00:00:00.000Z",
+                    "completedAt": "2026-01-02T00:00:00.000Z"
+                }
+            ],
+            "nextCursor": null,
+            "generatedAt": "2026-01-02T00:00:00.000Z"
+        }
+    },
+    "requires": "fake-agent"
+}

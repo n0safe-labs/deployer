@@ -33,7 +33,7 @@ describe('install runtime door flags', () => {
             gid: 1001,
             socketPath: '/run/deployer-runtime/runtime.sock',
             volumeName: 'deployer-node-runtime',
-            tokenPath: '/run/deployer-runtime/token',
+            tokenPath: '/run/deployer-runtime-token/token',
             socketMode: '0660',
             tokenMode: '0400',
         })
@@ -41,7 +41,7 @@ describe('install runtime door flags', () => {
             NODE_AGENT_RUNTIME_ENABLED: 'true',
             NODE_AGENT_RUNTIME_SOCKET: '/run/deployer-runtime/runtime.sock',
             NODE_AGENT_RUNTIME_VOLUME: 'deployer-node-runtime',
-            NODE_AGENT_RUNTIME_TOKEN_PATH: '/run/deployer-runtime/token',
+            NODE_AGENT_RUNTIME_TOKEN_PATH: '/run/deployer-runtime-token/token',
             NODE_AGENT_SOCKET_UID: '1001',
             NODE_AGENT_SOCKET_GID: '1001',
         })
@@ -67,6 +67,14 @@ describe('install runtime door flags', () => {
             {
                 runtime: true,
                 socketPath: '/run/deployer-runtime/../etc/x.sock',
+            },
+            {
+                runtime: true,
+                tokenPath: '/run/deployer-runtime/token',
+            },
+            {
+                runtime: true,
+                tokenPath: '/run/deployer-runtime-token',
             },
         ]) {
             expect(() => parseInstallRuntimeOptions(input)).toThrow(

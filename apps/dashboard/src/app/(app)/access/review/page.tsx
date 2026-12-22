@@ -64,6 +64,8 @@ import {
     reviewStatusLabel,
 } from '@/domains/access-extras/model'
 import { REVIEW_COPY } from '@/domains/access-extras/review-copy'
+import { ReminderSettingsPanel } from '@/domains/access-review/components/reminder-settings-panel'
+import { ReviewerAssignmentsPanel } from '@/domains/access-review/components/reviewer-assignments-panel'
 import { AppLink } from '@/lib/nav/app-link'
 import { param } from '@/lib/url-state/search-params/search-params'
 import { useUrlState } from '@/lib/url-state/use-search-param'
@@ -659,6 +661,14 @@ export default function AccessReviewPage() {
                     ) : null}
                 </div>
             )}
+
+            <ReminderSettingsPanel canWrite={canWrite} />
+            <ReviewerAssignmentsPanel
+                campaignId={selectedId === '' ? null : selectedId}
+                reviewerUserIds={campaign?.reviewerUserIds ?? []}
+                reviewers={directoryReviewers}
+                canWrite={canWrite}
+            />
 
             {detailQuery.isError && !detail ? (
                 <ReadError

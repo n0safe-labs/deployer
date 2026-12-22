@@ -3,7 +3,23 @@ import z from 'zod/v4'
 import type { ErrorDefinitionBuilder } from '@deployer/orpc-utils'
 
 import { ACCESS_LOG_PROCEDURE_REGISTRY_ADDITIONS } from '../access-log/registry'
+import { CDN_PROCEDURE_REGISTRY_ADDITIONS } from '../cdn/registry'
+import { COLLECTORS_H05_PROCEDURE_REGISTRY_ADDITIONS } from '../collectors/registry'
+import { CONFIG_H05_PROCEDURE_REGISTRY_ADDITIONS } from '../config/registry'
+import { DATABASE_CREDENTIAL_PROCEDURE_REGISTRY_ADDITIONS } from '../databases/registry'
+import { FLAGS_H05_PROCEDURE_REGISTRY_ADDITIONS } from '../flags/registry'
+import { GATEWAY_PROCEDURE_REGISTRY_ADDITIONS } from '../gateway/registry'
+import { LOGS_H05_PROCEDURE_REGISTRY_ADDITIONS } from '../logs/registry'
+import { METRICS_H05_PROCEDURE_REGISTRY_ADDITIONS } from '../metrics/registry'
+import { NETWORK_PROCEDURE_REGISTRY_ADDITIONS } from '../network/registry'
 import { PEER_PROCEDURE_REGISTRY_ADDITIONS } from '../peer/registry'
+import { PLATFORM_SECRET_BINDING_PROCEDURE_REGISTRY_ADDITIONS } from '../platform-secret-bindings/registry'
+import { SECRETS_H03_PROCEDURE_REGISTRY_ADDITIONS } from '../secrets/registry'
+import { SIDECARS_PROCEDURE_REGISTRY_ADDITIONS } from '../sidecars/registry'
+import { STORAGE_H03_PROCEDURE_REGISTRY_ADDITIONS } from '../storage/registry'
+import { VOLUME_BACKUP_PROCEDURE_REGISTRY_ADDITIONS } from '../volume-backups/registry'
+import { VOLUME_SNAPSHOT_PROCEDURE_REGISTRY_ADDITIONS } from '../volume-snapshots/registry'
+import { WEBHOOKS_PROCEDURE_REGISTRY_ADDITIONS } from '../webhooks/registry'
 
 /**
  * The protocol version this package speaks.
@@ -235,6 +251,11 @@ export const runtimeFeatureSchema = z.enum([
     'secrets',
     'auth',
     'access_log',
+    'gateway',
+    'network',
+    'webhooks',
+    'cdn',
+    'sidecars',
 ])
 
 export type RuntimeFeature = z.infer<typeof runtimeFeatureSchema>
@@ -259,6 +280,11 @@ export type RuntimeProcedureFeature = Extract<
     | 'events'
     | 'auth'
     | 'access_log'
+    | 'gateway'
+    | 'network'
+    | 'webhooks'
+    | 'cdn'
+    | 'sidecars'
 >
 
 /** Ordered feature list served by this runtime protocol slice. */
@@ -280,6 +306,11 @@ export const RUNTIME_SERVED_FEATURES = [
     'events',
     'auth',
     'access_log',
+    'gateway',
+    'network',
+    'webhooks',
+    'cdn',
+    'sidecars',
 ] as const
 
 /** The scope vocabulary carried by runtime workload tokens. */
@@ -291,6 +322,7 @@ export const RUNTIME_SCOPE_CATALOGUE = [
     'logs.read',
     'logs.write',
     'metrics.read',
+    'metrics.write',
     'usage.read',
     'health.read',
     'health.report',
@@ -314,6 +346,17 @@ export const RUNTIME_SCOPE_CATALOGUE = [
     'auth.peer',
     'auth.verify',
     'access_log.read',
+    'gateway.exchange',
+    'gateway.read',
+    'gateway.revoke',
+    'network.read',
+    'network.manage',
+    'webhooks.read',
+    'webhooks.manage',
+    'cdn.read',
+    'cdn.write',
+    'sidecars.read',
+    'sidecars.manage',
 ] as const
 
 export const runtimeScopeSchema = z.enum(RUNTIME_SCOPE_CATALOGUE)
@@ -718,6 +761,45 @@ export const runtimeProcedureRegistry = [
         mutation: true,
     },
     {
+        id: 'processes.policy.get',
+        method: 'GET',
+        path: '/v1/processes/policy',
+        action: 'processes.policy.get',
+        feature: 'processes',
+        scope: 'processes.read',
+        servedBy: 'runtime',
+    },
+    {
+        id: 'processes.policy.update',
+        method: 'POST',
+        path: '/v1/processes/policy',
+        action: 'processes.policy.update',
+        feature: 'processes',
+        scope: 'processes.write',
+        servedBy: 'runtime',
+        mutation: true,
+    },
+    {
+        id: 'processes.start',
+        method: 'POST',
+        path: '/v1/processes/{processId}/start',
+        action: 'processes.start',
+        feature: 'processes',
+        scope: 'processes.write',
+        servedBy: 'runtime',
+        mutation: true,
+    },
+    {
+        id: 'processes.signal',
+        method: 'POST',
+        path: '/v1/processes/{processId}/signal',
+        action: 'processes.signal',
+        feature: 'processes',
+        scope: 'processes.write',
+        servedBy: 'runtime',
+        mutation: true,
+    },
+    {
         id: 'processes.logs',
         method: 'GET',
         path: '/v1/processes/{processId}/logs',
@@ -921,6 +1003,22 @@ export const runtimeProcedureRegistry = [
     },
     ...PEER_PROCEDURE_REGISTRY_ADDITIONS,
     ...ACCESS_LOG_PROCEDURE_REGISTRY_ADDITIONS,
+    ...VOLUME_BACKUP_PROCEDURE_REGISTRY_ADDITIONS,
+    ...SECRETS_H03_PROCEDURE_REGISTRY_ADDITIONS,
+    ...PLATFORM_SECRET_BINDING_PROCEDURE_REGISTRY_ADDITIONS,
+    ...DATABASE_CREDENTIAL_PROCEDURE_REGISTRY_ADDITIONS,
+    ...STORAGE_H03_PROCEDURE_REGISTRY_ADDITIONS,
+    ...VOLUME_SNAPSHOT_PROCEDURE_REGISTRY_ADDITIONS,
+    ...GATEWAY_PROCEDURE_REGISTRY_ADDITIONS,
+    ...NETWORK_PROCEDURE_REGISTRY_ADDITIONS,
+    ...WEBHOOKS_PROCEDURE_REGISTRY_ADDITIONS,
+    ...CDN_PROCEDURE_REGISTRY_ADDITIONS,
+    ...SIDECARS_PROCEDURE_REGISTRY_ADDITIONS,
+    ...LOGS_H05_PROCEDURE_REGISTRY_ADDITIONS,
+    ...METRICS_H05_PROCEDURE_REGISTRY_ADDITIONS,
+    ...COLLECTORS_H05_PROCEDURE_REGISTRY_ADDITIONS,
+    ...CONFIG_H05_PROCEDURE_REGISTRY_ADDITIONS,
+    ...FLAGS_H05_PROCEDURE_REGISTRY_ADDITIONS,
 ] as const satisfies readonly RuntimeProcedureDefinition[]
 
 function normalizeProcedurePath(path: string): string {
@@ -1018,6 +1116,12 @@ export function runtimeProcedureFeature(
         return 'storage'
     }
     if (
+        procedure === '/v1/volume-snapshots' ||
+        procedure.startsWith('/v1/volume-snapshots/')
+    ) {
+        return 'storage'
+    }
+    if (
         procedure === '/v1/databases' ||
         procedure.startsWith('/v1/databases/')
     ) {
@@ -1053,6 +1157,21 @@ export function runtimeProcedureFeature(
     ) {
         return 'access_log'
     }
+    if (procedure === '/v1/gateway' || procedure.startsWith('/v1/gateway/')) {
+        return 'gateway'
+    }
+    if (procedure === '/v1/network' || procedure.startsWith('/v1/network/')) {
+        return 'network'
+    }
+    if (procedure === '/v1/webhooks' || procedure.startsWith('/v1/webhooks/')) {
+        return 'webhooks'
+    }
+    if (procedure === '/v1/cdn' || procedure.startsWith('/v1/cdn/')) {
+        return 'cdn'
+    }
+    if (procedure === '/v1/sidecars' || procedure.startsWith('/v1/sidecars/')) {
+        return 'sidecars'
+    }
     return undefined
 }
 
@@ -1074,6 +1193,64 @@ export const runtimeDeploymentSchema = z.object({
 export type RuntimeDeployment = z.infer<typeof runtimeDeploymentSchema>
 
 /**
+ * Effective quota source visible to runtime callers. `runtime_defaults` is the
+ * honest answer only when no policy exists or policy sync is disabled; a
+ * failed policy lookup is a typed unavailable error, never this source.
+ */
+export const runtimeQuotaPolicySourceSchema = z.enum([
+    'runtime_defaults',
+    'runtime_policy',
+])
+
+export const runtimeQuotaScopeKindSchema = z.enum([
+    'organization',
+    'project',
+    'environment',
+    'service',
+    'workload',
+])
+
+export const runtimeQuotaLimitsSchema = z.object({
+    requestWindowMs: z.number().int().positive(),
+    requestMax: z.number().int().positive(),
+    mutationWindowMs: z.number().int().positive(),
+    mutationMax: z.number().int().positive(),
+    maxConcurrency: z.number().int().positive(),
+    maxStreams: z.number().int().positive(),
+})
+
+/** Effective quota limits plus optional persisted-policy metadata. */
+export const runtimeQuotaSummarySchema = runtimeQuotaLimitsSchema.extend({
+    source: runtimeQuotaPolicySourceSchema,
+    policyId: z.string().nullable().optional(),
+    scopeKind: runtimeQuotaScopeKindSchema.nullable().optional(),
+    scopeRef: z.string().nullable().optional(),
+    revision: z.number().int().positive().nullable().optional(),
+    fetchedAt: z.iso.datetime().optional(),
+    leaseRetryAfterMs: z.number().int().nonnegative().optional(),
+})
+
+export type RuntimeQuotaPolicySource = z.infer<
+    typeof runtimeQuotaPolicySourceSchema
+>
+
+export type RuntimeQuotaSummary = z.infer<typeof runtimeQuotaSummarySchema>
+
+/** Effective policy summary advertised by `meta.whoami`. */
+export const runtimeEffectivePolicySummarySchema = z.object({
+    allowedFeatures: z.array(z.string()),
+    deniedProcedures: z.array(z.string()),
+    allowedScopes: z.array(z.string()),
+    scopeKind: z.string().optional(),
+    scopeRef: z.string().nullable().optional(),
+    revision: z.number().int().positive().optional(),
+})
+
+export type RuntimeEffectivePolicySummary = z.infer<
+    typeof runtimeEffectivePolicySummarySchema
+>
+
+/**
  * Who this runtime is.
  *
  * Separate from `info` because identity is per-deployment while the protocol is
@@ -1091,6 +1268,14 @@ export const runtimeWhoamiSchema = z.object({
     protocolVersion: runtimeProtocolVersionSchema,
     organizationId: z.uuid().optional(),
     environmentId: z.uuid().optional(),
+    gen: z.number().int().positive().optional(),
+    exp: z.number().int().nonnegative().optional(),
+    jti: z.string().min(1).optional(),
+    aud: z.literal('deployer-runtime').optional(),
+    nodes: z.array(z.string().min(1)).min(1).optional(),
+    features: z.array(runtimeFeatureSchema).optional(),
+    effectivePolicy: runtimeEffectivePolicySummarySchema.optional(),
+    quota: runtimeQuotaSummarySchema.optional(),
 })
 
 /**

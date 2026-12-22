@@ -418,6 +418,12 @@ describe('G04 processes service', () => {
         const expired = await h.run(h.service.getProcess(claims, first.id))
         expect(expired.status).toBe('stopped')
         expect(expired.lastError).toBe('ttl_expired')
+        expect(expired.containerId).toBeNull()
+        expect(expired.health).toMatchObject({
+            status: 'unknown',
+            source: 'none',
+            reason: 'not_running',
+        })
         expect(h.engine.containers.size).toBe(0)
 
         h.setNow(NOW)

@@ -2,12 +2,13 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import { describe, expect, it } from 'vitest'
+
 import {
     RUNTIME_SERVED_FEATURES,
     runtimeFlagEvaluateInputSchema,
     runtimeProcedureRegistry,
 } from '@deployer/runtime-app-contracts'
-import { describe, expect, it } from 'vitest'
 
 import {
     RUNTIME_FEATURES,

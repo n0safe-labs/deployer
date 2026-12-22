@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { HttpRequest } from '@n0safe-labs/effect-core'
 
 import type { DeploymentTemplate } from '@deployer/contracts-entities'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 import { ServiceClient } from '@deployer/shared/server'
 
@@ -17,7 +18,6 @@ import { ProjectService } from '@/modules/project/services/project/project.servi
 import { ServiceStore } from '@/modules/service/repositories/service.repository'
 import { ServiceService } from '@/modules/service/services/service/service.service'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ProjectDb } from '@project/core/database/project-db'
 
 import { TemplateStore } from '../repositories/template.repository'

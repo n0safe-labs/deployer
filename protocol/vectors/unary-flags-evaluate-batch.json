@@ -1,0 +1,53 @@
+{
+    "name": "unary-flags-evaluate-batch",
+    "category": "unary",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/flags/evaluate-batch",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json",
+            "idempotency-key": "idem-flags-evaluate-batch"
+        },
+        "body": "{\"items\":[{\"key\":\"checkout.new\",\"fallback\":false},{\"key\":\"Bad Key\",\"fallback\":false}],\"subjectId\":\"subject-1\"}"
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "application/json"
+        },
+        "json": {
+            "etag": "flags_conformance_1",
+            "version": "flags_conformance_1",
+            "generatedAt": "2026-01-02T00:00:00.000Z",
+            "subjectId": "subject-1",
+            "results": [
+                {
+                    "index": 0,
+                    "key": "checkout.new",
+                    "ok": true,
+                    "evaluation": {
+                        "key": "checkout.new",
+                        "value": true,
+                        "kind": "boolean",
+                        "source": "flag",
+                        "reason": "matched",
+                        "flagId": "flag_1",
+                        "scopeKind": "platform"
+                    }
+                },
+                {
+                    "index": 1,
+                    "key": "Bad Key",
+                    "ok": false,
+                    "error": {
+                        "code": "INVALID_ARGUMENT",
+                        "reason": "invalid_flag_key"
+                    }
+                }
+            ]
+        }
+    },
+    "requires": "fake-agent"
+}

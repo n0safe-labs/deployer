@@ -1,13 +1,14 @@
-import { Context, Effect } from 'effect'
+import { Context, Effect, Option } from 'effect'
 
 import { fromAbortable } from '@n0safe-labs/effect-core'
 
-import type { WorkloadPrincipal } from '@deployer/effect-unix'
+import type { UnixPolicyInput, WorkloadPrincipal } from '@deployer/effect-unix'
 import {
     RUNTIME_SERVED_FEATURES,
     runtimeMaxProtocolVersion,
     runtimeMinProtocolVersion,
     runtimeProtocolVersion,
+    type RuntimeEffectivePolicySummary,
     type RuntimeFeature,
     type RuntimeLogLine,
     type RuntimeLogStreamQuery,
@@ -42,7 +43,15 @@ import {
     parseRuntimeLogFrame,
     parseRuntimeLogFrames,
 } from './runtime-logs.parse'
+import { RuntimePolicyService } from './runtime-policy.service'
+import {
+    RuntimeQuotaPolicyService,
+    provideRuntimeQuotaPolicyContext,
+    runtimeDefaultsQuotaSummary,
+    runtimeQuotaSummaryFromResolution,
+} from './runtime-quota-policy.service'
 
+import type { RuntimeDomainCall } from './runtime-domain-gateway.service'
 import type { LogFrame } from '../../../network/doors/log-frames/log-frames'
 import type { MeshDirectoryRepository } from '../../mesh/repositories/directory.repository'
 import type { ReplicaRecord } from '../../mesh/rules/replica-record'
@@ -63,6 +72,21 @@ export type RuntimeInfo = z.infer<typeof runtimeInfoSchema>
 
 /** The `meta.whoami` answer, exactly as the contract declares it. */
 export type RuntimeWhoami = z.infer<typeof runtimeWhoamiSchema>
+
+/** Workload token claims the verifier may project beyond the base principal. */
+type RuntimeWhoamiPrincipal = WorkloadPrincipal & {
+    readonly gen?: number
+    readonly exp?: number
+    readonly jti?: string
+    readonly aud?: string
+    readonly nodes?: readonly string[]
+}
+
+/** Request context the controller supplies for per-call policy resolution. */
+export type RuntimeWhoamiInput = {
+    readonly call?: RuntimeDomainCall
+    readonly policy?: UnixPolicyInput
+}
 
 /** What a logs read asks for: a bounded tail, optionally from a point in time. */
 export type RuntimeLogsInput = {
@@ -390,7 +414,8 @@ async function* mergeLiveStreams(input: {
 export type RuntimeServiceShape = {
     readonly info: () => Effect.Effect<RuntimeInfo>
     readonly whoami: (
-        workload: WorkloadPrincipal
+        workload: WorkloadPrincipal,
+        input?: RuntimeWhoamiInput
     ) => Effect.Effect<RuntimeWhoami>
     readonly resolve: (
         name: string
@@ -482,25 +507,127 @@ export class RuntimeService extends Context.Service<
         }
 
         whoami(
-            workload: WorkloadPrincipal
+            workload: WorkloadPrincipal,
+            input: RuntimeWhoamiInput = {}
         ): ReturnType<RuntimeServiceShape['whoami']> {
+            const principal: RuntimeWhoamiPrincipal = workload
             const organizationId = workload.organizationId
             const environmentId = workload.environmentId
-            return Effect.succeed({
-                workloadId: workload.workloadId,
-                serviceId: workload.serviceId,
-                deploymentId: workload.deploymentId,
-                projectId: workload.projectId,
-                environment: workload.environment,
-                node: workload.node,
-                scopes: [...workload.scopes],
-                protocolVersion: runtimeProtocolVersion,
-                ...(typeof organizationId === 'string' && organizationId !== ''
-                    ? { organizationId }
-                    : {}),
-                ...(typeof environmentId === 'string' && environmentId !== ''
-                    ? { environmentId }
-                    : {}),
+            const gen = principal.gen
+            const exp = principal.exp
+            const jti = principal.jti
+            const aud = principal.aud
+            const nodes = principal.nodes
+            const features = [...this.features]
+            return Effect.gen(function* () {
+                let effectivePolicy: RuntimeEffectivePolicySummary | undefined
+                const policyService =
+                    yield* Effect.serviceOption(RuntimePolicyService)
+                if (Option.isSome(policyService)) {
+                    const described =
+                        yield* policyService.value.describeEffectivePolicy(
+                            input.policy
+                        )
+                    if (described !== null) {
+                        effectivePolicy = {
+                            allowedFeatures: [...described.allowedFeatures],
+                            deniedProcedures: [...described.deniedProcedures],
+                            allowedScopes: [...described.allowedScopes],
+                            ...(typeof described.scopeKind === 'string'
+                                ? { scopeKind: described.scopeKind }
+                                : {}),
+                            ...(described.scopeRef !== undefined
+                                ? { scopeRef: described.scopeRef }
+                                : {}),
+                            ...(typeof described.revision === 'number' &&
+                            Number.isInteger(described.revision) &&
+                            described.revision > 0
+                                ? { revision: described.revision }
+                                : {}),
+                        }
+                    }
+                }
+
+                let quota: RuntimeWhoami['quota']
+                const quotaPolicy = yield* Effect.serviceOption(
+                    RuntimeQuotaPolicyService
+                )
+                if (Option.isSome(quotaPolicy)) {
+                    if (!quotaPolicy.value.syncEnabled) {
+                        quota = runtimeDefaultsQuotaSummary()
+                    } else if (input.call !== undefined) {
+                        const resolution =
+                            yield* provideRuntimeQuotaPolicyContext(
+                                quotaPolicy.value.syncIfNeeded(input.call)
+                            ).pipe(
+                                Effect.map((resolved) => ({
+                                    ok: true as const,
+                                    resolved,
+                                })),
+                                Effect.catch(() =>
+                                    Effect.succeed({ ok: false as const })
+                                )
+                            )
+                        if (resolution.ok && resolution.resolved !== null) {
+                            const summary = runtimeQuotaSummaryFromResolution(
+                                resolution.resolved
+                            )
+                            if (summary !== null) quota = summary
+                        } else if (
+                            resolution.ok &&
+                            resolution.resolved === null
+                        ) {
+                            quota = runtimeDefaultsQuotaSummary()
+                        }
+                    }
+                }
+
+                const validGen =
+                    typeof gen === 'number' && Number.isInteger(gen) && gen > 0
+                        ? gen
+                        : undefined
+                const validExp =
+                    typeof exp === 'number' && Number.isInteger(exp) && exp >= 0
+                        ? exp
+                        : undefined
+                const validJti =
+                    typeof jti === 'string' && jti !== '' ? jti : undefined
+                const validAud = aud === 'deployer-runtime' ? aud : undefined
+                const validNodes =
+                    nodes !== undefined &&
+                    nodes.length > 0 &&
+                    nodes.every((node) => node.length > 0)
+                        ? [...nodes]
+                        : undefined
+
+                return {
+                    workloadId: workload.workloadId,
+                    serviceId: workload.serviceId,
+                    deploymentId: workload.deploymentId,
+                    projectId: workload.projectId,
+                    environment: workload.environment,
+                    node: workload.node,
+                    scopes: [...workload.scopes],
+                    protocolVersion: runtimeProtocolVersion,
+                    ...(typeof organizationId === 'string' &&
+                    organizationId !== ''
+                        ? { organizationId }
+                        : {}),
+                    ...(typeof environmentId === 'string' &&
+                    environmentId !== ''
+                        ? { environmentId }
+                        : {}),
+                    ...(validGen === undefined ? {} : { gen: validGen }),
+                    ...(validExp === undefined ? {} : { exp: validExp }),
+                    ...(validJti === undefined ? {} : { jti: validJti }),
+                    ...(validAud === undefined ? {} : { aud: validAud }),
+                    ...(validNodes === undefined ? {} : { nodes: validNodes }),
+                    features,
+                    ...(effectivePolicy === undefined
+                        ? {}
+                        : { effectivePolicy }),
+                    ...(quota === undefined ? {} : { quota }),
+                }
             })
         }
 

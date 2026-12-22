@@ -4,24 +4,35 @@ import { ZodToJsonSchemaConverter } from '@orpc/zod'
 import z from 'zod/v4'
 
 import {
+    RUNTIME_IF_MODIFIED_SINCE_HEADER,
+    RUNTIME_IF_NONE_MATCH_HEADER,
     runtimeAccessLogRouterContract,
+    runtimeCdnContract,
     runtimeConfigContract,
     runtimeDatabasesContract,
     runtimeDiscoveryContract,
     runtimeEventsContract,
     runtimeFlagsContract,
+    runtimeGatewayContract,
     runtimeHealthContract,
     runtimeJobsContract,
     runtimeLogsContract,
     runtimeMetaContract,
+    runtimeMetricsCollectorsContract,
     runtimeMetricsContract,
+    runtimeNetworkContract,
     runtimePeerContract,
+    runtimePlatformSecretBindingsContract,
     runtimeProcessesContract,
     runtimeProcedureRegistry,
     runtimeSchedulesContract,
     runtimeSecretsContract,
+    runtimeSidecarsContract,
     runtimeStorageContract,
     runtimeUsageContract,
+    runtimeVolumeBackupsContract,
+    runtimeVolumeSnapshotsContract,
+    runtimeWebhooksContract,
 } from '@deployer/runtime-app-contracts'
 
 import {
@@ -228,6 +239,16 @@ function componentsSection(schemas: JsonObject): JsonObject {
                 description: 'Maximum runtime protocol version accepted.',
                 schema: { type: 'string', const: '1' },
             },
+            Etag: {
+                description:
+                    'Current config/flags watch entity tag for conditional polling.',
+                schema: { type: 'string' },
+            },
+            LastModified: {
+                description:
+                    'Current config/flags watch last-modified instant for conditional polling.',
+                schema: { type: 'string' },
+            },
         },
         parameters: {
             RuntimeVersion: {
@@ -270,6 +291,22 @@ function componentsSection(schemas: JsonObject): JsonObject {
                     'Mutation idempotency key: same key and body return the original result; same key with a different body answers 409 CONFLICT.',
                 schema: { type: 'string' },
             },
+            IfNoneMatch: {
+                name: RUNTIME_IF_NONE_MATCH_HEADER,
+                in: 'header',
+                required: false,
+                description:
+                    'Conditional watch-poll header: when the entity tag matches, the typed response body reports `httpStatus: 304` / `notModified: true`. Takes precedence over If-Modified-Since.',
+                schema: { type: 'string', maxLength: 512 },
+            },
+            IfModifiedSince: {
+                name: RUNTIME_IF_MODIFIED_SINCE_HEADER,
+                in: 'header',
+                required: false,
+                description:
+                    'Conditional watch-poll header: when the resource is not newer than this HTTP date, the typed response body reports `httpStatus: 304` / `notModified: true`.',
+                schema: { type: 'string', maxLength: 64 },
+            },
         },
         responses: responseComponents,
         schemas,
@@ -306,6 +343,18 @@ const SSE_STREAMS = {
             'Server-sent event stream. Message frames are `event: message`, `id: <opaque cursor>`, `data: <runtimeLogHistoryLine JSON>`; heartbeat comments use `:`, terminal frames use `event: close` or `event: error`.',
         querySchemaName: 'runtimeLogHistoryStreamQuery',
     },
+    [`${RUNTIME_API_VERSION_PREFIX}/logs/tail`]: {
+        operationId: 'logs.tail',
+        schemaName: 'RuntimeLogTailStream',
+        eventSchemaName: 'RuntimeLogTailEvent',
+        summary: 'Tail runtime logs with modes and filters',
+        description:
+            'Structured live tail of the authenticated workload deployment log source with text/structured/json/fields modes, filters, redaction, opaque tail cursors and typed line/error/end stream events.',
+        responseDescription: 'Event stream of runtime log tail events',
+        schemaDescription:
+            'Server-sent event stream. Message frames are `event: message`, `id: <opaque tail cursor>`, `data: <runtimeLogTailEvent JSON>` where `type` is `line`, `error` or `end`; heartbeat comments use `:`, terminal frames use `event: close` or `event: error`.',
+        querySchemaName: 'runtimeLogTailQuery',
+    },
     [`${RUNTIME_API_VERSION_PREFIX}/config/watch`]: {
         operationId: 'config.watch',
         schemaName: 'RuntimeConfigWatchStream',
@@ -329,6 +378,18 @@ const SSE_STREAMS = {
         schemaDescription:
             'Server-sent event stream. Message frames are `event: message`, `id: <opaque durable cursor>`, `data: <runtimeFlagWatchEvent JSON>`; heartbeat comments use `:`, terminal frames use `event: close` or `event: error`.',
         querySchemaName: 'runtimeFlagWatchQuery',
+    },
+    [`${RUNTIME_API_VERSION_PREFIX}/metrics/stream`]: {
+        operationId: 'metrics.stream',
+        schemaName: 'RuntimeMetricsStream',
+        eventSchemaName: 'RuntimeMetricStreamEvent',
+        summary: 'Stream app metric samples',
+        description:
+            'Server-sent event stream of emitted app metric samples with raw or histogram buckets, filters, opaque metric cursors, resume and typed sample/error/end events.',
+        responseDescription: 'Event stream of runtime metric stream events',
+        schemaDescription:
+            'Server-sent event stream. Message frames are `event: message`, `id: <opaque msm_ cursor>`, `data: <runtimeMetricStreamEvent JSON>` where `type` is `sample`, `error` or `end`; heartbeat comments use `:`, terminal frames use `event: close` or `event: error`.',
+        querySchemaName: 'runtimeMetricStreamQuery',
     },
     [`${RUNTIME_API_VERSION_PREFIX}/processes/{processId}/logs`]: {
         operationId: 'processes.logs',
@@ -358,6 +419,11 @@ const SSE_STREAMS = {
 
 type SseStreamDefinition = (typeof SSE_STREAMS)[keyof typeof SSE_STREAMS]
 
+const CONDITIONAL_WATCH_POLL_PATHS = new Set([
+    `${RUNTIME_API_VERSION_PREFIX}/config/watch/poll`,
+    `${RUNTIME_API_VERSION_PREFIX}/flags/watch/poll`,
+])
+
 function sseStreamForPath(path: string): SseStreamDefinition | undefined {
     return (SSE_STREAMS as Record<string, SseStreamDefinition | undefined>)[
         path
@@ -375,19 +441,28 @@ export async function generateOpenApiDocument(): Promise<JsonObject> {
         discovery: runtimeDiscoveryContract,
         logs: runtimeLogsContract,
         metrics: runtimeMetricsContract,
+        metricsCollectors: runtimeMetricsCollectorsContract,
         usage: runtimeUsageContract,
         health: runtimeHealthContract,
         config: runtimeConfigContract,
         flags: runtimeFlagsContract,
         storage: runtimeStorageContract,
+        volumeBackups: runtimeVolumeBackupsContract,
         databases: runtimeDatabasesContract,
         secrets: runtimeSecretsContract,
+        secretBindings: runtimePlatformSecretBindingsContract,
         processes: runtimeProcessesContract,
         jobs: runtimeJobsContract,
         schedules: runtimeSchedulesContract,
         events: runtimeEventsContract,
+        volumeSnapshots: runtimeVolumeSnapshotsContract,
         peer: runtimePeerContract,
         accessLog: runtimeAccessLogRouterContract,
+        gateway: runtimeGatewayContract,
+        network: runtimeNetworkContract,
+        webhooks: runtimeWebhooksContract,
+        cdn: runtimeCdnContract,
+        sidecars: runtimeSidecarsContract,
     })
 
     const raw = (await new OpenAPIGenerator({
@@ -508,6 +583,17 @@ export async function generateOpenApiDocument(): Promise<JsonObject> {
                     })
                 }
             }
+            if (CONDITIONAL_WATCH_POLL_PATHS.has(path)) {
+                for (const ref of [
+                    '#/components/parameters/IfNoneMatch',
+                    '#/components/parameters/IfModifiedSince',
+                ]) {
+                    const present = parameters.some(
+                        (parameter) => asObject(parameter).$ref === ref
+                    )
+                    if (!present) parameters.push({ $ref: ref })
+                }
+            }
             if (!hasVersion) operation.parameters = parameters
 
             const responses = asObject(operation.responses ?? {})
@@ -530,6 +616,16 @@ export async function generateOpenApiDocument(): Promise<JsonObject> {
                     const responseObject = asObject(response)
                     responseObject.headers = {
                         ...COMMON_HEADER_REFS,
+                        ...(CONDITIONAL_WATCH_POLL_PATHS.has(path)
+                            ? {
+                                  ETag: {
+                                      $ref: '#/components/headers/Etag',
+                                  },
+                                  'Last-Modified': {
+                                      $ref: '#/components/headers/LastModified',
+                                  },
+                              }
+                            : {}),
                         ...(responseObject.headers === undefined
                             ? {}
                             : asObject(responseObject.headers)),

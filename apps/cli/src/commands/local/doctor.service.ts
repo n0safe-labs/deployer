@@ -11,11 +11,11 @@ import { CredentialStore } from '../../client/credential-store'
 import { OrchestratorClient } from '../../local/clients/orchestrator-client'
 import { DeploymentMode } from '../../runtime/config/deployment-mode'
 
-import type { CommandResult } from '../../runtime/output-errors/cli-output'
 import type {
     DeployerEnvironment,
     ImageSource,
 } from '../../runtime/config/config'
+import type { CommandResult } from '../../runtime/output-errors/cli-output'
 
 export type DoctorCheck = {
     readonly id: string

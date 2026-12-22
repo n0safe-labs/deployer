@@ -27,8 +27,13 @@ import {
     parsePlatformSecretRef,
     platformSecretRef,
     resolveSecretGrant,
+    resolveSecretGrantPolicy,
     secretNameRef,
 } from './runtime-app.secrets.rules'
+import {
+    appSecretRef,
+    parseAppSecretRef,
+} from './runtime-app.secret-write.rules'
 import {
     RuntimeAppSecretsRepository,
     type RuntimeAppSecretsRepositoryShape,
@@ -887,6 +892,50 @@ export class RuntimeAppSecretsService extends Context.Service<
                     serviceMap
                 )
                 const entries = buildMetadataEntries(scope, claims, now)
+                if (repository.ownedSecrets !== undefined) {
+                    const ownedRows = yield* attemptStore(() =>
+                        repository.ownedSecrets!(claims)
+                    )
+                    for (const row of ownedRows) {
+                        const ref = appSecretRef(row.name)
+                        if (entries.has(ref)) continue
+                        const binding =
+                            repository.ownedBindingForDeployment === undefined
+                                ? null
+                                : yield* attemptStore(() =>
+                                      repository.ownedBindingForDeployment!(
+                                          claims,
+                                          row.id
+                                      )
+                                  )
+                        const bindingActive =
+                            binding !== null &&
+                            binding.status === 'active' &&
+                            (binding.expiresAt === null ||
+                                binding.expiresAt.getTime() > now.getTime())
+                        entries.set(ref, {
+                            ref,
+                            kind: 'app_owned',
+                            key: row.name,
+                            name: row.name,
+                            scope: 'service',
+                            isSecret: true,
+                            secretVersion: row.version,
+                            rotatedAt: isoOrNull(row.rotatedAt),
+                            updatedAt: toIso(row.updatedAt),
+                            readable: bindingActive,
+                            rotatable: false,
+                            refusal: bindingActive
+                                ? null
+                                : {
+                                      code: 'binding_inactive',
+                                      reason: 'The app-owned secret is not actively bound to this deployment',
+                                      dependency: null,
+                                      manualPath: null,
+                                  },
+                        })
+                    }
+                }
                 const secrets: RuntimeSecretMetadata[] = []
                 for (const ref of [...entries.keys()].sort()) {
                     const entry = entries.get(ref)
@@ -969,6 +1018,221 @@ export class RuntimeAppSecretsService extends Context.Service<
                     )
                 }
 
+                const appSecretName = parseAppSecretRef(rawRef)
+                if (appSecretName !== null) {
+                    const ref = appSecretRef(appSecretName)
+                    const owned =
+                        repository.ownedSecretByName === undefined
+                            ? null
+                            : yield* attemptStore(() =>
+                                  repository.ownedSecretByName!(
+                                      claims,
+                                      appSecretName
+                                  )
+                              )
+                    if (owned === null || owned.status !== 'active') {
+                        return yield* fail(
+                            'failed',
+                            ref,
+                            new RuntimeAppSecretsNotFoundError(
+                                'secret_not_found'
+                            )
+                        )
+                    }
+                    const binding =
+                        repository.ownedBindingForDeployment === undefined
+                            ? null
+                            : yield* attemptStore(() =>
+                                  repository.ownedBindingForDeployment!(
+                                      claims,
+                                      owned.id
+                                  )
+                              )
+                    if (binding === null) {
+                        return yield* fail(
+                            'failed',
+                            ref,
+                            new RuntimeAppSecretsNotFoundError(
+                                'secret_binding_not_found'
+                            )
+                        )
+                    }
+                    if (
+                        binding.status !== 'active' ||
+                        (binding.expiresAt !== null &&
+                            binding.expiresAt.getTime() <= now.getTime())
+                    ) {
+                        const expired =
+                            binding.status === 'expired' ||
+                            (binding.expiresAt !== null &&
+                                binding.expiresAt.getTime() <= now.getTime())
+                        return yield* fail(
+                            'denied',
+                            ref,
+                            new RuntimeAppSecretsPreconditionError(
+                                expired
+                                    ? 'secret_binding_expired'
+                                    : 'secret_binding_revoked',
+                                expired
+                                    ? 'The secret binding has expired'
+                                    : 'The secret binding is revoked',
+                                { dependency: null, manualPath: null }
+                            )
+                        )
+                    }
+                    const grants = yield* attemptStore(() =>
+                        repository.secretGrants(claims, ref)
+                    )
+                    const decision = resolveSecretGrantPolicy(
+                        grants,
+                        claims,
+                        ref,
+                        now
+                    )
+                    if (decision.deniedReason !== null || !decision.allowRead) {
+                        return yield* fail(
+                            'denied',
+                            ref,
+                            new RuntimeAppSecretsForbiddenError(
+                                decision.deniedReason ?? 'forbidden',
+                                decision.deniedReason === 'grant_revoked'
+                                    ? 'Workload grant for this secret is revoked'
+                                    : decision.deniedReason === 'grant_expired'
+                                      ? 'Workload grant for this secret is expired'
+                                      : 'Workload grant does not allow reading this secret'
+                            )
+                        )
+                    }
+                    if (decision.stepUpRequired) {
+                        return yield* fail(
+                            'denied',
+                            ref,
+                            new RuntimeAppSecretsPreconditionError(
+                                'step_up_required',
+                                'A critical step-up proof is required to access this secret',
+                                {
+                                    dependency: 'identity-step-up',
+                                    manualPath: STEP_UP_MANUAL_PATH,
+                                }
+                            )
+                        )
+                    }
+                    const value = owned.valueCiphertext
+                    if (
+                        typeof value !== 'string' ||
+                        value.trim().length === 0
+                    ) {
+                        return yield* fail(
+                            'failed',
+                            ref,
+                            new RuntimeAppSecretsNotFoundError(
+                                'secret_not_found'
+                            )
+                        )
+                    }
+                    const reusableLease =
+                        repository.activeReadLeaseForBinding === undefined
+                            ? null
+                            : yield* attemptStore(() =>
+                                  repository.activeReadLeaseForBinding!(
+                                      claims,
+                                      ref,
+                                      binding.id,
+                                      now
+                                  )
+                              )
+                    let leaseId: string
+                    let issuedAt: Date
+                    let expiresAt: Date
+                    if (reusableLease !== null) {
+                        leaseId = reusableLease.id
+                        issuedAt = reusableLease.issuedAt
+                        expiresAt = reusableLease.expiresAt
+                        yield* attemptStore(() =>
+                            repository.updateLeaseStatus(leaseId, 'used', {
+                                usedAt: now,
+                            })
+                        )
+                    } else {
+                        yield* attemptStore(() =>
+                            repository.revokeActiveLeases({
+                                claims,
+                                ref,
+                                action: 'read',
+                                now,
+                            })
+                        )
+                        expiresAt = new Date(
+                            now.getTime() + this.readTtlSeconds * 1000
+                        )
+                        leaseId = randomUUID()
+                        issuedAt = now
+                        yield* attemptStore(() =>
+                            repository.insertLease({
+                                id: leaseId,
+                                organizationId: claims.organizationId,
+                                projectId: claims.projectId,
+                                environmentId: claims.environmentId,
+                                environment: claims.environment,
+                                serviceId: claims.serviceId,
+                                deploymentId: claims.deploymentId,
+                                workloadId: claims.sub,
+                                secretRef: ref,
+                                secretKind: 'app_owned',
+                                secretVersion: owned.version,
+                                bindingId: binding.id,
+                                action: 'read',
+                                status: 'used',
+                                issuedAt: now,
+                                expiresAt,
+                                revokedAt: null,
+                                usedAt: now,
+                                reason: null,
+                                metadata: null,
+                                createdAt: now,
+                            })
+                        )
+                    }
+                    yield* Effect.tryPromise({
+                        try: async (signal) => {
+                            signal.throwIfAborted()
+                            await repository.recordAudit(
+                                auditEvent(claims, now, {
+                                    action: 'secrets.read',
+                                    outcome: 'allowed',
+                                    resourceId: ref,
+                                    leaseId,
+                                    metadata: {
+                                        kind: 'app_owned',
+                                        secretVersion: owned.version,
+                                        bindingId: binding.id,
+                                    },
+                                })
+                            )
+                            signal.throwIfAborted()
+                        },
+                        catch: () =>
+                            new RuntimeAppSecretsUnavailableError(
+                                'audit_unavailable'
+                            ),
+                    })
+                    return {
+                        ref,
+                        kind: 'app_owned' as const,
+                        value,
+                        lease: leaseView({
+                            id: leaseId,
+                            action: 'read',
+                            status: 'used',
+                            issuedAt,
+                            expiresAt,
+                            revokedAt: null,
+                            usedAt: now,
+                        }),
+                        revealedAt: toIso(now),
+                    }
+                }
+
                 const envRows = yield* attemptStore(() =>
                     repository.environmentVariableRows(claims)
                 )
@@ -1020,13 +1284,18 @@ export class RuntimeAppSecretsService extends Context.Service<
                 const grants = yield* attemptStore(() =>
                     repository.secretGrants(claims, target.ref)
                 )
-                const decision = resolveSecretGrant(grants, claims, target.ref)
-                if (!decision.allowRead) {
+                const decision = resolveSecretGrantPolicy(
+                    grants,
+                    claims,
+                    target.ref,
+                    now
+                )
+                if (decision.deniedReason !== null || !decision.allowRead) {
                     return yield* fail(
                         'denied',
                         target.ref,
                         new RuntimeAppSecretsForbiddenError(
-                            'forbidden',
+                            decision.deniedReason ?? 'forbidden',
                             'Workload grant does not allow reading this secret'
                         )
                     )

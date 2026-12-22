@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm'
 import {
     bigserial,
     boolean,
@@ -9,7 +10,6 @@ import {
     timestamp,
     uniqueIndex,
 } from 'drizzle-orm/pg-core'
-import { sql } from 'drizzle-orm'
 
 /**
  * G10: durable container terminal/exec session history.

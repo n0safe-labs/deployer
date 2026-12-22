@@ -171,6 +171,12 @@ export class RuntimeGovernanceGateway extends Context.Service<
                     'x-request-id': call.requestId,
                 }
                 if (
+                    typeof call.traceparent === 'string' &&
+                    call.traceparent.trim() !== ''
+                ) {
+                    headers.traceparent = call.traceparent
+                }
+                if (
                     typeof call.subjectId === 'string' &&
                     call.subjectId.trim() !== ''
                 ) {

@@ -71,6 +71,66 @@ describe('MultiNodeWorkloadCredentialGateway target resolution', () => {
         ).rejects.toBeInstanceOf(WorkloadCredentialTargetError)
     })
 
+    it('preserves typed placement resolution errors instead of wrapping them as sync failures', async () => {
+        const gateway = new MultiNodeWorkloadCredentialGateway({
+            resolvePlacement: async () => {
+                throw new WorkloadCredentialTargetError({
+                    reason: 'constraints matched no eligible cluster nodes',
+                })
+            },
+        })
+        const error = await gateway
+            .resolveTargetNodeIds({ deploymentId: 'dep-1' })
+            .catch((cause: unknown) => cause)
+        expect(error).toBeInstanceOf(WorkloadCredentialTargetError)
+        expect((error as Error).message).toContain(
+            'constraints matched no eligible cluster nodes'
+        )
+    })
+
+    it('uses legacy local fallback only when persisted placement returns null/undefined', async () => {
+        const paths: string[] = []
+        const gateway = new MultiNodeWorkloadCredentialGateway({
+            resolvePlacement: async () => null,
+            defaultSocketPath: () => '/run/local-admin.sock',
+            link: ((socketPath: string) => {
+                paths.push(socketPath)
+                return {
+                    call: async (path: readonly string[]) => {
+                        if (path[0] === 'node' && path[1] === 'statePublic') {
+                            return { agentId: 'node-local' }
+                        }
+                        throw new Error(`unexpected ${path.join('.')}`)
+                    },
+                    closeAll: async () => undefined,
+                } as unknown as ClientLink<ClientContext>
+            }) as never,
+        })
+        await expect(
+            gateway.resolveTargetNodeIds({ deploymentId: 'dep-1' })
+        ).resolves.toEqual(['node-local'])
+        expect(paths).toEqual(['/run/local-admin.sock'])
+    })
+
+    it('refuses local fallback with a typed target error when multi-node admin sockets are configured and no placement resolved', async () => {
+        const gateway = new MultiNodeWorkloadCredentialGateway({
+            sockets: () => ({
+                'node-a': '/run/a.sock',
+                'node-b': '/run/b.sock',
+            }),
+            resolvePlacement: async () => null,
+        })
+        const error = await gateway
+            .resolveTargetNodeIds({ deploymentId: 'dep-1' })
+            .catch((cause: unknown) => cause)
+        expect(error).toBeInstanceOf(WorkloadCredentialTargetError)
+        expect((error as Error).message).toContain('placement')
+        expect((error as Error).message).toContain('node-admin-transport')
+        expect((error as Error).message).toContain('NODE_AGENT_ADMIN_SOCKETS')
+        expect((error as Error).message).toContain('node-a')
+        expect((error as Error).message).toContain('node-b')
+    })
+
     it('falls back to local node identity only when no target source is provided', async () => {
         const paths: string[] = []
         const gateway = new MultiNodeWorkloadCredentialGateway({
@@ -146,6 +206,7 @@ describe('MultiNodeWorkloadCredentialGateway syncNode', () => {
             .catch((cause: unknown) => cause)
         expect(error).toBeInstanceOf(WorkloadCredentialSyncError)
         expect((error as Error).message).toContain('node node-b')
+        expect((error as Error).message).toContain('node-admin-transport')
         expect((error as Error).message).toContain('NODE_AGENT_ADMIN_SOCKETS')
     })
 

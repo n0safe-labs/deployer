@@ -37,6 +37,7 @@ import { projectInvitations } from '@deployer/schema/global/project/invitation'
 import { projectTransferOffers } from '@deployer/schema/global/project/transfer-offer'
 import { deployments } from '@deployer/schema/global/runtime/deployment'
 import { localEventOutbox } from '@deployer/schema/global/runtime/runtime'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { sealProjectSettingsSecrets } from '@deployer/shared/core/modules/secrets/project-settings-secrets'
 import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 import {
@@ -45,7 +46,6 @@ import {
     existsIn,
 } from '@deployer/shared/core/utils/drizzle-filter/drizzle-filter.utils'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ProjectDb } from '@project/core/database/project-db'
 
 import { ProjectConflict } from '../domain/project/project.errors'

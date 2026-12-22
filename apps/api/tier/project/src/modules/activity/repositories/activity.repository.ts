@@ -4,27 +4,26 @@ import { and, count, desc, eq, gte, inArray, lte, or, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import { resolveNodeId } from '@deployer/env'
+import { projects, services } from '@deployer/schema/global/project/deployment'
 import {
     projectActivityEvents,
     type ProjectActivityActorKind,
     type ProjectActivityEventRow,
     type ProjectActivityResourceKind,
 } from '@deployer/schema/global/project/project-activity'
-import { projects, services } from '@deployer/schema/global/project/deployment'
 import { watchSubscriptions } from '@deployer/schema/global/project/watch-subscription'
+import type { WatchSubscriptionRow } from '@deployer/schema/global/project/watch-subscription'
 import { localEventOutbox } from '@deployer/schema/global/runtime/runtime'
-
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-import { ProjectDb } from '@project/core/database/project-db'
 
 import { attempt } from '@/modules/project/project-effects'
+
+import { ProjectDb } from '@project/core/database/project-db'
 
 import {
     projectActivityRecordedEnvelope,
     projectActivityRecordedTopic,
 } from '../domain/activity-event'
-
-import type { WatchSubscriptionRow } from '@deployer/schema/global/project/watch-subscription'
 
 /** One `activity.record` write, as the recorder hands it to the store. */
 export type RecordActivityInput = {

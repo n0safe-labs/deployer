@@ -1,0 +1,23 @@
+{
+    "name": "error-cdn-purge-invalid-targets",
+    "category": "error",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/cdn/purges",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json"
+        },
+        "body": "{\"kind\":\"urls\"}"
+    },
+    "expect": {
+        "status": 400,
+        "errorCode": "INVALID_ARGUMENT",
+        "json": {
+            "code": "INVALID_ARGUMENT",
+            "reason": "invalid_cdn_purge_input"
+        }
+    },
+    "requires": "fake-agent"
+}

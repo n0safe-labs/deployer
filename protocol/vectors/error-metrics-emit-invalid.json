@@ -1,0 +1,23 @@
+{
+    "name": "error-metrics-emit-invalid",
+    "category": "error",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/metrics/emit",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json"
+        },
+        "body": "{\"points\":[]}"
+    },
+    "expect": {
+        "status": 400,
+        "errorCode": "INVALID_ARGUMENT",
+        "json": {
+            "code": "INVALID_ARGUMENT",
+            "reason": "invalid_metric_emit_input"
+        }
+    },
+    "requires": "fake-agent"
+}

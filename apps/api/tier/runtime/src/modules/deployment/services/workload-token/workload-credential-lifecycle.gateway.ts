@@ -62,10 +62,10 @@ export type MultiNodeWorkloadCredentialGatewayOptions = {
     readonly sockets?: () => Readonly<Record<string, string>>
     /** Default local admin socket, used for single-target compatibility. */
     readonly defaultSocketPath?: () => string | undefined
-    /** Resolve placement/selector node ids for a deployment when not explicit. */
+    /** Resolve placement/selector node ids for a deployment when not explicit. Null/undefined means the deployment has no persisted placement (legacy local fallback). */
     readonly resolvePlacement?: (
         deploymentId: string
-    ) => Promise<readonly string[]>
+    ) => Promise<readonly string[] | null | undefined>
     /** Test seam: build a link for the path instead of dialling the real socket. */
     readonly link?: (socketPath: string) => ClientLink<ClientContext>
     readonly timeoutMs?: number
@@ -174,28 +174,39 @@ export class MultiNodeWorkloadCredentialGateway implements MultiNodeWorkloadCred
             input.deploymentId !== undefined &&
             this.options.resolvePlacement !== undefined
         ) {
-            let resolved: readonly string[]
+            let rawResolved: readonly string[] | null | undefined
             try {
-                resolved = normalizeTargetNodeIds(
-                    await this.options.resolvePlacement(input.deploymentId)
+                rawResolved = await this.options.resolvePlacement(
+                    input.deploymentId
                 )
             } catch (error) {
+                if (error instanceof WorkloadCredentialTargetError) throw error
                 throw new WorkloadCredentialSyncError({
                     reason: `could not resolve placement for deployment '${input.deploymentId}': ${describeError(error)}`,
                 })
             }
-            if (resolved.length === 0) {
-                throw new WorkloadCredentialTargetError({
-                    reason: `placement resolved no target nodes for deployment '${input.deploymentId}'`,
-                })
+            if (rawResolved !== null && rawResolved !== undefined) {
+                const resolved = normalizeTargetNodeIds(rawResolved)
+                if (resolved.length === 0) {
+                    throw new WorkloadCredentialTargetError({
+                        reason: `placement resolved no target nodes for deployment '${input.deploymentId}'`,
+                    })
+                }
+                return resolved
             }
-            return resolved
+        }
+        const configuredSockets = this.configuredSockets()
+        if (Object.keys(configuredSockets).length > 0) {
+            const nodes = Object.keys(configuredSockets).sort().join(', ')
+            throw new WorkloadCredentialTargetError({
+                reason: `no placement or explicit target nodes resolved${input.deploymentId === undefined ? '' : ` for deployment '${input.deploymentId}'`}; node-admin-transport has NODE_AGENT_ADMIN_SOCKETS configured for [${nodes}] so a missing target placement cannot fall back to a local node`,
+            })
         }
         // Legacy single-node compatibility: resolve the local admin socket node.
         const local = await this.resolveLocalNodeId()
         if (local.length === 0) {
             throw new WorkloadCredentialTargetError({
-                reason: 'no target nodes were resolved for the workload credential',
+                reason: 'no target nodes were resolved for the workload credential (no placement, target node set or node-admin-transport local identity)',
             })
         }
         return [local]
@@ -213,7 +224,7 @@ export class MultiNodeWorkloadCredentialGateway implements MultiNodeWorkloadCred
         const socketPath = this.resolveSocketPath(nodeId)
         if (socketPath === undefined) {
             throw new WorkloadCredentialSyncError({
-                reason: `node ${nodeId}: no admin socket configured (set NODE_AGENT_ADMIN_SOCKETS or NODE_AGENT_ADMIN_SOCKET)`,
+                reason: `node ${nodeId}: no admin socket configured for node-admin-transport (set NODE_AGENT_ADMIN_SOCKETS with an entry for node ${nodeId}, or the legacy NODE_AGENT_ADMIN_SOCKET)`,
             })
         }
         const injected = this.options.link !== undefined
@@ -311,13 +322,16 @@ export class MultiNodeWorkloadCredentialGateway implements MultiNodeWorkloadCred
         }
     }
 
+    private configuredSockets(): Readonly<Record<string, string>> {
+        return this.options.sockets !== undefined
+            ? this.options.sockets()
+            : parseEnvSockets()
+    }
+
     private resolveSocketPath(nodeId: string): string | undefined {
         const direct = this.options.socketForNode?.(nodeId)
         if (direct !== undefined && direct.length > 0) return direct
-        const sockets =
-            this.options.sockets !== undefined
-                ? this.options.sockets()
-                : parseEnvSockets()
+        const sockets = this.configuredSockets()
         const mapped = sockets[nodeId]
         if (mapped !== undefined && mapped.length > 0) return mapped
         // Only fall back to the legacy single socket when no per-node map has

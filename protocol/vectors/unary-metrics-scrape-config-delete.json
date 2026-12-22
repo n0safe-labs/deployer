@@ -1,0 +1,23 @@
+{
+    "name": "unary-metrics-scrape-config-delete",
+    "category": "unary",
+    "request": {
+        "method": "DELETE",
+        "path": "/api/v1/metrics/scrape-config",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "idempotency-key": "idem-metrics-scrape-config-delete"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "application/json"
+        },
+        "json": {
+            "deleted": true
+        }
+    },
+    "requires": "fake-agent"
+}

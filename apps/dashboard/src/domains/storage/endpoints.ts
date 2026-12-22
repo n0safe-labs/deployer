@@ -26,6 +26,15 @@ export const storageEndpoints = {
     credentialsRevoke: orpc.storage.credentials.revoke,
     bucketsPresignGet: orpc.storageBuckets.presignGet,
     bucketsPresignPut: orpc.storageBuckets.presignPut,
+    measureAll: orpc.storageBuckets.measureAll,
+    measureRuns: orpc.storageBuckets.measureRuns,
+    bucketObjectsList: orpc.storageBuckets.objects.list,
+    bucketObjectStat: orpc.storageBuckets.objects.stat,
+    bucketObjectDownload: orpc.storageBuckets.objects.download,
+    bucketObjectUpload: orpc.storageBuckets.objects.upload,
+    bucketObjectPresignGet: orpc.storageBuckets.objects.presignGet,
+    bucketObjectPresignPut: orpc.storageBuckets.objects.presignPut,
+    bucketObjectDelete: orpc.storageBuckets.objects.delete,
     projectsList: orpc.projects.list,
 } as const
 

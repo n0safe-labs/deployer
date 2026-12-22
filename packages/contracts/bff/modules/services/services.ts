@@ -48,6 +48,7 @@ import {
 } from '../projects/service-schemas'
 import { serviceSchedulesContract } from '../schedules/schedules'
 
+import { bffServiceDraftsContract } from './drafts'
 import { importConfigContract } from './services-import'
 
 /**
@@ -1291,8 +1292,11 @@ export const servicesContract = oc.router({
         plan: bffServiceComposeReviewPlanContract,
         apply: bffServiceComposeReviewApplyContract,
     }),
+    // H07: server-persisted service drafts.
+    drafts: bffServiceDraftsContract,
 })
 
 export type ServicesContract = typeof servicesContract
 
 export * from './services-import'
+export * from './drafts'

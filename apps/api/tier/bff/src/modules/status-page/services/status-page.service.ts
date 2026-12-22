@@ -33,6 +33,12 @@ import {
 import { failedSources } from '../../inbox/inbox-items/inbox-items'
 import { IncidentService } from '../../inbox/services/incident/incident.service'
 import { PlatformAuditService } from '../../platform-audit/services/platform-audit.service'
+import { StatusPageAdminSubscriberSuppressedError } from '../status-page-admin.errors'
+import { StatusPageAdminStorePort } from '../status-page-admin.port'
+import {
+    STATUS_PAGE_ADMIN_SUPPRESSION_MANUAL_PATH,
+    subscriberAddressHash,
+} from '../status-page-admin.rules'
 import {
     StatusPageIncidentNotFoundError,
     StatusPageNotFoundError,
@@ -919,6 +925,29 @@ class StatusPageServiceImpl implements StatusPageServiceShape {
                 return yield* new StatusPageNotFoundError({ slug })
             }
 
+            const adminOption = yield* Effect.serviceOption(
+                StatusPageAdminStorePort
+            )
+            if (Option.isSome(adminOption)) {
+                const addressHash = subscriberAddressHash(
+                    input.channel,
+                    address
+                )
+                const suppression = yield* adminOption.value.findSuppression(
+                    page.id,
+                    input.channel,
+                    addressHash
+                )
+                if (suppression !== null) {
+                    return yield* new StatusPageAdminSubscriberSuppressedError({
+                        addressHash,
+                        reason: suppression.reason,
+                        action: 'subscribe',
+                        manualPath: STATUS_PAGE_ADMIN_SUPPRESSION_MANUAL_PATH,
+                    })
+                }
+            }
+
             const store = yield* StatusPageStorePort
             const confirmToken = generateSubscriptionToken()
             const unsubscribeToken = generateSubscriptionToken()
@@ -1014,6 +1043,24 @@ class StatusPageServiceImpl implements StatusPageServiceShape {
                 return yield* new StatusPageSubscriptionTokenError({
                     reason: 'invalid-or-expired',
                 })
+            }
+            const adminOption = yield* Effect.serviceOption(
+                StatusPageAdminStorePort
+            )
+            if (Option.isSome(adminOption)) {
+                const suppression = yield* adminOption.value.findSuppression(
+                    subscriber.statusPageId,
+                    subscriber.channel,
+                    subscriberAddressHash(
+                        subscriber.channel,
+                        subscriber.address
+                    )
+                )
+                if (suppression !== null) {
+                    return yield* new StatusPageSubscriptionTokenError({
+                        reason: 'suppressed',
+                    })
+                }
             }
             yield* store.setSubscriberStatus(subscriber.id, {
                 status: 'confirmed',
@@ -1129,7 +1176,22 @@ class StatusPageServiceImpl implements StatusPageServiceShape {
             const webhookOption = yield* Effect.serviceOption(
                 StatusPageWebhookPort
             )
+            const adminOption = yield* Effect.serviceOption(
+                StatusPageAdminStorePort
+            )
             for (const subscriber of subscribers) {
+                if (Option.isSome(adminOption)) {
+                    const suppression =
+                        yield* adminOption.value.findSuppression(
+                            subscriber.statusPageId,
+                            subscriber.channel,
+                            subscriberAddressHash(
+                                subscriber.channel,
+                                subscriber.address
+                            )
+                        )
+                    if (suppression !== null) continue
+                }
                 const attempt =
                     (yield* store.countDeliveries(subscriber.id, update.id)) + 1
                 const body = JSON.stringify({

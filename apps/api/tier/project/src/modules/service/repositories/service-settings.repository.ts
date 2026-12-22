@@ -13,10 +13,9 @@ import {
     groups,
 } from '@deployer/schema/global/project/group'
 import { serviceSettings } from '@deployer/schema/global/project/service-settings'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { attempt } from '@/modules/project/project-effects'
-
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 /** One stored service value, as the resolver needs it. */
 export type ServiceSettingValueRow = {

@@ -17,6 +17,17 @@
       "minimum": 1,
       "type": "integer"
     },
+    "source": {
+      "default": "all",
+      "enum": [
+        "all",
+        "traefik",
+        "docker",
+        "kubernetes",
+        "nomad"
+      ],
+      "type": "string"
+    },
     "window": {
       "default": "1h",
       "enum": [

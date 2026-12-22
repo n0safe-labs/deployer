@@ -13,6 +13,7 @@
  * read-only: named table symbols only, so no types or schemas leak in.
  */
 export { configRevisions } from '../../global/project/config-revision'
+export { configRepoConnections } from '../../global/project/config-repo-connection'
 export { declarativePlans } from '../../global/project/declarative-plan'
 export {
     apiKeys,

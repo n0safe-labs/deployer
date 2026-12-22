@@ -4,6 +4,7 @@ import {
     serviceProviderConfigUnionSchema,
     serviceRunnerConfigUnionSchema,
 } from '@deployer/contracts-entities'
+import { serviceDraftSetupSchema } from '@deployer/contracts-entities/entities/service/index'
 import { standardDomainErrorContracts } from '@deployer/orpc-utils'
 
 import { serviceOps, serviceObjectSchema } from './shared'
@@ -22,6 +23,11 @@ const serviceCreateInputBaseSchema = serviceObjectSchema
         updatedAt: true,
         // Server-written audit (PROJ-021) — never accepted from a client.
         environmentVariablesAudit: true,
+        // H07: lifecycle/optimistic-concurrency/draft metadata is server-written.
+        state: true,
+        revision: true,
+        setup: true,
+        createdBy: true,
     })
     .partial({
         description: true,
@@ -47,6 +53,8 @@ const serviceCreateInputBaseSchema = serviceObjectSchema
         parentId: z.uuid().nullable().optional(),
         parentPath: z.string().nullable().optional(),
         depth: z.number().int().nonnegative().optional(),
+        /** H07: optional draft setup; presence creates a persisted draft row. */
+        draft: serviceDraftSetupSchema.optional(),
     })
 
 type ServiceCreateInputBase = z.infer<typeof serviceCreateInputBaseSchema>

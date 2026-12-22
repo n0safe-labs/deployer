@@ -12,11 +12,10 @@ import {
     uuid,
 } from 'drizzle-orm/pg-core'
 
+import { encryptedText } from '../../codecs/codec-registry'
 import { projects, services } from '../project/deployment'
 import { deployments } from '../runtime/deployment'
 import { middlewareDefinitions } from '../traefik/ingress'
-
-import { encryptedText } from '../../codecs/codec-registry'
 
 import { gitProviderConnections } from './git-provider-connection'
 

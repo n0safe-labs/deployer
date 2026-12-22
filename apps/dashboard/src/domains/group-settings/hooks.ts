@@ -65,7 +65,7 @@ export function useGroupSettings(
 /** The only writer for group values; `enforced` locks the keys below the group. */
 export function usePatchGroupSettings(
     groupId: string,
-    _envKind: string | null = null
+    envKind: string | null = null
 ) {
     const queryClient = useQueryClient()
     const enhanced = wrapWithInvalidations(
@@ -82,21 +82,21 @@ export function usePatchGroupSettings(
             enforced: boolean
             expectedEtag: string | undefined
             envKind?: string | null
-        }) =>
-            groupSettingsEndpoints.groupSettingsPatch.call({
+        }) => {
+            const scope = input.envKind === undefined ? envKind : input.envKind
+            return groupSettingsEndpoints.groupSettingsPatch.call({
                 params: { groupId },
                 body: {
                     set: input.set,
                     unset: input.unset,
                     enforced: input.enforced,
-                    ...(input.envKind === undefined || input.envKind === null
-                        ? {}
-                        : { envKind: input.envKind }),
+                    ...(scope === null ? {} : { envKind: scope }),
                     ...(input.expectedEtag === undefined
                         ? {}
                         : { expectedEtag: input.expectedEtag }),
                 },
-            }),
+            })
+        },
         onSuccess: enhanced.groupSettingsPatch.withInvalidationOnSuccess(),
     })
 }
@@ -119,5 +119,21 @@ export function useGroupSettingExplanation(
         }),
         enabled: settingKey !== null,
         staleTime: 10_000,
+    })
+}
+
+/** Stored values on this group's lineage/subtree that fall outside their allow chain. */
+export function useGroupSettingViolations(
+    groupId: string,
+    envKind: string | null = null
+) {
+    return useQuery({
+        ...groupSettingsEndpoints.groupSettingsViolations.queryOptions({
+            input: {
+                params: { groupId },
+                ...(envKind === null ? {} : { query: { envKind } }),
+            },
+        }),
+        staleTime: 5_000,
     })
 }

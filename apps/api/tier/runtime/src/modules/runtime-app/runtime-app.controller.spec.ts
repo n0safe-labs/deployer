@@ -24,6 +24,7 @@ import {
     type RuntimeDeploymentRecord,
 } from './runtime-app.repository'
 import { RuntimeAppService } from './runtime-app.service'
+import { createMemoryWatchPersistence } from './runtime-app.h05-watch.test-helpers'
 import { SnapshotWatchHub } from './runtime-app.watch'
 
 const SECRET = 'test-platform-secret'
@@ -118,7 +119,9 @@ function fakeRepository(
 ) {
     let notify: (() => void) | null = null
     const closeListener = vi.fn(async () => undefined)
+    const watch = createMemoryWatchPersistence()
     const repository: RuntimeAppRepositoryShape = {
+        ...watch.persistence,
         deployment: async () =>
             options.record === undefined ? deploymentRecord() : options.record,
         nonSecretEnvironmentValues: async () => [
@@ -157,6 +160,7 @@ function fakeRepository(
     }
     return {
         repository,
+        watchState: watch.state,
         triggerChange: () => notify?.(),
         closeListener,
     }
@@ -168,10 +172,14 @@ function contextWith(options: {
     requestId?: string
     traceparent?: string | null
     subject?: string
+    headers?: Record<string, string>
     repository?: RuntimeAppRepositoryShape
     hub?: SnapshotWatchHub
 }) {
     const headers = new Headers()
+    for (const [key, value] of Object.entries(options.headers ?? {})) {
+        headers.set(key, value)
+    }
     if (options.token !== undefined) {
         headers.set(WORKLOAD_ASSERTION_HEADER, options.token)
     }
@@ -456,7 +464,7 @@ describe('RuntimeAppController', () => {
             revision: 'plan_hash_1',
             changedKeys: expect.arrayContaining(['logLevel']),
         })
-        expect(getEventMeta(first.value)?.id).toMatch(/^config_/)
+        expect(getEventMeta(first.value)?.id).toMatch(/^wcur_/)
         await iterator.return?.()
 
         await expect(
@@ -510,8 +518,144 @@ describe('RuntimeAppController', () => {
             subjectId: 'subject-1',
             changedKeys: ['checkout.new'],
         })
-        expect(getEventMeta(first.value)?.id).toMatch(/^flags_/)
+        expect(getEventMeta(first.value)?.id).toMatch(/^wcur_/)
         await iterator.return?.()
         expect(healthy.closeListener).toHaveBeenCalled()
+    })
+
+    it('serves durable history, conditional watchPoll and batch flag evaluation', async () => {
+        const fake = fakeRepository()
+        const context = contextWith({
+            token: token(),
+            repository: fake.repository,
+        })
+        const history = await callProcedure<{
+            events: Array<{ sequence: number; revision: string }>
+            nextCursor: string | null
+            hasMore: boolean
+        }>(
+            controller.configHistory(),
+            { query: { limit: 10 } },
+            contextWith({ token: token(), repository: fake.repository })
+        )
+        expect(history.events).toHaveLength(1)
+        expect(history.events[0]).toMatchObject({
+            sequence: 1,
+            revision: 'plan_hash_1',
+        })
+        expect(history.nextCursor).toMatch(/^wcur_/)
+
+        const notModified = await callProcedure<{
+            httpStatus: number
+            notModified: boolean
+            timedOut: boolean
+        }>(
+            controller.configWatchPoll(),
+            { query: { after: history.nextCursor } },
+            contextWith({
+                token: token(),
+                repository: fake.repository,
+                headers: { 'if-none-match': 'W/"plan_hash_1"' },
+            })
+        )
+        expect(notModified).toMatchObject({
+            httpStatus: 304,
+            notModified: true,
+            timedOut: false,
+        })
+
+        const batch = await callProcedure<{
+            results: Array<{ ok: boolean; key: string }>
+            etag: string
+            version: string
+        }>(
+            controller.flagsEvaluateBatch(),
+            {
+                items: [
+                    { key: 'checkout.new', fallback: false },
+                    { key: 'Bad Key', fallback: false },
+                ],
+            },
+            contextWith({
+                token: token(),
+                repository: fake.repository,
+                subject: 'subject-1',
+            })
+        )
+        expect(batch.results[0]).toMatchObject({
+            ok: true,
+            key: 'checkout.new',
+        })
+        expect(batch.results[1]).toMatchObject({
+            ok: false,
+            key: 'Bad Key',
+        })
+        expect(batch.etag).toBe(batch.version)
+
+        const flagsHistory = await callProcedure<{
+            events: Array<{ subjectId: string | null }>
+        }>(
+            controller.flagsHistory(),
+            { query: {} },
+            contextWith({
+                token: token(),
+                repository: fake.repository,
+                subject: 'subject-1',
+            })
+        )
+        expect(flagsHistory.events[0]?.subjectId).toBe('subject-1')
+
+        const flagsNotModified = await callProcedure<{
+            httpStatus: number
+            notModified: boolean
+        }>(
+            controller.flagsWatchPoll(),
+            { query: {} },
+            contextWith({
+                token: token(),
+                repository: fake.repository,
+                subject: 'subject-1',
+                headers: { 'if-none-match': '*' },
+            })
+        )
+        expect(flagsNotModified).toMatchObject({
+            httpStatus: 304,
+            notModified: true,
+        })
+        void context
+    })
+
+    it('maps invalid and expired durable cursors to typed errors', async () => {
+        const fake = fakeRepository()
+        await expect(
+            callProcedure(
+                controller.configHistory(),
+                { query: { after: 'config_deadbeefdeadbeef_1' } },
+                contextWith({ token: token(), repository: fake.repository })
+            )
+        ).rejects.toMatchObject({
+            code: 'INVALID_ARGUMENT',
+            data: { statusCode: 400, details: { reason: 'invalid_cursor' } },
+        })
+
+        const expired = await fake.repository.createWatchCursor({
+            kind: 'config',
+            scopeKey:
+                'config:00000000-0000-4000-8000-000000000001:dep_1:svc_1:prj_1:00000000-0000-4000-8000-000000000002',
+            organizationId: baseInput.organizationId,
+            lastSequence: 1,
+            now: new Date('2020-01-01T00:00:00.000Z'),
+            ttlSeconds: 1,
+        })
+        await expect(
+            callProcedure(
+                controller.configWatchPoll(),
+                { query: { after: expired.id } },
+                contextWith({ token: token(), repository: fake.repository })
+            )
+        ).rejects.toMatchObject({
+            code: 'FAILED_PRECONDITION',
+            data: { statusCode: 412, details: { reason: 'cursor_expired' } },
+        })
     })
 })

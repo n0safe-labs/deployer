@@ -1,0 +1,41 @@
+{
+    "name": "unary-metrics-scrape-config-get",
+    "category": "unary",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/metrics/scrape-config",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "application/json"
+        },
+        "json": {
+            "configured": false,
+            "enabled": false,
+            "path": "/metrics",
+            "port": 0,
+            "scheme": "http",
+            "intervalSeconds": 0,
+            "timeoutMs": 0,
+            "labels": {},
+            "authSecretConfigured": false,
+            "authSecretRefMasked": null,
+            "version": 0,
+            "updatedAt": null,
+            "source": "none",
+            "applied": false,
+            "provider": {
+                "available": false,
+                "status": "unavailable",
+                "dependency": "metrics-scraper",
+                "reason": "scrape_provider_unavailable"
+            }
+        }
+    },
+    "requires": "fake-agent"
+}

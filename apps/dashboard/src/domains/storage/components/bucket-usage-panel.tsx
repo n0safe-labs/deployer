@@ -19,6 +19,7 @@ import {
     type DataTableColumn,
 } from '@deployer/ui/dashboard'
 
+import { storageCopy } from '../copy'
 import { useMeasureStorageBucket, useStorageBucketUsage } from '../hooks'
 
 type UsageSample = NonNullable<ServicesStorageUsageView['samples']>[number]
@@ -51,7 +52,16 @@ export function BucketUsagePanel({ bucketId }: { bucketId: string }) {
             id: 'objectCount',
             header: 'Objects',
             align: 'end',
-            cell: (sample) => <Num value={sample.objectCount} />,
+            cell: (sample) => (
+                <span className="flex items-center justify-end gap-2">
+                    <Num value={sample.objectCount} />
+                    {sample.truncated ? (
+                        <span className="text-muted-foreground text-xs">
+                            {storageCopy.usage.truncatedSample}
+                        </span>
+                    ) : null}
+                </span>
+            ),
         },
     ]
 
@@ -101,7 +111,14 @@ export function BucketUsagePanel({ bucketId }: { bucketId: string }) {
                             },
                             {
                                 label: 'Measured',
-                                value: <Time value={usage.measuredAt} />,
+                                value:
+                                    usage.measuredAt === null ? (
+                                        <span className="text-muted-foreground">
+                                            {storageCopy.usage.neverMeasured}
+                                        </span>
+                                    ) : (
+                                        <Time value={usage.measuredAt} />
+                                    ),
                             },
                         ]}
                     />
@@ -111,8 +128,7 @@ export function BucketUsagePanel({ bucketId }: { bucketId: string }) {
                             tone="warn"
                             title="The totals are a lower bound"
                         >
-                            The listing stopped at its object cap. The bucket
-                            holds at least this many objects and bytes.
+                            {storageCopy.usage.lowerBound}
                         </InlineAlert>
                     ) : null}
 

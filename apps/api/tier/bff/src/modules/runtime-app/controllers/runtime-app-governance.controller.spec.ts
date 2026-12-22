@@ -5,6 +5,7 @@ import { effectContext } from '@deployer/nest-effect/testing'
 import { callProcedure } from '@deployer/orpc-utils/testing'
 import { SessionResolver } from '@deployer/shared/core/modules/auth/orpc/session-resolver/session-resolver'
 import { AuthUtilsEmpty } from '@deployer/shared/core/modules/auth/utils/auth-utils'
+import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 
 import { RuntimeAppGovernanceClientsPort } from '../runtime-app-governance.clients.port'
 import { RuntimeAppGovernanceService } from '../services/runtime-app-governance.service'
@@ -35,9 +36,23 @@ function makeWorld(role: string | null) {
                 })
             ),
             export: vi.fn(() => Effect.die(new Error('not called'))),
+            verifyAll: vi.fn(() =>
+                Effect.succeed({ ok: true, nodes: [], failures: [] })
+            ),
+            exportAll: vi.fn(() =>
+                Effect.succeed({ ok: true, exports: [], failures: [] })
+            ),
             checkpoints: {
                 list: vi.fn(() => Effect.die(new Error('not called'))),
                 create: vi.fn(() => Effect.die(new Error('not called'))),
+            },
+            checkpointsAll: {
+                list: vi.fn(() =>
+                    Effect.succeed({ ok: true, nodes: [], failures: [] })
+                ),
+                create: vi.fn(() =>
+                    Effect.succeed({ ok: true, nodes: [], failures: [] })
+                ),
             },
             retention: {
                 policyGet: vi.fn(() => Effect.die(new Error('not called'))),
@@ -45,6 +60,12 @@ function makeWorld(role: string | null) {
                 stats: vi.fn(() => Effect.die(new Error('not called'))),
                 apply: vi.fn(() => Effect.die(new Error('not called'))),
             },
+            retentionStatsAll: vi.fn(() =>
+                Effect.succeed({ ok: true, nodes: [], failures: [] })
+            ),
+            retentionApplyAll: vi.fn(() =>
+                Effect.succeed({ ok: true, nodes: [], failures: [] })
+            ),
         },
     }
     const port = { effectFor: vi.fn(() => runtimeClient) }
@@ -123,5 +144,64 @@ describe('RuntimeAppGovernanceController access', () => {
                 context
             )
         ).rejects.toThrow()
+    })
+
+    it('allows a platform admin and proxies all fan-out audit procedures', async () => {
+        const { context, runtimeClient } = makeWorld('admin')
+        const organizationId = currentOrganizationId()
+
+        await expect(
+            callProcedure(controller.verifyAuditAll(), { body: {} }, context)
+        ).resolves.toMatchObject({ ok: true })
+        expect(runtimeClient.audit.verifyAll).toHaveBeenCalledWith({
+            body: { organizationId },
+        })
+
+        await expect(
+            callProcedure(controller.exportAuditAll(), { body: {} }, context)
+        ).resolves.toMatchObject({ ok: true })
+        expect(runtimeClient.audit.exportAll).toHaveBeenCalledWith({
+            body: { organizationId, actorId: 'user-1' },
+        })
+
+        await expect(
+            callProcedure(controller.listAuditCheckpointsAll(), {}, context)
+        ).resolves.toMatchObject({ ok: true })
+        expect(runtimeClient.audit.checkpointsAll.list).toHaveBeenCalledWith({
+            query: { organizationId },
+        })
+
+        await expect(
+            callProcedure(
+                controller.createAuditCheckpointAll(),
+                { body: {} },
+                context
+            )
+        ).resolves.toMatchObject({ ok: true })
+        expect(runtimeClient.audit.checkpointsAll.create).toHaveBeenCalledWith({
+            body: { organizationId, actorId: 'user-1' },
+        })
+
+        await expect(
+            callProcedure(controller.retentionStatsAll(), {}, context)
+        ).resolves.toMatchObject({ ok: true })
+        expect(runtimeClient.audit.retentionStatsAll).toHaveBeenCalledWith({
+            query: { organizationId },
+        })
+
+        await expect(
+            callProcedure(
+                controller.retentionApplyAll(),
+                { dryRun: true },
+                context
+            )
+        ).resolves.toMatchObject({ ok: true })
+        expect(runtimeClient.audit.retentionApplyAll).toHaveBeenCalledWith({
+            body: {
+                organizationId,
+                actorId: 'user-1',
+                dryRun: true,
+            },
+        })
     })
 })

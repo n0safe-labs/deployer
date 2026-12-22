@@ -24,6 +24,8 @@ export function toLogDrainRecord(line: ParsedRuntimeLog): LogDrainRecord {
         step: null,
         stage: null,
         timestamp: line.occurredAt,
+        source: 'container',
+        stream: line.stream,
     }
 }
 

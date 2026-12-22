@@ -663,6 +663,165 @@ describe('RunbookService triggers', () => {
     })
 })
 
+describe('RunbookService webhook system trigger', () => {
+    it('executes a webhook-triggered runbook through the system trigger with dryRun', async () => {
+        const h = harness({
+            runbook: runbookRow({
+                triggerKind: 'webhook',
+                triggerConfig: { dedupeKey: 'deploy:*' },
+            }),
+        })
+        const result = await run(
+            h,
+            Effect.gen(function* () {
+                const service = yield* RunbookService
+                return yield* service.triggerSystem({
+                    id: 'runbook-1',
+                    trigger: 'webhook',
+                    reason: 'inbound webhook deployment.failed',
+                    dedupeKey: 'deploy:prod',
+                    organizationId: ORG,
+                    dryRun: true,
+                })
+            })
+        )
+
+        expect(result.runbookId).toBe('runbook-1')
+        expect(result.trigger).toBe('webhook')
+        expect(result.dryRun).toBe(true)
+        expect(result.actor).toMatchObject({
+            systemActor: 'system:webhook-runner',
+            source: 'webhook',
+        })
+        expect(h.state.dispatched).toEqual(['run-1'])
+        expect(
+            h.state.events.find((event) => event.kind === 'runbook.triggered')
+                ?.detail
+        ).toMatchObject({
+            trigger: 'webhook',
+            dedupeKey: 'deploy:prod',
+            dryRun: true,
+        })
+    })
+
+    it('refuses a webhook trigger from another organization, disabled or wrong-trigger book', async () => {
+        const otherOrg = '00000000-0000-0000-0000-000000000002'
+        const wrongOrg = await fail(
+            harness({
+                runbook: runbookRow({
+                    triggerKind: 'webhook',
+                    triggerConfig: {},
+                }),
+            }),
+            Effect.gen(function* () {
+                const service = yield* RunbookService
+                return yield* service.triggerSystem({
+                    id: 'runbook-1',
+                    trigger: 'webhook',
+                    reason: 'inbound event',
+                    organizationId: otherOrg,
+                })
+            })
+        )
+        expect(wrongOrg).toBeInstanceOf(RuntimeConflict)
+        expect((wrongOrg as Error).message).toContain('different organization')
+
+        const disabled = await fail(
+            harness({
+                runbook: runbookRow({
+                    enabled: false,
+                    triggerKind: 'webhook',
+                    triggerConfig: {},
+                }),
+            }),
+            Effect.gen(function* () {
+                const service = yield* RunbookService
+                return yield* service.triggerSystem({
+                    id: 'runbook-1',
+                    trigger: 'webhook',
+                    reason: 'inbound event',
+                    organizationId: ORG,
+                })
+            })
+        )
+        expect(disabled).toBeInstanceOf(RuntimeConflict)
+        expect((disabled as Error).message).toContain('disabled')
+
+        const wrongKind = await fail(
+            harness({
+                runbook: runbookRow({
+                    triggerKind: 'alert',
+                    triggerConfig: {},
+                }),
+            }),
+            Effect.gen(function* () {
+                const service = yield* RunbookService
+                return yield* service.triggerSystem({
+                    id: 'runbook-1',
+                    trigger: 'webhook',
+                    reason: 'inbound event',
+                    organizationId: ORG,
+                })
+            })
+        )
+        expect(wrongKind).toBeInstanceOf(RuntimeConflict)
+        expect((wrongKind as Error).message).toContain("configured for 'alert'")
+    })
+
+    it('dedupes an active webhook run by its dedupe key without creating a second run', async () => {
+        const h = harness({
+            runbook: runbookRow({
+                triggerKind: 'webhook',
+                triggerConfig: {},
+            }),
+        })
+        h.state.setActiveDedupe({
+            id: 'run-existing',
+            runbookId: 'runbook-1',
+            organizationId: ORG,
+            status: 'running',
+            trigger: 'webhook',
+            dryRun: false,
+            actor: { systemActor: 'system:webhook-runner', source: 'webhook' },
+            approvalId: null,
+            startedAt: AT,
+            finishedAt: null,
+            error: null,
+            summary: {
+                total: 0,
+                succeeded: 0,
+                failed: 0,
+                skipped: 0,
+                unsupported: 0,
+                dryRun: 0,
+                dedupeKey: 'deploy:prod',
+            },
+            createdAt: AT,
+        })
+        const result = await run(
+            h,
+            Effect.gen(function* () {
+                const service = yield* RunbookService
+                return yield* service.triggerSystem({
+                    id: 'runbook-1',
+                    trigger: 'webhook',
+                    reason: 'inbound event',
+                    dedupeKey: 'deploy:prod',
+                    organizationId: ORG,
+                })
+            })
+        )
+        expect(result.id).toBe('run-existing')
+        expect(h.state.runs).toHaveLength(0)
+        expect(h.state.dispatched).toEqual([])
+        expect(
+            h.state.events.find(
+                (event) => event.kind === 'runbook.trigger-deduped'
+            )?.actor
+        ).toBe('system:webhook-runner')
+    })
+})
+
 describe('RunbookService system dispatch', () => {
     it('matches only enabled runbooks with the trigger kind and configured dedupe key', async () => {
         const h = harness({

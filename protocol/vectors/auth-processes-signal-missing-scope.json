@@ -1,0 +1,22 @@
+{
+    "name": "auth-processes-signal-missing-scope",
+    "category": "auth",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/processes/00000000-0000-4000-8000-0000000000f1/signal",
+        "headers": {
+            "authorization": "Bearer tok_valid",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json"
+        },
+        "body": "{\"signal\":\"SIGTERM\"}"
+    },
+    "expect": {
+        "status": 403,
+        "errorCode": "PERMISSION_DENIED",
+        "json": {
+            "code": "PERMISSION_DENIED"
+        }
+    },
+    "requires": "fake-agent"
+}

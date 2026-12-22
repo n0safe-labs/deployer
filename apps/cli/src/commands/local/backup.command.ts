@@ -9,8 +9,8 @@ import { CliCommand, globalOptions } from '../cli-command'
 
 import type { BackupGate } from '../../local/lifecycle/backup-gate'
 import type { BackupRecord } from '../../local/lifecycle/backup-gate'
-import type { CommandResult } from '../../runtime/output-errors/cli-output'
 import type { CommandError } from '../../runtime/command/effect-command'
+import type { CommandResult } from '../../runtime/output-errors/cli-output'
 
 const backupInput = z.object({
     args: z.array(z.string()).max(0),

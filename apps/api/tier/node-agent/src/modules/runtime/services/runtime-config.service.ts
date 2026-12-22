@@ -1,8 +1,12 @@
 import { Context, Effect } from 'effect'
 
-import type {
-    RuntimeConfigSnapshot,
-    RuntimeConfigWatchEvent,
+import {
+    evaluateConditionalNotModified,
+    etagMatchesIfNoneMatch,
+    ifModifiedSinceMatches,
+    parseHttpDate,
+    type RuntimeConfigSnapshot,
+    type RuntimeConfigWatchEvent,
 } from '@deployer/runtime-app-contracts'
 
 import {
@@ -133,6 +137,23 @@ export function checkConfigIfMatch(
         throw new RuntimeConfigPreconditionError()
     }
 }
+
+export type RuntimeConditionalHeaders = {
+    readonly ifNoneMatch?: string | null
+    readonly ifModifiedSince?: string | null
+}
+
+/** Pure conditional-GET evaluation for config heads (weak/list/* ETag + HTTP-date). */
+export function configConditionalNotModified(input: {
+    readonly etag: string
+    readonly lastModified: Date | string
+    readonly ifNoneMatch?: string | null
+    readonly ifModifiedSince?: string | null
+}): boolean {
+    return evaluateConditionalNotModified(input)
+}
+
+export { etagMatchesIfNoneMatch, ifModifiedSinceMatches, parseHttpDate }
 
 async function* sanitizedWatchIterable(
     chunks: AsyncIterable<RuntimeDomainWatchChunk<RuntimeConfigWatchEvent>>

@@ -1,0 +1,20 @@
+{
+    "name": "unary-storage-volume-backups-delete",
+    "category": "unary",
+    "request": {
+        "method": "DELETE",
+        "path": "/api/v1/storage/volume-backups/00000000-0000-4000-8000-0000000000f1",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "json": {
+            "deleted": true,
+            "backupId": "00000000-0000-4000-8000-0000000000f1"
+        }
+    },
+    "requires": "fake-agent"
+}

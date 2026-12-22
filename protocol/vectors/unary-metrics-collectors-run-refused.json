@@ -1,0 +1,41 @@
+{
+    "name": "unary-metrics-collectors-run-refused",
+    "category": "unary",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/metrics/collectors/kubernetes-logs/run",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json"
+        },
+        "body": "{\"at\":\"2026-01-01T12:00:00.000Z\"}"
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "application/json"
+        },
+        "json": {
+            "run": {
+                "id": "00000000-0000-4000-8000-000000000c02",
+                "status": "refused",
+                "startedAt": "2026-01-01T12:00:00.000Z",
+                "finishedAt": "2026-01-02T00:00:00.000Z",
+                "error": null,
+                "refusalReason": "collector_dependency_missing",
+                "dependency": "kubernetes-cluster"
+            },
+            "collector": {
+                "id": "kubernetes-logs",
+                "availability": "refused",
+                "lastRun": {
+                    "status": "refused",
+                    "refusalReason": "collector_dependency_missing",
+                    "dependency": "kubernetes-cluster"
+                }
+            }
+        }
+    },
+    "requires": "fake-agent"
+}

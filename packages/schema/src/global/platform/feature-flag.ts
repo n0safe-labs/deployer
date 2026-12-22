@@ -446,3 +446,218 @@ export type FeatureFlagRow = typeof featureFlags.$inferSelect
 export type FeatureFlagInsert = typeof featureFlags.$inferInsert
 export type FeatureFlagEventRow = typeof featureFlagEvents.$inferSelect
 export type FeatureFlagEventInsert = typeof featureFlagEvents.$inferInsert
+
+// ── Scheduled flag changes, approvals and approval delegations ─────────────
+
+export type FeatureFlagScheduleStatus =
+    | 'pending_approval'
+    | 'approved'
+    | 'applied'
+    | 'rejected'
+    | 'cancelled'
+    | 'refused'
+
+export type FeatureFlagScheduleFailureCode =
+    'flag_change_pending_approval' | 'flag_schedule_conflict'
+
+/** The fields a scheduled change may patch. Key and scope are immutable here. */
+export type FeatureFlagSchedulePatch = {
+    readonly name?: string
+    readonly description?: string
+    readonly kind?: FeatureFlagKind
+    readonly value?: FeatureFlagValue
+    readonly enabled?: boolean
+    readonly priority?: number
+    readonly rolloutPercentage?: number
+}
+
+export type FeatureFlagApprovalDecision = 'approved' | 'rejected'
+
+export type FeatureFlagDelegationScopeKind = 'organization' | 'flag'
+
+/**
+ * A delegation of approval authority. It never grants flag write access: it only
+ * lets the delegate cast an approval/rejection for the delegator's tenant (and,
+ * for a flag-scoped row, one exact flag).
+ */
+export const featureFlagApprovalDelegations = pgTable(
+    'feature_flag_approval_delegations',
+    {
+        id: uuid('id').primaryKey().defaultRandom(),
+        organizationId: text('organization_id').notNull(),
+        delegatorId: text('delegator_id').notNull(),
+        delegateId: text('delegate_id').notNull(),
+        scopeKind: text('scope_kind')
+            .$type<FeatureFlagDelegationScopeKind>()
+            .notNull()
+            .default('organization'),
+        flagId: uuid('flag_id').references(() => featureFlags.id, {
+            onDelete: 'cascade',
+        }),
+        startsAt: timestamp('starts_at', { withTimezone: true }).notNull(),
+        expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+        revokedAt: timestamp('revoked_at', { withTimezone: true }),
+        revokedBy: text('revoked_by'),
+        note: text('note').notNull().default(''),
+        createdBy: text('created_by').notNull(),
+        createdAt: timestamp('created_at', { withTimezone: true })
+            .defaultNow()
+            .notNull(),
+        updatedAt: timestamp('updated_at', { withTimezone: true })
+            .defaultNow()
+            .notNull(),
+    },
+    (table) => [
+        index('feature_flag_approval_delegations_org_delegate_expires_idx').on(
+            table.organizationId,
+            table.delegateId,
+            table.expiresAt
+        ),
+        index('feature_flag_approval_delegations_org_delegator_idx').on(
+            table.organizationId,
+            table.delegatorId
+        ),
+        check(
+            'feature_flag_approval_delegations_scope_kind_check',
+            sql`${table.scopeKind} IN ('organization', 'flag')`
+        ),
+        check(
+            'feature_flag_approval_delegations_scope_coherence_check',
+            sql`(
+                (${table.scopeKind} = 'organization' AND ${table.flagId} IS NULL)
+                OR (${table.scopeKind} = 'flag' AND ${table.flagId} IS NOT NULL)
+            )`
+        ),
+        check(
+            'feature_flag_approval_delegations_window_check',
+            sql`${table.expiresAt} > ${table.startsAt}`
+        ),
+        check(
+            'feature_flag_approval_delegations_not_self_check',
+            sql`${table.delegateId} <> ${table.delegatorId}`
+        ),
+    ]
+)
+
+/**
+ * A delayed, approved flag mutation. The patch and the scope are snapshotted at
+ * request time; the due apply re-checks the live row and approver authority.
+ */
+export const featureFlagSchedules = pgTable(
+    'feature_flag_schedules',
+    {
+        id: uuid('id').primaryKey().defaultRandom(),
+        organizationId: text('organization_id').notNull(),
+        flagId: uuid('flag_id')
+            .notNull()
+            .references(() => featureFlags.id, { onDelete: 'cascade' }),
+        flagScopeKind: text('flag_scope_kind')
+            .$type<FeatureFlagScopeKind>()
+            .notNull(),
+        scopeRef: text('scope_ref').notNull(),
+        patch: jsonb('patch').$type<FeatureFlagSchedulePatch>().notNull(),
+        baseRowVersion: integer('base_row_version').notNull(),
+        scheduledFor: timestamp('scheduled_for', {
+            withTimezone: true,
+        }).notNull(),
+        status: text('status')
+            .$type<FeatureFlagScheduleStatus>()
+            .notNull()
+            .default('pending_approval'),
+        requestedBy: text('requested_by').notNull(),
+        approvedBy: text('approved_by'),
+        approvedAt: timestamp('approved_at', { withTimezone: true }),
+        appliedAt: timestamp('applied_at', { withTimezone: true }),
+        appliedBy: text('applied_by'),
+        failureCode:
+            text('failure_code').$type<FeatureFlagScheduleFailureCode>(),
+        failureReason: text('failure_reason'),
+        cancelledBy: text('cancelled_by'),
+        cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+        cancelNote: text('cancel_note').notNull().default(''),
+        note: text('note').notNull().default(''),
+        createdAt: timestamp('created_at', { withTimezone: true })
+            .defaultNow()
+            .notNull(),
+        updatedAt: timestamp('updated_at', { withTimezone: true })
+            .defaultNow()
+            .notNull(),
+    },
+    (table) => [
+        index('feature_flag_schedules_org_status_scheduled_idx').on(
+            table.organizationId,
+            table.status,
+            table.scheduledFor
+        ),
+        index('feature_flag_schedules_org_flag_scheduled_idx').on(
+            table.organizationId,
+            table.flagId,
+            table.scheduledFor
+        ),
+        check(
+            'feature_flag_schedules_status_check',
+            sql`${table.status} IN ('pending_approval', 'approved', 'applied', 'rejected', 'cancelled', 'refused')`
+        ),
+        check(
+            'feature_flag_schedules_base_row_version_check',
+            sql`${table.baseRowVersion} >= 1`
+        ),
+        check(
+            'feature_flag_schedules_patch_object_check',
+            sql`jsonb_typeof(${table.patch}) = 'object'`
+        ),
+        check(
+            'feature_flag_schedules_failure_code_check',
+            sql`${table.failureCode} IS NULL OR ${table.failureCode} IN ('flag_change_pending_approval', 'flag_schedule_conflict')`
+        ),
+    ]
+)
+
+/** One approval/rejection decision per approver per schedule. */
+export const featureFlagChangeApprovals = pgTable(
+    'feature_flag_change_approvals',
+    {
+        id: uuid('id').primaryKey().defaultRandom(),
+        organizationId: text('organization_id').notNull(),
+        scheduleId: uuid('schedule_id')
+            .notNull()
+            .references(() => featureFlagSchedules.id, { onDelete: 'cascade' }),
+        approverId: text('approver_id').notNull(),
+        decision: text('decision')
+            .$type<FeatureFlagApprovalDecision>()
+            .notNull(),
+        reason: text('reason').notNull().default(''),
+        delegationId: uuid('delegation_id').references(
+            () => featureFlagApprovalDelegations.id,
+            { onDelete: 'set null' }
+        ),
+        decidedAt: timestamp('decided_at', { withTimezone: true })
+            .defaultNow()
+            .notNull(),
+    },
+    (table) => [
+        uniqueIndex('feature_flag_change_approvals_schedule_approver_uidx').on(
+            table.scheduleId,
+            table.approverId
+        ),
+        index('feature_flag_change_approvals_org_approver_idx').on(
+            table.organizationId,
+            table.approverId
+        ),
+        check(
+            'feature_flag_change_approvals_decision_check',
+            sql`${table.decision} IN ('approved', 'rejected')`
+        ),
+    ]
+)
+
+export type FeatureFlagScheduleRow = typeof featureFlagSchedules.$inferSelect
+export type FeatureFlagScheduleInsert = typeof featureFlagSchedules.$inferInsert
+export type FeatureFlagChangeApprovalRow =
+    typeof featureFlagChangeApprovals.$inferSelect
+export type FeatureFlagChangeApprovalInsert =
+    typeof featureFlagChangeApprovals.$inferInsert
+export type FeatureFlagApprovalDelegationRow =
+    typeof featureFlagApprovalDelegations.$inferSelect
+export type FeatureFlagApprovalDelegationInsert =
+    typeof featureFlagApprovalDelegations.$inferInsert

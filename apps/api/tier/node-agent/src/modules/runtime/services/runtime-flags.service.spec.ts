@@ -21,6 +21,7 @@ import {
 import {
     RuntimeFlagsInvalidSubjectError,
     RuntimeFlagsService,
+    flagsConditionalNotModified,
     normalizeFlagSubject,
 } from './runtime-flags.service'
 
@@ -158,6 +159,37 @@ describe('normalizeFlagSubject', () => {
                 reason: 'invalid_subject',
             })
         }
+    })
+
+    it('evaluates flags conditional headers with weak/list/* ETags and HTTP dates', () => {
+        expect(
+            flagsConditionalNotModified({
+                etag: 'flags_v1',
+                lastModified: '2026-01-01T00:00:00.000Z',
+                ifNoneMatch: 'W/"flags_v1"',
+            })
+        ).toBe(true)
+        expect(
+            flagsConditionalNotModified({
+                etag: 'flags_v1',
+                lastModified: '2026-01-01T00:00:00.000Z',
+                ifNoneMatch: '"other", flags_v1',
+            })
+        ).toBe(true)
+        expect(
+            flagsConditionalNotModified({
+                etag: 'flags_v1',
+                lastModified: '2026-01-01T00:00:00.000Z',
+                ifModifiedSince: 'Thu, 01 Jan 2026 00:00:00 GMT',
+            })
+        ).toBe(true)
+        expect(
+            flagsConditionalNotModified({
+                etag: 'flags_v1',
+                lastModified: '2026-01-01T00:00:01.000Z',
+                ifModifiedSince: 'Thu, 01 Jan 2026 00:00:00 GMT',
+            })
+        ).toBe(false)
     })
 })
 

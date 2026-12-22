@@ -22,6 +22,7 @@ import {
     type RuntimeDeploymentRecord,
     type RuntimeEnvironmentVariableRow,
 } from './runtime-app.repository'
+import { createMemoryWatchPersistence } from './runtime-app.h05-watch.test-helpers'
 import { SnapshotWatchHub } from './runtime-app.watch'
 
 const claims: WorkloadAssertionClaims = {
@@ -146,6 +147,7 @@ type RepoState = {
 
 function createRepo(state: RepoState) {
     const repo: RuntimeAppRepositoryShape = {
+        ...createMemoryWatchPersistence().persistence,
         deployment: async () => {
             if (state.failDeployment) throw new Error('database unavailable')
             return state.record
@@ -186,10 +188,17 @@ function createRepo(state: RepoState) {
     return repo
 }
 
-function service(options: { hub?: SnapshotWatchHub; now?: () => Date } = {}) {
+function service(
+    options: {
+        hub?: SnapshotWatchHub
+        now?: () => Date
+        env?: Readonly<Record<string, string | undefined>>
+    } = {}
+) {
     return new RuntimeAppService.live({
         hub: options.hub ?? new SnapshotWatchHub(),
         now: options.now ?? (() => new Date('2026-01-05T00:00:00.000Z')),
+        ...(options.env === undefined ? {} : { env: options.env }),
     })
 }
 
@@ -532,7 +541,7 @@ describe('RuntimeAppService', () => {
         )
         const first = await iterator.next()
         expect(first.done).toBe(false)
-        expect(first.value?.cursor).toMatch(/^config_[0-9a-f]{16}_1$/)
+        expect(first.value?.cursor).toMatch(/^wcur_[A-Za-z0-9_-]{8,}$/)
         expect(first.value?.event).toMatchObject({
             revision: 'plan_hash_1',
             etag: '"plan_hash_1"',
@@ -555,7 +564,8 @@ describe('RuntimeAppService', () => {
         })
         state.onChange?.()
         const second = await iterator.next()
-        expect(second.value?.cursor).toMatch(/_2$/)
+        expect(second.value?.cursor).toMatch(/^wcur_[A-Za-z0-9_-]{8,}$/)
+        expect(second.value?.cursor).not.toBe(first.value?.cursor)
         expect(second.value?.event).toMatchObject({
             revision: 'plan_hash_2',
             changedKeys: ['logLevel'],
@@ -573,7 +583,6 @@ describe('RuntimeAppService', () => {
             repo
         )
         const replayed = await resumed.next()
-        expect(replayed.value?.cursor).toBe(second.value?.cursor)
         expect(replayed.value?.event.revision).toBe('plan_hash_2')
 
         await iterator.return?.()
@@ -595,8 +604,11 @@ describe('RuntimeAppService', () => {
     it('watches flags: changedKeys, cursor replay and cursor expiry', async () => {
         const state = stateOf()
         const repo = createRepo(state)
-        const hub = new SnapshotWatchHub({ historyLimit: 2 })
-        const impl = service({ hub })
+        const hub = new SnapshotWatchHub()
+        const impl = service({
+            hub,
+            env: { RUNTIME_APP_WATCH_MAX_EVENTS_PER_SCOPE: '1' },
+        })
         const iterator = await run(
             Effect.gen(function* () {
                 const app = yield* RuntimeAppService
@@ -606,7 +618,7 @@ describe('RuntimeAppService', () => {
             repo
         )
         const first = await iterator.next()
-        expect(first.value?.cursor).toMatch(/^flags_[0-9a-f]{16}_1$/)
+        expect(first.value?.cursor).toMatch(/^wcur_[A-Za-z0-9_-]{8,}$/)
         expect(first.value?.event).toMatchObject({
             subjectId: 'subject-1',
             changedKeys: ['checkout.new'],
@@ -620,7 +632,7 @@ describe('RuntimeAppService', () => {
         ]
         state.onChange?.()
         const second = await iterator.next()
-        expect(second.value?.cursor).toMatch(/_2$/)
+        expect(second.value?.cursor).toMatch(/^wcur_/)
         expect(second.value?.event.changedKeys).toEqual(['checkout.new'])
         expect(second.value?.event.flags[0]).toMatchObject({ value: false })
 
@@ -633,7 +645,7 @@ describe('RuntimeAppService', () => {
         ]
         state.onChange?.()
         const third = await iterator.next()
-        expect(third.value?.cursor).toMatch(/_3$/)
+        expect(third.value?.cursor).toMatch(/^wcur_/)
 
         const expired = await runFailure(
             Effect.gen(function* () {

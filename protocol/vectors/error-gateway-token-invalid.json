@@ -1,0 +1,23 @@
+{
+    "name": "error-gateway-token-invalid",
+    "category": "error",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/gateway/token",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json"
+        },
+        "body": "{\"ttlSeconds\":30}"
+    },
+    "expect": {
+        "status": 400,
+        "errorCode": "INVALID_ARGUMENT",
+        "json": {
+            "code": "INVALID_ARGUMENT",
+            "reason": "invalid_gateway_exchange_input"
+        }
+    },
+    "requires": "fake-agent"
+}

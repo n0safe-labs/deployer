@@ -16,6 +16,8 @@ import {
     CredentialStore,
     type CredentialStoreShape,
 } from '../../client/credential-store'
+import { CliUnavailableError } from '../../runtime/output-errors/errors'
+
 import { parseConfigValue } from './config/config.service'
 import {
     ContainersCommandService,
@@ -26,7 +28,6 @@ import { EnvCommandService } from './env/env.service'
 import { parseSince } from './events/events.service'
 import { MeshCommandService } from './mesh/mesh.service'
 import { HealthCommand } from './ops/ops.commands'
-import { CliUnavailableError } from '../../runtime/output-errors/errors'
 
 const emptyStore = {} as CredentialStoreShape
 

@@ -7,11 +7,17 @@ import {
     serviceDomainMappings,
 } from '@deployer/schema/global/project/domain'
 import { services } from '@deployer/schema/global/project/deployment'
+import { runtimeAccessLogSourceState } from '@deployer/schema/global/runtime/runtime-app-h05-access-log'
 import { requestEvents } from '@deployer/schema/global/runtime/request-events'
 import { ingressRoutes } from '@deployer/schema/global/traefik/ingress'
 import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/database/services/global-database.service'
 
-import type { AccessLogStatusClass } from '@deployer/runtime-app-contracts/modules/access-log/index'
+import type {
+    AccessLogSource,
+    AccessLogStatusClass,
+} from '@deployer/runtime-app-contracts/modules/access-log/index'
+
+import type { AccessLogSourceStateLike } from './runtime-app.h05-access-log.rules'
 
 export type RuntimeAppAccessLogRow = {
     readonly id: string
@@ -23,6 +29,7 @@ export type RuntimeAppAccessLogRow = {
     readonly statusClass: AccessLogStatusClass
     readonly durationMs: number | null
     readonly bytes: number | null
+    readonly source?: AccessLogSource
 }
 
 export type RuntimeAppAccessLogFilters = {
@@ -31,6 +38,7 @@ export type RuntimeAppAccessLogFilters = {
     readonly exactHosts: readonly string[]
     readonly wildcardSuffixes: readonly string[]
     readonly cursor: { readonly occurredAt: Date; readonly id: string } | null
+    readonly source?: AccessLogSource | 'all'
 }
 
 export type RuntimeAppAccessLogRepositoryShape = {
@@ -42,6 +50,14 @@ export type RuntimeAppAccessLogRepositoryShape = {
         filters: RuntimeAppAccessLogFilters,
         limit: number
     ) => Promise<RuntimeAppAccessLogRow[]>
+    readonly listSourceStates?: (
+        signal?: AbortSignal
+    ) => Promise<readonly AccessLogSourceStateLike[]>
+    readonly countEventsBySource?: (
+        from: Date,
+        to: Date,
+        signal?: AbortSignal
+    ) => Promise<Partial<Record<AccessLogSource, number>>>
 }
 
 const UUID_SHAPE =
@@ -149,6 +165,9 @@ export class RuntimeAppAccessLogRepository extends Context.Service<
                 hostConditions.length === 0
                     ? sql`false`
                     : or(...hostConditions),
+                ...(filters.source === undefined || filters.source === 'all'
+                    ? []
+                    : [eq(requestEvents.source, filters.source)]),
                 ...(filters.cursor === null
                     ? []
                     : [
@@ -197,6 +216,7 @@ export class RuntimeAppAccessLogRepository extends Context.Service<
                     statusClass: requestEvents.statusClass,
                     durationMs: requestEvents.durationMs,
                     bytes: requestEvents.bytes,
+                    source: requestEvents.source,
                 })
                 .from(requestEvents)
                 .where(this.conditions(filters))
@@ -204,8 +224,66 @@ export class RuntimeAppAccessLogRepository extends Context.Service<
                 .limit(limit)
             return rows.map((row) => ({
                 ...row,
+                source: row.source as AccessLogSource,
                 statusClass: row.statusClass as AccessLogStatusClass,
             }))
+        }
+
+        async listSourceStates(
+            signal?: AbortSignal
+        ): Promise<readonly AccessLogSourceStateLike[]> {
+            signal?.throwIfAborted()
+            const rows = await this.databaseService.db
+                .select()
+                .from(runtimeAccessLogSourceState)
+            signal?.throwIfAborted()
+            return rows.map((row) => ({
+                source: row.source,
+                enabled: row.enabled,
+                lastRunAt: row.lastRunAt,
+                lastSuccessAt: row.lastSuccessAt,
+                lastError: row.lastError,
+                refusalReason: row.refusalReason,
+                dependency: row.dependency,
+                manualPath: row.manualPath,
+            }))
+        }
+
+        async countEventsBySource(
+            from: Date,
+            to: Date,
+            signal?: AbortSignal
+        ): Promise<Partial<Record<AccessLogSource, number>>> {
+            signal?.throwIfAborted()
+            const rows = await this.databaseService.db
+                .select({
+                    source: requestEvents.source,
+                    count: sql<number>`count(*)::int`,
+                })
+                .from(requestEvents)
+                .where(
+                    and(
+                        gte(requestEvents.occurredAt, from),
+                        lte(requestEvents.occurredAt, to)
+                    )
+                )
+                .groupBy(requestEvents.source)
+            signal?.throwIfAborted()
+            const counts: Partial<Record<AccessLogSource, number>> = {}
+            for (const row of rows) {
+                if (
+                    row.source === 'traefik' ||
+                    row.source === 'docker' ||
+                    row.source === 'kubernetes' ||
+                    row.source === 'nomad'
+                ) {
+                    counts[row.source] =
+                        typeof row.count === 'number'
+                            ? row.count
+                            : Number(row.count)
+                }
+            }
+            return counts
         }
     }
 }

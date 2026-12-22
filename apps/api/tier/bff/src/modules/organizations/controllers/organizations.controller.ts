@@ -320,4 +320,107 @@ export class OrganizationsController {
                 )
             })
     }
+
+    // ── Service accounts ───────────────────────────────────────────────────
+
+    @Implement(organizations.serviceAccounts.list)
+    serviceAccounts() {
+        return procedure(organizations.serviceAccounts.list)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const service = yield* OrganizationsService
+                return yield* service.serviceAccounts(
+                    input.params.organizationId
+                )
+            })
+    }
+
+    @Implement(organizations.serviceAccounts.get)
+    serviceAccountGet() {
+        return procedure(organizations.serviceAccounts.get)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const service = yield* OrganizationsService
+                return yield* service.serviceAccountGet(
+                    input.params.organizationId,
+                    input.params.accountId
+                )
+            })
+    }
+
+    @Implement(organizations.serviceAccounts.create)
+    serviceAccountCreate() {
+        return procedure(organizations.serviceAccounts.create)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const service = yield* OrganizationsService
+                return yield* service.serviceAccountCreate(
+                    input.params.organizationId,
+                    input.body
+                )
+            })
+    }
+
+    @Implement(organizations.serviceAccounts.revoke)
+    serviceAccountRevoke() {
+        return procedure(organizations.serviceAccounts.revoke)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const service = yield* OrganizationsService
+                return yield* service.serviceAccountRevoke(
+                    input.params.organizationId,
+                    input.params.accountId
+                )
+            })
+    }
+
+    @Implement(organizations.serviceAccounts.mintToken)
+    serviceAccountMintToken() {
+        return procedure(organizations.serviceAccounts.mintToken)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const service = yield* OrganizationsService
+                return yield* service.serviceAccountMintToken(
+                    input.params.organizationId,
+                    input.params.accountId,
+                    input.body ?? {}
+                )
+            })
+    }
+
+    @Implement(organizations.serviceAccounts.rotateToken)
+    serviceAccountRotateToken() {
+        return procedure(organizations.serviceAccounts.rotateToken)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const service = yield* OrganizationsService
+                return yield* service.serviceAccountRotateToken(
+                    input.params.organizationId,
+                    input.params.accountId,
+                    input.params.tokenId,
+                    input.body ?? {}
+                )
+            })
+    }
+
+    @Implement(organizations.serviceAccounts.revokeToken)
+    serviceAccountRevokeToken() {
+        return procedure(organizations.serviceAccounts.revokeToken)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const service = yield* OrganizationsService
+                return yield* service.serviceAccountRevokeToken(
+                    input.params.organizationId,
+                    input.params.accountId,
+                    input.params.tokenId
+                )
+            })
+    }
 }

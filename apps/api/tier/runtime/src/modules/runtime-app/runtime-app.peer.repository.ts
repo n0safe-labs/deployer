@@ -47,6 +47,7 @@ export type RuntimeAppPeerRepositoryShape = {
     readonly grantAudiences: (grantId: string) => Promise<string[]>
     readonly keysForGrant: (grantId: string) => Promise<RuntimeAppPeerKeyRow[]>
     readonly findKeyByKeyId: (
+        organizationId: string,
         keyId: string
     ) => Promise<RuntimeAppPeerKeyRow | null>
     readonly insertKey: (
@@ -153,12 +154,18 @@ export class RuntimeAppPeerRepository extends Context.Service<
         }
 
         async findKeyByKeyId(
+            organizationId: string,
             keyId: string
         ): Promise<RuntimeAppPeerKeyRow | null> {
             const [row] = await this.databaseService.db
                 .select()
                 .from(runtimeAppPeerKeys)
-                .where(eq(runtimeAppPeerKeys.keyId, keyId))
+                .where(
+                    and(
+                        eq(runtimeAppPeerKeys.organizationId, organizationId),
+                        eq(runtimeAppPeerKeys.keyId, keyId)
+                    )
+                )
                 .limit(1)
             return row ?? null
         }

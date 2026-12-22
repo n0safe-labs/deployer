@@ -21,7 +21,11 @@ import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { AuditService } from '@identity/modules/audit/audit.service'
 import { StepUpService } from '@identity/modules/step-up/step-up.service'
 
-import { ApiKeyForbidden, ApiKeyNotFound } from './api-key.errors'
+import {
+    ApiKeyForbidden,
+    ApiKeyIpAllowlistInvalid,
+    ApiKeyNotFound,
+} from './api-key.errors'
 import {
     ApiKeyRepository,
     type ApiKeyRepositoryShape,
@@ -38,6 +42,7 @@ function storedKey(overrides: Record<string, unknown> = {}) {
         role: 'viewer',
         permissions: ['project:read'],
         scope: { type: 'platform' as const },
+        ipAllowlist: [],
         rotatedFromId: null,
         rotatedToId: null,
         rotationEndsAt: null,
@@ -245,6 +250,7 @@ describe('ApiKeyService.create', () => {
             scopeType: 'environment',
             scopeId: 'e1',
             scopeProjectId: 'p1',
+            ipAllowlist: [],
         })
         expect(issued.apiKey.scope).toEqual({
             type: 'environment',
@@ -257,6 +263,75 @@ describe('ApiKeyService.create', () => {
                 detail: expect.objectContaining({ scope: 'environment' }),
             })
         )
+    })
+
+    it('canonicalizes and persists an ipAllowlist, returning it in the view and audit', async () => {
+        const issued = await Effect.runPromise(
+            run(Actor.user('a1', 'admin'), (keys) =>
+                keys.create({
+                    ...body,
+                    ipAllowlist: [
+                        '10.1.2.3',
+                        '10.0.0.0/8',
+                        '2001:DB8::/32',
+                        '10.1.2.3/32',
+                    ],
+                })
+            )
+        )
+
+        const canonical = ['10.1.2.3/32', '10.0.0.0/8', '2001:db8::/32']
+        expect(issued.apiKey.ipAllowlist).toEqual(canonical)
+        expect(repo.updateCredentials).toHaveBeenCalledWith(
+            'k1',
+            'a1',
+            expect.objectContaining({ ipAllowlist: canonical })
+        )
+        expect(audit.record).toHaveBeenCalledWith(
+            expect.objectContaining({
+                action: 'api-key-created',
+                detail: expect.objectContaining({
+                    ipAllowlist: canonical,
+                    ipAllowlistCount: 3,
+                }),
+            })
+        )
+    })
+
+    it('allows an explicit empty ipAllowlist as no restriction', async () => {
+        const issued = await Effect.runPromise(
+            run(Actor.user('a1', 'admin'), (keys) =>
+                keys.create({ ...body, ipAllowlist: [] })
+            )
+        )
+
+        expect(issued.apiKey.ipAllowlist).toEqual([])
+        expect(repo.updateCredentials).toHaveBeenCalledWith(
+            'k1',
+            'a1',
+            expect.objectContaining({ ipAllowlist: [] })
+        )
+    })
+
+    it('rejects an invalid ipAllowlist before minting with the public refusal token', async () => {
+        const outcome = await Effect.runPromise(
+            Effect.flip(
+                run(Actor.user('a1', 'admin'), (keys) =>
+                    keys.create({
+                        ...body,
+                        ipAllowlist: ['10.0.0.1/8'],
+                    })
+                )
+            )
+        )
+
+        expect(outcome).toBeInstanceOf(ApiKeyIpAllowlistInvalid)
+        expect((outcome as ApiKeyIpAllowlistInvalid).publicMessage()).toContain(
+            'invalid_ip_allowlist'
+        )
+        expect(createApiKey).not.toHaveBeenCalled()
+        expect(repo.updateCredentials).not.toHaveBeenCalled()
+        expect(audit.record).not.toHaveBeenCalled()
     })
 })
 
@@ -577,5 +652,128 @@ describe('ApiKeyService rotation and lifecycle', () => {
             )
         )
         expect(outcome).toBeInstanceOf(ApiKeyNotFound)
+    })
+
+    it('preserves the old key allowlist on the replacement and leaves the old row unchanged', async () => {
+        repo.findById.mockReturnValue(
+            Effect.succeed(storedKey({ ipAllowlist: ['10.0.0.0/8'] }))
+        )
+        const result = await Effect.runPromise(
+            run(Actor.user('a1', 'admin'), (keys) => keys.rotate('k1'))
+        )
+
+        expect(result.apiKey.ipAllowlist).toEqual(['10.0.0.0/8'])
+        expect(result.rotated.ipAllowlist).toEqual(['10.0.0.0/8'])
+        expect(repo.updateCredentials).toHaveBeenCalledWith(
+            'k1',
+            'a1',
+            expect.objectContaining({
+                rotatedToId: 'k2',
+                rotationEndsAt: result.rotated.rotationEndsAt,
+                expiresAt: result.rotated.rotationEndsAt,
+            })
+        )
+        const calls = repo.updateCredentials.mock.calls as unknown as [
+            string,
+            string,
+            Record<string, unknown>,
+        ][]
+        const oldPatch = calls.find((call) => call[0] === 'k1')?.[2]
+        expect(oldPatch).toBeDefined()
+        expect(oldPatch).not.toHaveProperty('ipAllowlist')
+        expect(audit.record).toHaveBeenCalledWith(
+            expect.objectContaining({
+                action: 'api-key-rotated',
+                detail: expect.objectContaining({
+                    previousIpAllowlist: ['10.0.0.0/8'],
+                    ipAllowlist: ['10.0.0.0/8'],
+                    ipAllowlistOverridden: false,
+                    ipAllowlistChanged: false,
+                }),
+            })
+        )
+    })
+
+    it('applies an explicit ipAllowlist override to the replacement only', async () => {
+        repo.findById.mockReturnValue(
+            Effect.succeed(storedKey({ ipAllowlist: ['10.0.0.0/8'] }))
+        )
+        const result = await Effect.runPromise(
+            run(Actor.user('a1', 'admin'), (keys) =>
+                keys.rotate('k1', {
+                    ipAllowlist: ['192.168.1.4', '10.0.0.0/8'],
+                })
+            )
+        )
+
+        expect(result.apiKey.ipAllowlist).toEqual([
+            '192.168.1.4/32',
+            '10.0.0.0/8',
+        ])
+        expect(result.rotated.ipAllowlist).toEqual(['10.0.0.0/8'])
+        const calls = repo.updateCredentials.mock.calls as unknown as [
+            string,
+            string,
+            Record<string, unknown>,
+        ][]
+        const oldPatch = calls.find((call) => call[0] === 'k1')?.[2]
+        expect(oldPatch).toBeDefined()
+        expect(oldPatch).not.toHaveProperty('ipAllowlist')
+        expect(audit.record).toHaveBeenCalledWith(
+            expect.objectContaining({
+                action: 'api-key-rotated',
+                detail: expect.objectContaining({
+                    previousIpAllowlist: ['10.0.0.0/8'],
+                    ipAllowlist: ['192.168.1.4/32', '10.0.0.0/8'],
+                    ipAllowlistOverridden: true,
+                    ipAllowlistChanged: true,
+                }),
+            })
+        )
+    })
+
+    it('rejects an invalid rotate ipAllowlist override before minting', async () => {
+        const outcome = await Effect.runPromise(
+            Effect.flip(
+                run(Actor.user('a1', 'admin'), (keys) =>
+                    keys.rotate('k1', { ipAllowlist: ['not-an-ip'] })
+                )
+            )
+        )
+
+        expect(outcome).toBeInstanceOf(ApiKeyIpAllowlistInvalid)
+        expect((outcome as ApiKeyIpAllowlistInvalid).publicMessage()).toContain(
+            'invalid_ip_allowlist'
+        )
+        expect(createApiKey).not.toHaveBeenCalled()
+        expect(repo.updateCredentials).not.toHaveBeenCalled()
+        expect(audit.record).not.toHaveBeenCalled()
+    })
+
+    it('denies cross-account/cross-tenant mutations that the repository reports as missing', async () => {
+        repo.updateCredentials.mockReturnValue(Effect.succeed('missing'))
+
+        const renamed = await Effect.runPromise(
+            Effect.flip(
+                run(Actor.user('a1', 'admin'), (keys) =>
+                    keys.rename('other', 'stolen')
+                )
+            )
+        )
+        const revoked = await Effect.runPromise(
+            Effect.flip(
+                run(Actor.user('a1', 'admin'), (keys) => keys.revoke('other'))
+            )
+        )
+        const rotated = await Effect.runPromise(
+            Effect.flip(
+                run(Actor.user('a1', 'admin'), (keys) => keys.rotate('k1'))
+            )
+        )
+
+        expect(renamed).toBeInstanceOf(ApiKeyNotFound)
+        expect(revoked).toBeInstanceOf(ApiKeyNotFound)
+        expect(rotated).toBeInstanceOf(ApiKeyNotFound)
+        expect(audit.record).not.toHaveBeenCalled()
     })
 })

@@ -20,6 +20,7 @@ const NOW_MS = NOW_SECONDS * 1_000
 const TTL_SECONDS = 7 * 24 * 60 * 60
 const SECRET = 'current-platform-secret'
 const ENVIRONMENT_ID = '00000000-0000-4000-8000-000000000003'
+const PLATFORM_NODE_ID = '00000000-0000-4000-8000-0000000000b2'
 
 const sha256 = (value: string): string =>
     createHash('sha256').update(value).digest('hex')
@@ -116,6 +117,7 @@ const credentialFor = (
 
 async function seed(options: {
     readonly nodeId: string
+    readonly platformNodeId?: string
     readonly credentials: readonly ReturnType<typeof credentialFor>[]
 }) {
     const store = agentStoreOver(new DatabaseSync(':memory:') as never)
@@ -126,6 +128,9 @@ async function seed(options: {
                 platformSecret: SECRET,
                 platformSecretGeneration: 1,
                 platformSecretPrevious: [],
+                ...(options.platformNodeId === undefined
+                    ? {}
+                    : { nodeId: options.platformNodeId }),
             })
             .pipe(
                 Effect.provideService(AgentStore, store),
@@ -182,7 +187,45 @@ describe('WorkloadTokenVerifier multi-node target set', () => {
             workloadId: 'api:production',
             node: 'node-b',
             deploymentId: 'dep-1',
+            gen: 1,
+            exp: NOW_SECONDS + TTL_SECONDS,
+            jti: 'credential-1',
+            aud: 'deployer-runtime',
+            nodes: ['node-a', 'node-b'],
         })
+    })
+
+    it('accepts a platform nodeId alias in the target set and local credential projection', async () => {
+        const token = mintToken({
+            node: PLATFORM_NODE_ID,
+            nodes: [PLATFORM_NODE_ID, 'node-b'],
+        })
+        const fixture = await seed({
+            nodeId: 'agent-node-b',
+            platformNodeId: PLATFORM_NODE_ID,
+            credentials: [credentialFor(token, PLATFORM_NODE_ID)],
+        })
+        await expect(
+            Effect.runPromise(verifyEffect(token, fixture))
+        ).resolves.toMatchObject({
+            node: PLATFORM_NODE_ID,
+            gen: 1,
+            exp: NOW_SECONDS + TTL_SECONDS,
+            jti: 'credential-1',
+            aud: 'deployer-runtime',
+            nodes: [PLATFORM_NODE_ID, 'node-b'],
+        })
+    })
+
+    it('still rejects a foreign node when a platform nodeId alias is configured', async () => {
+        const token = mintToken({ node: 'node-other' })
+        const fixture = await seed({
+            nodeId: 'agent-node-b',
+            platformNodeId: PLATFORM_NODE_ID,
+            credentials: [credentialFor(token, 'node-other')],
+        })
+        const error = await verifyFailure(token, fixture)
+        expect(error.code).toBe('WORKLOAD_TOKEN_WRONG_NODE')
     })
 
     it('rejects a token whose target set does not include the local node', async () => {

@@ -22,6 +22,8 @@ const organizationQueryKeys = (keys: OrganizationsEndpoints): QueryKey[] => [
     keys.invitations.key(),
     keys.roleBindings.key(),
     keys.effectiveAccess.key(),
+    keys.serviceAccounts.key(),
+    keys.serviceAccountGet.key(),
 ]
 
 export const organizationsInvalidations = defineInvalidations(
@@ -42,5 +44,10 @@ export const organizationsInvalidations = defineInvalidations(
         invitationDecline: ({ keys }) => organizationQueryKeys(keys),
         roleBindingCreate: ({ keys }) => organizationQueryKeys(keys),
         roleBindingRemove: ({ keys }) => organizationQueryKeys(keys),
+        serviceAccountCreate: ({ keys }) => organizationQueryKeys(keys),
+        serviceAccountRevoke: ({ keys }) => organizationQueryKeys(keys),
+        serviceAccountTokenMint: ({ keys }) => organizationQueryKeys(keys),
+        serviceAccountTokenRotate: ({ keys }) => organizationQueryKeys(keys),
+        serviceAccountTokenRevoke: ({ keys }) => organizationQueryKeys(keys),
     }
 )

@@ -1,0 +1,45 @@
+{
+    "name": "unary-access-log-sources",
+    "category": "unary",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/access-log/sources",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "application/json"
+        },
+        "json": {
+            "sources": [
+                {
+                    "source": "traefik",
+                    "available": true,
+                    "status": "available",
+                    "eventCount": 1
+                },
+                {
+                    "source": "docker",
+                    "available": false,
+                    "status": "unavailable"
+                },
+                {
+                    "source": "kubernetes",
+                    "available": false,
+                    "status": "refused"
+                },
+                {
+                    "source": "nomad",
+                    "available": false,
+                    "status": "refused"
+                }
+            ],
+            "generatedAt": "2026-01-02T00:00:00.000Z"
+        }
+    },
+    "requires": "fake-agent"
+}

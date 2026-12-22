@@ -347,6 +347,7 @@ describe('Kubernetes runtime socket door', () => {
             kind: 'ConfigMap',
             data: expect.objectContaining({
                 hostPath: '/var/lib/deployer/node-agent/runtime',
+                tokenPath: '/run/deployer-runtime-token/token',
                 uid: '1000',
                 gid: '2000',
             }),

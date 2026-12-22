@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "compression": {
+      "default": "gzip",
+      "enum": [
+        "none",
+        "gzip",
+        "zstd"
+      ],
+      "type": "string"
+    },
+    "destination": {
+      "default": "local",
+      "enum": [
+        "local",
+        "s3"
+      ],
+      "type": "string"
+    },
+    "provider": {
+      "default": "local",
+      "enum": [
+        "local",
+        "docker",
+        "kubernetes",
+        "nomad",
+        "s3"
+      ],
+      "type": "string"
+    },
+    "volumeName": {
+      "maxLength": 255,
+      "minLength": 1,
+      "type": "string"
+    }
+  },
+  "required": [
+    "volumeName"
+  ],
+  "type": "object"
+}

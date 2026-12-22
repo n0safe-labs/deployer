@@ -13,6 +13,10 @@ import {
 import { ConfigurationCoreModule } from '@deployer/shared/core/modules/configuration/configuration-core.module'
 import { RuntimeConfigurationAccessorService } from '@deployer/shared/core/modules/configuration/services/runtime-configuration-accessor/runtime-configuration-accessor.service'
 import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
+import {
+    DatabasePort,
+    type DatabaseShape,
+} from '@deployer/shared/core/modules/database/storage'
 import { CoreDomainModule } from '@deployer/shared/core/modules/domain/domain.module'
 import {
     CoreEventStreamPoolService,
@@ -35,10 +39,6 @@ import {
     EnvironmentScopeLive,
     ProjectScopeLive,
 } from '@project/core/access/scope-resolvers'
-import {
-    DatabasePort,
-    type DatabaseShape,
-} from '@deployer/shared/core/modules/database/storage'
 import { ProjectDb } from '@project/core/database/project-db'
 import { CoreEventSync } from '@project/core/ports/core-event-sync.port'
 import { DnsProvider } from '@project/core/ports/dns-provider.port'
@@ -60,6 +60,7 @@ import { EnvironmentMatrixService } from './services/environment-matrix/environm
 import { EnvironmentPauseService } from './services/environment-pause/environment-pause.service'
 import { EnvironmentStatusService } from './services/environment-status/environment-status.service'
 import { EnvironmentVariableService } from './services/environment-variable/environment-variable.service'
+import { ProjectService } from './services/project/project.service'
 import {
     PROJECT_EVENT_REGISTRATION,
     registerProjectEventAdapter,
@@ -69,7 +70,6 @@ import {
     ProjectEventServiceImpl,
 } from './services/project-event.service'
 import { ProjectNetworkService } from './services/project-network.service'
-import { ProjectService } from './services/project/project.service'
 import { VariableGroupService } from './services/variable-group/variable-group.service'
 import { WebhookService } from './services/webhook/webhook.service'
 

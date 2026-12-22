@@ -29,10 +29,13 @@ import {
     SettingsAccount,
     SettingsAlerts,
     SettingsAuthentication,
+    SettingsAuditStreams,
     SettingsBuildServers,
+    SettingsConfigRepo,
     SettingsCompany,
     SettingsEmail,
     SettingsFlags,
+    SettingsInboundWebhooks,
     SettingsIntegrations,
     SettingsKubernetes,
     SettingsLogDrains,
@@ -177,6 +180,30 @@ export const SETTINGS_AREAS: readonly SettingsArea[] = [
         title: 'Webhooks',
         description:
             'Outbound webhook subscriptions, their delivery attempts and replay.',
+        icon: Webhook,
+        group: 'platform',
+    },
+    {
+        href: SettingsConfigRepo(),
+        title: 'Config repo',
+        description:
+            'Connect the tenant configuration repository, review drift and plans, and publish configuration files.',
+        icon: Plug,
+        group: 'platform',
+    },
+    {
+        href: SettingsAuditStreams(),
+        title: 'Audit streams',
+        description:
+            'Stream platform and authentication audit events to webhook, Splunk HEC or syslog sinks with persisted checkpoints, retries and delivery ledger.',
+        icon: ShieldCheck,
+        group: 'platform',
+    },
+    {
+        href: SettingsInboundWebhooks(),
+        title: 'Inbound webhooks',
+        description:
+            'Signed inbound endpoints, redacted event ledger and runbook webhook triggers.',
         icon: Webhook,
         group: 'platform',
     },

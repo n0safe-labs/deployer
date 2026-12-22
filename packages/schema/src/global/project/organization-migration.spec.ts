@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { getTableConfig } from 'drizzle-orm/pg-core'
 import { describe, expect, it } from 'vitest'
 
+import { GLOBAL_MIGRATIONS_DIR, listGlobalMigrations } from '../../migrations'
 import { apikey, session } from '../identity/auth'
 import {
     DEFAULT_ORGANIZATION_ID,
@@ -11,12 +12,12 @@ import {
     organizationMember,
     organizationRoleBinding,
 } from '../identity/organization'
+import { deployments } from '../runtime/deployment'
+
 import { apiKeys, projects, services } from './deployment'
 import { environmentVariables, environments } from './environment'
 import { groups } from './group'
 import { variableGroups } from './variable-group'
-import { deployments } from '../runtime/deployment'
-import { GLOBAL_MIGRATIONS_DIR, listGlobalMigrations } from '../../migrations'
 
 /**
  * B01 tenancy: the migration chain and the Drizzle declarations must agree.

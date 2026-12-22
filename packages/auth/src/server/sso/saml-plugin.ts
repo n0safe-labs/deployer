@@ -18,8 +18,8 @@ import {
     DEFAULT_SAML_NAME_ID_FORMAT,
 } from './saml-metadata'
 
-import type { AuthAuditSink } from '../../audit/events'
 import type { SsoProviderConfig } from './types'
+import type { AuthAuditSink } from '../../audit/events'
 import type { BetterAuthPlugin } from 'better-auth'
 
 /** Deterministic SP entity id when the operator did not configure one. */

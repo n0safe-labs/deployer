@@ -14,4 +14,13 @@ export const ACCESS_LOG_PROCEDURE_REGISTRY_ADDITIONS = [
         scope: ACCESS_LOG_READ_SCOPE,
         servedBy: 'agent',
     },
+    {
+        id: 'accessLog.sources',
+        method: 'GET',
+        path: '/v1/access-log/sources',
+        action: 'accessLog.sources',
+        feature: ACCESS_LOG_FEATURE,
+        scope: ACCESS_LOG_READ_SCOPE,
+        servedBy: 'runtime',
+    },
 ] as const

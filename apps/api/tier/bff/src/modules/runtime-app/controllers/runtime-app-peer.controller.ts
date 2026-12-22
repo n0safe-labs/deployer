@@ -60,4 +60,69 @@ export class RuntimeAppPeerController {
                 )
             })
     }
+
+    @Implement(runtimeAppPeerContract.keys.list)
+    keysList() {
+        return procedure(runtimeAppPeerContract.keys.list)
+            .use(requireAuth())
+            .use(requirePlatformRole([...RUNTIME_APP_PEER_ROLES]))
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const grants = yield* RuntimeAppPeerService
+                return yield* grants.listKeys(
+                    input.params.id,
+                    input.query ?? {}
+                )
+            })
+    }
+
+    @Implement(runtimeAppPeerContract.keys.rotate)
+    keysRotate() {
+        return procedure(runtimeAppPeerContract.keys.rotate)
+            .use(requireAuth())
+            .use(requirePlatformRole([...RUNTIME_APP_PEER_ROLES]))
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ context, input }) {
+                const grants = yield* RuntimeAppPeerService
+                return yield* grants.rotateKey(
+                    context.auth.requireAuth().user.id,
+                    input.params.id,
+                    input.body ?? {}
+                )
+            })
+    }
+
+    @Implement(runtimeAppPeerContract.keys.retire)
+    keysRetire() {
+        return procedure(runtimeAppPeerContract.keys.retire)
+            .use(requireAuth())
+            .use(requirePlatformRole([...RUNTIME_APP_PEER_ROLES]))
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ context, input }) {
+                const grants = yield* RuntimeAppPeerService
+                return yield* grants.retireKey(
+                    context.auth.requireAuth().user.id,
+                    input.params.id,
+                    input.params.keyId,
+                    input.body ?? {}
+                )
+            })
+    }
+
+    @Implement(runtimeAppPeerContract.keys.revoke)
+    keysRevoke() {
+        return procedure(runtimeAppPeerContract.keys.revoke)
+            .use(requireAuth())
+            .use(requirePlatformRole([...RUNTIME_APP_PEER_ROLES]))
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ context, input }) {
+                const grants = yield* RuntimeAppPeerService
+                return yield* grants.revokeKey(
+                    context.auth.requireAuth().user.id,
+                    input.params.id,
+                    input.params.keyId,
+                    input.body ?? {}
+                )
+            })
+    }
 }

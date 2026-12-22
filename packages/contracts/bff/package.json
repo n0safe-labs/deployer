@@ -370,6 +370,11 @@
             "import": "./modules/webhooks/webhooks.ts",
             "default": "./modules/webhooks/webhooks.ts"
         },
+        "./modules/monitors": {
+            "types": "./dist/types/modules/monitors/monitors.d.ts",
+            "import": "./modules/monitors/monitors.ts",
+            "default": "./modules/monitors/monitors.ts"
+        },
         "./modules/workload-identity": {
             "types": "./dist/types/modules/identity/workload-identity.d.ts",
             "import": "./modules/identity/workload-identity.ts",

@@ -8,6 +8,7 @@ import {
 } from './mapping'
 import { normalizeSamlCertificatePem } from './saml-metadata'
 import { buildSamlPlugin, type SamlPluginOptions } from './saml-plugin'
+
 import type { SsoProviderConfig } from './types'
 
 /**

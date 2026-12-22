@@ -1,4 +1,4 @@
-import { Context, Effect, Result } from 'effect'
+import { Context, Effect, Option, Result } from 'effect'
 
 import { accessReviewGrantRefSchema } from '@deployer/bff-contracts'
 import type {
@@ -45,6 +45,7 @@ import {
     AccessReviewReminderUnavailableError,
     AccessReviewReviewerCapabilityError,
     AccessReviewReviewerRequiredError,
+    AccessReviewSelfReviewError,
     AccessReviewSelfRevokeError,
     AccessReviewStateError,
     AccessReviewUndecidedError,
@@ -58,10 +59,20 @@ import {
     toReminder,
 } from '../access-review.mapper'
 import {
+    REMINDER_MANUAL_PATH,
+    REMINDER_NO_RECIPIENTS_DEPENDENCY,
+    AccessReviewMailPort,
+} from '../access-review.ports'
+import { AccessReviewExtensionRepository } from '../repositories/access-review-extension.repository'
+import {
     AccessReviewRepository,
     type NewAccessReviewItem,
 } from '../repositories/access-review.repository'
 
+import {
+    buildAccessReviewReminderEmail,
+    reminderRecipientsOf,
+} from './access-review-extension.rules'
 import {
     compareReviewItems,
     exportCampaignOf,
@@ -93,7 +104,7 @@ type DateLike = Date | string
  * null checks stay separate from the property comparison (a mixed
  * `a === null || a.x !== b.y` chain is not an optional chain).
  */
-function campaignBelongsToOrganization(
+export function campaignBelongsToOrganization(
     campaign: AccessReviewCampaignRow | null,
     organization: { readonly id: string } | null
 ): campaign is AccessReviewCampaignRow {
@@ -110,7 +121,7 @@ interface OrganizationListAnswer {
     readonly activeOrganizationId: string | null
 }
 
-interface OrganizationMemberRow {
+export interface OrganizationMemberRow {
     readonly userId: string
     readonly name: string
     readonly email: string
@@ -251,6 +262,7 @@ export type AccessReviewServiceShape = {
         | AccessReviewStateError
         | AccessReviewAppliedError
         | AccessReviewSelfRevokeError
+        | AccessReviewSelfReviewError
         | AccessReviewLastOwnerError
         | AccessReviewReasonRequiredError
         | AccessReviewNotReviewerError
@@ -393,7 +405,7 @@ function grantScopeType(
  * treats the first membership as the effective tenant, and a review must not disagree with the
  * tenant the rest of the console is showing.
  */
-function activeOrganization(): Effect.Effect<
+export function activeOrganization(): Effect.Effect<
     OrganizationListAnswer['data'][number] | null,
     AccessReviewIdentityUnavailableError,
     IdentityReadsPort
@@ -421,7 +433,7 @@ function activeOrganization(): Effect.Effect<
  * Sorted by name (then email, then id) so the picker and the header are deterministic; the
  * caller decides whether a missing organization is an empty list or a refusal.
  */
-function readReviewerDirectory(
+export function readReviewerDirectory(
     organizationId: string
 ): Effect.Effect<
     readonly AccessReviewReviewer[],
@@ -989,7 +1001,7 @@ function revokeGrant(
 }
 
 /** The owner count is read once per apply run; the guard is "fewer than two owners left". */
-function ownerCountOf(
+export function ownerCountOf(
     organizationId: string
 ): Effect.Effect<
     number,
@@ -1498,6 +1510,109 @@ const start: AccessReviewServiceShape['start'] = (actor, id) =>
         return toDetail(started, items, new Date())
     })
 
+/**
+ * Record one item decision through the single persistence path shared by the
+ * session surface and the scoped reviewer-token surface.
+ *
+ * Existing session behavior is preserved: self-revoke is refused with
+ * `AccessReviewSelfRevokeError` only for revokes. The reviewer-token mode
+ * enforces four-eyes self-review: ANY decision on an item whose subject is the
+ * reviewer is refused with `AccessReviewSelfReviewError`.
+ */
+export function recordReviewDecision(input: {
+    readonly actor: AccessReviewActor
+    readonly campaign: AccessReviewCampaignRow
+    readonly item: AccessReviewItemRow
+    readonly body: AccessReviewDecisionBody
+    readonly mode: 'session' | 'reviewer-token'
+    readonly assignmentId?: string
+}): Effect.Effect<
+    ReturnType<typeof toItem>,
+    | StorageFailure
+    | AccessReviewItemNotFoundError
+    | AccessReviewAppliedError
+    | AccessReviewSelfRevokeError
+    | AccessReviewSelfReviewError
+    | AccessReviewLastOwnerError
+    | AccessReviewReasonRequiredError
+    | AccessReviewIdentityUnavailableError,
+    AccessReviewRepository | IdentityReadsPort | DatabasePort
+> {
+    return Effect.gen(function* () {
+        const repository = yield* AccessReviewRepository
+        const { actor, campaign, item, body } = input
+        if (item.appliedAt !== null) {
+            return yield* Effect.fail(new AccessReviewAppliedError({}))
+        }
+        if (
+            input.mode === 'reviewer-token' &&
+            item.subjectUserId === actor.id
+        ) {
+            return yield* Effect.fail(new AccessReviewSelfReviewError({}))
+        }
+        if (
+            campaign.scope === 'role' &&
+            body.decision === 'revoke' &&
+            (body.note ?? '').trim() === ''
+        ) {
+            return yield* Effect.fail(new AccessReviewReasonRequiredError({}))
+        }
+        if (
+            input.mode === 'session' &&
+            body.decision === 'revoke' &&
+            item.subjectUserId === actor.id
+        ) {
+            return yield* Effect.fail(new AccessReviewSelfRevokeError({}))
+        }
+        const grantRef = accessReviewGrantRefSchema.parse(item.grantRef)
+        if (
+            body.decision === 'revoke' &&
+            item.grantKind === 'organization_member' &&
+            grantRef.role === 'owner'
+        ) {
+            const owners = yield* ownerCountOf(campaign.organizationId)
+            if (owners < 2) {
+                return yield* Effect.fail(new AccessReviewLastOwnerError({}))
+            }
+        }
+        const decidedAt = new Date()
+        const updated = yield* repository.setDecision({
+            campaignId: campaign.id,
+            itemId: item.id,
+            decision: body.decision,
+            decidedBy: actor.id,
+            decidedAt,
+            note: body.note ?? null,
+        })
+        if (updated === null) {
+            return yield* Effect.fail(
+                new AccessReviewItemNotFoundError({ itemId: item.id })
+            )
+        }
+        yield* repository.insertEvent({
+            campaignId: campaign.id,
+            itemId: item.id,
+            kind: 'decision-recorded',
+            actorUserId: actor.id,
+            detail: {
+                decision: body.decision,
+                previous: item.decision,
+                subjectUserId: item.subjectUserId,
+                grantKey: item.grantKey,
+                ...(input.mode === 'reviewer-token'
+                    ? {
+                          via: 'reviewer-token',
+                          ...(input.assignmentId === undefined
+                              ? {}
+                              : { assignmentId: input.assignmentId }),
+                      }
+                    : {}),
+            },
+        })
+        return toItem(updated)
+    })
+}
+
 const decide: AccessReviewServiceShape['decide'] = (actor, id, itemId, input) =>
     Effect.gen(function* () {
         const repository = yield* AccessReviewRepository
@@ -1523,57 +1638,13 @@ const decide: AccessReviewServiceShape['decide'] = (actor, id, itemId, input) =>
                 new AccessReviewItemNotFoundError({ itemId })
             )
         }
-        if (item.appliedAt !== null) {
-            return yield* Effect.fail(new AccessReviewAppliedError({}))
-        }
-        if (
-            campaign.scope === 'role' &&
-            input.decision === 'revoke' &&
-            (input.note ?? '').trim() === ''
-        ) {
-            return yield* Effect.fail(new AccessReviewReasonRequiredError({}))
-        }
-        if (input.decision === 'revoke' && item.subjectUserId === actor.id) {
-            return yield* Effect.fail(new AccessReviewSelfRevokeError({}))
-        }
-        const grantRef = accessReviewGrantRefSchema.parse(item.grantRef)
-        if (
-            input.decision === 'revoke' &&
-            item.grantKind === 'organization_member' &&
-            grantRef.role === 'owner'
-        ) {
-            const owners = yield* ownerCountOf(campaign.organizationId)
-            if (owners < 2) {
-                return yield* Effect.fail(new AccessReviewLastOwnerError({}))
-            }
-        }
-        const decidedAt = new Date()
-        const updated = yield* repository.setDecision({
-            campaignId: id,
-            itemId,
-            decision: input.decision,
-            decidedBy: actor.id,
-            decidedAt,
-            note: input.note ?? null,
+        return yield* recordReviewDecision({
+            actor,
+            campaign,
+            item,
+            body: input,
+            mode: 'session',
         })
-        if (updated === null) {
-            return yield* Effect.fail(
-                new AccessReviewItemNotFoundError({ itemId })
-            )
-        }
-        yield* repository.insertEvent({
-            campaignId: id,
-            itemId,
-            kind: 'decision-recorded',
-            actorUserId: actor.id,
-            detail: {
-                decision: input.decision,
-                previous: item.decision,
-                subjectUserId: item.subjectUserId,
-                grantKey: item.grantKey,
-            },
-        })
-        return toItem(updated)
     })
 
 const complete: AccessReviewServiceShape['complete'] = (actor, id) =>
@@ -1718,6 +1789,30 @@ const reminders: AccessReviewServiceShape['reminders'] = (id) =>
         return { items: rows.map(toReminder) } satisfies AccessReviewReminders
     })
 
+/** Best-effort state touch so the scheduler sees a manually sent/refused reminder. */
+function touchManualReminderState(input: {
+    readonly campaignId: string
+    readonly organizationId: string
+    readonly now: Date
+    readonly status: 'sent' | 'refused'
+    readonly dependency: string | null
+}): Effect.Effect<void, never, DatabasePort> {
+    return Effect.gen(function* () {
+        const extension = yield* Effect.serviceOption(
+            AccessReviewExtensionRepository
+        )
+        if (Option.isNone(extension)) return
+        const outcome = yield* Effect.result(
+            extension.value.touchManualReminderState(input)
+        )
+        if (Result.isFailure(outcome)) {
+            yield* Effect.logWarning(
+                `Could not update reminder state for campaign ${input.campaignId}: ${String(outcome.failure)}`
+            )
+        }
+    })
+}
+
 const remind: AccessReviewServiceShape['remind'] = (actor, id, _input) =>
     Effect.gen(function* () {
         const repository = yield* AccessReviewRepository
@@ -1737,19 +1832,91 @@ const remind: AccessReviewServiceShape['remind'] = (actor, id, _input) =>
                 })
             )
         }
-        // The BFF has no mail transport. Persist the honest refusal as the ledger row, then
-        // fail with the typed dependency so no caller can mistake this for a sent reminder.
+        const now = new Date()
+        const mailOption = yield* Effect.serviceOption(AccessReviewMailPort)
+        if (Option.isNone(mailOption)) {
+            // Preserve the G08 behavior when no transport port is wired: persist the
+            // honest refusal and fail typed. Never claim `sent` without delivery.
+            const reminder = yield* repository.insertReminder({
+                campaignId: id,
+                requestedBy: actor.id,
+                status: 'refused',
+                dependency: REMINDER_MAIL_TRANSPORT_DEPENDENCY,
+                reason: REMINDER_MAIL_TRANSPORT_REASON,
+            })
+            yield* touchManualReminderState({
+                campaignId: id,
+                organizationId: campaign.organizationId,
+                now,
+                status: 'refused',
+                dependency: REMINDER_MAIL_TRANSPORT_DEPENDENCY,
+            })
+            return yield* Effect.fail(
+                new AccessReviewReminderUnavailableError({
+                    dependency: REMINDER_MAIL_TRANSPORT_DEPENDENCY,
+                    reason: REMINDER_MAIL_TRANSPORT_REASON,
+                    reminderId: reminder.id,
+                })
+            )
+        }
+        const directory = yield* readReviewerDirectory(campaign.organizationId)
+        const recipients = reminderRecipientsOf(
+            campaign.reviewerUserIds,
+            directory
+        )
+        const items = yield* repository.findItems(id)
+        const counts = countsOf(items)
+        const payload = buildAccessReviewReminderEmail({
+            campaign: toCampaign(campaign, counts, now),
+            counts,
+        })
+        const delivery =
+            recipients.length === 0
+                ? {
+                      delivered: false as const,
+                      dependency: REMINDER_NO_RECIPIENTS_DEPENDENCY,
+                      reason: `${REMINDER_NO_RECIPIENTS_DEPENDENCY}: no live capable named reviewer has a valid email address. ${REMINDER_MANUAL_PATH}`,
+                  }
+                : yield* mailOption.value.send({
+                      to: recipients,
+                      subject: payload.subject,
+                      text: payload.text,
+                  })
+        if (delivery.delivered) {
+            const reminder = yield* repository.insertReminder({
+                campaignId: id,
+                requestedBy: actor.id,
+                status: 'sent',
+                dependency: null,
+                reason: `Reminder delivered to ${String(recipients.length)} reviewer(s).`,
+            })
+            yield* touchManualReminderState({
+                campaignId: id,
+                organizationId: campaign.organizationId,
+                now,
+                status: 'sent',
+                dependency: null,
+            })
+            return toReminder(reminder)
+        }
         const reminder = yield* repository.insertReminder({
             campaignId: id,
             requestedBy: actor.id,
             status: 'refused',
-            dependency: REMINDER_MAIL_TRANSPORT_DEPENDENCY,
-            reason: REMINDER_MAIL_TRANSPORT_REASON,
+            dependency: delivery.dependency,
+            reason: delivery.reason,
+        })
+        yield* touchManualReminderState({
+            campaignId: id,
+            organizationId: campaign.organizationId,
+            now,
+            status: 'refused',
+            dependency: delivery.dependency,
         })
         return yield* Effect.fail(
             new AccessReviewReminderUnavailableError({
-                dependency: REMINDER_MAIL_TRANSPORT_DEPENDENCY,
-                reason: REMINDER_MAIL_TRANSPORT_REASON,
+                dependency: delivery.dependency,
+                reason: delivery.reason,
                 reminderId: reminder.id,
             })
         )

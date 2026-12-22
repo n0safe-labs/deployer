@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
-import { runbookContract } from '@deployer/runtime-contracts/modules/automation'
+import {
+    runbookContract,
+    runbookSystemDispatchBodySchema,
+    runbookTriggerKindSchema,
+} from '@deployer/runtime-contracts/modules/automation'
 import {
     collectContractRoutes,
     collectControllerRoutes,
@@ -26,8 +30,16 @@ describe('RunbooksModule wiring', () => {
         expect(RunbookScheduler).toBeDefined()
     })
 
-    it('exposes the runbook contract router', () => {
+    it('exposes the runbook contract router with the webhook trigger kind', () => {
         expect(runbookContract).toBeDefined()
+        expect(runbookTriggerKindSchema.options).toContain('webhook')
+        expect(
+            runbookSystemDispatchBodySchema.safeParse({
+                trigger: 'webhook',
+                dedupeKey: 'deploy:prod',
+                reason: 'inbound webhook',
+            }).success
+        ).toBe(true)
     })
 
     it('exposes the signed system-dispatch contract and controller route', () => {

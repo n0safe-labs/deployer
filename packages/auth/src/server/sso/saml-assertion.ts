@@ -6,6 +6,14 @@ import {
 } from 'node:crypto'
 
 import {
+    DEFAULT_SAML_NAME_ID_FORMAT,
+    normalizeSamlCertificatePem,
+    SAML_ASSERTION_NAMESPACE,
+    SAML_DSIG_NAMESPACE,
+    SAML_PROTOCOL_NAMESPACE,
+    SamlMetadataError,
+} from './saml-metadata'
+import {
     C14N_EXCLUSIVE,
     C14N_INCLUSIVE,
     attributeValue,
@@ -17,17 +25,9 @@ import {
     SamlXmlError,
     textContent,
 } from './saml-xml'
-import {
-    DEFAULT_SAML_NAME_ID_FORMAT,
-    normalizeSamlCertificatePem,
-    SAML_ASSERTION_NAMESPACE,
-    SAML_DSIG_NAMESPACE,
-    SAML_PROTOCOL_NAMESPACE,
-    SamlMetadataError,
-} from './saml-metadata'
 
-import type { SsoProviderConfig } from './types'
 import type { CanonicalizationOptions, SamlXmlElement } from './saml-xml'
+import type { SsoProviderConfig } from './types'
 
 export type SamlValidationErrorCode =
     | 'xml_invalid'

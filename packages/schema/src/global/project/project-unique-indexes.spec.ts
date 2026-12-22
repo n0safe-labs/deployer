@@ -4,9 +4,10 @@ import { join } from 'node:path'
 import { getTableConfig } from 'drizzle-orm/pg-core'
 import { describe, expect, it } from 'vitest'
 
+import { GLOBAL_MIGRATIONS_DIR } from '../../migrations'
+
 import { services } from './deployment'
 import { environments, serviceEnvironments } from './environment'
-import { GLOBAL_MIGRATIONS_DIR } from '../../migrations'
 
 /**
  * PROJ-049 / PROJ-050: the columns that ADDRESS a row must be unique inside

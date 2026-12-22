@@ -272,6 +272,61 @@ describe('KubernetesApiClient', () => {
         ])
     })
 
+    it('supports jobs, cronjobs, networkpolicies, pdbs, daemonsets and configmaps paths', async () => {
+        const urls: string[] = []
+        const fetchImpl = vi.fn((input: string) => {
+            urls.push(input)
+            return Promise.resolve(jsonResponse({}))
+        })
+        const client = new KubernetesApiClient({ ...config, fetchImpl })
+
+        for (const kind of [
+            'jobs',
+            'cronjobs',
+            'networkpolicies',
+            'poddisruptionbudgets',
+            'daemonsets',
+            'configmaps',
+        ] as const) {
+            await run(
+                client.applyResource(kind, 'deployer', {
+                    metadata: { name: 'web' },
+                })
+            )
+        }
+
+        expect(urls).toEqual([
+            'https://k8s.example.com/apis/batch/v1/namespaces/deployer/jobs/web?fieldManager=deployer&force=true',
+            'https://k8s.example.com/apis/batch/v1/namespaces/deployer/cronjobs/web?fieldManager=deployer&force=true',
+            'https://k8s.example.com/apis/networking.k8s.io/v1/namespaces/deployer/networkpolicies/web?fieldManager=deployer&force=true',
+            'https://k8s.example.com/apis/policy/v1/namespaces/deployer/poddisruptionbudgets/web?fieldManager=deployer&force=true',
+            'https://k8s.example.com/apis/apps/v1/namespaces/deployer/daemonsets/web?fieldManager=deployer&force=true',
+            'https://k8s.example.com/api/v1/namespaces/deployer/configmaps/web?fieldManager=deployer&force=true',
+        ])
+
+        let getUrls: string[] = []
+        const fetchGet = vi.fn((input: string) => {
+            getUrls.push(input)
+            return Promise.resolve(jsonResponse({ metadata: { name: 'web' } }))
+        })
+        const getClient = new KubernetesApiClient({
+            ...config,
+            fetchImpl: fetchGet,
+        })
+        await run(getClient.getResource('networkpolicies', 'deployer', 'web'))
+        await run(
+            getClient.getResource('poddisruptionbudgets', 'deployer', 'web')
+        )
+        await run(getClient.getResource('daemonsets', 'deployer', 'web'))
+        await run(getClient.getResource('configmaps', 'deployer', 'web'))
+        expect(getUrls).toEqual([
+            'https://k8s.example.com/apis/networking.k8s.io/v1/namespaces/deployer/networkpolicies/web',
+            'https://k8s.example.com/apis/policy/v1/namespaces/deployer/poddisruptionbudgets/web',
+            'https://k8s.example.com/apis/apps/v1/namespaces/deployer/daemonsets/web',
+            'https://k8s.example.com/api/v1/namespaces/deployer/configmaps/web',
+        ])
+    })
+
     it('reads /version and a pod log as text', async () => {
         const urls: string[] = []
         const fetchImpl = vi.fn((input: string) => {
@@ -424,5 +479,123 @@ describe('KubernetesApiClient exec', () => {
 
         await expect(pending).rejects.toThrow(/timed out after 5ms/)
         expect(sockets[0]!.socket.close).toHaveBeenCalled()
+    })
+})
+
+describe('KubernetesApiClient pods and metrics', () => {
+    const config = {
+        apiUrl: 'https://k8s.example.com',
+        token: 'token',
+        caCert: null,
+        namespace: 'deployer',
+        routeBaseUrl: null,
+    }
+
+    it('lists pods and reads metrics.k8s.io pod metrics with selector and bounded response', async () => {
+        const urls: string[] = []
+        const fetchImpl = vi.fn((input: string) => {
+            urls.push(input)
+            if (input.includes('metrics.k8s.io')) {
+                return Promise.resolve(
+                    jsonResponse({
+                        items: [
+                            {
+                                metadata: { name: 'web-1', namespace: 'prod' },
+                                timestamp: '2026-12-15T12:00:00Z',
+                                containers: [
+                                    {
+                                        name: 'app',
+                                        usage: { cpu: '250m', memory: '64Mi' },
+                                    },
+                                ],
+                            },
+                        ],
+                    })
+                )
+            }
+            return Promise.resolve(
+                jsonResponse({
+                    items: [
+                        {
+                            metadata: {
+                                name: 'web-1',
+                                labels: { 'deployer.service_id': 'svc' },
+                            },
+                            spec: { nodeName: 'node-a' },
+                        },
+                    ],
+                })
+            )
+        })
+        const client = new KubernetesApiClient({ ...config, fetchImpl })
+        const pods = await run(
+            client.listResources('pods', 'prod', 'deployer.service_id')
+        )
+        expect(pods).toHaveLength(1)
+        expect(urls[0]).toBe(
+            'https://k8s.example.com/api/v1/namespaces/prod/pods?labelSelector=deployer.service_id'
+        )
+
+        const metrics = await run(
+            client.listPodMetrics('prod', {
+                labelSelector: 'deployer.service_id=svc',
+            })
+        )
+        expect(metrics).toHaveLength(1)
+        expect(urls[1]).toBe(
+            'https://k8s.example.com/apis/metrics.k8s.io/v1beta1/namespaces/prod/pods?labelSelector=deployer.service_id%3Dsvc'
+        )
+    })
+
+    it('supports sinceTime/timestamps pod logs and fails typed on bad metrics responses', async () => {
+        const urls: string[] = []
+        const fetchImpl = vi.fn((input: string) => {
+            urls.push(input)
+            if (input.includes('metrics.k8s.io')) {
+                return Promise.resolve(
+                    new Response('not-json', { status: 200 })
+                )
+            }
+            return Promise.resolve(
+                new Response('2026-12-15T12:00:00Z hi\n', { status: 200 })
+            )
+        })
+        const client = new KubernetesApiClient({ ...config, fetchImpl })
+        const logs = await run(
+            client.getPodLogs('prod', 'web-1', {
+                container: 'app',
+                sinceTime: '2026-12-15T11:59:00Z',
+                timestamps: true,
+            })
+        )
+        expect(logs).toContain('hi')
+        expect(urls[0]).toBe(
+            'https://k8s.example.com/api/v1/namespaces/prod/pods/web-1/log?container=app&sinceTime=2026-12-15T11%3A59%3A00Z&timestamps=true'
+        )
+        await expect(run(client.listPodMetrics('prod'))).rejects.toBeInstanceOf(
+            RuntimeInvalid
+        )
+        const tooLarge = new KubernetesApiClient({
+            ...config,
+            fetchImpl: vi.fn(() =>
+                Promise.resolve(
+                    jsonResponse({
+                        items: [{ metadata: { name: 'x'.repeat(100) } }],
+                    })
+                )
+            ),
+        })
+        await expect(
+            run(tooLarge.listPodMetrics('prod', { maxBytes: 16 }))
+        ).rejects.toThrow(/exceeded 16 bytes/)
+        const forbidden = new KubernetesApiClient({
+            ...config,
+            fetchImpl: vi.fn(() =>
+                Promise.resolve(jsonResponse({ message: 'forbidden' }, 403))
+            ),
+        })
+        await expect(run(forbidden.listPodMetrics('prod'))).rejects.toThrow(
+            /HTTP 403.*forbidden/
+        )
     })
 })

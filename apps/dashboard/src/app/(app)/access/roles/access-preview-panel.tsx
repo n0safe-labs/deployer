@@ -6,6 +6,7 @@ import type {
     AccessDecision,
     AccessRole,
     AccessRoleScopeOption,
+    AccessRoleViolation,
 } from '@deployer/bff-contracts'
 import {
     Badge,
@@ -34,15 +35,21 @@ import {
     type RoleScope,
 } from '@/domains/access/models/role-model'
 import { CONDITION_COPY } from '@/domains/access/models/condition-copy'
+import { LIVE_VERDICT_COPY } from '@/domains/access/models/live-verdict-copy'
 import {
+    conditionRefusalLabel,
     effectiveRows,
     explainSummary,
     grantConditionParams,
     GRANT_CONDITION_HINT,
     GRANT_CONDITION_LABEL,
+    liveViolations,
     localDateTimeToIso,
     simulationSummary,
     unattributedSourceLabel,
+    violationLabel,
+    violationSummary,
+    violationTone,
     type GrantConditionKind,
 } from '@/domains/access/models/template-model'
 
@@ -112,6 +119,36 @@ function decisionMark(row: { allowed: boolean }) {
     )
 }
 
+function ViolationAlert({
+    violations,
+}: {
+    violations: readonly AccessRoleViolation[]
+}) {
+    if (violations.length === 0) return null
+    return (
+        <InlineAlert tone="warn" title={LIVE_VERDICT_COPY.alertTitle}>
+            <p>{LIVE_VERDICT_COPY.alertHint}</p>
+            <ul className="mt-2 list-disc space-y-1 pl-5">
+                {violations.map((violation, index) => (
+                    <li
+                        key={`${violation.code}-${violation.permission ?? ''}-${violation.grantId ?? ''}-${String(index)}`}
+                    >
+                        <span className="inline-flex flex-wrap items-center gap-2">
+                            <StatusMark
+                                tone={violationTone(violation.code)}
+                                word={violationLabel(violation.code)}
+                            />
+                            <span className="text-muted-foreground text-xs">
+                                {violationSummary(violation)}
+                            </span>
+                        </span>
+                    </li>
+                ))}
+            </ul>
+        </InlineAlert>
+    )
+}
+
 /**
  * The effective-access and simulation preview for one person.
  *
@@ -166,6 +203,7 @@ export function AccessPreviewPanel({
 
     const data = explain.data
     const rows = data === undefined ? [] : effectiveRows(data)
+    const verdictViolations = data === undefined ? [] : liveViolations(data)
     const resourceOptions = optionsForScope(scope, scopeOptions)
     const needsResource = scopeNeedsResource(scope)
 
@@ -189,6 +227,8 @@ export function AccessPreviewPanel({
     const simulation = simulate.data
     const summary =
         simulation === undefined ? null : simulationSummary(simulation)
+    const simulatedViolations =
+        simulation === undefined ? [] : liveViolations(simulation)
 
     const submit = () => {
         simulate.mutate({
@@ -393,7 +433,18 @@ export function AccessPreviewPanel({
                     {
                         id: 'decision',
                         header: 'Decision',
-                        cell: (row) => decisionMark(row),
+                        cell: (row) => (
+                            <span className="flex flex-col gap-1">
+                                {decisionMark(row)}
+                                {row.conditionRefusal === null ? null : (
+                                    <span className="text-muted-foreground text-xs">
+                                        {conditionRefusalLabel(
+                                            row.conditionRefusal
+                                        )}
+                                    </span>
+                                )}
+                            </span>
+                        ),
                     },
                     {
                         id: 'source',
@@ -456,6 +507,8 @@ export function AccessPreviewPanel({
                     )
                 }
             />
+
+            <ViolationAlert violations={verdictViolations} />
 
             {data === undefined ? null : data.unattributed.length === 0 ? (
                 <p className="text-muted-foreground text-sm">
@@ -843,6 +896,7 @@ export function AccessPreviewPanel({
                                 context="simulate"
                             />
                         )}
+                        <ViolationAlert violations={simulatedViolations} />
                         <DataTable
                             caption="Simulated decisions"
                             rows={simulation.decisions}
@@ -862,7 +916,19 @@ export function AccessPreviewPanel({
                                 {
                                     id: 'decision',
                                     header: 'Decision',
-                                    cell: (row) => decisionMark(row),
+                                    cell: (row) => (
+                                        <span className="flex flex-col gap-1">
+                                            {decisionMark(row)}
+                                            {row.conditionRefusal ===
+                                            null ? null : (
+                                                <span className="text-muted-foreground text-xs">
+                                                    {conditionRefusalLabel(
+                                                        row.conditionRefusal
+                                                    )}
+                                                </span>
+                                            )}
+                                        </span>
+                                    ),
                                 },
                                 {
                                     id: 'reason',

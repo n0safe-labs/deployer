@@ -1,6 +1,7 @@
 import * as z from 'zod'
 
 import { serviceObjectShape } from '@deployer/contracts-entities'
+import { serviceStateSchema } from '@deployer/contracts-entities/entities/service/index'
 import {
     createFilterConfig,
     standard,
@@ -42,6 +43,10 @@ const serviceListQuery = createFilterConfig(serviceOps)
         isActive: {
             schema: serviceObjectShape.shape.isActive,
             operators: ['eq'] as const,
+        },
+        state: {
+            schema: serviceStateSchema,
+            operators: ['eq', 'in'] as const,
         },
         parentId: {
             schema: z.uuid(),

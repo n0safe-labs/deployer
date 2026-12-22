@@ -8,6 +8,7 @@ import {
     type ManifestPlan,
     type ManifestPlanInput,
 } from '@deployer/project-contracts'
+import type { Actor } from '@deployer/shared/core/utils/actor.utils'
 
 import { ConfigRepoStore } from '@/modules/config-repo/repositories/config-revision.repository'
 import {
@@ -20,8 +21,6 @@ import {
 } from '@/modules/project/domain/project/project.errors'
 import { ProjectService } from '@/modules/project/services/project/project.service'
 import { ServiceService } from '@/modules/service/services/service/service.service'
-
-import type { Actor } from '@deployer/shared/core/utils/actor.utils'
 
 import {
     diffManifest,

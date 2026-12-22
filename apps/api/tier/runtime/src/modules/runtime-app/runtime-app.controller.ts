@@ -5,12 +5,20 @@ import { Effect } from 'effect'
 
 import { accessDelegated, procedure } from '@deployer/nest-effect'
 import {
+    RUNTIME_IF_MODIFIED_SINCE_HEADER,
+    RUNTIME_IF_NONE_MATCH_HEADER,
     RUNTIME_REQUEST_ID_HEADER,
     RUNTIME_SUBJECT_HEADER,
     RUNTIME_TRACEPARENT_HEADER,
     WORKLOAD_ASSERTION_HEADER,
+    domainAppConfigHistoryContract,
+    domainAppConfigWatchPollContract,
+    domainAppFlagsEvaluateBatchContract,
+    domainAppFlagsHistoryContract,
+    domainAppFlagsWatchPollContract,
     runtimeDomainAppContract,
     type RuntimeConfigWatchEvent,
+    type RuntimeFlagEvaluateBatchInput,
     type RuntimeFlagWatchEvent,
     type RuntimeScope,
     type WorkloadAssertionClaims,
@@ -553,6 +561,180 @@ export class RuntimeAppController {
                         : input
                 return yield* service
                     .flagsEvaluate(
+                        claims,
+                        body,
+                        headerOf(context, RUNTIME_SUBJECT_HEADER)
+                    )
+                    .pipe(
+                        Effect.mapError((error) =>
+                            mapServiceError(error, claims, errors)
+                        )
+                    )
+            })
+    }
+
+    @Implement(domainAppConfigHistoryContract)
+    configHistory() {
+        return procedure(domainAppConfigHistoryContract)
+            .use(accessDelegated(DELEGATED_REASON))
+            .effect(function* ({ input, context, errors }) {
+                const claims = yield* authorizeRequest(
+                    context,
+                    errors,
+                    CONFIG_SCOPES
+                )
+                const service = yield* RuntimeAppService
+                return yield* service
+                    .configHistory(claims, input.query ?? {})
+                    .pipe(
+                        Effect.mapError((error) =>
+                            mapServiceError(error, claims, errors)
+                        )
+                    )
+            })
+    }
+
+    @Implement(domainAppConfigWatchPollContract)
+    configWatchPoll() {
+        return procedure(domainAppConfigWatchPollContract)
+            .use(accessDelegated(DELEGATED_REASON))
+            .effect(function* ({ input, context, errors }) {
+                const claims = yield* authorizeRequest(
+                    context,
+                    errors,
+                    CONFIG_SCOPES
+                )
+                const service = yield* RuntimeAppService
+                const query = input.query ?? {}
+                const ifNoneMatch =
+                    headerOf(context, RUNTIME_IF_NONE_MATCH_HEADER) ??
+                    query.ifNoneMatch
+                const ifModifiedSince =
+                    headerOf(context, RUNTIME_IF_MODIFIED_SINCE_HEADER) ??
+                    query.ifModifiedSince
+                return yield* service
+                    .configWatchPoll(claims, {
+                        ...(query.after === undefined
+                            ? {}
+                            : { after: query.after }),
+                        ...(query.waitMs === undefined
+                            ? {}
+                            : { waitMs: query.waitMs }),
+                        ...(ifNoneMatch === undefined ? {} : { ifNoneMatch }),
+                        ...(ifModifiedSince === undefined
+                            ? {}
+                            : { ifModifiedSince }),
+                    })
+                    .pipe(
+                        Effect.mapError((error) =>
+                            mapServiceError(error, claims, errors)
+                        )
+                    )
+            })
+    }
+
+    @Implement(domainAppFlagsHistoryContract)
+    flagsHistory() {
+        return procedure(domainAppFlagsHistoryContract)
+            .use(accessDelegated(DELEGATED_REASON))
+            .effect(function* ({ input, context, errors }) {
+                const claims = yield* authorizeRequest(
+                    context,
+                    errors,
+                    FLAGS_SCOPES
+                )
+                const service = yield* RuntimeAppService
+                const query = input.query ?? {}
+                const subjectId =
+                    query.subjectId ??
+                    headerOf(context, RUNTIME_SUBJECT_HEADER) ??
+                    undefined
+                return yield* service
+                    .flagsHistory(claims, {
+                        ...(query.after === undefined
+                            ? {}
+                            : { after: query.after }),
+                        ...(query.limit === undefined
+                            ? {}
+                            : { limit: query.limit }),
+                        ...(subjectId === undefined ? {} : { subjectId }),
+                    })
+                    .pipe(
+                        Effect.mapError((error) =>
+                            mapServiceError(error, claims, errors)
+                        )
+                    )
+            })
+    }
+
+    @Implement(domainAppFlagsWatchPollContract)
+    flagsWatchPoll() {
+        return procedure(domainAppFlagsWatchPollContract)
+            .use(accessDelegated(DELEGATED_REASON))
+            .effect(function* ({ input, context, errors }) {
+                const claims = yield* authorizeRequest(
+                    context,
+                    errors,
+                    FLAGS_SCOPES
+                )
+                const service = yield* RuntimeAppService
+                const query = input.query ?? {}
+                const subjectId =
+                    query.subjectId ??
+                    headerOf(context, RUNTIME_SUBJECT_HEADER) ??
+                    undefined
+                const ifNoneMatch =
+                    headerOf(context, RUNTIME_IF_NONE_MATCH_HEADER) ??
+                    query.ifNoneMatch
+                const ifModifiedSince =
+                    headerOf(context, RUNTIME_IF_MODIFIED_SINCE_HEADER) ??
+                    query.ifModifiedSince
+                return yield* service
+                    .flagsWatchPoll(claims, {
+                        ...(query.after === undefined
+                            ? {}
+                            : { after: query.after }),
+                        ...(query.waitMs === undefined
+                            ? {}
+                            : { waitMs: query.waitMs }),
+                        ...(subjectId === undefined ? {} : { subjectId }),
+                        ...(ifNoneMatch === undefined ? {} : { ifNoneMatch }),
+                        ...(ifModifiedSince === undefined
+                            ? {}
+                            : { ifModifiedSince }),
+                    })
+                    .pipe(
+                        Effect.mapError((error) =>
+                            mapServiceError(error, claims, errors)
+                        )
+                    )
+            })
+    }
+
+    @Implement(domainAppFlagsEvaluateBatchContract)
+    flagsEvaluateBatch() {
+        return procedure(domainAppFlagsEvaluateBatchContract)
+            .use(accessDelegated(DELEGATED_REASON))
+            .effect(function* ({ input, context, errors }) {
+                const claims = yield* authorizeRequest(
+                    context,
+                    errors,
+                    FLAGS_SCOPES
+                )
+                const service = yield* RuntimeAppService
+                const body =
+                    typeof input === 'object' &&
+                    input !== null &&
+                    'body' in input &&
+                    input.body !== undefined
+                        ? (
+                              input as {
+                                  readonly body: RuntimeFlagEvaluateBatchInput
+                              }
+                          ).body
+                        : (input as unknown as RuntimeFlagEvaluateBatchInput)
+                return yield* service
+                    .flagsEvaluateBatch(
                         claims,
                         body,
                         headerOf(context, RUNTIME_SUBJECT_HEADER)

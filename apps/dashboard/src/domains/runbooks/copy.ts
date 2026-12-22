@@ -76,6 +76,7 @@ export const copy = {
         alert: 'Alert',
         incident: 'Incident',
         schedule: 'Schedule',
+        webhook: 'Webhook',
     },
     actionKind: {
         restart: 'Restart',
@@ -272,7 +273,8 @@ export const copy = {
             scheduleTimezoneHint:
                 'IANA timezone, for example UTC or Europe/Berlin.',
             dedupeKey: 'Dedupe key',
-            dedupeKeyHint: 'Optional alert/incident dedupe key.',
+            dedupeKeyHint:
+                'Optional alert, incident or inbound webhook dedupe key or pattern.',
             approvalTtlSeconds: 'Approval TTL (seconds)',
             approvalTtlSecondsHint:
                 'Optional; defaults to the runtime’s one hour.',
@@ -357,6 +359,8 @@ export const copy = {
             alert: 'Alert trigger: optional dedupe key and approval TTL.',
             incident: 'Incident trigger: optional dedupe key and approval TTL.',
             schedule: 'Schedule trigger: cron expression and timezone.',
+            webhook:
+                'Webhook trigger: inbound webhook endpoints dispatch here; optional dedupe key or pattern and approval TTL.',
         },
         createSuccess: 'Runbook created',
         updateSuccess: 'Runbook saved',

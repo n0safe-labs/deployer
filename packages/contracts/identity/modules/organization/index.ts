@@ -24,6 +24,15 @@ import {
     organizationSwitchContextContract,
     organizationUpdateContract,
 } from './crud'
+import {
+    organizationServiceAccountsCreateContract,
+    organizationServiceAccountsGetContract,
+    organizationServiceAccountsListContract,
+    organizationServiceAccountsMintTokenContract,
+    organizationServiceAccountsRevokeContract,
+    organizationServiceAccountsRevokeTokenContract,
+    organizationServiceAccountsRotateTokenContract,
+} from './service-account'
 
 /** The organization (tenancy) namespace the identity service exposes. */
 export const organizationContract = oc.router({
@@ -55,9 +64,19 @@ export const organizationContract = oc.router({
         remove: organizationRoleBindingsRemoveContract,
         effective: organizationRoleBindingsEffectiveAccessContract,
     }),
+    serviceAccounts: oc.router({
+        list: organizationServiceAccountsListContract,
+        get: organizationServiceAccountsGetContract,
+        create: organizationServiceAccountsCreateContract,
+        revoke: organizationServiceAccountsRevokeContract,
+        mintToken: organizationServiceAccountsMintTokenContract,
+        rotateToken: organizationServiceAccountsRotateTokenContract,
+        revokeToken: organizationServiceAccountsRevokeTokenContract,
+    }),
 })
 
 export type OrganizationContract = typeof organizationContract
 
 export * from './schema'
 export * from './crud'
+export * from './service-account'

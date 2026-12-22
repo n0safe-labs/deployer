@@ -4,9 +4,10 @@ import { join } from 'node:path'
 import { getTableConfig } from 'drizzle-orm/pg-core'
 import { describe, expect, it } from 'vitest'
 
+import { GLOBAL_MIGRATIONS_DIR } from '../../migrations'
+
 import { deploymentLogs, deployments } from './deployment'
 import { deploymentQueueJobs } from './deployment-queue'
-import { GLOBAL_MIGRATIONS_DIR } from '../../migrations'
 
 /**
  * EFF-234 + DEPLOY-080 performance: these are the reads that run on every queue tick and every

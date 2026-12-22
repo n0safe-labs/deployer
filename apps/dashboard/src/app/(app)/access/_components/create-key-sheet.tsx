@@ -24,8 +24,10 @@ import {
 import {
     buildCreateKeyPayload,
     defaultKeyScope,
+    parseAllowlistInput,
     type KeyScopeType,
 } from '@/domains/access/models/key-model'
+import { KEY_COPY } from '@/domains/access/models/key-copy'
 import { expiryPresets } from '@/domains/access-extras/model'
 
 const SCOPE_OPTIONS = [
@@ -69,6 +71,7 @@ export function CreateKeySheet({
     const [scopeChoice, setScopeChoice] = useState<KeyScopeType | null>(null)
     const [scopeProjectId, setScopeProjectId] = useState('')
     const [scopeEnvironmentId, setScopeEnvironmentId] = useState('')
+    const [allowlistText, setAllowlistText] = useState('')
     const projectItems = projects.data?.items ?? []
     // Least privilege first, and never a silent platform default: the narrowest scope the
     // person can actually choose is preselected (environment, then project, then platform).
@@ -156,6 +159,7 @@ export function CreateKeySheet({
                         scopeType,
                         projectId: effectiveProjectId,
                         environmentId: effectiveEnvironmentId,
+                        ipAllowlist: parseAllowlistInput(allowlistText),
                     })
                 )
             })}
@@ -279,6 +283,21 @@ export function CreateKeySheet({
                         />
                     </Field>
                 ) : null}
+                <Field
+                    label={KEY_COPY.allowlistLabel}
+                    optional
+                    hint={KEY_COPY.allowlistHint}
+                >
+                    <TextInput
+                        value={allowlistText}
+                        onChange={(event) => {
+                            setAllowlistText(event.target.value)
+                        }}
+                        mono
+                        autoComplete="off"
+                        placeholder={KEY_COPY.allowlistPlaceholder}
+                    />
+                </Field>
                 <Field
                     label="Expires"
                     required

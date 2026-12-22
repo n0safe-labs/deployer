@@ -1,0 +1,45 @@
+{
+    "name": "unary-metrics-scrape-config-set",
+    "category": "unary",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/metrics/scrape-config",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json",
+            "idempotency-key": "idem-metrics-scrape-config-set"
+        },
+        "body": "{\"enabled\":true,\"path\":\"/metrics\",\"port\":9090,\"scheme\":\"http\",\"intervalSeconds\":15,\"timeoutMs\":5000,\"labels\":{\"service\":\"svc_conformance\"},\"authSecretRef\":\"secret:SCRAPE_TOKEN\",\"expectedVersion\":0}"
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "application/json"
+        },
+        "json": {
+            "configured": true,
+            "enabled": true,
+            "path": "/metrics",
+            "port": 9090,
+            "scheme": "http",
+            "intervalSeconds": 15,
+            "timeoutMs": 5000,
+            "labels": {
+                "service": "svc_conformance"
+            },
+            "authSecretConfigured": true,
+            "authSecretRefMasked": "***",
+            "version": 1,
+            "updatedAt": "2026-01-02T00:00:00.000Z",
+            "source": "runtime-app",
+            "applied": false,
+            "provider": {
+                "available": false,
+                "status": "unavailable",
+                "reason": "scrape_provider_unavailable"
+            }
+        }
+    },
+    "requires": "fake-agent"
+}

@@ -18,6 +18,7 @@ import {
 } from './workload-credential-lifecycle.policy'
 import type {
     IssueLifecycleCredentialInput,
+    ListDueForRenewalInput,
     RotateLifecycleCredentialInput,
     RevokeLifecycleCredentialInput,
     WorkloadCredentialLifecycleRepositoryShape,
@@ -27,7 +28,11 @@ import {
     WorkloadCredentialStoreError,
     WorkloadCredentialSyncError,
 } from './workload-token.errors'
-import { hashWorkloadToken, WorkloadTokenMintError } from './workload-token'
+import {
+    hashWorkloadToken,
+    WorkloadTokenMintError,
+    type WorkloadTokenScope,
+} from './workload-token'
 import { MAX_WORKLOAD_CREDENTIAL_OVERLAP_MS } from './workload-token.policy'
 
 const NOW = 1_700_000_000_000
@@ -40,6 +45,9 @@ class InMemoryLifecycleRepository implements WorkloadCredentialLifecycleReposito
     syncs: WorkloadCredentialNodeSyncDraft[] = []
     issueFailure: WorkloadCredentialStoreError | null = null
     syncWriteFailure = false
+    issueScopes: readonly WorkloadTokenScope[] | undefined = undefined
+    rotateScopes: readonly WorkloadTokenScope[] | undefined = undefined
+    rotateConflict: WorkloadCredentialLifecycleConflictError | null = null
 
     issue(
         input: IssueLifecycleCredentialInput
@@ -66,6 +74,9 @@ class InMemoryLifecycleRepository implements WorkloadCredentialLifecycleReposito
             const minted = input.mint({
                 generation,
                 organizationId: ORG,
+                ...(this.issueScopes === undefined
+                    ? {}
+                    : { scopes: this.issueScopes }),
             })
             const retired = retireActiveCredentials(
                 existing,
@@ -121,75 +132,89 @@ class InMemoryLifecycleRepository implements WorkloadCredentialLifecycleReposito
     rotate(
         input: RotateLifecycleCredentialInput
     ): ReturnType<WorkloadCredentialLifecycleRepositoryShape['rotate']> {
-        return Effect.suspend(() => {
-            const source = this.rows.find(
-                (row) => row.credentialId === input.sourceCredentialId
-            )
-            if (source === undefined) {
-                return Effect.fail(
-                    new WorkloadCredentialLifecycleNotFoundError({
-                        credentialId: input.sourceCredentialId,
-                    })
+        return Effect.suspend(
+            (): ReturnType<
+                WorkloadCredentialLifecycleRepositoryShape['rotate']
+            > => {
+                if (this.rotateConflict !== null) {
+                    return Effect.fail(this.rotateConflict)
+                }
+                const source = this.rows.find(
+                    (row) => row.credentialId === input.sourceCredentialId
                 )
+                if (source === undefined) {
+                    return Effect.fail(
+                        new WorkloadCredentialLifecycleNotFoundError({
+                            credentialId: input.sourceCredentialId,
+                        })
+                    )
+                }
+                const existing = this.rows.filter(
+                    (row) => row.workloadId === source.workloadId
+                )
+                const generation =
+                    existing.reduce(
+                        (max, row) => Math.max(max, row.generation),
+                        0
+                    ) + 1
+                const targetNodeIds = normalizeTargetNodeIds(
+                    input.targetNodeIds ?? source.targetNodeIds
+                )
+                const minted = input.mint({
+                    generation,
+                    organizationId: source.organizationId,
+                    credential: source,
+                    ...(this.rotateScopes === undefined
+                        ? {}
+                        : { scopes: this.rotateScopes }),
+                })
+                const retired = retireActiveCredentials(
+                    existing,
+                    input.nowMs,
+                    input.overlapMs ?? MAX_WORKLOAD_CREDENTIAL_OVERLAP_MS
+                )
+                const retiredById = new Map(
+                    retired.map((row) => [row.credentialId, row])
+                )
+                this.rows = this.rows.map((row) =>
+                    row.workloadId === source.workloadId
+                        ? (retiredById.get(row.credentialId) ?? row)
+                        : row
+                )
+                const priorActive = existing.find(
+                    (row) => row.status === 'active'
+                )
+                const credential: WorkloadCredentialLifecycleProjection = {
+                    ...source,
+                    credentialId: input.newCredentialId,
+                    tokenHash: hashWorkloadToken(minted.token),
+                    nodeId: targetNodeIds[0] ?? source.nodeId,
+                    targetNodeIds,
+                    scopes: [...minted.claims.scopes],
+                    status: 'active',
+                    generation,
+                    issuedAt: minted.claims.iat * 1_000,
+                    expiresAt: minted.claims.exp * 1_000,
+                    rotatedFrom:
+                        priorActive?.credentialId ?? source.credentialId,
+                    overlapExpiresAt: null,
+                    revokedAt: null,
+                    renewedAt: input.nowMs,
+                    rotationReason: input.reason ?? null,
+                    revokedBy: null,
+                    revokeReason: null,
+                    auditRequestId: input.auditRequestId ?? null,
+                }
+                this.rows.push(credential)
+                return Effect.succeed({
+                    token: minted.token,
+                    claims: minted.claims,
+                    credential,
+                    credentials: [...this.rows],
+                    priorCredential: source,
+                })
             }
-            const existing = this.rows.filter(
-                (row) => row.workloadId === source.workloadId
-            )
-            const generation =
-                existing.reduce(
-                    (max, row) => Math.max(max, row.generation),
-                    0
-                ) + 1
-            const targetNodeIds = normalizeTargetNodeIds(
-                input.targetNodeIds ?? source.targetNodeIds
-            )
-            const minted = input.mint({
-                generation,
-                organizationId: source.organizationId,
-                credential: source,
-            })
-            const retired = retireActiveCredentials(
-                existing,
-                input.nowMs,
-                input.overlapMs ?? MAX_WORKLOAD_CREDENTIAL_OVERLAP_MS
-            )
-            const retiredById = new Map(
-                retired.map((row) => [row.credentialId, row])
-            )
-            this.rows = this.rows.map((row) =>
-                row.workloadId === source.workloadId
-                    ? (retiredById.get(row.credentialId) ?? row)
-                    : row
-            )
-            const priorActive = existing.find((row) => row.status === 'active')
-            const credential: WorkloadCredentialLifecycleProjection = {
-                ...source,
-                credentialId: input.newCredentialId,
-                tokenHash: hashWorkloadToken(minted.token),
-                nodeId: targetNodeIds[0] ?? source.nodeId,
-                targetNodeIds,
-                status: 'active',
-                generation,
-                issuedAt: minted.claims.iat * 1_000,
-                expiresAt: minted.claims.exp * 1_000,
-                rotatedFrom: priorActive?.credentialId ?? source.credentialId,
-                overlapExpiresAt: null,
-                revokedAt: null,
-                renewedAt: input.nowMs,
-                rotationReason: input.reason ?? null,
-                revokedBy: null,
-                revokeReason: null,
-                auditRequestId: input.auditRequestId ?? null,
-            }
-            this.rows.push(credential)
-            return Effect.succeed({
-                token: minted.token,
-                claims: minted.claims,
-                credential,
-                credentials: [...this.rows],
-                priorCredential: source,
-            })
-        })
+        )
     }
 
     revoke(
@@ -241,6 +266,24 @@ class InMemoryLifecycleRepository implements WorkloadCredentialLifecycleReposito
     > {
         return Effect.succeed(
             this.rows.filter((row) => row.workloadId === workloadId)
+        )
+    }
+
+    listDueForRenewal(
+        input: ListDueForRenewalInput
+    ): ReturnType<
+        WorkloadCredentialLifecycleRepositoryShape['listDueForRenewal']
+    > {
+        return Effect.succeed(
+            this.rows
+                .filter(
+                    (row) =>
+                        row.status === 'active' &&
+                        row.revokedAt === null &&
+                        row.expiresAt <= input.nowMs + input.leadMs
+                )
+                .sort((left, right) => left.expiresAt - right.expiresAt)
+                .slice(0, input.limit ?? 50)
         )
     }
 
@@ -522,6 +565,130 @@ describe('WorkloadCredentialLifecycleService multi-node issue', () => {
     })
 })
 
+function tokenClaims(token: string): Record<string, unknown> {
+    return JSON.parse(
+        Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8')
+    ) as Record<string, unknown>
+}
+
+describe('WorkloadCredentialLifecycleService policy scopes', () => {
+    it('mints scopes supplied by repository policy resolution', async () => {
+        const repository = new InMemoryLifecycleRepository()
+        repository.issueScopes = ['identity', 'logs.write', 'secrets.write']
+        const fixture = makeFixture({ repository })
+        const issued = await fixture.service.issueForDeployment(issueInput)
+
+        expect(issued.credential.scopes).toEqual([
+            'identity',
+            'logs.write',
+            'secrets.write',
+        ])
+        expect(tokenClaims(issued.token).scopes).toEqual([
+            'identity',
+            'logs.write',
+            'secrets.write',
+        ])
+    })
+
+    it('keeps shipped default scopes when a fake repository omits scopes', async () => {
+        const fixture = makeFixture()
+        const issued = await fixture.service.issueForDeployment(issueInput)
+
+        expect(tokenClaims(issued.token).scopes).toEqual([
+            'identity',
+            'discovery',
+            'config.read',
+            'flags.read',
+            'logs.read',
+            'logs.write',
+            'metrics.read',
+            'metrics.write',
+            'usage.read',
+            'health.read',
+            'health.report',
+            'storage.read',
+            'storage.write',
+            'database.read',
+            'database.write',
+            'secrets.metadata',
+            'secrets.read',
+            'secrets.rotate',
+            'processes.read',
+            'processes.write',
+            'processes.exec',
+            'jobs.read',
+            'jobs.write',
+            'schedules.read',
+            'schedules.manage',
+            'events.read',
+            'events.publish',
+            'auth.peer',
+            'auth.verify',
+            'access_log.read',
+            'gateway.exchange',
+            'gateway.read',
+            'gateway.revoke',
+            'network.read',
+            'network.manage',
+            'webhooks.read',
+            'webhooks.manage',
+            'cdn.read',
+            'cdn.write',
+            'sidecars.read',
+            'sidecars.manage',
+        ])
+    })
+
+    it('renews with fresh policy-derived scopes instead of preserving old scopes', async () => {
+        const repository = new InMemoryLifecycleRepository()
+        repository.issueScopes = ['identity']
+        const fixture = makeFixture({ repository })
+        const issued = await fixture.service.issueForDeployment(issueInput)
+        repository.rotateScopes = ['identity', 'config.read']
+        fixture.setNow(NOW + 60_000)
+
+        const renewed = await fixture.service.renewCredential({
+            credentialId: issued.credential.credentialId,
+            actor: 'system:workload-credential-renewal',
+            reason: 'scheduled_renewal',
+        })
+
+        expect(renewed.priorCredential.scopes).toEqual(['identity'])
+        expect(renewed.credential.scopes).toEqual(['identity', 'config.read'])
+        expect(tokenClaims(renewed.token).scopes).toEqual([
+            'identity',
+            'config.read',
+        ])
+        expect(renewed.credential.generation).toBe(2)
+        const prior = fixture.repository.rows.find(
+            (row) => row.credentialId === issued.credential.credentialId
+        )
+        expect(prior?.status).toBe('retiring')
+        expect(prior?.overlapExpiresAt).toBe(
+            NOW + 60_000 + MAX_WORKLOAD_CREDENTIAL_OVERLAP_MS
+        )
+    })
+
+    it('keeps an empty policy scope set empty on renewal', async () => {
+        const repository = new InMemoryLifecycleRepository()
+        repository.issueScopes = ['identity', 'logs.read']
+        const fixture = makeFixture({ repository })
+        const issued = await fixture.service.issueForDeployment(issueInput)
+        repository.rotateScopes = []
+
+        const renewed = await fixture.service.renewCredential({
+            credentialId: issued.credential.credentialId,
+        })
+
+        expect(renewed.credential.scopes).toEqual([])
+        expect(tokenClaims(renewed.token).scopes).toEqual([])
+        expect(renewed.priorCredential.scopes).toEqual([
+            'identity',
+            'logs.read',
+        ])
+    })
+})
+
 describe('WorkloadCredentialLifecycleService renewal/rotation', () => {
     it('renews with generation+1, retires prior with <=72h overlap and syncs every target', async () => {
         const fixture = makeFixture({
@@ -606,6 +773,22 @@ describe('WorkloadCredentialLifecycleService renewal/rotation', () => {
         await expect(
             fixture.service.renewCredential({ credentialId: 'missing' })
         ).rejects.toBeInstanceOf(WorkloadCredentialLifecycleNotFoundError)
+    })
+
+    it('passes through a typed conflict raised by the repository rotate guard', async () => {
+        const repository = new InMemoryLifecycleRepository()
+        const fixture = makeFixture({ repository })
+        const issued = await fixture.service.issueForDeployment(issueInput)
+        repository.rotateConflict =
+            new WorkloadCredentialLifecycleConflictError({
+                credentialId: issued.credential.credentialId,
+                reason: 'the credential is revoked',
+            })
+        await expect(
+            fixture.service.renewCredential({
+                credentialId: issued.credential.credentialId,
+            })
+        ).rejects.toBeInstanceOf(WorkloadCredentialLifecycleConflictError)
     })
 })
 

@@ -1,0 +1,19 @@
+{
+    "name": "unary-webhooks-inbound-delete",
+    "category": "unary",
+    "request": {
+        "method": "DELETE",
+        "path": "/api/v1/webhooks/inbound/00000000-0000-4000-8000-000000000933",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "json": {
+            "deleted": true
+        }
+    },
+    "requires": "fake-agent"
+}

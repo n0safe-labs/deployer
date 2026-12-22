@@ -17,6 +17,17 @@ export interface ApprovalPolicy {
     readonly requiredApprovals: number
     /** The longest an approval stays valid. A request may ask for less; it may not ask for more. */
     readonly ttlSec: number
+    /**
+     * Whether holding `permission` already lets the actor perform the action without an approval.
+     * Legacy permission-only policies default to `true`; high-risk action bindings may set `false`
+     * so even a capable actor needs a second person.
+     */
+    readonly allowCapableBypass?: boolean
+}
+
+/** A policy keyed by a concrete high-risk `actionType` an approval is bound to. */
+export interface ApprovalActionPolicy extends ApprovalPolicy {
+    readonly actionType: string
 }
 
 /**
@@ -36,6 +47,80 @@ export const APPROVAL_POLICIES: readonly ApprovalPolicy[] = [
     { permission: 'container:exec', requiredApprovals: 1, ttlSec: 3_600 },
 ]
 
+/**
+ * Concrete high-risk actions that require an action-bound approval.
+ *
+ * Keyed by `actionType`; the canonical `actionHash` is derived from `(actionType, actionId,
+ * resourceHash)` so approving one target cannot be replayed for another. Policies that affect
+ * enterprise access or mint machine credentials refuse capable-actor bypass: even an owner/admin
+ * must have a second person consume the approval. Lower-risk revocation actions keep the
+ * capability bypass so an operator can cut off a leaked credential immediately.
+ */
+export const APPROVAL_ACTION_POLICIES: Readonly<
+    Record<string, ApprovalActionPolicy>
+> = {
+    // Granting/removing an organization role binding changes tenant access; no bypass.
+    'organization.role_binding.grant': {
+        actionType: 'organization.role_binding.grant',
+        permission: 'role:assign',
+        requiredApprovals: 1,
+        ttlSec: 3_600,
+        allowCapableBypass: false,
+    },
+    'organization.role_binding.revoke': {
+        actionType: 'organization.role_binding.revoke',
+        permission: 'role:assign',
+        requiredApprovals: 1,
+        ttlSec: 3_600,
+        allowCapableBypass: false,
+    },
+    // Minting or rotating a machine credential is privileged; a capable actor still needs consent.
+    'service-account.token.mint': {
+        actionType: 'service-account.token.mint',
+        permission: 'token:create',
+        requiredApprovals: 1,
+        ttlSec: 3_600,
+        allowCapableBypass: false,
+    },
+    'service-account.token.rotate': {
+        actionType: 'service-account.token.rotate',
+        permission: 'token:create',
+        requiredApprovals: 1,
+        ttlSec: 3_600,
+        allowCapableBypass: false,
+    },
+    // Revocation may bypass with the capability so a leak can be stopped urgently.
+    'service-account.token.revoke': {
+        actionType: 'service-account.token.revoke',
+        permission: 'token:revoke',
+        requiredApprovals: 1,
+        ttlSec: 3_600,
+        allowCapableBypass: true,
+    },
+    'service-account.revoke': {
+        actionType: 'service-account.revoke',
+        permission: 'token:revoke',
+        requiredApprovals: 1,
+        ttlSec: 3_600,
+        allowCapableBypass: true,
+    },
+    'api_key.revoke': {
+        actionType: 'api_key.revoke',
+        permission: 'token:revoke',
+        requiredApprovals: 1,
+        ttlSec: 3_600,
+        allowCapableBypass: true,
+    },
+    // The existing account-delete guard, usable through the action-bound API as well.
+    'user.delete': {
+        actionType: 'user.delete',
+        permission: 'user:delete',
+        requiredApprovals: 1,
+        ttlSec: 3_600,
+        allowCapableBypass: true,
+    },
+}
+
 const BY_PERMISSION = new Map<string, ApprovalPolicy>(
     APPROVAL_POLICIES.map((policy) => [policy.permission, policy])
 )
@@ -43,4 +128,16 @@ const BY_PERMISSION = new Map<string, ApprovalPolicy>(
 /** The policy for an action, or `null` when it cannot be approved at all. */
 export function approvalPolicyFor(permission: string): ApprovalPolicy | null {
     return BY_PERMISSION.get(permission) ?? null
+}
+
+/** The action-bound policy for `actionType`, or `null` when it is not a protected action. */
+export function approvalActionPolicyFor(
+    actionType: string
+): ApprovalActionPolicy | null {
+    return Object.prototype.hasOwnProperty.call(
+        APPROVAL_ACTION_POLICIES,
+        actionType
+    )
+        ? (APPROVAL_ACTION_POLICIES[actionType] ?? null)
+        : null
 }

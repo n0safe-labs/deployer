@@ -18,6 +18,10 @@ export * from './modules/providers'
 export * from './modules/reachability'
 export * from './modules/secret'
 export * from './modules/status-checks'
+export * from './modules/failover-execution'
+export * from './modules/node-telemetry'
+export * from './modules/registry-mutations'
+export * from './modules/acme-http01'
 
 import { oc } from '@orpc/contract'
 
@@ -33,6 +37,10 @@ import { providersContract } from './modules/providers'
 import { reachabilityContract } from './modules/reachability'
 import { secretContract } from './modules/secret'
 import { statusChecksContract } from './modules/status-checks'
+import { failoverExecutionContract } from './modules/failover-execution'
+import { nodeTelemetryContract } from './modules/node-telemetry'
+import { registryMutationsContract } from './modules/registry-mutations'
+import { acmeHttp01Contract } from './modules/acme-http01'
 
 /**
  * The WHOLE fleet service, as one contract.
@@ -46,7 +54,24 @@ import { statusChecksContract } from './modules/status-checks'
  * The keys are the namespaces the platform already uses, so a nested path
  * (`fleet.user.findById`) stays valid and matches the HTTP route.
  */
-export const fleetServiceContract = oc.router({
+export const fleetServiceContract: {
+    cloud: typeof cloudContract
+    cluster: typeof clusterContract
+    gitProviders: typeof gitProvidersContract
+    ingress: typeof ingressContract
+    nodes: typeof nodesContract
+    platform: typeof platformContract
+    providerSchema: typeof providerSchemaContract
+    previews: typeof previewsContract
+    providers: typeof providersContract
+    reachability: typeof reachabilityContract
+    secrets: typeof secretContract
+    statusChecks: typeof statusChecksContract
+    failoverExecution: typeof failoverExecutionContract
+    nodeTelemetry: typeof nodeTelemetryContract
+    registryMutations: typeof registryMutationsContract
+    acmeHttp01: typeof acmeHttp01Contract
+} = oc.router({
     cloud: cloudContract,
     cluster: clusterContract,
     gitProviders: gitProvidersContract,
@@ -59,6 +84,10 @@ export const fleetServiceContract = oc.router({
     reachability: reachabilityContract,
     secrets: secretContract,
     statusChecks: statusChecksContract,
+    failoverExecution: failoverExecutionContract,
+    nodeTelemetry: nodeTelemetryContract,
+    registryMutations: registryMutationsContract,
+    acmeHttp01: acmeHttp01Contract,
 })
 
 export type FleetServiceContract = typeof fleetServiceContract

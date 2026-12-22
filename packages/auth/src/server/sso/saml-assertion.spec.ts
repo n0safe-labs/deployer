@@ -7,13 +7,13 @@ import {
     SsoSamlValidationError,
     validateSamlResponse,
 } from './saml-assertion'
-import { C14N_EXCLUSIVE, canonicalizeXml, parseSamlXml } from './saml-xml'
 import {
     TEST_IDP_CERT_1,
     TEST_IDP_CERT_2,
     TEST_IDP_KEY_1,
     TEST_IDP_KEY_2,
 } from './saml-test-fixtures'
+import { C14N_EXCLUSIVE, canonicalizeXml, parseSamlXml } from './saml-xml'
 
 import type { SsoProviderConfig } from './types'
 

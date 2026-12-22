@@ -25,7 +25,6 @@ import {
     type EnvironmentVariableRecord,
 } from '../../repositories/environment-variable.repository'
 import { ProjectStore } from '../../repositories/project.repository'
-
 import { assertProjectAccess } from '../project-access'
 
 import {

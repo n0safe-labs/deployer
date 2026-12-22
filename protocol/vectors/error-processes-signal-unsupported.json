@@ -1,0 +1,28 @@
+{
+    "name": "error-processes-signal-unsupported",
+    "category": "error",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/processes/00000000-0000-4000-8000-0000000000f1/signal",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json",
+            "x-deployer-test-case": "signal-unsupported"
+        },
+        "body": "{\"signal\":\"SIGHUP\"}"
+    },
+    "expect": {
+        "status": 412,
+        "errorCode": "FAILED_PRECONDITION",
+        "json": {
+            "code": "FAILED_PRECONDITION",
+            "reason": "signal_unsupported",
+            "details": {
+                "signal": "SIGHUP",
+                "dependency": "docker-engine"
+            }
+        }
+    },
+    "requires": "fake-agent"
+}

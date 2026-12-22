@@ -19,6 +19,8 @@ export const Route = {
                 'lifecycle',
                 'usage',
                 'access',
+                'objects',
+                'sweeps',
             ])
             .optional(),
     }),

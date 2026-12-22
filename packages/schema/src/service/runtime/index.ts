@@ -184,3 +184,84 @@ export {
     runtimeQuotaPolicies,
 } from '../../global/runtime/runtime-governance'
 export { deploymentRuntimeBindings } from '../../global/runtime/deployment-runtime-binding'
+export {
+    composeStackOperations,
+    composeStacks,
+} from '../../global/runtime/compose-stack'
+export {
+    otlpTraceIngestAudits,
+    otlpTraceSpans,
+} from '../../global/runtime/otlp-trace'
+export {
+    storageBucketMeasureRuns,
+    storageBucketMeasureState,
+} from '../../global/platform/storage-bucket-measure'
+export {
+    scheduleExecutorOperations,
+    scheduleExternalResources,
+} from '../../global/runtime/schedule-executor'
+export { runtimeAppProcessHardeningPolicies } from '../../global/runtime/runtime-app-process-hardening'
+export {
+    deploymentRuntimeOperations,
+    deploymentRuntimeResources,
+    runtimeDoorProvisionings,
+} from '../../global/runtime/deployment-runtime-provisioning'
+export {
+    runtimeAppGcRuns,
+    runtimeAppGcState,
+} from '../../global/runtime/runtime-app-gc'
+export {
+    runtimeAppHealthProbeRuns,
+    runtimeAppHealthProbeState,
+} from '../../global/runtime/runtime-app-health-probe'
+export {
+    runtimeAppVolumeBackups,
+    runtimeAppVolumeBackupRuns,
+} from '../../global/runtime/runtime-app-volume-backups'
+export {
+    runtimeAppOwnedSecrets,
+    runtimeAppOwnedSecretBindings,
+} from '../../global/runtime/runtime-app-secret-write'
+export {
+    runtimeAppPlatformSecretBindings,
+    runtimeAppStepUpProofs,
+} from '../../global/runtime/runtime-app-platform-secret-bindings'
+export { runtimeAppDatabaseCredentialLeases } from '../../global/runtime/runtime-app-database-credential-leases'
+export { runtimeAppVolumeSnapshotOperations } from '../../global/runtime/runtime-app-native-volume-snapshots'
+export {
+    managedDatabaseRuntimeResources,
+    managedDatabaseRuntimeOperations,
+} from '../../global/runtime/managed-database-non-docker'
+export { runtimeAppHostnames } from '../../global/runtime/runtime-app-h04-edge'
+export {
+    runtimeAppWebhookDeliveries,
+    runtimeAppWebhookEndpoints,
+    runtimeAppWebhookInboundDeliveries,
+    runtimeAppWebhookSubscriptions,
+} from '../../global/runtime/runtime-app-h04-webhooks'
+export { runtimeAppCdnPurgeRequests } from '../../global/runtime/runtime-app-h04-cdn'
+export {
+    runtimeAppPortPublications,
+    runtimeAppSidecars,
+} from '../../global/runtime/runtime-app-h04-sidecars'
+export {
+    runtimeAppMetricEmitRequests,
+    runtimeAppScrapeConfigs,
+} from '../../global/runtime/runtime-app-h05-metrics'
+export {
+    runtimeCollectorRuns,
+    runtimeCollectorState,
+    runtimeMetricHistoryRuns,
+    runtimeMetricHistoryState,
+} from '../../global/runtime/runtime-app-h05-collectors'
+export {
+    runtimeAccessLogSourceRuns,
+    runtimeAccessLogSourceState,
+    runtimeAppLogDrainRuns,
+    runtimeAppLogDrainState,
+} from '../../global/runtime/runtime-app-h05-access-log'
+export {
+    runtimeAppWatchCursors,
+    runtimeAppWatchEvents,
+    runtimeAppWatchHeads,
+} from '../../global/runtime/runtime-app-h05-watch'

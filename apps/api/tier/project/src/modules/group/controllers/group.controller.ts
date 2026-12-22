@@ -5,7 +5,6 @@ import { Effect } from 'effect'
 import { accessSelf, procedure } from '@deployer/nest-effect'
 import { groupContract } from '@deployer/project-contracts'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
-
 import { actorFromContext } from '@deployer/shared/core/utils/actor.utils'
 
 import { ProjectInvalid as GroupInvalid } from '../../project/domain/project/project.errors'
@@ -347,6 +346,21 @@ export class GroupController {
                     input.params.groupId,
                     input.query.key,
                     input.query.envKind ?? null
+                )
+            })
+    }
+
+    @Implement(groupContract.settings.violations)
+    settingsViolations() {
+        return procedure(groupContract.settings.violations)
+            .use(requireAuth())
+            .use(accessSelf(DELEGATED, ({ context }) => context.auth.user.id))
+            .effect(function* ({ input, context }) {
+                const settings = yield* GroupSettingsService
+                return yield* settings.violations(
+                    actorFromContext(context).userId,
+                    input.params.groupId,
+                    input.query?.envKind ?? null
                 )
             })
     }

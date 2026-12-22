@@ -7,6 +7,7 @@ import {
     type DeclarativeSecretList,
     type DeclarativeSecretRemoveResult,
 } from '@deployer/project-contracts/modules/declarative/index'
+import type { Actor } from '@deployer/shared/core/utils/actor.utils'
 
 import {
     ProjectConflict,
@@ -16,8 +17,6 @@ import {
 import { refuse } from '@/modules/project/project-effects'
 import { EnvironmentVariableStore } from '@/modules/project/repositories/environment-variable.repository'
 import { ProjectStore } from '@/modules/project/repositories/project.repository'
-
-import type { Actor } from '@deployer/shared/core/utils/actor.utils'
 
 import {
     EnvironmentPaused,

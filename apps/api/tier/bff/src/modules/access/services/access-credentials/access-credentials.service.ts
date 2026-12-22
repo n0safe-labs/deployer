@@ -246,7 +246,8 @@ class AccessCredentialsServiceImpl {
         scope:
             | { type: 'platform' }
             | { type: 'project'; projectId: string }
-            | { type: 'environment'; projectId: string; environmentId: string }
+            | { type: 'environment'; projectId: string; environmentId: string },
+        ipAllowlist?: readonly string[]
     ) {
         return Effect.gen(function* () {
             const identity = yield* IdentityReadsPort
@@ -255,6 +256,9 @@ class AccessCredentialsServiceImpl {
                 role,
                 expiresInDays,
                 scope,
+                ...(ipAllowlist === undefined
+                    ? {}
+                    : { ipAllowlist: [...ipAllowlist] }),
             })
             return {
                 apiKey: toApiKeyRow(minted.apiKey, [], Date.now()),
@@ -281,13 +285,27 @@ class AccessCredentialsServiceImpl {
      */
     rotateKey(
         id: string,
-        input: { expiresInDays?: number; overlapHours?: number }
+        input: {
+            expiresInDays?: number
+            overlapHours?: number
+            ipAllowlist?: readonly string[] | undefined
+        }
     ) {
         return Effect.gen(function* () {
             const identity = yield* IdentityReadsPort
             const rotated = yield* identity.effect.apiKey.rotate({
                 params: { id },
-                body: input,
+                body: {
+                    ...(input.expiresInDays === undefined
+                        ? {}
+                        : { expiresInDays: input.expiresInDays }),
+                    ...(input.overlapHours === undefined
+                        ? {}
+                        : { overlapHours: input.overlapHours }),
+                    ...(input.ipAllowlist === undefined
+                        ? {}
+                        : { ipAllowlist: [...input.ipAllowlist] }),
+                },
             })
             return {
                 apiKey: toApiKeyRow(rotated.apiKey, [], Date.now()),

@@ -1,0 +1,51 @@
+{
+    "name": "sse-logs-tail-mid-stream-error",
+    "category": "sse",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/logs/tail?mode=text&level=info&follow=false&tail=1",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "accept": "text/event-stream",
+            "x-deployer-test-case": "stream-error"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "text/event-stream"
+        },
+        "sse": {
+            "frames": [
+                {
+                    "event": "message",
+                    "id": "tail_4",
+                    "data": {
+                        "type": "line",
+                        "line": {
+                            "id": "cur_4",
+                            "cursor": "tail_4",
+                            "format": "text",
+                            "level": "info",
+                            "message": "second info"
+                        }
+                    }
+                },
+                {
+                    "event": "message",
+                    "data": {
+                        "type": "error",
+                        "code": "log_stream_failed",
+                        "reason": "source_stream_failed",
+                        "retryable": true
+                    }
+                },
+                {
+                    "event": "close"
+                }
+            ]
+        }
+    },
+    "requires": "fake-agent"
+}

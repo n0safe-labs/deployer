@@ -1,9 +1,18 @@
 import { fromNodeHeaders } from 'better-auth/node'
-import { Effect } from 'effect'
+import { Effect, Option } from 'effect'
 import z from 'zod/v4'
 
 import { Actor, CurrentActor } from '@n0safe-labs/effect-core'
 
+import {
+    actorFromClaim,
+    claimPublicKeyFromSecret,
+    memoryClaimReplayGuard,
+    verifyClaim,
+    type ActorClaim,
+    type Claim,
+} from '@deployer/auth/server/actor-claim'
+import { CLAIM_HEADER } from '@deployer/auth/server/claim-header'
 import { actorFromContext } from '@deployer/effect-orpc'
 import {
     effectMiddleware,
@@ -16,6 +25,8 @@ import { AuthUtils, AuthUtilsEmpty } from '../auth-utils/auth-utils'
 import { PlatformSecret } from '../secrets'
 import { SessionResolver } from '../session-resolver/session-resolver'
 import { assertAuthenticated, type ORPCAuthContext } from '../types/types'
+
+import type { UserSession } from '../auth-utils/auth-utils'
 
 /**
  * The auth middlewares, written as Effects (`effectMiddleware`, over `@orpc/effect`'s `middlewareGen`).
@@ -63,28 +74,177 @@ function isLoggedIn(value: unknown): value is ORPCAuthContext<true> {
 }
 
 /**
- * Who is calling, resolved ONCE per request: a session the request already carries (a test, the BFF's forwarded context)
- * wins; otherwise Better Auth answers through `SessionResolver`. A lookup that fails is "no session", logged, never a 500.
+ * The service audience an actor claim must be addressed to: `SERVICE_NAME` or `OTEL_SERVICE_NAME` with the compose
+ * `svc-` prefix stripped, matching the audience the BFF signs per fan-out leg (`AUTH-057`). An unset or blank value
+ * resolves to null so verification fails closed instead of accepting a claim for the wrong peer.
+ */
+export function serviceAudienceFromEnv(
+    env: Readonly<Record<string, string | undefined>> = process.env
+): string | null {
+    const serviceName = env.SERVICE_NAME?.trim()
+    const raw =
+        serviceName !== undefined && serviceName !== ''
+            ? serviceName
+            : env.OTEL_SERVICE_NAME?.trim()
+    if (raw === undefined || raw === '') return null
+    const stripped = raw.toLowerCase().startsWith('svc-') ? raw.slice(4) : raw
+    const normalized = stripped.toLowerCase()
+    return normalized.length > 0 ? normalized : null
+}
+
+/** Single-use replay protection for every verified actor claim in this process (`AUTH-057`). */
+const actorClaimReplayGuard = memoryClaimReplayGuard()
+
+/**
+ * The synthetic session a verified actor claim stands for. No `SessionResolver` call happens on this path: the BFF
+ * already resolved the session and signed the facts the services need, including the API-key ceiling and enrolled MFA
+ * factors (`AUTH-056`, `AUTH-064`).
+ */
+export function sessionFromActorClaim(claim: ActorClaim): UserSession {
+    const actor = actorFromClaim(claim)
+    return {
+        user: {
+            id: actor.id,
+            role: actor.role,
+            name: actor.id,
+            email: '',
+            emailVerified: false,
+            ...(actor.credential === undefined
+                ? {}
+                : { credential: actor.credential }),
+            ...(actor.mfa === undefined ? {} : { mfa: actor.mfa }),
+        },
+        session: {
+            id: claim.sid,
+            userId: claim.sub,
+            expiresAt: new Date(claim.exp * 1000),
+            ...(claim.authTime === undefined
+                ? {}
+                : { authTime: claim.authTime }),
+            ...(claim.stepUpAt === undefined
+                ? {}
+                : { stepUpAt: claim.stepUpAt }),
+        },
+    } as unknown as UserSession
+}
+
+/**
+ * Verify an `x-actor-claim` header fail-closed against the platform secret ring (current first, earlier generations
+ * still accepted) with the `ACTOR_CLAIM_SECRET` environment value as a fallback only when the ring has no secret.
+ * Invalid, expired, wrong-audience or replayed claims are 401; missing verifier configuration is 403. Never returns
+ * null for a present header, so callers never fall back to the cookie or an existing session.
+ */
+function verifyActorClaimHeader(
+    token: string
+): Effect.Effect<Claim, Unauthenticated | Forbidden> {
+    return Effect.gen(function* () {
+        const audience = serviceAudienceFromEnv()
+        if (audience === null) {
+            return yield* new Forbidden({
+                reason: 'Cannot verify actor claim: service audience is not configured',
+            })
+        }
+        const secretService = yield* Effect.serviceOption(PlatformSecret)
+        let secrets: string[] = []
+        if (Option.isSome(secretService)) {
+            const accepted = yield* secretService.value
+                .accepted()
+                .pipe(Effect.catch(() => Effect.succeed([])))
+            secrets = accepted.filter(
+                (value): value is string =>
+                    typeof value === 'string' && value.trim().length > 0
+            )
+        }
+        if (secrets.length === 0) {
+            // eslint-disable-next-line turbo/no-undeclared-env-vars -- deployment fallback, not a build input
+            const fallback = process.env.ACTOR_CLAIM_SECRET
+            if (typeof fallback === 'string' && fallback.trim().length > 0) {
+                secrets = [fallback]
+            }
+        }
+        if (secrets.length === 0) {
+            return yield* new Forbidden({
+                reason: 'Cannot verify actor claim: platform secret is not configured',
+            })
+        }
+        const uniqueSecrets = [...new Set(secrets)]
+        const claim = yield* Effect.tryPromise({
+            try: async (signal) => {
+                signal.throwIfAborted()
+                for (const secret of uniqueSecrets) {
+                    const publicKey = claimPublicKeyFromSecret(secret)
+                    const verified = await verifyClaim(token, {
+                        audience,
+                        publicKey,
+                        replay: actorClaimReplayGuard,
+                    })
+                    if (verified !== null) return verified
+                }
+                return null
+            },
+            catch: () => null,
+        }).pipe(Effect.catch(() => Effect.succeed(null)))
+        if (claim === null) {
+            return yield* new Unauthenticated({
+                reason: 'Invalid or expired actor claim',
+            })
+        }
+        return claim
+    })
+}
+
+/**
+ * Who is calling, resolved ONCE per request.
+ *
+ * An `x-actor-claim` header is checked before anything else: a valid actor claim reconstructs the session without
+ * calling `SessionResolver`; an invalid/replayed/wrong-audience one fails closed and never falls back to a cookie,
+ * an API key or an existing `context.auth`. A service-kind claim is refused on user authentication with a typed 401
+ * (services reach system-actor procedures through `requireSystemActor` instead). Without the header the pre-cutover
+ * cookie/API-key session resolution is unchanged (`AUTH-060` transitional path).
  */
 const sessionOf = (context: unknown) =>
     Effect.gen(function* () {
+        const headers = headersOf(context)
+        const claimToken = headers?.get(CLAIM_HEADER) ?? null
+        if (claimToken !== null) {
+            const claim = yield* verifyActorClaimHeader(claimToken)
+            if (claim.kind !== 'actor') {
+                return yield* new Unauthenticated({
+                    reason: 'Service actor claims cannot authenticate a user session',
+                })
+            }
+            return assertAuthenticated(
+                new AuthUtils(sessionFromActorClaim(claim))
+            )
+        }
         const existing: unknown =
             context !== null && typeof context === 'object'
                 ? Reflect.get(context, 'auth')
                 : undefined
         if (isLoggedIn(existing)) return existing
-        const headers = headersOf(context)
         if (headers === null) return null
         const sessions = yield* SessionResolver
-        const session = yield* sessions
-            .resolve(headers)
-            .pipe(
-                Effect.catch((failure) =>
-                    Effect.logWarning(
-                        `session lookup failed, treating the caller as anonymous: ${String(failure.cause)}`
-                    ).pipe(Effect.as(null))
-                )
-            )
+        const session = yield* sessions.resolve(headers).pipe(
+            Effect.catch((failure) => {
+                if (failure._tag === 'SessionIpRefused') {
+                    return Effect.fail(
+                        new Forbidden({
+                            reason: `${failure.code}: ${failure.reason}`,
+                        })
+                    )
+                }
+                if (failure._tag === 'SessionServiceAccountRefused') {
+                    return Effect.fail(
+                        new Forbidden({
+                            reason: `${failure.code}: ${failure.reason}`,
+                        })
+                    )
+                }
+                return Effect.logWarning(
+                    `session lookup failed, treating the caller as anonymous: ${String(failure.cause)}`
+                ).pipe(Effect.as(null))
+            })
+        )
         return session === null
             ? null
             : assertAuthenticated(new AuthUtils(session))

@@ -57,7 +57,7 @@ describe('workload runtime door provisioning', () => {
             socketUid: 1001,
             socketGid: 1001,
             socketMode: 0o660,
-            tokenPath: '/run/deployer-runtime/token',
+            tokenPath: '/run/deployer-runtime-token/token',
             tokenMode: 0o400,
         })
         expect(
@@ -179,6 +179,10 @@ describe('workload runtime door provisioning', () => {
                 NODE_AGENT_SOCKET_UID: '1000',
                 NODE_AGENT_SOCKET_GID: '1000',
                 NODE_AGENT_RUNTIME_TOKEN_PATH: '/etc/passwd',
+            },
+            {
+                NODE_AGENT_RUNTIME_ENABLED: 'true',
+                NODE_AGENT_RUNTIME_TOKEN_PATH: '/run/deployer-runtime/token',
             },
             {
                 NODE_AGENT_RUNTIME_ENABLED: 'true',

@@ -1,0 +1,50 @@
+{
+    "name": "unary-metrics-collectors-run",
+    "category": "unary",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/metrics/collectors/metric-history/run",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json",
+            "idempotency-key": "idem-metrics-collector-run"
+        },
+        "body": "{}"
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "application/json"
+        },
+        "json": {
+            "run": {
+                "id": "00000000-0000-4000-8000-000000000c01",
+                "status": "succeeded",
+                "startedAt": "2026-01-02T00:00:00.000Z",
+                "finishedAt": "2026-01-02T00:00:00.000Z",
+                "counts": {
+                    "samples": 12,
+                    "rollups": 3,
+                    "pruned": 0
+                },
+                "error": null,
+                "refusalReason": null,
+                "dependency": null
+            },
+            "collector": {
+                "id": "metric-history",
+                "availability": "available",
+                "lastRun": {
+                    "status": "succeeded",
+                    "counts": {
+                        "samples": 12,
+                        "rollups": 3,
+                        "pruned": 0
+                    }
+                }
+            }
+        }
+    },
+    "requires": "fake-agent"
+}

@@ -16,6 +16,12 @@ export const storageInvalidations = defineInvalidations(storageEndpoints, {
     bucketsCreate: STORAGE_KEYS,
     bucketsDelete: STORAGE_KEYS,
     bucketsMeasure: STORAGE_KEYS,
+    measureAll: () => [
+        ...STORAGE_KEYS(),
+        orpc.storageBuckets.measureRuns.key(),
+    ],
+    bucketObjectUpload: STORAGE_KEYS,
+    bucketObjectDelete: STORAGE_KEYS,
     bucketLifecyclePut: STORAGE_KEYS,
     bucketLifecycleDelete: STORAGE_KEYS,
     policyPut: STORAGE_KEYS,

@@ -38,6 +38,34 @@ export type MfaPolicyUpdate = z.output<typeof mfaPolicyUpdateBody>
 
 const mfaPolicyOps = standard.zod(mfaPolicySchema, 'mfaPolicy')
 
+/** Path params for per-organization policy routes; the id is opaque but bounded. */
+export const organizationMfaPolicyParamsSchema = z.object({
+    organizationId: z.string().min(1).max(128),
+})
+export type OrganizationMfaPolicyParams = z.output<
+    typeof organizationMfaPolicyParamsSchema
+>
+
+/**
+ * One organization's view of the MFA policy: the raw platform row (or null when
+ * absent), the organization override (or null) and the merged policy actually
+ * enforced. Absent rows stay null rather than being fabricated.
+ */
+export const organizationMfaPolicyViewSchema = z.object({
+    organizationId: z.string().min(1),
+    platform: mfaPolicySchema.nullable(),
+    organization: mfaPolicySchema.nullable(),
+    effective: mfaPolicySchema,
+})
+export type OrganizationMfaPolicyView = z.output<
+    typeof organizationMfaPolicyViewSchema
+>
+
+const organizationMfaPolicyOps = standard.zod(
+    organizationMfaPolicyViewSchema,
+    'organizationMfaPolicy'
+)
+
 /** The current policy. `settings:read`; a missing row answers the disabled default. */
 export const mfaPolicyGetContract = mfaPolicyOps
     .read()
@@ -54,6 +82,38 @@ export const mfaPolicyUpdateContract = mfaPolicyOps
     .path('/security/mfa-policy')
     .input((b) => b.body(mfaPolicyUpdateBody))
     .output(mfaPolicySchema)
+    .tags('Security')
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** One organization's policy view (platform + override + effective). */
+export const organizationMfaPolicyGetContract = organizationMfaPolicyOps
+    .read()
+    .path('/security/organizations/{organizationId}/mfa-policy')
+    .input((b) => b.params(organizationMfaPolicyParamsSchema))
+    .output(organizationMfaPolicyViewSchema)
+    .tags('Security')
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** Replace the organization override. A weakening write is refused, never stored. */
+export const organizationMfaPolicyUpdateContract = organizationMfaPolicyOps
+    .create()
+    .path('/security/organizations/{organizationId}/mfa-policy')
+    .input((b) =>
+        b.params(organizationMfaPolicyParamsSchema).body(mfaPolicyUpdateBody)
+    )
+    .output(organizationMfaPolicyViewSchema)
+    .tags('Security')
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** Remove the organization override so the platform floor applies again. */
+export const organizationMfaPolicyClearContract = organizationMfaPolicyOps
+    .delete()
+    .path('/security/organizations/{organizationId}/mfa-policy')
+    .input((b) => b.params(organizationMfaPolicyParamsSchema))
+    .output(organizationMfaPolicyViewSchema)
     .tags('Security')
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
@@ -139,6 +199,9 @@ export const confirmPasswordResetContract = passwordResetConfirmOps
 export const securityContract = oc.router({
     getMfaPolicy: mfaPolicyGetContract,
     updateMfaPolicy: mfaPolicyUpdateContract,
+    getOrganizationMfaPolicy: organizationMfaPolicyGetContract,
+    updateOrganizationMfaPolicy: organizationMfaPolicyUpdateContract,
+    clearOrganizationMfaPolicy: organizationMfaPolicyClearContract,
     passwordRecoveryStatus: passwordRecoveryStatusContract,
     requestPasswordReset: requestPasswordResetContract,
     confirmPasswordReset: confirmPasswordResetContract,

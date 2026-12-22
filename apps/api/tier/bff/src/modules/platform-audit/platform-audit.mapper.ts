@@ -1202,6 +1202,8 @@ const IGNORED: readonly RegExp[] = [
     /^\/inbox\/incidents\//,
     // Public onboarding: the recipient has no account yet and no privileged mutation is made.
     /^\/access\/invitations\/accept$/,
+    // H10 F2: public reviewer-token session is a POST credential read.
+    /^\/access\/reviewer-access\/session$/,
 ]
 
 /**
@@ -1265,6 +1267,66 @@ export function isExplicitlyRecorded(method: string, path: string): boolean {
     ) {
         return true
     }
+    if (upper === 'POST' && /^\/flags\/[^/]+\/schedules$/.test(normalized))
+        return true
+    if (
+        upper === 'POST' &&
+        /^\/flags\/schedules\/[^/]+\/(?:approve|reject|cancel)$/.test(
+            normalized
+        )
+    )
+        return true
+    if (upper === 'POST' && normalized === '/flags/delegations') return true
+    if (upper === 'DELETE' && /^\/flags\/delegations\/[^/]+$/.test(normalized))
+        return true
+    if (
+        (upper === 'POST' || upper === 'PATCH' || upper === 'DELETE') &&
+        /^\/audit-stream\/sinks(?:\/[^/]+(?:\/(?:enable|disable|test|rotate-credential))?)?$/.test(
+            normalized
+        )
+    )
+        return true
+    if (upper === 'PUT' && normalized === '/access/review-reminder-settings')
+        return true
+    if (
+        upper === 'POST' &&
+        /^\/access\/review\/[^/]+\/assignments$/.test(normalized)
+    )
+        return true
+    if (
+        upper === 'POST' &&
+        /^\/access\/review\/[^/]+\/assignments\/[^/]+\/revoke$/.test(normalized)
+    )
+        return true
+    if (
+        upper === 'POST' &&
+        /^\/access\/reviewer-access\/campaigns\/[^/]+\/items\/[^/]+\/decision$/.test(
+            normalized
+        )
+    )
+        return true
+    if (
+        upper === 'POST' &&
+        /^\/status-page\/admin\/subscribers\/[^/]+\/(?:verify|remove|resend|suppress|unsuppress)$/.test(
+            normalized
+        )
+    )
+        return true
+    if (
+        upper === 'POST' &&
+        (normalized === '/status-domains/add' ||
+            /^\/status-domains\/[^/]+\/(?:verify|certificate\/request|certificate\/install)$/.test(
+                normalized
+            ))
+    )
+        return true
+    if (upper === 'DELETE' && /^\/status-domains\/[^/]+$/.test(normalized))
+        return true
+    if (
+        (upper === 'POST' || upper === 'PATCH' || upper === 'DELETE') &&
+        normalized.startsWith('/inbound-webhooks')
+    )
+        return true
     return false
 }
 

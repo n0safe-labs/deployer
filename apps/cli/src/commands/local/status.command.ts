@@ -13,9 +13,9 @@ import { StatusCommandService } from './status.service'
 
 import type { StatusReport } from './status.service'
 import type { OrchestratorClient } from '../../local/clients/orchestrator-client'
-import type { CommandResult } from '../../runtime/output-errors/cli-output'
-import type { DeploymentMode } from '../../runtime/config/deployment-mode'
 import type { CommandError } from '../../runtime/command/effect-command'
+import type { DeploymentMode } from '../../runtime/config/deployment-mode'
+import type { CommandResult } from '../../runtime/output-errors/cli-output'
 
 type StatusRequirements =
     | StatusCommandService

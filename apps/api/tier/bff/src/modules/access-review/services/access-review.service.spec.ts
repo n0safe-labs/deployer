@@ -1021,7 +1021,9 @@ describe('AccessReviewService start', () => {
 describe('AccessReviewService list', () => {
     it('counts each campaign from its own items', async () => {
         const { service } = makeService({
-            campaign: campaignRow(),
+            campaign: campaignRow({
+                dueAt: new Date('2099-01-01T00:00:00.000Z'),
+            }),
             items: [
                 itemRow({ id: 'i-1', decision: 'keep' }),
                 itemRow({ id: 'i-2', decision: null }),

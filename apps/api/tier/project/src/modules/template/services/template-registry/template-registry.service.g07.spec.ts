@@ -7,7 +7,6 @@ import type {
     TemplateRegistryManifest,
     TemplateRegistrySourceRecord,
 } from '@deployer/project-contracts/modules/template/index'
-
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { TemplateStore } from '../../repositories/template.repository'

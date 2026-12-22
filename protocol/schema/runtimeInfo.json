@@ -21,7 +21,12 @@
           "database",
           "secrets",
           "auth",
-          "access_log"
+          "access_log",
+          "gateway",
+          "network",
+          "webhooks",
+          "cdn",
+          "sidecars"
         ],
         "type": "string"
       },

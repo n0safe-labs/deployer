@@ -24,20 +24,24 @@ import {
     createOrpcModule,
 } from '@deployer/shared/server'
 
+import { AcmeHttp01Module } from './modules/acme-http01/acme-http01.module'
 import { CloudModule } from './modules/cloud/cloud.module'
 import { ClusterModule } from './modules/cluster/cluster.module'
 import { EnrollmentModule } from './modules/enrollment/enrollment.module'
 import { EventsModule } from './modules/events/events.module'
+import { FailoverExecutionModule } from './modules/failover-execution/failover-execution.module'
 import { FleetModule } from './modules/fleet/fleet.module'
 import { NodeOperationsModule } from './modules/fleet/node-operations.module'
 import { GitProvidersModule } from './modules/git-providers/git-providers.module'
 import { PreviewsModule } from './modules/git-providers/previews/previews.module'
 import { IngressModule } from './modules/ingress/ingress.module'
 import { MeshViewModule } from './modules/mesh-view/mesh-view.module'
+import { NodeTelemetryModule } from './modules/node-telemetry/node-telemetry.module'
 import { PlatformModule } from './modules/platform/platform.module'
 import { ProviderSchemaModule } from './modules/provider-schema/provider-schema.module'
 import { ProvidersModule } from './modules/providers/providers.module'
 import { ReachabilityModule } from './modules/reachability/reachability.module'
+import { RegistryMutationsModule } from './modules/registry-mutations/registry-mutations.module'
 import { FleetRuntimeAppRouteModule } from './modules/runtime-app/runtime-app.module'
 import { SecretsModule } from './modules/secrets/secrets.module'
 import { StatusChecksModule } from './modules/status-checks/status-checks.module'
@@ -176,5 +180,9 @@ export class FleetServiceModule extends createModuleContext({
         ReachabilityModule,
         FleetRuntimeAppRouteModule,
         StatusChecksModule,
+        AcmeHttp01Module,
+        FailoverExecutionModule,
+        NodeTelemetryModule,
+        RegistryMutationsModule,
     ],
 }) {}

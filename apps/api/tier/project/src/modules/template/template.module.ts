@@ -4,6 +4,7 @@ import {
     serviceLifecycle,
 } from '@deployer/nest-effect'
 import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project-core.module'
 import { ServiceClientModule } from '@deployer/shared/server'
 
@@ -11,13 +12,11 @@ import { ConfigHistoryModule } from '@/modules/config-history/config-history.mod
 import { ProjectDomainModule } from '@/modules/project/project.module'
 import { ServiceDomainModule } from '@/modules/service/service.module'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-
 import { TemplateController } from './controllers/template.controller'
 import { TemplateStore } from './repositories/template.repository'
+import { TemplateService } from './services/template/template.service'
 import { TemplateCatalogueSeeder } from './services/template-catalogue/template-catalogue.seeder'
 import { TemplateRegistryService } from './services/template-registry/template-registry.service'
-import { TemplateService } from './services/template/template.service'
 
 /**
  * Templates (FEAT-001) and the catalogue seeder (FEAT-002).

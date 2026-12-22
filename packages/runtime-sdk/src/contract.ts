@@ -3,21 +3,30 @@ import { oc } from '@orpc/contract'
 import {
     runtimeAccessLogRouterContract,
     runtimeConfigContract,
+    runtimeCdnContract,
     runtimeDatabasesContract,
     runtimeDiscoveryContract,
     runtimeEventsContract,
     runtimeFlagsContract,
+    runtimeGatewayContract,
     runtimeHealthContract,
     runtimeJobsContract,
     runtimeLogsContract,
     runtimeMetaContract,
+    runtimeMetricsCollectorsContract,
     runtimeMetricsContract,
+    runtimeNetworkContract,
     runtimePeerContract,
+    runtimePlatformSecretBindingsContract,
     runtimeProcessesContract,
     runtimeSchedulesContract,
     runtimeSecretsContract,
+    runtimeSidecarsContract,
     runtimeStorageContract,
     runtimeUsageContract,
+    runtimeVolumeBackupsContract,
+    runtimeVolumeSnapshotsContract,
+    runtimeWebhooksContract,
 } from '@deployer/runtime-app-contracts'
 
 import type { AnySchema, ProcedureContract } from '@orpc/contract'
@@ -69,11 +78,16 @@ export type RuntimeAppContract = {
     config: {
         get: AnyContractProcedure
         watch: AnyContractProcedure
+        history: AnyContractProcedure
+        watchPoll: AnyContractProcedure
     }
     flags: {
         snapshot: AnyContractProcedure
         evaluate: AnyContractProcedure
         watch: AnyContractProcedure
+        history: AnyContractProcedure
+        watchPoll: AnyContractProcedure
+        evaluateBatch: AnyContractProcedure
     }
     logs: {
         query: AnyContractProcedure
@@ -81,11 +95,23 @@ export type RuntimeAppContract = {
         emit: AnyContractProcedure
         history: AnyContractProcedure
         historyStream: AnyContractProcedure
+        tail: AnyContractProcedure
     }
     metrics: {
         catalog: AnyContractProcedure
         series: AnyContractProcedure
         scrape: AnyContractProcedure
+        emit: AnyContractProcedure
+        stream: AnyContractProcedure
+        scrapeConfig: {
+            get: AnyContractProcedure
+            set: AnyContractProcedure
+            delete: AnyContractProcedure
+        }
+    }
+    metricsCollectors: {
+        list: AnyContractProcedure
+        run: AnyContractProcedure
     }
     usage: { get: AnyContractProcedure }
     health: {
@@ -97,11 +123,19 @@ export type RuntimeAppContract = {
         presignGet: AnyContractProcedure
         presignPut: AnyContractProcedure
         credentialRedeem: AnyContractProcedure
+        freeSpace: AnyContractProcedure
     }
     databases: {
         list: AnyContractProcedure
         connectionHelper: AnyContractProcedure
         rotateCredentials: AnyContractProcedure
+        credentials: {
+            list: AnyContractProcedure
+            lease: AnyContractProcedure
+            redeem: AnyContractProcedure
+            revoke: AnyContractProcedure
+        }
+        connectionDelivery: AnyContractProcedure
         branches: {
             list: AnyContractProcedure
             create: AnyContractProcedure
@@ -112,13 +146,45 @@ export type RuntimeAppContract = {
         list: AnyContractProcedure
         read: AnyContractProcedure
         rotate: AnyContractProcedure
+        write: AnyContractProcedure
+        bind: AnyContractProcedure
+        revoke: AnyContractProcedure
+    }
+    volumeBackups: {
+        list: AnyContractProcedure
+        get: AnyContractProcedure
+        create: AnyContractProcedure
+        restore: AnyContractProcedure
+        drill: AnyContractProcedure
+        delete: AnyContractProcedure
+    }
+    secretBindings: {
+        bindings: {
+            list: AnyContractProcedure
+            resolve: AnyContractProcedure
+        }
+        stepUp: {
+            issue: AnyContractProcedure
+        }
+    }
+    volumeSnapshots: {
+        list: AnyContractProcedure
+        backup: AnyContractProcedure
+        restore: AnyContractProcedure
+        delete: AnyContractProcedure
     }
     processes: {
         list: AnyContractProcedure
+        policy: {
+            get: AnyContractProcedure
+            update: AnyContractProcedure
+        }
         get: AnyContractProcedure
         create: AnyContractProcedure
         stop: AnyContractProcedure
         restart: AnyContractProcedure
+        start: AnyContractProcedure
+        signal: AnyContractProcedure
         logs: AnyContractProcedure
         exec: AnyContractProcedure
         tasks: {
@@ -153,7 +219,62 @@ export type RuntimeAppContract = {
         assertion: AnyContractProcedure
         verify: AnyContractProcedure
     }
-    accessLog: { query: AnyContractProcedure }
+    accessLog: {
+        query: AnyContractProcedure
+        sources: AnyContractProcedure
+    }
+    gateway: {
+        tokenExchange: AnyContractProcedure
+        session: AnyContractProcedure
+        revoke: AnyContractProcedure
+    }
+    network: {
+        urls: {
+            list: AnyContractProcedure
+        }
+        hostnames: {
+            add: AnyContractProcedure
+            verify: AnyContractProcedure
+            remove: AnyContractProcedure
+        }
+        ports: {
+            list: AnyContractProcedure
+            allocate: AnyContractProcedure
+            expose: AnyContractProcedure
+            release: AnyContractProcedure
+        }
+    }
+    webhooks: {
+        inbound: {
+            list: AnyContractProcedure
+            create: AnyContractProcedure
+            rotateSecret: AnyContractProcedure
+            delete: AnyContractProcedure
+            deliveries: AnyContractProcedure
+        }
+        outbound: {
+            list: AnyContractProcedure
+            create: AnyContractProcedure
+            delete: AnyContractProcedure
+            deliveries: AnyContractProcedure
+        }
+    }
+    cdn: {
+        purges: {
+            create: AnyContractProcedure
+            list: AnyContractProcedure
+            get: AnyContractProcedure
+        }
+    }
+    sidecars: {
+        list: AnyContractProcedure
+        create: AnyContractProcedure
+        get: AnyContractProcedure
+        start: AnyContractProcedure
+        stop: AnyContractProcedure
+        logs: AnyContractProcedure
+        remove: AnyContractProcedure
+    }
 }
 
 export const runtimeAppContract = oc.router({
@@ -163,15 +284,24 @@ export const runtimeAppContract = oc.router({
     flags: runtimeFlagsContract,
     logs: runtimeLogsContract,
     metrics: runtimeMetricsContract,
+    metricsCollectors: runtimeMetricsCollectorsContract,
     usage: runtimeUsageContract,
     health: runtimeHealthContract,
     storage: runtimeStorageContract,
     databases: runtimeDatabasesContract,
     secrets: runtimeSecretsContract,
+    volumeBackups: runtimeVolumeBackupsContract,
+    secretBindings: runtimePlatformSecretBindingsContract,
+    volumeSnapshots: runtimeVolumeSnapshotsContract,
     processes: runtimeProcessesContract,
     jobs: runtimeJobsContract,
     schedules: runtimeSchedulesContract,
     events: runtimeEventsContract,
     peer: runtimePeerContract,
     accessLog: runtimeAccessLogRouterContract,
+    gateway: runtimeGatewayContract,
+    network: runtimeNetworkContract,
+    webhooks: runtimeWebhooksContract,
+    cdn: runtimeCdnContract,
+    sidecars: runtimeSidecarsContract,
 }) as unknown as RuntimeAppContract

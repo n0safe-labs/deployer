@@ -105,3 +105,24 @@ export {
 export { nodeDrainStates } from '../../global/fleet/node-drain-state'
 export { previewProtectionBindings } from '../../global/platform/preview-environment'
 export { cloudAccountValidations } from '../../global/fleet/cloud'
+export {
+    fleetFailoverAuditEvents,
+    fleetFailoverExecutionSteps,
+    fleetFailoverExecutions,
+    fleetFailoverIdempotencyKeys,
+    fleetGameDayDrills,
+} from '../../global/fleet/failover-execution'
+export {
+    nodeTelemetryIngests,
+    nodeTelemetrySnapshots,
+} from '../../global/fleet/node-telemetry'
+export {
+    registryMutationOperations,
+    registryTagPolicies,
+} from '../../global/fleet/registry-mutations'
+export {
+    acmeHttp01Accounts,
+    acmeHttp01Challenges,
+    acmeHttp01OrderAttempts,
+    acmeHttp01Orders,
+} from '../../global/fleet/acme-http01'

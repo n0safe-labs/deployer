@@ -27,6 +27,8 @@ export type ApiKeyRow = {
     readonly role: string
     readonly permissions: string[]
     readonly scope: ApiKeyScopeRecord
+    /** Canonical CIDR allowlist (`H06`); empty means no network restriction. */
+    readonly ipAllowlist: string[]
     readonly rotatedFromId: string | null
     readonly rotatedToId: string | null
     readonly rotationEndsAt: Date | null
@@ -43,6 +45,7 @@ export type ApiKeyCredentialPatch = {
     readonly scopeType?: 'platform' | 'project' | 'environment'
     readonly scopeId?: string | null
     readonly scopeProjectId?: string | null
+    readonly ipAllowlist?: readonly string[]
     readonly rotatedFromId?: string | null
     readonly rotatedToId?: string | null
     readonly rotationEndsAt?: Date | null
@@ -124,6 +127,11 @@ function metadataOf(raw: string | null): unknown {
     }
 }
 
+function ipAllowlistOf(value: unknown): string[] {
+    if (!Array.isArray(value)) return []
+    return value.filter((entry): entry is string => typeof entry === 'string')
+}
+
 function scopeOf(row: typeof apikey.$inferSelect): ApiKeyScopeRecord {
     const type =
         row.scopeType === 'project' || row.scopeType === 'environment'
@@ -158,6 +166,7 @@ function toRow(row: typeof apikey.$inferSelect): ApiKeyRow {
             row.permissions === null ? null : metadataOf(row.permissions)
         ),
         scope: scopeOf(row),
+        ipAllowlist: ipAllowlistOf(row.ipAllowlist),
         rotatedFromId: row.rotatedFromId ?? null,
         rotatedToId: row.rotatedToId ?? null,
         rotationEndsAt: row.rotationEndsAt ?? null,
@@ -282,6 +291,9 @@ export class ApiKeyRepository extends Context.Service<
                             ...(patch.scopeProjectId === undefined
                                 ? {}
                                 : { scopeProjectId: patch.scopeProjectId }),
+                            ...(patch.ipAllowlist === undefined
+                                ? {}
+                                : { ipAllowlist: [...patch.ipAllowlist] }),
                             ...(patch.rotatedFromId === undefined
                                 ? {}
                                 : { rotatedFromId: patch.rotatedFromId }),
@@ -394,6 +406,9 @@ export class ApiKeyRepository extends Context.Service<
                     const updated = await db
                         .update(apikey)
                         .set({
+                            ...(patch.ipAllowlist === undefined
+                                ? {}
+                                : { ipAllowlist: [...patch.ipAllowlist] }),
                             ...(patch.rotatedFromId === undefined
                                 ? {}
                                 : { rotatedFromId: patch.rotatedFromId }),

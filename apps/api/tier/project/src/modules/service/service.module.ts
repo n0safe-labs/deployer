@@ -8,6 +8,10 @@ import {
 import { ConfigurationCoreModule } from '@deployer/shared/core/modules/configuration/configuration-core.module'
 import { RuntimeConfigurationAccessorService } from '@deployer/shared/core/modules/configuration/services/runtime-configuration-accessor/runtime-configuration-accessor.service'
 import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
+import {
+    DatabasePort,
+    type DatabaseShape,
+} from '@deployer/shared/core/modules/database/storage'
 import { CoreDomainModule } from '@deployer/shared/core/modules/domain/domain.module'
 import {
     CoreEventStreamPoolService,
@@ -28,18 +32,17 @@ import {
     ProjectScopeLive,
     ServiceScopeLive,
 } from '@project/core/access/scope-resolvers'
-import {
-    DatabasePort,
-    type DatabaseShape,
-} from '@deployer/shared/core/modules/database/storage'
 import { CoreEventSync } from '@project/core/ports/core-event-sync.port'
 import { RuntimeConfigurationAccessor } from '@project/core/ports/runtime-configuration-accessor.port'
 
+import { ServiceDraftsController } from './controllers/service-drafts.controller'
 import { ServiceController } from './controllers/service.controller'
 import { EnvImportRepository } from './repositories/env-import.repository'
 import { ServiceSettingsRepository } from './repositories/service-settings.repository'
 import { ServiceStore } from './repositories/service.repository'
+import { EnvImportService } from './services/env-import/env-import.service'
 import { PreviewTopologyService } from './services/preview-topology/preview-topology.service'
+import { ServiceService } from './services/service/service.service'
 import {
     registerServiceEventAdapter,
     SERVICE_EVENT_REGISTRATION,
@@ -48,10 +51,8 @@ import {
     ServiceEventService,
     ServiceEventServiceImpl,
 } from './services/service-event.service'
-import { EnvImportService } from './services/env-import/env-import.service'
 import { ServiceNetworkService } from './services/service-network/service-network.service'
 import { ServiceSettingsService } from './services/service-settings/service-settings.service'
-import { ServiceService } from './services/service/service.service'
 
 /**
  * Services: the deployable units inside a project, their hierarchy, their
@@ -77,7 +78,11 @@ export class ServiceDomainModule extends createModuleContext(
             ConfigHistoryModule,
             ActivityDomainModule,
         ],
-        controllers: [ServiceController, ProjectTransferController],
+        controllers: [
+            ServiceController,
+            ServiceDraftsController,
+            ProjectTransferController,
+        ],
         providers: [
             effectHostProvider(),
             // `live` scope plugins for the declarations this module's controllers write (`AUTHZ-017`).

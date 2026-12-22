@@ -7,14 +7,13 @@ import type {
     ReleaseTriggerResult,
 } from '@deployer/bff-contracts'
 
+import { Command, Option } from '../../../runtime/command/effect-command'
 import {
     CliOutput,
     type CommandResult,
 } from '../../../runtime/output-errors/cli-output'
-import { Command, Option } from '../../../runtime/command/effect-command'
 import { CommandUsageError } from '../../../runtime/output-errors/errors'
 import { CliCommand, globalOptions } from '../../cli-command'
-
 import {
     ContainersCommandService,
     type ContainerExecView,
@@ -23,8 +22,8 @@ import { DeploymentsCommandService } from '../deployments/deployments.service'
 
 import type { BffClient } from '../../../client/bff-client'
 import type { CredentialStore } from '../../../client/credential-store'
-import type { CliOutputShape } from '../../../runtime/output-errors/cli-output'
 import type { CommandError } from '../../../runtime/command/effect-command'
+import type { CliOutputShape } from '../../../runtime/output-errors/cli-output'
 
 type DeployRequirements =
     DeploymentsCommandService | BffClient | CredentialStore | CliOutput

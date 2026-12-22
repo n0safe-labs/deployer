@@ -1,6 +1,6 @@
 import { Controller } from '@nestjs/common'
 import { ORPCError } from '@orpc/client'
-import { Effect } from 'effect'
+import { Effect, Option, Result } from 'effect'
 
 import { AuditUnavailableError } from '@deployer/effect-unix'
 import { declareProcedures, MeshController } from '@deployer/mesh-router'
@@ -18,7 +18,26 @@ import { requireNodeDoor } from '../../../core/orpc/node-door.guard'
 import { serveMeshPeer } from '../../../core/orpc/serve'
 import { MeshLocalOnly } from '../../mesh/mesh.errors'
 import { NodeIdentity } from '../../mesh/services/node-identity.service'
+import { NodeState } from '../../node/services/node-state/node-state.service'
 import { RuntimeAuditService } from '../services/runtime-audit.service'
+
+/**
+ * The id governance calls address this node by: the configured platform
+ * node id when setup assigned one (the id persisted placement resolves to),
+ * else the agent's own mesh id for unconfigured/local single-node agents.
+ */
+const localNodeId = () =>
+    Effect.gen(function* () {
+        const identity = yield* NodeIdentity
+        const nodeState = yield* Effect.serviceOption(NodeState)
+        if (Option.isNone(nodeState)) return identity.nodeId
+        const state = yield* Effect.result(nodeState.value.state())
+        if (Result.isFailure(state)) return identity.nodeId
+        const configured = state.success.config?.nodeId
+        return typeof configured === 'string' && configured.length > 0
+            ? configured
+            : identity.nodeId
+    })
 
 function requireAdminDoor(
     context: unknown
@@ -100,13 +119,13 @@ export class RuntimeAuditAdminController extends MeshController {
             return yield* serveMeshPeer(context)(
                 Effect.gen(function* () {
                     yield* requireAdminDoor(context)
-                    const identity = yield* NodeIdentity
+                    const nodeId = yield* localNodeId()
                     const audit = yield* RuntimeAuditService
                     const report = yield* audit
                         .verify()
                         .pipe(Effect.mapError(mapAuditFailure))
                     return {
-                        nodeId: identity.nodeId,
+                        nodeId,
                         ok: report.ok,
                         checked: report.checked,
                         headSeq: report.headSeq,
@@ -124,12 +143,12 @@ export class RuntimeAuditAdminController extends MeshController {
                 return yield* serveMeshPeer(context)(
                     Effect.gen(function* () {
                         yield* requireAdminDoor(context)
-                        const identity = yield* NodeIdentity
+                        const nodeId = yield* localNodeId()
                         const audit = yield* RuntimeAuditService
                         const checkpoint = yield* audit
                             .checkpoint()
                             .pipe(Effect.mapError(mapAuditFailure))
-                        return { nodeId: identity.nodeId, checkpoint }
+                        return { nodeId, checkpoint }
                     })
                 )
             }
@@ -142,13 +161,13 @@ export class RuntimeAuditAdminController extends MeshController {
                 return yield* serveMeshPeer(context)(
                     Effect.gen(function* () {
                         yield* requireAdminDoor(context)
-                        const identity = yield* NodeIdentity
+                        const nodeId = yield* localNodeId()
                         const audit = yield* RuntimeAuditService
                         const checkpoints = yield* audit
                             .checkpoints()
                             .pipe(Effect.mapError(mapAuditFailure))
                         return {
-                            nodeId: identity.nodeId,
+                            nodeId,
                             checkpoints: [...checkpoints],
                         }
                     })
@@ -164,13 +183,13 @@ export class RuntimeAuditAdminController extends MeshController {
             return yield* serveMeshPeer(context)(
                 Effect.gen(function* () {
                     yield* requireAdminDoor(context)
-                    const identity = yield* NodeIdentity
+                    const nodeId = yield* localNodeId()
                     const audit = yield* RuntimeAuditService
                     const document = yield* audit
                         .exportDocument()
                         .pipe(Effect.mapError(mapAuditFailure))
                     return {
-                        nodeId: identity.nodeId,
+                        nodeId,
                         jsonl: document.jsonl,
                         contentHash: document.contentHash,
                         eventCount: document.eventCount,
@@ -189,12 +208,12 @@ export class RuntimeAuditAdminController extends MeshController {
             return yield* serveMeshPeer(context)(
                 Effect.gen(function* () {
                     yield* requireAdminDoor(context)
-                    const identity = yield* NodeIdentity
+                    const nodeId = yield* localNodeId()
                     const audit = yield* RuntimeAuditService
                     const stats = yield* audit
                         .retentionStats()
                         .pipe(Effect.mapError(mapAuditFailure))
-                    return { nodeId: identity.nodeId, ...stats }
+                    return { nodeId, ...stats }
                 })
             )
         })
@@ -208,7 +227,7 @@ export class RuntimeAuditAdminController extends MeshController {
             return yield* serveMeshPeer(context)(
                 Effect.gen(function* () {
                     yield* requireAdminDoor(context)
-                    const identity = yield* NodeIdentity
+                    const nodeId = yield* localNodeId()
                     const audit = yield* RuntimeAuditService
                     const result = yield* audit
                         .applyRetention({
@@ -219,7 +238,7 @@ export class RuntimeAuditAdminController extends MeshController {
                         })
                         .pipe(Effect.mapError(mapAuditFailure))
                     return {
-                        nodeId: identity.nodeId,
+                        nodeId,
                         ok: result.ok,
                         pruned: result.pruned,
                         prunedThroughSeq: result.prunedThroughSeq,

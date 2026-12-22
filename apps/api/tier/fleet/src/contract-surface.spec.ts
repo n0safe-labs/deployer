@@ -5,8 +5,12 @@ import { oc } from '@orpc/contract'
 import { describe, expect, it } from 'vitest'
 
 import {
+    acmeHttp01Contract,
     cloudContract,
     clusterContract,
+    failoverExecutionContract,
+    nodeTelemetryContract,
+    registryMutationsContract,
     eventSyncContract,
     gitProvidersContract,
     ingressContract,
@@ -54,6 +58,10 @@ const contract = oc.router({
     events: eventSyncContract,
     previewProtection: previewProtectionBindingsContract,
     runtimeAppDomain: fleetDomainAppContract,
+    failoverExecution: failoverExecutionContract,
+    nodeTelemetry: nodeTelemetryContract,
+    registryMutations: registryMutationsContract,
+    acmeHttp01: acmeHttp01Contract,
 })
 
 /**
@@ -71,6 +79,12 @@ const contract = oc.router({
  * `MeshCoreModule` mounts in this app (the route scan below includes it).
  */
 const KNOWN_GAPS: readonly string[] = []
+
+/** Public raw routes served outside the oRPC contract. */
+const KNOWN_UNCONTRACTED: readonly string[] = [
+    // H09: ACME HTTP-01 challenge handler (external CA fetches token path).
+    'GET /.well-known/acme-challenge/{}',
+]
 
 const controllerFiles = (
     readdirSync(import.meta.dirname, { recursive: true }) as string[]
@@ -141,7 +155,11 @@ describe('the fleet service contract surface', () => {
     })
 
     it('serves no route the contract does not declare', () => {
-        const extra = [...served].filter((key) => !promised.has(key)).sort()
+        const extra = [...served]
+            .filter(
+                (key) => !promised.has(key) && !KNOWN_UNCONTRACTED.includes(key)
+            )
+            .sort()
 
         expect(
             extra,

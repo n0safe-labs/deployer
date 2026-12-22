@@ -2,8 +2,55 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "aud": {
+      "const": "deployer-runtime",
+      "type": "string"
+    },
     "deploymentId": {
       "type": "string"
+    },
+    "effectivePolicy": {
+      "additionalProperties": false,
+      "properties": {
+        "allowedFeatures": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "allowedScopes": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "deniedProcedures": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "revision": {
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "type": "integer"
+        },
+        "scopeKind": {
+          "type": "string"
+        },
+        "scopeRef": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "allowedFeatures",
+        "deniedProcedures",
+        "allowedScopes"
+      ],
+      "type": "object"
     },
     "environment": {
       "type": "string"
@@ -13,8 +60,60 @@
       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
       "type": "string"
     },
+    "exp": {
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "features": {
+      "items": {
+        "enum": [
+          "identity",
+          "discovery",
+          "config",
+          "flags",
+          "logs",
+          "metrics",
+          "health",
+          "processes",
+          "jobs",
+          "schedules",
+          "events",
+          "storage",
+          "usage",
+          "database",
+          "secrets",
+          "auth",
+          "access_log",
+          "gateway",
+          "network",
+          "webhooks",
+          "cdn",
+          "sidecars"
+        ],
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "gen": {
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991,
+      "type": "integer"
+    },
+    "jti": {
+      "minLength": 1,
+      "type": "string"
+    },
     "node": {
       "type": "string"
+    },
+    "nodes": {
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "minItems": 1,
+      "type": "array"
     },
     "organizationId": {
       "format": "uuid",
@@ -27,6 +126,109 @@
     "protocolVersion": {
       "const": 1,
       "type": "number"
+    },
+    "quota": {
+      "additionalProperties": false,
+      "properties": {
+        "fetchedAt": {
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+          "type": "string"
+        },
+        "leaseRetryAfterMs": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxConcurrency": {
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "type": "integer"
+        },
+        "maxStreams": {
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "type": "integer"
+        },
+        "mutationMax": {
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "type": "integer"
+        },
+        "mutationWindowMs": {
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "type": "integer"
+        },
+        "policyId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "requestMax": {
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "type": "integer"
+        },
+        "requestWindowMs": {
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "type": "integer"
+        },
+        "revision": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "scopeKind": {
+          "anyOf": [
+            {
+              "enum": [
+                "organization",
+                "project",
+                "environment",
+                "service",
+                "workload"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "scopeRef": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "enum": [
+            "runtime_defaults",
+            "runtime_policy"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "requestWindowMs",
+        "requestMax",
+        "mutationWindowMs",
+        "mutationMax",
+        "maxConcurrency",
+        "maxStreams",
+        "source"
+      ],
+      "type": "object"
     },
     "scopes": {
       "items": {

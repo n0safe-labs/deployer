@@ -9,11 +9,13 @@ import {
     type AccessLogEvent,
     type AccessLogQuery,
     type AccessLogResponse,
+    type AccessLogSourcesResponse,
     type AccessLogStatusClass,
 } from '@deployer/runtime-app-contracts/modules/access-log/index'
 import type { WorkloadAssertionClaims } from '@deployer/runtime-app-contracts'
 
 import { redactRequestPath } from '../requests/requests.parser'
+import { buildAccessLogSourceInfos } from './runtime-app.h05-access-log.rules'
 
 import {
     RuntimeAppAccessLogRepository,
@@ -46,6 +48,13 @@ export type RuntimeAppAccessLogServiceShape = {
         query: AccessLogQuery
     ) => Effect.Effect<
         AccessLogResponse,
+        RuntimeAppAccessLogError,
+        RuntimeAppAccessLogRepository
+    >
+    readonly sources: (
+        claims: WorkloadAssertionClaims
+    ) => Effect.Effect<
+        AccessLogSourcesResponse,
         RuntimeAppAccessLogError,
         RuntimeAppAccessLogRepository
     >
@@ -407,6 +416,7 @@ export class RuntimeAppAccessLogService extends Context.Service<
                     exactHosts,
                     wildcardSuffixes,
                     cursor,
+                    source: query.source ?? 'all',
                 }
 
                 const totalRequests = yield* self.db(() =>
@@ -443,6 +453,22 @@ export class RuntimeAppAccessLogService extends Context.Service<
                           })
                         : null
                 const aggregates = aggregate(sample)
+                const states =
+                    typeof repository.listSourceStates === 'function'
+                        ? yield* self.db(() => repository.listSourceStates!())
+                        : []
+                const eventCounts =
+                    typeof repository.countEventsBySource === 'function'
+                        ? yield* self.db(() =>
+                              repository.countEventsBySource!(from, to)
+                          )
+                        : {}
+                const sources = buildAccessLogSourceInfos({
+                    states,
+                    eventCounts,
+                    ownedHostsConfigured: owned.length > 0,
+                    sourceFilter: query.source ?? 'all',
+                })
                 return {
                     serviceId: claims.serviceId,
                     window: query.window,
@@ -455,6 +481,44 @@ export class RuntimeAppAccessLogService extends Context.Service<
                     nextCursor,
                     ...aggregates,
                     events,
+                    sources,
+                }
+            })
+        }
+
+        sources(
+            claims: WorkloadAssertionClaims
+        ): ReturnType<RuntimeAppAccessLogServiceShape['sources']> {
+            const self = this
+            return Effect.gen(function* () {
+                const repository = yield* RuntimeAppAccessLogRepository
+                const rawOwned = yield* self.db(() =>
+                    repository.ownedHosts(claims)
+                )
+                const owned = rawOwned
+                    .map(parseAccessLogHostname)
+                    .filter((spec): spec is ParsedHostnameSpec => spec !== null)
+                const now = self.now()
+                const from = new Date(
+                    now.getTime() - ACCESS_LOG_WINDOW_MS['7d']
+                )
+                const states =
+                    typeof repository.listSourceStates === 'function'
+                        ? yield* self.db(() => repository.listSourceStates!())
+                        : []
+                const eventCounts =
+                    typeof repository.countEventsBySource === 'function'
+                        ? yield* self.db(() =>
+                              repository.countEventsBySource!(from, now)
+                          )
+                        : {}
+                return {
+                    sources: buildAccessLogSourceInfos({
+                        states,
+                        eventCounts,
+                        ownedHostsConfigured: owned.length > 0,
+                    }),
+                    generatedAt: now.toISOString(),
                 }
             })
         }

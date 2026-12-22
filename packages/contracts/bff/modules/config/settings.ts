@@ -294,6 +294,15 @@ export const settingAppInstanceSchema = z.object({
     status: z.enum(['active', 'stale', 'revoked']),
     lastSeenAt: z.string(),
     createdAt: z.string(),
+    expiresAt: z.string().optional(),
+    revokedAt: z.string().nullable().optional(),
+    tokenGeneration: z.number().int().positive().optional(),
+    claims: z
+        .object({
+            kind: z.literal('app_instance'),
+            scopes: z.array(z.string().min(1)).min(1),
+        })
+        .optional(),
 })
 export type SettingAppInstance = z.output<typeof settingAppInstanceSchema>
 
@@ -398,6 +407,20 @@ export const settingAppInstanceRevokedSchema = z.object({
     revoked: z.boolean(),
 })
 
+export const settingAppInstanceRotateInputSchema = z.object({
+    instanceId: z.string().min(1),
+})
+
+export const settingAppInstanceRotatedSchema = z.object({
+    instanceId: z.string().min(1),
+    appToken: z.string().min(1),
+    expiresAt: z.string(),
+    tokenGeneration: z.number().int().positive(),
+})
+export type SettingAppInstanceRotated = z.output<
+    typeof settingAppInstanceRotatedSchema
+>
+
 // ─── Secrets ────────────────────────────────────────────────────────────────
 
 export const settingSecretIdSchema = z.enum(['mesh', 'platform'])
@@ -490,6 +513,10 @@ const managedWebOps = standard.zod(settingManagedWebSchema, 'settingManagedWeb')
 const appInstanceOps = standard.zod(
     settingAppInstanceRevokedSchema,
     'settingAppInstance'
+)
+const appInstanceRotateOps = standard.zod(
+    settingAppInstanceRotatedSchema,
+    'settingAppInstanceRotate'
 )
 const secretsOps = standard.zod(settingSecretsSchema, 'settingSecrets')
 const storedOps = standard.zod(settingStoredSecretsSchema, 'settingStored')
@@ -622,6 +649,15 @@ export const settingAppInstanceRevokeContract = appInstanceOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+/** Rotate a registered web app instance token; the new token is returned once. */
+export const settingAppInstanceRotateContract = appInstanceRotateOps
+    .create()
+    .path('/settings/node/instances/rotate')
+    .input((b) => b.body(settingAppInstanceRotateInputSchema))
+    .output(settingAppInstanceRotatedSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 /** Which node holds which secret, by fingerprint, and which nodes are behind. */
 export const settingSecretsGetContract = secretsOps
     .list()
@@ -672,6 +708,7 @@ export const settingsContract = oc.router({
     managedWebTunnelEnable: settingManagedWebTunnelEnableContract,
     managedWebTunnelDisable: settingManagedWebTunnelDisableContract,
     appInstanceRevoke: settingAppInstanceRevokeContract,
+    appInstanceRotate: settingAppInstanceRotateContract,
     secretsGet: settingSecretsGetContract,
     secretsStored: settingSecretsStoredContract,
     secretsRotate: settingSecretsRotateContract,

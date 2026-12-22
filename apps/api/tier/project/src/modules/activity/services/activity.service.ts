@@ -1,5 +1,15 @@
 import { Context, Effect } from 'effect'
 
+import type {
+    ProjectActivityListInput,
+    WatchListInput,
+    WatchSubscription,
+    WatchUnwatchInput,
+    WatchWatchInput,
+} from '@deployer/project-contracts/modules/activity/index'
+import type { ProjectActivityEventRow } from '@deployer/schema/global/project/project-activity'
+import type { WatchSubscriptionRow } from '@deployer/schema/global/project/watch-subscription'
+
 import {
     ProjectForbidden,
     ResourceNotFound,
@@ -8,16 +18,6 @@ import { assertProjectAccessWithRole } from '@/modules/project/services/project-
 
 import { watchNotVisibleError } from '../domain/activity.errors'
 import { ActivityStore } from '../repositories/activity.repository'
-
-import type { ProjectActivityEventRow } from '@deployer/schema/global/project/project-activity'
-import type { WatchSubscriptionRow } from '@deployer/schema/global/project/watch-subscription'
-import type {
-    ProjectActivityListInput,
-    WatchListInput,
-    WatchSubscription,
-    WatchUnwatchInput,
-    WatchWatchInput,
-} from '@deployer/project-contracts/modules/activity/index'
 
 const toEvent = (row: ProjectActivityEventRow) => ({
     id: row.id,

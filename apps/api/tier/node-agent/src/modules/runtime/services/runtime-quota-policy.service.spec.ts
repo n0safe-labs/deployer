@@ -10,6 +10,7 @@ import {
     type UnixRateLimitInput,
     type WorkloadPrincipal,
 } from '@deployer/effect-unix'
+import { RUNTIME_USAGE_QUOTA_DEFAULTS } from '@deployer/runtime-app-contracts'
 
 import { openRuntimeGovernanceStore } from '../../../local/runtime-audit-store/runtime-audit-store'
 import { NodeState } from '../../node/services/node-state/node-state.service'
@@ -23,7 +24,10 @@ import {
     RuntimeGovernanceUnavailableError,
     type RuntimeQuotaEffectivePolicy,
 } from './runtime-governance-gateway.service'
-import { RuntimeQuotaPolicyService } from './runtime-quota-policy.service'
+import {
+    RuntimeQuotaPolicyService,
+    runtimeQuotaSummaryFromResolution,
+} from './runtime-quota-policy.service'
 import {
     RUNTIME_QUOTA_DEFAULTS,
     RuntimeQuotaService,
@@ -118,6 +122,7 @@ function makePolicy(
         readonly failureMode?: 'fail_closed' | 'fallback_default'
         readonly cacheTtlMs?: number
         readonly now?: () => number
+        readonly syncEnabled?: boolean
     } = {}
 ) {
     const gateway = {
@@ -292,6 +297,82 @@ describe('RuntimeQuotaPolicyService', () => {
         )
         expect(policy.cached(input({ deploymentId: 'dep-2' }))).toBeNull()
     })
+
+    it('does not call the remote source when syncEnabled is false', async () => {
+        const fetch = vi.fn(() => Effect.succeed(effective(policyConfig())))
+        const { policy, provide, gateway } = makePolicy(fetch, {
+            failureMode: 'fail_closed',
+            syncEnabled: false,
+            now: () => 42,
+        })
+        expect(policy.syncEnabled).toBe(false)
+        const cheapest = await run(provide(policy.syncIfNeeded(call)))
+        expect(cheapest).toBeNull()
+        expect(gateway.effectiveQuotaPolicy).not.toHaveBeenCalled()
+        expect(await run(policy.resolveConfig(input()))).toEqual(
+            RUNTIME_QUOTA_DEFAULTS
+        )
+        expect(await run(provide(policy.sync(call)))).toMatchObject({
+            source: 'default',
+            config: RUNTIME_QUOTA_DEFAULTS,
+            policyId: null,
+            revision: null,
+        })
+        expect(gateway.effectiveQuotaPolicy).not.toHaveBeenCalled()
+    })
+
+    it('maps resolution sources to honest summary metadata', () => {
+        const policySummary = runtimeQuotaSummaryFromResolution({
+            config: policyConfig(),
+            source: 'policy',
+            policyId: 'policy-1',
+            scopeKind: 'service',
+            scopeRef: 'svc-api',
+            revision: 4,
+            fetchedAt: Date.parse('2026-01-01T00:00:00.000Z'),
+            workloadKey: 'key',
+        })
+        expect(policySummary).toEqual({
+            source: 'runtime_policy',
+            requestWindowMs: 60_000,
+            requestMax: 5,
+            mutationWindowMs: 60_000,
+            mutationMax: 2,
+            maxConcurrency: 1,
+            maxStreams: 1,
+            policyId: 'policy-1',
+            scopeKind: 'service',
+            scopeRef: 'svc-api',
+            revision: 4,
+            fetchedAt: '2026-01-01T00:00:00.000Z',
+        })
+        expect(
+            runtimeQuotaSummaryFromResolution({
+                config: RUNTIME_QUOTA_DEFAULTS,
+                source: 'default',
+                policyId: null,
+                scopeKind: null,
+                scopeRef: null,
+                revision: null,
+                fetchedAt: 42,
+                workloadKey: 'key',
+            })
+        ).toEqual({
+            ...RUNTIME_USAGE_QUOTA_DEFAULTS,
+        })
+        expect(
+            runtimeQuotaSummaryFromResolution({
+                config: RUNTIME_QUOTA_DEFAULTS,
+                source: 'default_fallback',
+                policyId: null,
+                scopeKind: null,
+                scopeRef: null,
+                revision: null,
+                fetchedAt: 42,
+                workloadKey: 'key',
+            })
+        ).toBeNull()
+    })
 })
 
 describe('RuntimeGovernanceGateway', () => {
@@ -303,6 +384,9 @@ describe('RuntimeGovernanceGateway', () => {
             expect(
                 (init?.headers as Record<string, string>)['x-request-id']
             ).toBe('req-1')
+            expect((init?.headers as Record<string, string>).traceparent).toBe(
+                '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01'
+            )
             return Promise.resolve(
                 new Response(
                     JSON.stringify({
@@ -328,7 +412,11 @@ describe('RuntimeGovernanceGateway', () => {
 
         const result = await run(
             gateway
-                .effectiveQuotaPolicy(call)
+                .effectiveQuotaPolicy({
+                    ...call,
+                    traceparent:
+                        '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01',
+                })
                 .pipe(
                     Effect.provideService(RuntimeDomainGateway, {} as never),
                     Effect.provideService(NodeState, {} as never)

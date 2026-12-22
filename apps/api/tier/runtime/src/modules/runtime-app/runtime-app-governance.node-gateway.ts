@@ -89,34 +89,42 @@ export class NodeAgentGovernanceUnavailableError extends Error {
 }
 
 export type NodeAgentGovernancePortShape = {
-    readonly verify: () => Effect.Effect<
+    readonly nodes: () => Effect.Effect<
+        readonly string[],
+        NodeAgentGovernanceUnavailableError
+    >
+    readonly verify: (
+        nodeId?: string
+    ) => Effect.Effect<
         NodeAgentRawVerification,
         NodeAgentGovernanceUnavailableError
     >
-    readonly createCheckpoint: () => Effect.Effect<
+    readonly createCheckpoint: (nodeId?: string) => Effect.Effect<
         {
             readonly nodeId: string
             readonly checkpoint: NodeAgentRawCheckpoint
         },
         NodeAgentGovernanceUnavailableError
     >
-    readonly listCheckpoints: () => Effect.Effect<
+    readonly listCheckpoints: (nodeId?: string) => Effect.Effect<
         {
             readonly nodeId: string
             readonly checkpoints: readonly NodeAgentRawCheckpoint[]
         },
         NodeAgentGovernanceUnavailableError
     >
-    readonly exportJsonl: () => Effect.Effect<
-        NodeAgentRawExport,
-        NodeAgentGovernanceUnavailableError
-    >
-    readonly retentionStats: () => Effect.Effect<
+    readonly exportJsonl: (
+        nodeId?: string
+    ) => Effect.Effect<NodeAgentRawExport, NodeAgentGovernanceUnavailableError>
+    readonly retentionStats: (
+        nodeId?: string
+    ) => Effect.Effect<
         NodeAgentRawRetentionStats,
         NodeAgentGovernanceUnavailableError
     >
     readonly applyRetention: (
-        input: NodeAgentRawApplyRetentionInput
+        input: NodeAgentRawApplyRetentionInput,
+        nodeId?: string
     ) => Effect.Effect<
         NodeAgentRawApplyRetentionResult,
         NodeAgentGovernanceUnavailableError
@@ -150,11 +158,63 @@ type AdminNodeAgentApi = {
 
 export type AdminNodeAgentGovernanceGatewayOptions = {
     readonly socketPath?: () => string | undefined
+    /** Per-node admin socket map; defaults to the `NODE_AGENT_ADMIN_SOCKETS` JSON env map. */
+    readonly sockets?: () => Readonly<Record<string, string>>
     readonly link?: (socketPath: string) => ClientLink<ClientContext>
     readonly timeoutMs?: number
 }
 
 const DEFAULT_TIMEOUT_MS = 5_000
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+    typeof value === 'object' && value !== null && !Array.isArray(value)
+
+function describeError(error: unknown): string {
+    if (error instanceof Error && error.message.length > 0) return error.message
+    return 'the node agent is unavailable or refused the request'
+}
+
+function validateSockets(raw: unknown): Record<string, string> {
+    if (!isRecord(raw)) {
+        throw new NodeAgentGovernanceUnavailableError(
+            'admin_sockets_invalid: node admin sockets must be a JSON object of nodeId to socket path'
+        )
+    }
+    const sockets: Record<string, string> = {}
+    for (const [nodeId, socketPath] of Object.entries(raw)) {
+        if (
+            nodeId.length === 0 ||
+            typeof socketPath !== 'string' ||
+            socketPath.length === 0
+        ) {
+            throw new NodeAgentGovernanceUnavailableError(
+                `admin_sockets_invalid: entry '${nodeId}' must map a nodeId to a non-empty admin socket path`
+            )
+        }
+        sockets[nodeId] = socketPath
+    }
+    return sockets
+}
+
+function parseEnvSockets(): Record<string, string> {
+    // eslint-disable-next-line turbo/no-undeclared-env-vars -- admin socket map mount, not a build input
+    const raw = process.env.NODE_AGENT_ADMIN_SOCKETS
+    if (typeof raw !== 'string' || raw.trim().length === 0) return {}
+    let parsed: unknown
+    try {
+        parsed = JSON.parse(raw) as unknown
+    } catch {
+        throw new NodeAgentGovernanceUnavailableError(
+            'admin_sockets_invalid: NODE_AGENT_ADMIN_SOCKETS is not valid JSON'
+        )
+    }
+    return validateSockets(parsed)
+}
+
+type ResolvedSocketTarget = {
+    readonly nodeId: string | undefined
+    readonly socketPath: string
+}
 
 async function withTimeout<A>(
     promise: Promise<A>,
@@ -188,51 +248,69 @@ export class NodeAgentGovernancePort extends Context.Service<
             this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
         }
 
-        verify(): ReturnType<NodeAgentGovernancePortShape['verify']> {
-            return this.effect(async (client) =>
+        nodes(): ReturnType<NodeAgentGovernancePortShape['nodes']> {
+            return Effect.try({
+                try: () => Object.keys(this.configuredSockets()).sort(),
+                catch: (error) =>
+                    error instanceof NodeAgentGovernanceUnavailableError
+                        ? error
+                        : new NodeAgentGovernanceUnavailableError(
+                              `sockets_invalid: ${describeError(error)}`
+                          ),
+            })
+        }
+
+        verify(
+            nodeId?: string
+        ): ReturnType<NodeAgentGovernancePortShape['verify']> {
+            return this.effect(nodeId, async (client) =>
                 Effect.runPromise(client.runtimeAudit.verify({}))
             )
         }
 
-        createCheckpoint(): ReturnType<
-            NodeAgentGovernancePortShape['createCheckpoint']
-        > {
-            return this.effect(async (client) =>
+        createCheckpoint(
+            nodeId?: string
+        ): ReturnType<NodeAgentGovernancePortShape['createCheckpoint']> {
+            return this.effect(nodeId, async (client) =>
                 Effect.runPromise(client.runtimeAudit.createCheckpoint({}))
             )
         }
 
-        listCheckpoints(): ReturnType<
-            NodeAgentGovernancePortShape['listCheckpoints']
-        > {
-            return this.effect(async (client) =>
+        listCheckpoints(
+            nodeId?: string
+        ): ReturnType<NodeAgentGovernancePortShape['listCheckpoints']> {
+            return this.effect(nodeId, async (client) =>
                 Effect.runPromise(client.runtimeAudit.listCheckpoints({}))
             )
         }
 
-        exportJsonl(): ReturnType<NodeAgentGovernancePortShape['exportJsonl']> {
-            return this.effect(async (client) =>
+        exportJsonl(
+            nodeId?: string
+        ): ReturnType<NodeAgentGovernancePortShape['exportJsonl']> {
+            return this.effect(nodeId, async (client) =>
                 Effect.runPromise(client.runtimeAudit.exportJsonl({}))
             )
         }
 
-        retentionStats(): ReturnType<
-            NodeAgentGovernancePortShape['retentionStats']
-        > {
-            return this.effect(async (client) =>
+        retentionStats(
+            nodeId?: string
+        ): ReturnType<NodeAgentGovernancePortShape['retentionStats']> {
+            return this.effect(nodeId, async (client) =>
                 Effect.runPromise(client.runtimeAudit.retentionStats({}))
             )
         }
 
         applyRetention(
-            input: NodeAgentRawApplyRetentionInput
+            input: NodeAgentRawApplyRetentionInput,
+            nodeId?: string
         ): ReturnType<NodeAgentGovernancePortShape['applyRetention']> {
-            return this.effect(async (client) =>
+            return this.effect(nodeId, async (client) =>
                 Effect.runPromise(client.runtimeAudit.applyRetention(input))
             )
         }
 
         private effect<A>(
+            nodeId: string | undefined,
             call: (
                 client: ReturnType<typeof createMeshClient<AdminNodeAgentApi>>
             ) => Promise<A>
@@ -240,7 +318,8 @@ export class NodeAgentGovernancePort extends Context.Service<
             return Effect.tryPromise({
                 try: async (signal) => {
                     signal.throwIfAborted()
-                    const result = await this.withClient(call)
+                    const target = this.resolveSocketTarget(nodeId)
+                    const result = await this.withClient(target, call)
                     signal.throwIfAborted()
                     return result
                 },
@@ -248,12 +327,12 @@ export class NodeAgentGovernancePort extends Context.Service<
                     error instanceof NodeAgentGovernanceUnavailableError
                         ? error
                         : new NodeAgentGovernanceUnavailableError(
-                              'call_failed'
+                              `call_failed: ${describeError(error)}`
                           ),
             })
         }
 
-        private socketPath(): string {
+        private legacySocketPath(): string {
             const configured = this.options.socketPath?.()
             if (configured !== undefined && configured.length > 0)
                 return configured
@@ -264,25 +343,110 @@ export class NodeAgentGovernancePort extends Context.Service<
             return DEFAULT_AGENT_ADMIN_SOCKET
         }
 
+        private configuredSockets(): Record<string, string> {
+            return this.options.sockets !== undefined
+                ? validateSockets(this.options.sockets())
+                : parseEnvSockets()
+        }
+
+        private resolveSocketTarget(
+            requestedNodeId?: string
+        ): ResolvedSocketTarget {
+            const sockets = this.configuredSockets()
+            const entries = Object.entries(sockets)
+            if (entries.length === 0) {
+                return {
+                    nodeId: requestedNodeId,
+                    socketPath: this.legacySocketPath(),
+                }
+            }
+            const configuredNodes = entries
+                .map(([nodeId, socketPath]) => `${nodeId}=${socketPath}`)
+                .sort()
+                .join(', ')
+            if (requestedNodeId === undefined) {
+                if (entries.length === 1) {
+                    const [nodeId, socketPath] = entries[0] ?? []
+                    if (nodeId !== undefined && socketPath !== undefined) {
+                        return { nodeId, socketPath }
+                    }
+                }
+                throw new NodeAgentGovernanceUnavailableError(
+                    `node_id_required: multiple node admin sockets are configured for [${configuredNodes}]; specify nodeId`
+                )
+            }
+            const socketPath = sockets[requestedNodeId]
+            if (socketPath === undefined) {
+                throw new NodeAgentGovernanceUnavailableError(
+                    `admin_socket_unmapped: node '${requestedNodeId}' (node-admin-transport) has no admin socket; configured nodes: [${configuredNodes}]`
+                )
+            }
+            return { nodeId: requestedNodeId, socketPath }
+        }
+
         private async withClient<A>(
+            target: ResolvedSocketTarget,
             call: (
                 client: ReturnType<typeof createMeshClient<AdminNodeAgentApi>>
             ) => Promise<A>
         ): Promise<A> {
-            const socketPath = this.socketPath()
+            const { nodeId: expectedNodeId, socketPath } = target
+            const targetLabel =
+                expectedNodeId === undefined
+                    ? `admin socket '${socketPath}'`
+                    : `node '${expectedNodeId}' (admin socket '${socketPath}')`
             const injected = this.options.link !== undefined
             if (!injected && !existsSync(socketPath)) {
                 throw new NodeAgentGovernanceUnavailableError(
-                    'admin_socket_missing'
+                    `admin_socket_missing: ${targetLabel}`
                 )
             }
-            const link =
-                this.options.link !== undefined
-                    ? this.options.link(socketPath)
-                    : agentLink(socketPath)
+            let link: ClientLink<ClientContext> | undefined
+            try {
+                link =
+                    this.options.link !== undefined
+                        ? this.options.link(socketPath)
+                        : agentLink(socketPath)
+            } catch (error) {
+                throw new NodeAgentGovernanceUnavailableError(
+                    `admin_link_failed: ${targetLabel}: ${describeError(error)}`
+                )
+            }
+            if (link === undefined) {
+                throw new NodeAgentGovernanceUnavailableError(
+                    `admin_link_unavailable: ${targetLabel} returned no link`
+                )
+            }
             try {
                 const client = createMeshClient<AdminNodeAgentApi>(link)
-                return await withTimeout(call(client), this.timeoutMs)
+                const result = await withTimeout(call(client), this.timeoutMs)
+                const returnedNodeId =
+                    isRecord(result) && typeof result.nodeId === 'string'
+                        ? result.nodeId
+                        : null
+                if (
+                    expectedNodeId !== undefined &&
+                    returnedNodeId !== expectedNodeId
+                ) {
+                    throw new NodeAgentGovernanceUnavailableError(
+                        `node_id_mismatch: requested node '${expectedNodeId}' but admin socket '${socketPath}' answered ${
+                            returnedNodeId === null
+                                ? 'without a nodeId'
+                                : `for '${returnedNodeId}'`
+                        }`
+                    )
+                }
+                return result
+            } catch (error) {
+                if (error instanceof NodeAgentGovernanceUnavailableError) {
+                    if (error.reason.includes(socketPath)) throw error
+                    throw new NodeAgentGovernanceUnavailableError(
+                        `${error.reason}: ${targetLabel}`
+                    )
+                }
+                throw new NodeAgentGovernanceUnavailableError(
+                    `call_failed: ${targetLabel}: ${describeError(error)}`
+                )
             } finally {
                 const pooled = link as ClientLink<ClientContext> & {
                     closeAll?: () => Promise<void>

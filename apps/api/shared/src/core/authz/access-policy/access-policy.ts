@@ -21,12 +21,14 @@ import {
     type PermissionStore,
 } from '@deployer/nest-effect/authz'
 
+import { currentOrganizationId } from '../../modules/tenant/tenant-context'
 import {
     killSwitchFrom,
     modeForArea,
     parseAuthzModeRows,
     type AuthzAreaModes,
 } from '../area-modes'
+import { mergeMfaPolicies } from '../mfa-policy'
 import {
     effectivePermissionsAtScope,
     permissionsOfRole,
@@ -103,6 +105,45 @@ export function installedMfaPolicy(): MfaPolicy | null {
     return mfaPolicy
 }
 
+/**
+ * Organisation MFA overrides keyed by organisation id (`AUTH-064`), installed with the platform policy on the same
+ * catalogue refresh tick. Empty means no organisation overrides; the platform floor still applies.
+ */
+let mfaOrganizationPolicies: Readonly<Record<string, MfaPolicy>> = {}
+
+export function installMfaOrganizationPolicies(
+    policies: Readonly<Record<string, MfaPolicy>> | null | undefined
+): void {
+    mfaOrganizationPolicies = policies == null ? {} : { ...policies }
+}
+
+export function installedMfaOrganizationPolicies(): Readonly<
+    Record<string, MfaPolicy>
+> {
+    return mfaOrganizationPolicies
+}
+
+/**
+ * The effective policy for one organisation: the platform floor merged with that organisation's row (if any) through
+ * `mergeMfaPolicies`, so an organisation can only add requirements, never weaken the floor. With no organisation the
+ * platform policy is the answer; an organisation with neither layer resolves to the disabled default.
+ */
+export function effectiveMfaPolicyFor(
+    organizationId?: string | null
+): MfaPolicy | null {
+    if (
+        organizationId === undefined ||
+        organizationId === null ||
+        organizationId.trim() === ''
+    ) {
+        return mfaPolicy
+    }
+    return mergeMfaPolicies(
+        mfaPolicy,
+        mfaOrganizationPolicies[organizationId] ?? null
+    )
+}
+
 /** What was installed, for a spec and for `deployer authz` output. */
 export function authzAreaSettings(): {
     readonly modes: AuthzAreaModes
@@ -165,7 +206,9 @@ function constrainCapabilities(
             : { credential: actor.credential }),
         scope,
     })
-    const policy = mfaPolicy
+    const policy = effectiveMfaPolicyFor(
+        actor.organizationId ?? currentOrganizationId()
+    )
     const policyApplies =
         policy !== null &&
         mfaPolicyApplies(policy, {

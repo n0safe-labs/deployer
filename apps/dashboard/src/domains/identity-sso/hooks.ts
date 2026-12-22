@@ -3,6 +3,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 
 import type {
+    MfaPolicyUpdateInput,
     ScimGroupView,
     SsoProviderView,
 } from '@deployer/bff-contracts/modules/identity-sso'
@@ -258,6 +259,51 @@ export function useUpdateMfaPolicy() {
     return useMutation({
         ...identitySsoEndpoints.securityPolicyUpdate.mutationOptions(),
         onSuccess: enhanced.securityPolicyUpdate.withInvalidationOnSuccess(),
+    })
+}
+
+/** One organization's policy view (platform floor + override + effective merge). */
+export function useOrganizationMfaPolicy(organizationId: string | null) {
+    return useQuery({
+        ...identitySsoEndpoints.securityPolicyGetOrganization.queryOptions({
+            input: { params: { organizationId: organizationId ?? '' } },
+        }),
+        enabled: organizationId !== null && organizationId !== '',
+    })
+}
+
+export function useUpdateOrganizationMfaPolicy(organizationId: string | null) {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        identitySsoEndpoints,
+        identitySsoInvalidations,
+        queryClient
+    )
+    return useMutation({
+        mutationFn: (body: MfaPolicyUpdateInput) =>
+            identitySsoEndpoints.securityPolicyUpdateOrganization.call({
+                params: { organizationId: organizationId ?? '' },
+                body: body as never,
+            }),
+        onSuccess:
+            enhanced.securityPolicyUpdateOrganization.withInvalidationOnSuccess(),
+    })
+}
+
+export function useClearOrganizationMfaPolicy(organizationId: string | null) {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        identitySsoEndpoints,
+        identitySsoInvalidations,
+        queryClient
+    )
+    return useMutation({
+        mutationFn: () =>
+            identitySsoEndpoints.securityPolicyClearOrganization.call({
+                params: { organizationId: organizationId ?? '' },
+            }),
+        onSuccess:
+            enhanced.securityPolicyClearOrganization.withInvalidationOnSuccess(),
     })
 }
 

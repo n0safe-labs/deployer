@@ -4,9 +4,11 @@ import {
     type ConfigRepoDocument,
     type ConfigRepoFileIssue,
     type ConfigRepoOrgDocument,
+} from '@deployer/project-contracts/modules/config-repo/index'
+import {
     deployerManifestSchema,
     type DeployerManifest,
-} from '@deployer/project-contracts'
+} from '@deployer/project-contracts/modules/manifest/schemas'
 
 /** Bun's built-in YAML parser: the runtime already has it, so the app adds no dependency. */
 const parseYaml = (content: string): unknown => Bun.YAML.parse(content)

@@ -59,6 +59,8 @@ export const requestEvents = pgTable(
         service: text('service'),
         entryPoint: text('entry_point'),
         requestId: text('request_id'),
+        /** Access-log adapter that produced this event (`traefik`, `docker`, `kubernetes`, `nomad`). */
+        source: text('source').notNull().default('traefik'),
         receivedAt: timestamp('received_at', { withTimezone: true })
             .defaultNow()
             .notNull(),
@@ -72,6 +74,10 @@ export const requestEvents = pgTable(
         ),
         index('request_events_status_occurred_idx').on(
             table.status,
+            table.occurredAt
+        ),
+        index('request_events_source_occurred_idx').on(
+            table.source,
             table.occurredAt
         ),
     ]

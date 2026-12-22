@@ -7,7 +7,6 @@ import {
     WebhookStore,
     type WebhookCreateInput,
 } from '../../repositories/webhook.repository'
-
 import { assertProjectAccess } from '../project-access'
 
 // ---------------------------------------------------------------------------

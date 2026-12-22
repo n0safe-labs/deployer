@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "dryRun": {
+      "default": false,
+      "type": "boolean"
+    },
+    "kind": {
+      "enum": [
+        "all",
+        "urls",
+        "tags",
+        "prefix"
+      ],
+      "type": "string"
+    },
+    "prefixes": {
+      "items": {
+        "maxLength": 2048,
+        "minLength": 1,
+        "pattern": "^\\/",
+        "type": "string"
+      },
+      "maxItems": 100,
+      "type": "array"
+    },
+    "tags": {
+      "items": {
+        "maxLength": 200,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 100,
+      "type": "array"
+    },
+    "urls": {
+      "items": {
+        "maxLength": 2048,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 100,
+      "type": "array"
+    }
+  },
+  "required": [
+    "kind"
+  ],
+  "type": "object"
+}

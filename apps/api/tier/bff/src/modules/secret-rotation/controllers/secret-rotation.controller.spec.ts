@@ -2,6 +2,8 @@ import { call } from '@orpc/server'
 import { Context, Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
+import { capabilitiesOfRole } from '@deployer/auth/authz'
+import { AccessPolicy } from '@deployer/nest-effect'
 import { SessionResolver } from '@deployer/shared/core/modules/auth/orpc/session-resolver/session-resolver'
 import {
     AuthUtilsEmpty,
@@ -41,7 +43,10 @@ const REVEALED = {
     revealedAt: '2026-12-15T09:05:00.000Z',
 }
 
-function makeWorld(role: string | null) {
+function makeWorld(
+    role: string | null,
+    options: { readonly permissions?: readonly string[] } = {}
+) {
     const rotation = {
         list: vi.fn(() => Effect.succeed({ data: [POLICY], total: 1 })),
         create: vi.fn(() => Effect.succeed(POLICY)),
@@ -87,12 +92,26 @@ function makeWorld(role: string | null) {
                   session: { id: 'session-1' },
                   user: { id: 'user-1', role, name: 'Ada Lovelace' },
               } as unknown as UserSession)
+    const permissions =
+        options.permissions ?? (role === null ? [] : capabilitiesOfRole(role))
     const context = {
         request: new Request('http://bff.test/rpc'),
         auth: new AuthUtilsEmpty(),
         'effect/context': Context.make(SessionResolver, {
             resolve: () => Effect.succeed(session),
-        }).pipe(Context.add(SecretRotationService, rotation as never)),
+        }).pipe(
+            Context.add(SecretRotationService, rotation as never),
+            Context.add(AccessPolicy, {
+                mode: 'enforce',
+                store: {
+                    capabilities: () =>
+                        Promise.resolve({
+                            permissions: [...permissions],
+                            sources: ['spec'],
+                        }),
+                },
+            } as never)
+        ),
     }
     return { rotation, context }
 }
@@ -230,7 +249,7 @@ describe('secret rotation controller access', () => {
         expect(rotation.leases).toHaveBeenCalledWith(POLICY_ID, 5)
     })
 
-    it('allows only admins to reveal and passes the credential through', async () => {
+    it('allows only admins with secret:reveal to reveal and passes the credential through', async () => {
         const operator = makeWorld('operator')
         await expect(
             call(
@@ -248,8 +267,20 @@ describe('secret rotation controller access', () => {
                 { params: { leaseId: LEASE_ID } },
                 { context: admin.context }
             )
+        ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+        expect(admin.rotation.reveal).not.toHaveBeenCalled()
+
+        const permittedAdmin = makeWorld('admin', {
+            permissions: ['secret:reveal'],
+        })
+        await expect(
+            call(
+                controller.reveal(),
+                { params: { leaseId: LEASE_ID } },
+                { context: permittedAdmin.context }
+            )
         ).resolves.toEqual(REVEALED)
-        expect(admin.rotation.reveal).toHaveBeenCalledWith(
+        expect(permittedAdmin.rotation.reveal).toHaveBeenCalledWith(
             {
                 userId: 'user-1',
                 label: 'Ada Lovelace',
@@ -258,5 +289,29 @@ describe('secret rotation controller access', () => {
             },
             LEASE_ID
         )
+        expect(
+            JSON.stringify(permittedAdmin.rotation.reveal.mock.calls)
+        ).not.toContain('one-time-secret')
+
+        const superAdmin = makeWorld('superAdmin')
+        await expect(
+            call(
+                controller.reveal(),
+                { params: { leaseId: LEASE_ID } },
+                { context: superAdmin.context }
+            )
+        ).resolves.toEqual(REVEALED)
+        expect(superAdmin.rotation.reveal).toHaveBeenCalledWith(
+            {
+                userId: 'user-1',
+                label: 'Ada Lovelace',
+                role: 'superAdmin',
+                organizationIds: [],
+            },
+            LEASE_ID
+        )
+        expect(
+            JSON.stringify(superAdmin.rotation.reveal.mock.calls)
+        ).not.toContain('one-time-secret')
     })
 })

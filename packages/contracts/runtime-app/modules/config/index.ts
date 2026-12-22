@@ -4,41 +4,20 @@ import z from 'zod/v4'
 import { standard } from '@deployer/orpc-utils'
 
 import { runtimeErrorContracts } from '../meta/protocol'
+import {
+    runtimeConfigHistoryPageSchema,
+    runtimeConfigHistoryQuerySchema,
+    runtimeConfigSnapshotSchema,
+    runtimeConfigWatchEventSchema,
+    runtimeConfigWatchPollQuerySchema,
+    runtimeConfigWatchPollResponseSchema,
+    runtimeConfigWatchQuerySchema,
+} from './schemas'
 
-/** One consistent view of the deployment's runtime configuration. */
-export const runtimeConfigSnapshotSchema = z.object({
-    revision: z.string(),
-    etag: z.string(),
-    updatedAt: z.iso.datetime(),
-    env: z.record(z.string(), z.string()),
-    settings: z.record(z.string(), z.unknown()),
-    redactedKeys: z.array(z.string()),
-})
-
-export type RuntimeConfigSnapshot = z.infer<typeof runtimeConfigSnapshotSchema>
-
-export const runtimeConfigWatchQuerySchema = z.object({
-    after: z.string().min(1).max(512).optional(),
-})
-
-export type RuntimeConfigWatchQuery = z.infer<
-    typeof runtimeConfigWatchQuerySchema
->
-
-/** One config change event pushed on `config.watch`. */
-export const runtimeConfigWatchEventSchema = z.object({
-    revision: z.string(),
-    etag: z.string(),
-    updatedAt: z.iso.datetime(),
-    changedKeys: z.array(z.string()),
-    env: z.record(z.string(), z.string()),
-    settings: z.record(z.string(), z.unknown()),
-    redactedKeys: z.array(z.string()),
-})
-
-export type RuntimeConfigWatchEvent = z.infer<
-    typeof runtimeConfigWatchEventSchema
->
+export * from './conditional'
+export * from './domain'
+export * from './registry'
+export * from './schemas'
 
 export const runtimeConfigGetContract = standard
     .zod(runtimeConfigSnapshotSchema, 'runtimeConfigSnapshot')
@@ -58,9 +37,29 @@ export const runtimeConfigWatchContract = standard
     .errors((e) => [...runtimeErrorContracts(e)])
     .build()
 
+export const runtimeConfigHistoryContract = standard
+    .zod(runtimeConfigHistoryPageSchema, 'runtimeConfigHistoryPage')
+    .list()
+    .path('/v1/config/history')
+    .input((b) => b.query(runtimeConfigHistoryQuerySchema))
+    .output(runtimeConfigHistoryPageSchema)
+    .errors((e) => [...runtimeErrorContracts(e)])
+    .build()
+
+export const runtimeConfigWatchPollContract = standard
+    .zod(runtimeConfigWatchPollResponseSchema, 'runtimeConfigWatchPollResponse')
+    .list()
+    .path('/v1/config/watch/poll')
+    .input((b) => b.query(runtimeConfigWatchPollQuerySchema))
+    .output(runtimeConfigWatchPollResponseSchema)
+    .errors((e) => [...runtimeErrorContracts(e)])
+    .build()
+
 export const runtimeConfigContract = oc.router({
     get: runtimeConfigGetContract,
     watch: runtimeConfigWatchContract,
+    history: runtimeConfigHistoryContract,
+    watchPoll: runtimeConfigWatchPollContract,
 })
 
 export type RuntimeConfigContract = typeof runtimeConfigContract

@@ -117,12 +117,13 @@ import {
 import { RuntimeUsageMeter } from '../services/runtime-usage-meter.service'
 import {
     RuntimeUsageInvalidArgumentError,
+    RuntimeUsageQuotaPolicyUnavailableError,
     RuntimeUsageService,
     RuntimeUsageStoreUnavailableError,
 } from '../services/runtime-usage.service'
 import { RuntimeService, type RuntimeInfo } from '../services/runtime.service'
 
-type RuntimeErrorCode =
+export type RuntimeErrorCode =
     | 'INVALID_ARGUMENT'
     | 'UNAUTHENTICATED'
     | 'PERMISSION_DENIED'
@@ -135,7 +136,7 @@ type RuntimeErrorCode =
     | 'INTERNAL'
     | 'ABORTED'
 
-type ContractErrorOptions = {
+export type ContractErrorOptions = {
     readonly message: string
     readonly data: {
         readonly statusCode: number
@@ -150,7 +151,7 @@ type ContractErrorOptions = {
     }
 }
 
-type RuntimeErrorBuilders = {
+export type RuntimeErrorBuilders = {
     readonly INVALID_ARGUMENT: (options: ContractErrorOptions) => unknown
     readonly PERMISSION_DENIED: (options: ContractErrorOptions) => unknown
     readonly NOT_FOUND: (options: ContractErrorOptions) => unknown
@@ -162,7 +163,7 @@ type RuntimeErrorBuilders = {
     readonly PAYLOAD_TOO_LARGE?: (options: ContractErrorOptions) => unknown
 }
 
-function traceparentOf(context: UnixContext): string | undefined {
+export function traceparentOf(context: UnixContext): string | undefined {
     const traceparent = (
         context as UnixContext & { readonly traceparent?: string }
     ).traceparent
@@ -171,7 +172,7 @@ function traceparentOf(context: UnixContext): string | undefined {
         : undefined
 }
 
-function errorContextDetails(
+export function errorContextDetails(
     context: UnixContext,
     extra: Record<string, unknown> = {}
 ): Record<string, unknown> {
@@ -182,7 +183,7 @@ function errorContextDetails(
     }
 }
 
-function runtimeError(
+export function runtimeError(
     context: UnixContext,
     options: {
         readonly statusCode: number
@@ -218,7 +219,7 @@ function runtimeError(
     }
 }
 
-function payloadTooLarge(
+export function payloadTooLarge(
     context: UnixContext,
     message: string,
     reason = 'payload_too_large'
@@ -238,7 +239,7 @@ function payloadTooLarge(
     }
 }
 
-function payloadTooLargeFailure(
+export function payloadTooLargeFailure(
     context: UnixContext,
     errors: RuntimeErrorBuilders,
     message: string,
@@ -254,15 +255,16 @@ function payloadTooLargeFailure(
           })
 }
 
-function domainCallOf(context: UnixContext): RuntimeDomainCall {
+export function domainCallOf(context: UnixContext): RuntimeDomainCall {
     return {
         workload: context.workload,
         requestId: context.requestId,
         traceparent: traceparentOf(context) ?? null,
+        idempotencyKey: headerValue(context, 'idempotency-key') ?? null,
     }
 }
 
-function unwrapBody(input: unknown): unknown {
+export function unwrapBody(input: unknown): unknown {
     if (
         typeof input === 'object' &&
         input !== null &&
@@ -274,14 +276,14 @@ function unwrapBody(input: unknown): unknown {
     return input
 }
 
-function unwrapBodyPart(input: unknown): unknown {
+export function unwrapBodyPart(input: unknown): unknown {
     if (typeof input === 'object' && input !== null && 'params' in input) {
         return (input as { readonly body?: unknown }).body ?? {}
     }
     return unwrapBody(input) ?? {}
 }
 
-function jsonBytesOf(value: unknown): number {
+export function jsonBytesOf(value: unknown): number {
     try {
         const serialized: unknown = JSON.stringify(value)
         return typeof serialized === 'string'
@@ -292,7 +294,7 @@ function jsonBytesOf(value: unknown): number {
     }
 }
 
-function recordUsageBytes(
+export function recordUsageBytes(
     meter: RuntimeUsageMeter['Service'] | undefined,
     context: UnixContext,
     bytesIn: number,
@@ -308,7 +310,7 @@ function recordUsageBytes(
     )
 }
 
-function runtimeGate(
+export function runtimeGate(
     context: UnixContext,
     errors: RuntimeErrorBuilders,
     path: string,
@@ -337,7 +339,10 @@ function runtimeGate(
     })
 }
 
-function headerValue(context: UnixContext, name: string): string | undefined {
+export function headerValue(
+    context: UnixContext,
+    name: string
+): string | undefined {
     const headers = context.request.headers as Record<
         string,
         string | string[] | undefined
@@ -347,7 +352,10 @@ function headerValue(context: UnixContext, name: string): string | undefined {
     return first
 }
 
-function requireFeatureFor(path: string, method?: string): RuntimeFeature {
+export function requireFeatureFor(
+    path: string,
+    method?: string
+): RuntimeFeature {
     const feature =
         runtimeProcedureForPath(path, method)?.feature ??
         runtimeProcedureFeature(path)
@@ -357,7 +365,7 @@ function requireFeatureFor(path: string, method?: string): RuntimeFeature {
     return feature
 }
 
-function requireScopeFor(path: string, method?: string): string | null {
+export function requireScopeFor(path: string, method?: string): string | null {
     const definition = runtimeProcedureForPath(path, method)
     if (definition === undefined) {
         throw new Error(`No procedure is mapped to runtime path ${path}`)
@@ -365,11 +373,11 @@ function requireScopeFor(path: string, method?: string): string | null {
     return definition.scope
 }
 
-function scopeDeniedMessage(scope: string): string {
+export function scopeDeniedMessage(scope: string): string {
     return `Workload token lacks required scope: ${scope}`
 }
 
-function permissionDenied(message: string, context: UnixContext) {
+export function permissionDenied(message: string, context: UnixContext) {
     return runtimeError(context, {
         statusCode: 403,
         code: 'PERMISSION_DENIED',
@@ -377,7 +385,7 @@ function permissionDenied(message: string, context: UnixContext) {
     })
 }
 
-function featureUnsupported(
+export function featureUnsupported(
     feature: RuntimeFeature,
     info: RuntimeInfo,
     context: UnixContext
@@ -395,7 +403,7 @@ function featureUnsupported(
     })
 }
 
-function notFound(message: string, context: UnixContext) {
+export function notFound(message: string, context: UnixContext) {
     return runtimeError(context, {
         statusCode: 404,
         code: 'NOT_FOUND',
@@ -403,7 +411,7 @@ function notFound(message: string, context: UnixContext) {
     })
 }
 
-function unavailable(
+export function unavailable(
     message: string,
     context: UnixContext,
     details?: Record<string, unknown>
@@ -416,7 +424,7 @@ function unavailable(
     })
 }
 
-function invalidArgument(message: string, context: UnixContext) {
+export function invalidArgument(message: string, context: UnixContext) {
     return runtimeError(context, {
         statusCode: 400,
         code: 'INVALID_ARGUMENT',
@@ -424,7 +432,7 @@ function invalidArgument(message: string, context: UnixContext) {
     })
 }
 
-function mapRuntimeError(
+export function mapRuntimeError(
     error: unknown,
     context: UnixContext,
     errors: RuntimeErrorBuilders,
@@ -482,8 +490,9 @@ function mapRuntimeError(
                 statusCode: 503,
                 code: 'UNAVAILABLE',
                 message: 'Runtime service is unavailable',
-                reason: 'domain_unavailable',
-                details: { target: error.target },
+                reason:
+                    error.reason === '' ? 'domain_unavailable' : error.reason,
+                details: { target: error.target, ...(error.details ?? {}) },
             })
         )
     }
@@ -505,7 +514,7 @@ function mapRuntimeError(
                 code: 'CONFLICT',
                 message: 'Runtime conflict',
                 reason: error.reason,
-                details: { target: error.target },
+                details: { target: error.target, ...(error.details ?? {}) },
             })
         )
     }
@@ -594,6 +603,9 @@ function mapRuntimeError(
                 code: 'FAILED_PRECONDITION',
                 message: `Runtime precondition failed: ${error.reason}`,
                 reason: error.reason,
+                ...(error.details === undefined
+                    ? {}
+                    : { details: error.details }),
             })
         )
     }
@@ -658,7 +670,10 @@ function mapRuntimeError(
             })
         )
     }
-    if (error instanceof RuntimeUsageStoreUnavailableError) {
+    if (
+        error instanceof RuntimeUsageStoreUnavailableError ||
+        error instanceof RuntimeUsageQuotaPolicyUnavailableError
+    ) {
         return errors.UNAVAILABLE(
             runtimeError(context, {
                 statusCode: 503,
@@ -735,7 +750,17 @@ export class RuntimeController {
                         )
                     )
                 }
-                return yield* runtime.whoami(context.workload)
+                return yield* runtime.whoami(context.workload, {
+                    call: domainCallOf(context),
+                    policy: {
+                        workload: context.workload,
+                        method: 'GET',
+                        pathname: '/api/v1/meta/whoami',
+                        procedure: '/v1/meta/whoami',
+                        mutation: false,
+                        requestId: context.requestId,
+                    },
+                })
             })
     }
 
@@ -2260,6 +2285,174 @@ export class RuntimeController {
                     Option.isSome(meter) ? meter.value : undefined,
                     context,
                     jsonBytesOf(params),
+                    jsonBytesOf(result.value)
+                )
+                return result.value
+            })
+    }
+
+    processesPolicyGet() {
+        return procedure(runtimeProcessesContract.policy.get)
+            .$context<UnixContext>()
+            .effect(function* ({ context, errors }) {
+                yield* runtimeGate(
+                    context,
+                    errors,
+                    '/v1/processes/policy',
+                    'GET'
+                )
+                const service = yield* RuntimeProcessesService
+                const result = yield* service
+                    .policyGet(domainCallOf(context))
+                    .pipe(
+                        Effect.mapError((error) =>
+                            mapRuntimeError(error, context, errors)
+                        )
+                    )
+                const meter = yield* Effect.serviceOption(RuntimeUsageMeter)
+                recordUsageBytes(
+                    Option.isSome(meter) ? meter.value : undefined,
+                    context,
+                    0,
+                    jsonBytesOf(result)
+                )
+                return result
+            })
+    }
+
+    processesPolicyUpdate() {
+        return procedure(runtimeProcessesContract.policy.update)
+            .$context<UnixContext>()
+            .effect(function* ({ input, context, errors }) {
+                yield* runtimeGate(
+                    context,
+                    errors,
+                    '/v1/processes/policy',
+                    'POST'
+                )
+                const body = unwrapBody(input)
+                const service = yield* RuntimeProcessesService
+                const idempotency = yield* RuntimeIdempotencyService
+                const result = yield* idempotency
+                    .run(
+                        {
+                            workload: {
+                                workloadId: context.workload.workloadId,
+                                deploymentId: context.workload.deploymentId,
+                            },
+                            procedure: 'processes.policy.update',
+                            key: headerValue(context, 'idempotency-key'),
+                            body,
+                            requestId: context.requestId,
+                        },
+                        () => service.policyUpdate(domainCallOf(context), body)
+                    )
+                    .pipe(
+                        Effect.mapError((error) =>
+                            mapRuntimeError(error, context, errors)
+                        )
+                    )
+                const meter = yield* Effect.serviceOption(RuntimeUsageMeter)
+                recordUsageBytes(
+                    Option.isSome(meter) ? meter.value : undefined,
+                    context,
+                    jsonBytesOf(body),
+                    jsonBytesOf(result.value)
+                )
+                return result.value
+            })
+    }
+
+    processesStart() {
+        return procedure(runtimeProcessesContract.start)
+            .$context<UnixContext>()
+            .effect(function* ({ input, context, errors }) {
+                yield* runtimeGate(
+                    context,
+                    errors,
+                    '/v1/processes/{processId}/start',
+                    'POST'
+                )
+                const params = input.params
+                const service = yield* RuntimeProcessesService
+                const idempotency = yield* RuntimeIdempotencyService
+                const result = yield* idempotency
+                    .run(
+                        {
+                            workload: {
+                                workloadId: context.workload.workloadId,
+                                deploymentId: context.workload.deploymentId,
+                            },
+                            procedure: 'processes.start',
+                            key: headerValue(context, 'idempotency-key'),
+                            body: params,
+                            requestId: context.requestId,
+                        },
+                        () =>
+                            service.start(
+                                domainCallOf(context),
+                                params.processId
+                            )
+                    )
+                    .pipe(
+                        Effect.mapError((error) =>
+                            mapRuntimeError(error, context, errors)
+                        )
+                    )
+                const meter = yield* Effect.serviceOption(RuntimeUsageMeter)
+                recordUsageBytes(
+                    Option.isSome(meter) ? meter.value : undefined,
+                    context,
+                    jsonBytesOf(params),
+                    jsonBytesOf(result.value)
+                )
+                return result.value
+            })
+    }
+
+    processesSignal() {
+        return procedure(runtimeProcessesContract.signal)
+            .$context<UnixContext>()
+            .effect(function* ({ input, context, errors }) {
+                yield* runtimeGate(
+                    context,
+                    errors,
+                    '/v1/processes/{processId}/signal',
+                    'POST'
+                )
+                const params = input.params
+                const body = unwrapBodyPart(input)
+                const service = yield* RuntimeProcessesService
+                const idempotency = yield* RuntimeIdempotencyService
+                const result = yield* idempotency
+                    .run(
+                        {
+                            workload: {
+                                workloadId: context.workload.workloadId,
+                                deploymentId: context.workload.deploymentId,
+                            },
+                            procedure: 'processes.signal',
+                            key: headerValue(context, 'idempotency-key'),
+                            body: { processId: params.processId, body },
+                            requestId: context.requestId,
+                        },
+                        () =>
+                            service.signal(
+                                domainCallOf(context),
+                                params.processId,
+                                body
+                            )
+                    )
+                    .pipe(
+                        Effect.mapError((error) =>
+                            mapRuntimeError(error, context, errors)
+                        )
+                    )
+                const meter = yield* Effect.serviceOption(RuntimeUsageMeter)
+                recordUsageBytes(
+                    Option.isSome(meter) ? meter.value : undefined,
+                    context,
+                    jsonBytesOf({ params, body }),
                     jsonBytesOf(result.value)
                 )
                 return result.value

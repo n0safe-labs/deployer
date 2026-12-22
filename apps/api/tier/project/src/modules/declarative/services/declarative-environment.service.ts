@@ -9,6 +9,7 @@ import {
     type DeclarativeEnvironmentPauseInput,
     type DeclarativeEnvironmentPauseResult,
 } from '@deployer/project-contracts/modules/declarative/index'
+import type { Actor } from '@deployer/shared/core/utils/actor.utils'
 
 import {
     ProjectConflict,
@@ -26,8 +27,6 @@ import {
     environmentSlug,
 } from '@/modules/project/repositories/project.repository'
 import { ProjectService } from '@/modules/project/services/project/project.service'
-
-import type { Actor } from '@deployer/shared/core/utils/actor.utils'
 
 import {
     EnvironmentPaused,

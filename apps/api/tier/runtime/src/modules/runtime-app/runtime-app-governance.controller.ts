@@ -301,4 +301,90 @@ export class RuntimeAppGovernanceController {
                 )
             })
     }
+
+    @Implement(runtimeGovernanceContract.audit.verifyAll)
+    auditVerifyAll() {
+        return procedure(runtimeGovernanceContract.audit.verifyAll)
+            .use(requireAuth())
+            .use(requirePlatformRole([...GOVERNANCE_ROLES]))
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const service = yield* RuntimeAppGovernanceService
+                return yield* service.auditVerifyAll(input.body.organizationId)
+            })
+    }
+
+    @Implement(runtimeGovernanceContract.audit.exportAll)
+    auditExportAll() {
+        return procedure(runtimeGovernanceContract.audit.exportAll)
+            .use(requireAuth())
+            .use(requirePlatformRole([...GOVERNANCE_ROLES]))
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const service = yield* RuntimeAppGovernanceService
+                return yield* service.auditExportAll(
+                    input.body.organizationId,
+                    input.body.actorId
+                )
+            })
+    }
+
+    @Implement(runtimeGovernanceContract.audit.checkpointsAll.list)
+    auditCheckpointsListAll() {
+        return procedure(runtimeGovernanceContract.audit.checkpointsAll.list)
+            .use(requireAuth())
+            .use(requirePlatformRole([...GOVERNANCE_ROLES]))
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const service = yield* RuntimeAppGovernanceService
+                return yield* service.auditCheckpointsListAll(
+                    input.query.organizationId
+                )
+            })
+    }
+
+    @Implement(runtimeGovernanceContract.audit.checkpointsAll.create)
+    auditCheckpointCreateAll() {
+        return procedure(runtimeGovernanceContract.audit.checkpointsAll.create)
+            .use(requireAuth())
+            .use(requirePlatformRole([...GOVERNANCE_ROLES]))
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const service = yield* RuntimeAppGovernanceService
+                return yield* service.auditCheckpointCreateAll(
+                    input.body.organizationId,
+                    input.body.actorId
+                )
+            })
+    }
+
+    @Implement(runtimeGovernanceContract.audit.retentionStatsAll)
+    retentionStatsAll() {
+        return procedure(runtimeGovernanceContract.audit.retentionStatsAll)
+            .use(requireAuth())
+            .use(requirePlatformRole([...GOVERNANCE_ROLES]))
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const service = yield* RuntimeAppGovernanceService
+                return yield* service.retentionStatsAll(
+                    input.query.organizationId
+                )
+            })
+    }
+
+    @Implement(runtimeGovernanceContract.audit.retentionApplyAll)
+    retentionApplyAll() {
+        return procedure(runtimeGovernanceContract.audit.retentionApplyAll)
+            .use(requireAuth())
+            .use(requirePlatformRole([...GOVERNANCE_ROLES]))
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const service = yield* RuntimeAppGovernanceService
+                return yield* service.retentionApplyAll(
+                    input.body.organizationId,
+                    input.body.actorId,
+                    { dryRun: input.body.dryRun }
+                )
+            })
+    }
 }

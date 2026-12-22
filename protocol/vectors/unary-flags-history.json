@@ -1,0 +1,38 @@
+{
+    "name": "unary-flags-history",
+    "category": "unary",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/flags/history?limit=1",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "application/json"
+        },
+        "json": {
+            "events": [
+                {
+                    "version": "flags_conformance_0",
+                    "etag": "flags_conformance_0",
+                    "generatedAt": "2025-12-31T00:00:00.000Z",
+                    "subjectId": null,
+                    "changedKeys": [],
+                    "flags": [],
+                    "sequence": 1,
+                    "cursor": "wcur_flags_0001",
+                    "lastModified": "2025-12-31T00:00:00.000Z"
+                }
+            ],
+            "nextCursor": "wcur_flags_0001",
+            "hasMore": true,
+            "retentionFrom": "2026-01-01T00:00:00.000Z",
+            "generatedAt": "2026-01-02T00:00:00.000Z"
+        }
+    },
+    "requires": "fake-agent"
+}

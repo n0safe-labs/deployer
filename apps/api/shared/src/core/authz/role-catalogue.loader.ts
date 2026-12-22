@@ -1,18 +1,23 @@
 import { and, eq, gt, inArray, isNull, like, lte, or } from 'drizzle-orm'
 
 import { SYSTEM_ROLES_TABLE } from '@deployer/auth/authz'
-import type { MfaPolicy } from '@deployer/auth/authz'
-import type {
-    CatalogueAssignment,
-    CatalogueRole,
+import type { MfaPolicy, PermissionViolation } from '@deployer/auth/authz'
+import {
+    catalogueAssignments,
+    type CatalogueAssignment,
+    type CatalogueRole,
+    type NodeInventoryEntry,
 } from '@deployer/auth/permissions'
+import { clusterNodes } from '@deployer/schema/global/fleet/cluster'
 import {
     authzEpoch,
+    authzGrantConditions,
     authzGrants,
     authzRoles,
     roles,
 } from '@deployer/schema/global/identity/index'
 import { authMfaPolicy } from '@deployer/schema/global/identity/mfa-policy'
+import type { AuthMfaPolicyRow } from '@deployer/schema/global/identity/mfa-policy'
 import { appConfig } from '@deployer/schema/global/platform/app-config'
 
 import { AUTHZ_MODE_PREFIX } from './area-modes'
@@ -29,8 +34,12 @@ export type RoleCatalogue = {
     readonly modes: Readonly<Record<string, 'shadow' | 'enforce'>>
     /** `authz.killSwitch` when it is `shadow`. */
     readonly killSwitch: 'shadow' | null
-    /** The organisation factor policy (`AUTH-064`), or null when none is configured. */
+    /** The platform factor policy (`AUTH-064`), or null when none is configured. */
     readonly mfaPolicy: MfaPolicy | null
+    /** Organisation factor overrides (`AUTH-064`) keyed by organisation id; empty when none exists. */
+    readonly mfaOrganizationPolicies: Readonly<Record<string, MfaPolicy>>
+    /** Fail-closed refusals from the read (for example an unresolved node selector). */
+    readonly violations?: readonly PermissionViolation[]
 }
 
 /** `authz.mode.<area>` -> area. The key is data, so the reader owns the split. */
@@ -46,11 +55,26 @@ function areaOf(key: string): string {
  * the authority for the shipped roles, and a row that could reset `superAdmin`'s permissions is
  * a direct escalation.
  *
- * Assignments are read only when they are live and unconditional: a condition or node selector
- * needs its plugin, and applying one unconditionally would be a fail-open. The rollout flags live
- * beside the catalogue because they are read on the same tick: one snapshot, one set of modes, so
- * an area cannot be enforced against a catalogue that has not loaded yet.
+ * Assignments are read live with their typed condition and any `node_selector`; a condition is
+ * evaluated at decision time (missing facts fail closed), and a node selector is expanded against
+ * the active `cluster_nodes` inventory (inventory failure omits the assignment fail-closed). The
+ * rollout flags live beside the catalogue because they are read on the same tick: one snapshot,
+ * one set of modes, so an area cannot be enforced against a catalogue that has not loaded yet.
  */
+function mfaPolicyOfRow(row: AuthMfaPolicyRow): MfaPolicy {
+    return {
+        enabled: row.enabled,
+        factor:
+            row.factor === 'totp' || row.factor === 'passkey'
+                ? row.factor
+                : 'either',
+        roles: [...row.roles],
+        projects: [...row.projects],
+        updatedAt: row.updatedAt,
+        updatedBy: row.updatedBy,
+    }
+}
+
 export async function loadRoleCatalogue(
     db: GlobalDatabase
 ): Promise<RoleCatalogue> {
@@ -92,15 +116,22 @@ export async function loadRoleCatalogue(
             subjectId: authzGrants.subjectId,
             scopeType: authzGrants.scopeType,
             scopeId: authzGrants.scopeId,
+            scopeSelector: authzGrants.scopeSelector,
             effect: authzGrants.effect,
             roleId: authzGrants.roleId,
+            conditionJson: authzGrants.condition,
+            conditionKind: authzGrantConditions.kind,
+            conditionParams: authzGrantConditions.params,
+            conditionReason: authzGrantConditions.reason,
         })
         .from(authzGrants)
+        .leftJoin(
+            authzGrantConditions,
+            eq(authzGrantConditions.grantId, authzGrants.id)
+        )
         .where(
             and(
                 isNull(authzGrants.revokedAt),
-                isNull(authzGrants.condition),
-                isNull(authzGrants.scopeSelector),
                 or(
                     isNull(authzGrants.expiresAt),
                     gt(authzGrants.expiresAt, now)
@@ -144,28 +175,51 @@ export async function loadRoleCatalogue(
     const nameById = new Map(
         [...customByName.entries()].map(([name, role]) => [role.id, name])
     )
-    const assignments: CatalogueAssignment[] = []
-    for (const row of grantRows) {
-        if (row.roleId === null) continue
-        const name = nameById.get(row.roleId)
-        if (name === undefined) continue
-        if (row.subjectType !== 'user' && row.subjectType !== 'organization') {
-            continue
+    let nodes: NodeInventoryEntry[] | null = null
+    let inventoryUnavailableReason: string | null = null
+    if (grantRows.some((row) => row.scopeType === 'node_selector')) {
+        try {
+            const nodeRows = await db
+                .select({
+                    nodeId: clusterNodes.nodeId,
+                    labels: clusterNodes.labels,
+                    status: clusterNodes.status,
+                    healthy: clusterNodes.healthy,
+                })
+                .from(clusterNodes)
+                .where(
+                    and(
+                        eq(clusterNodes.status, 'active'),
+                        eq(clusterNodes.healthy, true)
+                    )
+                )
+            nodes = nodeRows
+                .filter((row) => {
+                    const status: unknown = row.status
+                    const healthy: unknown = row.healthy
+                    return (
+                        (status === undefined || status === 'active') &&
+                        healthy !== false &&
+                        typeof row.nodeId === 'string' &&
+                        row.nodeId.length > 0
+                    )
+                })
+                .map((row) => ({
+                    nodeId: row.nodeId,
+                    labels: row.labels ?? null,
+                }))
+        } catch (cause) {
+            nodes = null
+            inventoryUnavailableReason =
+                cause instanceof Error ? cause.message : String(cause)
         }
-        // `node_selector` needs the node plugin to match labels (`SEC-056`).
-        if (row.scopeType === 'node_selector') continue
-        assignments.push({
-            id: row.id,
-            subjectType: row.subjectType,
-            subjectId: row.subjectId,
-            role: name,
-            scope: {
-                kind: row.scopeType,
-                ...(row.scopeId === null ? {} : { id: row.scopeId }),
-            },
-            effect: row.effect,
-        })
     }
+    const { assignments, violations } = catalogueAssignments({
+        rows: grantRows,
+        roleNameById: nameById,
+        nodes,
+        inventoryUnavailableReason,
+    })
 
     const modes: Record<string, 'shadow' | 'enforce'> = {}
     for (const row of globalSettings) {
@@ -181,28 +235,26 @@ export async function loadRoleCatalogue(
         .where(eq(appConfig.key, 'authz.killSwitch'))
         .limit(1)
 
-    // `AUTH-064`: the organisation factor policy, read with the roles it names. An absent row is "no policy", not
-    // "every role must enrol" — an install that never configured one keeps today's behaviour.
-    const [policyRow] = await db
-        .select()
-        .from(authMfaPolicy)
-        .where(eq(authMfaPolicy.id, 'platform'))
-        .limit(1)
+    // `AUTH-064`: the platform floor and organisation overrides, read with the roles they name. An absent row is
+    // "no policy", not "every role must enrol" — an install that never configured one keeps today's behaviour.
+    const policyRows = await db.select().from(authMfaPolicy)
+    const platformPolicyRow = policyRows.find(
+        (row) => row.id === 'platform' || row.organizationId === null
+    )
     const mfaPolicy: MfaPolicy | null =
-        policyRow === undefined
+        platformPolicyRow === undefined
             ? null
-            : {
-                  enabled: policyRow.enabled,
-                  factor:
-                      policyRow.factor === 'totp' ||
-                      policyRow.factor === 'passkey'
-                          ? policyRow.factor
-                          : 'either',
-                  roles: [...policyRow.roles],
-                  projects: [...policyRow.projects],
-                  updatedAt: policyRow.updatedAt,
-                  updatedBy: policyRow.updatedBy,
-              }
+            : mfaPolicyOfRow(platformPolicyRow)
+    const mfaOrganizationPolicies: Record<string, MfaPolicy> = {}
+    for (const row of policyRows) {
+        if (
+            row.id === 'platform' ||
+            row.organizationId === null ||
+            row.organizationId.trim() === ''
+        )
+            continue
+        mfaOrganizationPolicies[row.organizationId] = mfaPolicyOfRow(row)
+    }
 
     return {
         epoch: epochRow?.value ?? 1,
@@ -212,5 +264,7 @@ export async function loadRoleCatalogue(
         killSwitch:
             killRow?.value.trim().toLowerCase() === 'shadow' ? 'shadow' : null,
         mfaPolicy,
+        mfaOrganizationPolicies,
+        ...(violations.length === 0 ? {} : { violations }),
     }
 }

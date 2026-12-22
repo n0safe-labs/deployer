@@ -28,6 +28,13 @@ export const organizationsEndpoints = {
     roleBindingCreate: organizations.roleBindingCreate,
     roleBindingRemove: organizations.roleBindingRemove,
     effectiveAccess: organizations.effectiveAccess,
+    serviceAccounts: organizations.serviceAccounts.list,
+    serviceAccountGet: organizations.serviceAccounts.get,
+    serviceAccountCreate: organizations.serviceAccounts.create,
+    serviceAccountRevoke: organizations.serviceAccounts.revoke,
+    serviceAccountTokenMint: organizations.serviceAccounts.mintToken,
+    serviceAccountTokenRotate: organizations.serviceAccounts.rotateToken,
+    serviceAccountTokenRevoke: organizations.serviceAccounts.revokeToken,
 } as const
 
 export type OrganizationsEndpoints = typeof organizationsEndpoints

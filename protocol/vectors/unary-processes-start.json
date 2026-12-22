@@ -1,0 +1,23 @@
+{
+    "name": "unary-processes-start",
+    "category": "unary",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/processes/00000000-0000-4000-8000-0000000000f1/start",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "idempotency-key": "idem-vector-process-start"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "json": {
+            "id": "00000000-0000-4000-8000-0000000000f1",
+            "name": "web",
+            "status": "running",
+            "stoppedAt": null
+        }
+    },
+    "requires": "fake-agent"
+}

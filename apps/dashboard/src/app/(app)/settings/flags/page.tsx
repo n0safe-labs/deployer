@@ -37,6 +37,7 @@ import { SourceGate } from '../_components/source-gate'
 import { FlagEvaluatePanel } from './_components/evaluate-panel'
 import { FeatureFlagSheet } from './_components/feature-flag-sheet'
 import { FlagAuditPanel } from './_components/flag-audit-panel'
+import { FlagSchedulesPanel } from './_components/flag-schedules-panel'
 
 export default function FeatureFlagsPage() {
     const query = useFeatureFlags()
@@ -242,6 +243,10 @@ export default function FeatureFlagsPage() {
                     flagId={selected?.id ?? null}
                     flagKey={selected?.key ?? null}
                 />
+            )}
+
+            {denied || query.data === undefined ? null : (
+                <FlagSchedulesPanel flags={flags} />
             )}
 
             {selected !== null ? (

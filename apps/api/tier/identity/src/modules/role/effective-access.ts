@@ -1,11 +1,20 @@
 import {
     PERMISSIONS,
-    capabilitiesOfRole,
-    groupRoleToProjectRole,
+    conditionSummary as sharedConditionSummary,
+    conditionViolation as sharedConditionViolation,
+    evaluateCondition as evaluateSharedCondition,
+    groupGrantPermissions,
     isGroupRole,
     isPermissionAllowedAtScope,
+    type ConditionRefusal as SharedConditionRefusal,
+    type ConditionVerdict,
+    type EnvironmentKind,
+    type GrantCondition as SharedGrantCondition,
+    type GrantConditionKind,
     type Permission,
+    type PermissionViolationCode,
     type RoleScope,
+    type TypedGrantConditionKind,
 } from '@deployer/auth/authz'
 
 /**
@@ -17,18 +26,7 @@ import {
  * database, and it keeps the same answer for the drawer and the simulation preview.
  */
 
-export type GrantConditionKind =
-    | 'owner'
-    | 'environment'
-    | 'time'
-    | 'ip'
-    | 'cidr'
-    | 'ip-range'
-    | 'weekday'
-    | 'unknown'
-
-/** A persisted condition kind; `unknown` is the fail-closed wrapper for raw rows. */
-export type TypedGrantConditionKind = Exclude<GrantConditionKind, 'unknown'>
+export type { GrantConditionKind, TypedGrantConditionKind }
 
 /**
  * Condition parameter shapes (`AUTHZ-053`):
@@ -43,140 +41,10 @@ export type TypedGrantConditionKind = Exclude<GrantConditionKind, 'unknown'>
  * Malformed parameters never match: they answer `unknown-condition`.
  */
 
-type ParsedAddress = {
-    readonly family: 4 | 6
-    readonly value: bigint
-}
+/** Why a condition blocked a decision. Mirrors the shared evaluator and contract enum. */
+export type ConditionRefusal = SharedConditionRefusal
 
-function parseIpv4(value: string): bigint | null {
-    const parts = value.split('.')
-    if (parts.length !== 4) return null
-    let result = 0n
-    for (const part of parts) {
-        if (!/^(0|[1-9]\d{0,2})$/.test(part)) return null
-        const octet = Number(part)
-        if (octet > 255) return null
-        result = (result << 8n) | BigInt(octet)
-    }
-    return result
-}
-
-function parseIpv6(value: string): bigint | null {
-    if (value.length === 0 || !/^[0-9a-fA-F:.]+$/.test(value)) return null
-    const compression = value.indexOf('::')
-    if (compression !== value.lastIndexOf('::')) return null
-
-    const parseGroups = (
-        part: string,
-        allowIpv4Tail: boolean
-    ): number[] | null => {
-        if (part.length === 0) return []
-        const pieces = part.split(':')
-        const groups: number[] = []
-        for (const [index, piece] of pieces.entries()) {
-            if (piece.includes('.')) {
-                if (!allowIpv4Tail || index !== pieces.length - 1) return null
-                const ipv4 = parseIpv4(piece)
-                if (ipv4 === null) return null
-                groups.push(
-                    Number((ipv4 >> 16n) & 0xffffn),
-                    Number(ipv4 & 0xffffn)
-                )
-                continue
-            }
-            if (!/^[0-9a-fA-F]{1,4}$/.test(piece)) return null
-            groups.push(Number.parseInt(piece, 16))
-        }
-        return groups
-    }
-
-    let groups: number[]
-    if (compression >= 0) {
-        const head = parseGroups(value.slice(0, compression), false)
-        const tail = parseGroups(value.slice(compression + 2), true)
-        if (head === null || tail === null) return null
-        if (head.length + tail.length >= 8) return null
-        groups = [
-            ...head,
-            ...Array<number>(8 - head.length - tail.length).fill(0),
-            ...tail,
-        ]
-    } else {
-        const parsed = parseGroups(value, true)
-        if (parsed?.length !== 8) return null
-        groups = parsed
-    }
-
-    let result = 0n
-    for (const group of groups) {
-        result = (result << 16n) | BigInt(group)
-    }
-    return result
-}
-
-function parseAddress(value: string): ParsedAddress | null {
-    if (value.includes(':')) {
-        const parsed = parseIpv6(value)
-        return parsed === null ? null : { family: 6, value: parsed }
-    }
-    const parsed = parseIpv4(value)
-    return parsed === null ? null : { family: 4, value: parsed }
-}
-
-type ParsedCidr = ParsedAddress & { readonly mask: bigint }
-
-function parseCidr(value: string): ParsedCidr | null {
-    const slash = value.indexOf('/')
-    if (
-        slash <= 0 ||
-        slash !== value.lastIndexOf('/') ||
-        slash === value.length - 1
-    )
-        return null
-    const address = parseAddress(value.slice(0, slash))
-    if (address === null) return null
-    const prefixPart = value.slice(slash + 1)
-    if (!/^(0|[1-9]\d{0,2})$/.test(prefixPart)) return null
-    const bits = address.family === 4 ? 32 : 128
-    const prefix = Number(prefixPart)
-    if (prefix > bits) return null
-    const all = (1n << BigInt(bits)) - 1n
-    const hostMask = prefix === bits ? 0n : (1n << BigInt(bits - prefix)) - 1n
-    const mask = all ^ hostMask
-    // "Canonical" network: host bits must be zero (10.0.0.1/8 is malformed).
-    if ((address.value & hostMask) !== 0n) return null
-    return { family: address.family, value: address.value, mask }
-}
-
-const WEEKDAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
-
-function weekdayDays(value: unknown): number[] | null {
-    if (!Array.isArray(value) || value.length === 0) return null
-    const days: number[] = []
-    const seen = new Set<number>()
-    for (const day of value) {
-        if (
-            typeof day !== 'number' ||
-            !Number.isInteger(day) ||
-            day < 0 ||
-            day > 6 ||
-            seen.has(day)
-        )
-            return null
-        seen.add(day)
-        days.push(day)
-    }
-    return days
-}
-
-/** Why a condition blocked a decision. Mirrors the contract enum. */
-export type ConditionRefusal =
-    'missing-request-fact' | 'unknown-condition' | 'condition-not-met'
-
-export type GrantCondition = {
-    readonly kind: GrantConditionKind
-    readonly params: Readonly<Record<string, unknown>>
-}
+export type GrantCondition = SharedGrantCondition
 
 /** The facts an explain request has. `ip` / `environmentKind` are absent unless a caller supplies them. */
 export type RequestFacts = {
@@ -204,6 +72,15 @@ export type EvaluatedGrant = {
     readonly inherited: boolean
 }
 
+/** A typed fail-closed refusal surfaced by explain and simulate. */
+export type AccessViolation = {
+    readonly code: PermissionViolationCode
+    readonly permission: string | null
+    readonly grantId: string | null
+    readonly dependency: string | null
+    readonly detail: string
+}
+
 export type PermissionDecision = {
     readonly permission: string
     readonly allowed: boolean
@@ -212,315 +89,57 @@ export type PermissionDecision = {
     readonly expiresAt: string | null
     readonly conditions: string[]
     readonly conditionRefusal: ConditionRefusal | null
+    readonly violations: readonly AccessViolation[]
+}
+
+/** Map a condition refusal to the typed violation shape explain/simulate expose. */
+export function violationForConditionRefusal(input: {
+    readonly refusal: ConditionRefusal
+    readonly permission: string | null
+    readonly grantId: string | null
+    readonly detail: string
+}): AccessViolation {
+    return sharedConditionViolation(input)
+}
+
+/** A `node_selector` grant that could not be resolved against the persisted node inventory. */
+export function nodeSelectorUnresolvedViolation(input: {
+    readonly grantId: string
+    readonly detail: string
+}): AccessViolation {
+    return {
+        code: 'node_selector_unresolved',
+        permission: null,
+        grantId: input.grantId,
+        dependency: 'node_inventory',
+        detail: input.detail,
+    }
 }
 
 /** A short human sentence for a typed condition; the UI shows it beside the grant. */
 export function conditionSummary(
     condition: GrantCondition | null
 ): string | null {
-    if (condition === null) return null
-    const { kind, params } = condition
-    switch (kind) {
-        case 'owner': {
-            const ownerId =
-                typeof params.ownerId === 'string' ? params.ownerId : null
-            return ownerId === null
-                ? 'owner condition (no ownerId)'
-                : `only the owner (${ownerId})`
-        }
-        case 'environment': {
-            const environmentKind =
-                typeof params.kind === 'string' ? params.kind : null
-            return environmentKind === null
-                ? 'environment condition (no kind)'
-                : `only ${environmentKind} environments`
-        }
-        case 'time': {
-            const from =
-                typeof params.notBefore === 'string'
-                    ? params.notBefore
-                    : undefined
-            const until =
-                typeof params.notAfter === 'string'
-                    ? params.notAfter
-                    : undefined
-            if (from !== undefined && until !== undefined)
-                return `only between ${from} and ${until}`
-            if (from !== undefined) return `only from ${from}`
-            if (until !== undefined) return `only until ${until}`
-            return 'time condition (no window)'
-        }
-        case 'ip': {
-            const ip = typeof params.ip === 'string' ? params.ip : null
-            return ip === null ? 'ip condition (no ip)' : `only from ${ip}`
-        }
-        case 'cidr': {
-            const cidr = typeof params.cidr === 'string' ? params.cidr : null
-            if (cidr === null || parseCidr(cidr) === null)
-                return 'cidr condition (invalid)'
-            return `cidr ${cidr}`
-        }
-        case 'ip-range': {
-            const from = typeof params.from === 'string' ? params.from : null
-            const to = typeof params.to === 'string' ? params.to : null
-            if (from === null || to === null)
-                return 'ip-range condition (invalid)'
-            const lower = parseAddress(from)
-            const upper = parseAddress(to)
-            if (lower === null) return 'ip-range condition (invalid)'
-            if (upper === null) return 'ip-range condition (invalid)'
-            if (lower.family !== upper.family || lower.value > upper.value)
-                return 'ip-range condition (invalid)'
-            return `ip-range ${from}–${to}`
-        }
-        case 'weekday': {
-            const days = weekdayDays(params.days)
-            if (days === null) return 'weekday condition (invalid)'
-            return `weekday ${days
-                .map((day) => WEEKDAY_NAMES[day] ?? String(day))
-                .join(', ')}`
-        }
-        case 'unknown': {
-            const rawKind =
-                typeof params.rawKind === 'string' ? params.rawKind : 'unknown'
-            return `unknown condition kind "${rawKind}" (refused, fail-closed)`
-        }
-    }
+    return sharedConditionSummary(condition)
 }
 
 /**
- * Whether a condition's predicate holds.
- *
- * `environment`, `ip`, `cidr` and `ip-range` are REQUEST facts this preview may not
- * have: with no fact the answer is a typed refusal, never an optimistic `true`. Malformed
- * parameters answer `unknown-condition`; an invalid request ip never matches. An allow
- * whose condition cannot be evaluated must not become an allow.
+ * Whether a condition's predicate holds, using the shared evaluator so explain and
+ * live decisions cannot disagree. Missing environment/IP facts refuse fail-closed.
  */
 export function evaluateGrantCondition(
     condition: GrantCondition,
     facts: RequestFacts
-):
-    | { readonly ok: true }
-    | {
-          readonly ok: false
-          readonly refusal: ConditionRefusal
-          readonly reason: string
-      } {
-    const { kind, params } = condition
-    switch (kind) {
-        case 'owner': {
-            const ownerId =
-                typeof params.ownerId === 'string' ? params.ownerId : null
-            if (ownerId === null)
-                return {
-                    ok: false,
-                    refusal: 'unknown-condition',
-                    reason: 'owner condition has no ownerId',
-                }
-            return ownerId === facts.subjectId
-                ? { ok: true }
-                : {
-                      ok: false,
-                      refusal: 'condition-not-met',
-                      reason: `owner is ${ownerId}, not the subject`,
-                  }
-        }
-        case 'environment': {
-            const expected =
-                typeof params.kind === 'string' ? params.kind : null
-            if (expected === null)
-                return {
-                    ok: false,
-                    refusal: 'unknown-condition',
-                    reason: 'environment condition has no kind',
-                }
-            if (facts.environmentKind === undefined)
-                return {
-                    ok: false,
-                    refusal: 'missing-request-fact',
-                    reason: 'condition requires request facts (environment)',
-                }
-            return facts.environmentKind === expected
-                ? { ok: true }
-                : {
-                      ok: false,
-                      refusal: 'condition-not-met',
-                      reason: `environment is ${facts.environmentKind}, not ${expected}`,
-                  }
-        }
-        case 'time': {
-            const now = facts.now.getTime()
-            const notBefore =
-                typeof params.notBefore === 'string'
-                    ? Date.parse(params.notBefore)
-                    : null
-            const notAfter =
-                typeof params.notAfter === 'string'
-                    ? Date.parse(params.notAfter)
-                    : null
-            if (
-                (notBefore !== null && Number.isNaN(notBefore)) ||
-                (notAfter !== null && Number.isNaN(notAfter))
-            )
-                return {
-                    ok: false,
-                    refusal: 'unknown-condition',
-                    reason: 'time condition has an invalid window',
-                }
-            if (notBefore !== null && now < notBefore)
-                return {
-                    ok: false,
-                    refusal: 'condition-not-met',
-                    reason: `time condition starts at ${new Date(notBefore).toISOString()}`,
-                }
-            if (notAfter !== null && now >= notAfter)
-                return {
-                    ok: false,
-                    refusal: 'condition-not-met',
-                    reason: `time condition ended at ${new Date(notAfter).toISOString()}`,
-                }
-            return { ok: true }
-        }
-        case 'ip': {
-            if (facts.ip === undefined)
-                return {
-                    ok: false,
-                    refusal: 'missing-request-fact',
-                    reason: 'condition requires request facts (ip)',
-                }
-            const expected = typeof params.ip === 'string' ? params.ip : null
-            if (expected === null)
-                return {
-                    ok: false,
-                    refusal: 'unknown-condition',
-                    reason: 'ip condition has no ip',
-                }
-            return facts.ip === expected
-                ? { ok: true }
-                : {
-                      ok: false,
-                      refusal: 'condition-not-met',
-                      reason: `ip is ${facts.ip}, not ${expected}`,
-                  }
-        }
-        case 'cidr': {
-            if (facts.ip === undefined)
-                return {
-                    ok: false,
-                    refusal: 'missing-request-fact',
-                    reason: 'condition requires request facts (ip)',
-                }
-            if (typeof params.cidr !== 'string')
-                return {
-                    ok: false,
-                    refusal: 'unknown-condition',
-                    reason: 'cidr condition has no cidr',
-                }
-            const network = parseCidr(params.cidr)
-            if (network === null)
-                return {
-                    ok: false,
-                    refusal: 'unknown-condition',
-                    reason: 'cidr condition has an invalid cidr',
-                }
-            const actual = parseAddress(facts.ip)
-            if (actual === null)
-                return {
-                    ok: false,
-                    refusal: 'condition-not-met',
-                    reason: `ip is ${facts.ip}, not a valid address`,
-                }
-            if (
-                actual.family === network.family &&
-                (actual.value & network.mask) === network.value
-            )
-                return { ok: true }
-            return {
-                ok: false,
-                refusal: 'condition-not-met',
-                reason: `ip is ${facts.ip}, not in ${params.cidr}`,
-            }
-        }
-        case 'ip-range': {
-            if (facts.ip === undefined)
-                return {
-                    ok: false,
-                    refusal: 'missing-request-fact',
-                    reason: 'condition requires request facts (ip)',
-                }
-            const fromRaw = typeof params.from === 'string' ? params.from : null
-            const toRaw = typeof params.to === 'string' ? params.to : null
-            if (fromRaw === null || toRaw === null)
-                return {
-                    ok: false,
-                    refusal: 'unknown-condition',
-                    reason: 'ip-range condition has no range',
-                }
-            const from = parseAddress(fromRaw)
-            const to = parseAddress(toRaw)
-            if (from === null)
-                return {
-                    ok: false,
-                    refusal: 'unknown-condition',
-                    reason: 'ip-range condition has an invalid range',
-                }
-            if (to === null)
-                return {
-                    ok: false,
-                    refusal: 'unknown-condition',
-                    reason: 'ip-range condition has an invalid range',
-                }
-            if (from.family !== to.family || from.value > to.value)
-                return {
-                    ok: false,
-                    refusal: 'unknown-condition',
-                    reason: 'ip-range condition has an invalid range',
-                }
-            const actual = parseAddress(facts.ip)
-            if (actual === null)
-                return {
-                    ok: false,
-                    refusal: 'condition-not-met',
-                    reason: `ip is ${facts.ip}, not a valid address`,
-                }
-            if (
-                actual.family === from.family &&
-                actual.value >= from.value &&
-                actual.value <= to.value
-            )
-                return { ok: true }
-            return {
-                ok: false,
-                refusal: 'condition-not-met',
-                reason: `ip is ${facts.ip}, not in ${fromRaw}–${toRaw}`,
-            }
-        }
-        case 'weekday': {
-            const days = weekdayDays(params.days)
-            if (days === null)
-                return {
-                    ok: false,
-                    refusal: 'unknown-condition',
-                    reason: 'weekday condition has invalid days',
-                }
-            const today = facts.now.getUTCDay()
-            if (days.includes(today)) return { ok: true }
-            return {
-                ok: false,
-                refusal: 'condition-not-met',
-                reason: `weekday is ${WEEKDAY_NAMES[today] ?? String(today)}, not allowed`,
-            }
-        }
-        case 'unknown': {
-            const rawKind =
-                typeof params.rawKind === 'string' ? params.rawKind : 'unknown'
-            return {
-                ok: false,
-                refusal: 'unknown-condition',
-                reason: `unknown condition kind "${rawKind}" (fail-closed)`,
-            }
-        }
-    }
+): ConditionVerdict {
+    return evaluateSharedCondition(condition, {
+        actorId: facts.subjectId,
+        ownerId: null,
+        ...(facts.environmentKind === undefined
+            ? {}
+            : { environmentKind: facts.environmentKind as EnvironmentKind }),
+        ...(facts.ip === undefined ? {} : { ip: facts.ip }),
+        now: facts.now.getTime(),
+    })
 }
 
 /** Every catalog permission the requested scope can hold. Bounds the decision list to the catalog. */
@@ -628,23 +247,31 @@ export function evaluatePermission(input: {
             expiresAt: null,
             conditions,
             conditionRefusal: null,
+            violations: [],
         }
 
     let denied: EvaluatedGrant | null = null
     let allowed: EvaluatedGrant | null = null
     let denialReason: string | null = null
+    let denialDetail: string | null = null
     let denialRefusal: ConditionRefusal | null = null
     let allowBlockedReason: string | null = null
+    let allowBlockedDetail: string | null = null
     let allowBlockedRefusal: ConditionRefusal | null = null
+    let allowBlockedGrantId: string | null = null
     let latestExpiry: string | null = null
 
     for (const grant of matching) {
         const inactive = inactiveReason(grant, facts.now)
         if (inactive !== null) {
-            if (grant.effect === 'allow' && allowBlockedReason === null)
+            if (grant.effect === 'allow' && allowBlockedReason === null) {
                 allowBlockedReason = inactive
-            if (grant.effect === 'deny' && denialReason === null)
+                allowBlockedDetail = inactive
+            }
+            if (grant.effect === 'deny' && denialReason === null) {
                 denialReason = inactive
+                denialDetail = inactive
+            }
             continue
         }
         const condition = grant.condition
@@ -655,13 +282,20 @@ export function evaluatePermission(input: {
         if (!verdict.ok) {
             if (grant.effect === 'allow' && allowBlockedReason === null) {
                 allowBlockedReason = `condition not satisfied: ${verdict.reason}`
+                allowBlockedDetail = verdict.reason
                 allowBlockedRefusal = verdict.refusal
+                allowBlockedGrantId = grant.id
             }
             if (grant.effect === 'deny') {
-                // A deny whose predicate cannot be evaluated stays a deny (fail closed).
-                if (denied === null) {
+                // A deny whose condition is not met does not apply; unknown or
+                // unevaluable predicates stay fail-closed denials.
+                if (
+                    verdict.refusal !== 'condition-not-met' &&
+                    denied === null
+                ) {
                     denied = grant
                     denialReason = `denied by ${describeGrant(grant)} (condition could not be evaluated: ${verdict.reason})`
+                    denialDetail = verdict.reason
                     denialRefusal = verdict.refusal
                 }
             }
@@ -671,6 +305,7 @@ export function evaluatePermission(input: {
             if (denied === null) {
                 denied = grant
                 denialReason = `denied by ${describeGrant(grant)}`
+                denialDetail = null
             }
             continue
         }
@@ -682,7 +317,18 @@ export function evaluatePermission(input: {
         }
     }
 
-    if (denied !== null)
+    if (denied !== null) {
+        const violations =
+            denialRefusal === null
+                ? []
+                : [
+                      violationForConditionRefusal({
+                          refusal: denialRefusal,
+                          permission,
+                          grantId: denied.id,
+                          detail: denialDetail ?? denialReason ?? permission,
+                      }),
+                  ]
         return {
             permission,
             allowed: false,
@@ -691,7 +337,9 @@ export function evaluatePermission(input: {
             expiresAt: denied.expiresAt?.toISOString() ?? null,
             conditions,
             conditionRefusal: denialRefusal,
+            violations,
         }
+    }
 
     if (allowed !== null)
         return {
@@ -702,8 +350,23 @@ export function evaluatePermission(input: {
             expiresAt: latestExpiry,
             conditions,
             conditionRefusal: null,
+            violations: [],
         }
 
+    const violations =
+        allowBlockedRefusal === null
+            ? []
+            : [
+                  violationForConditionRefusal({
+                      refusal: allowBlockedRefusal,
+                      permission,
+                      grantId: allowBlockedGrantId,
+                      detail:
+                          allowBlockedDetail ??
+                          allowBlockedReason ??
+                          permission,
+                  }),
+              ]
     return {
         permission,
         allowed: false,
@@ -714,6 +377,7 @@ export function evaluatePermission(input: {
         expiresAt: null,
         conditions,
         conditionRefusal: allowBlockedRefusal,
+        violations,
     }
 }
 
@@ -803,10 +467,8 @@ export function foldGroupGrants(input: {
             })
             continue
         }
-        const permissions = capabilitiesOfRole(
-            groupRoleToProjectRole(group.role)
-        )
-        if (permissions.length === 0) {
+        const permissions = groupGrantPermissions(group.role)
+        if (permissions === null || permissions.length === 0) {
             residual.push({
                 ...group,
                 unfoldedDetail: `group "${group.groupName}" grants ${group.role} to ${subject}, but the mapped project role yields no catalog permissions; not folded`,

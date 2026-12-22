@@ -5,7 +5,6 @@ import {
     projectPlanSchema,
     type ProjectPlan,
 } from '@deployer/contracts-entities'
-
 import type { ProjectInvitation } from '@deployer/project-contracts/modules/project/collaborators/invitation.schema'
 import type {
     ProjectTransferOffer,

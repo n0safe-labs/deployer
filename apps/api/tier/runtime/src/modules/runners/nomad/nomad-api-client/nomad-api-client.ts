@@ -18,8 +18,69 @@ export type NomadApiClientOptions = NomadClusterConfig & {
     readonly fetchImpl?: NomadFetch
 }
 
+export type NomadAllocationLogsOptions = {
+    readonly task?: string | undefined
+    readonly logType?: 'stdout' | 'stderr' | undefined
+    readonly offset?: number | undefined
+    readonly plain?: boolean | undefined
+    readonly maxBytes?: number | undefined
+}
+
+export const NOMAD_ALLOCATION_LOGS_DEFAULT_MAX_BYTES = 1_048_576
+
 function errorMessage(error: unknown): string {
     return error instanceof Error ? error.message : String(error)
+}
+
+async function readBoundedText(
+    response: Response,
+    maxBytes: number,
+    path: string
+): Promise<string> {
+    const body = response.body
+    if (body === null) return ''
+    const reader = body.getReader()
+    const chunks: Uint8Array[] = []
+    let total = 0
+    let finished = false
+    try {
+        for (;;) {
+            const step = await reader.read()
+            if (step.done) {
+                finished = true
+                break
+            }
+            const value = step.value
+            if (value.byteLength === 0) continue
+            if (total + value.byteLength > maxBytes) {
+                throw new RuntimeInvalid({
+                    reason: `Nomad API GET ${path} response exceeded ${String(maxBytes)} bytes`,
+                })
+            }
+            chunks.push(value)
+            total += value.byteLength
+        }
+    } finally {
+        if (!finished) {
+            try {
+                await reader.cancel()
+            } catch {
+                // The body may already be closed.
+            }
+        }
+        try {
+            reader.releaseLock()
+        } catch {
+            // The reader was already released.
+        }
+    }
+    const merged = new Uint8Array(total)
+    let offset = 0
+    for (const chunk of chunks) {
+        merged.set(chunk, offset)
+        offset += chunk.byteLength
+    }
+    return new TextDecoder().decode(merged)
 }
 
 export class NomadApiClient {
@@ -64,7 +125,8 @@ export class NomadApiClient {
                 : { body: JSON.stringify(options.body) }),
         }
         return Effect.tryPromise({
-            try: async () => {
+            try: async (signal) => {
+                signal.throwIfAborted()
                 const response = await this.fetchImpl(url, init)
                 const text = await response.text()
                 if (!response.ok) {
@@ -108,6 +170,59 @@ export class NomadApiClient {
         })
     }
 
+    /** List jobs visible to the configured namespace. */
+    listJobs(): Effect.Effect<Record<string, unknown>[], RuntimeInvalid> {
+        const path = '/v1/jobs'
+        return this.requestArray('GET', path)
+    }
+
+    private requestArray(
+        method: 'GET',
+        path: string
+    ): Effect.Effect<Record<string, unknown>[], RuntimeInvalid> {
+        const url = `${this.address}${this.path(path)}`
+        return Effect.tryPromise({
+            try: async (signal) => {
+                signal.throwIfAborted()
+                const response = await this.fetchImpl(url, {
+                    method,
+                    headers: {
+                        Accept: 'application/json',
+                        ...(this.token === null
+                            ? {}
+                            : { 'X-Nomad-Token': this.token }),
+                    },
+                })
+                const text = await response.text()
+                if (!response.ok) {
+                    throw new RuntimeInvalid({
+                        reason: `Nomad API ${method} ${path} failed with HTTP ${String(response.status)}${text.trim() === '' ? '' : `: ${text.trim().slice(0, 500)}`}`,
+                    })
+                }
+                if (text.trim() === '') return []
+                try {
+                    const parsed: unknown = JSON.parse(text)
+                    return Array.isArray(parsed)
+                        ? parsed.filter(
+                              (item): item is Record<string, unknown> =>
+                                  typeof item === 'object' && item !== null
+                          )
+                        : []
+                } catch {
+                    throw new RuntimeInvalid({
+                        reason: `Nomad API ${method} ${path} returned invalid JSON`,
+                    })
+                }
+            },
+            catch: (error) =>
+                error instanceof RuntimeInvalid
+                    ? error
+                    : new RuntimeInvalid({
+                          reason: `Nomad API ${method} ${path} failed: ${errorMessage(error)}`,
+                      }),
+        })
+    }
+
     /** The latest deployment of a job, or null when Nomad has none. */
     getJobDeployment(
         jobId: string
@@ -133,7 +248,8 @@ export class NomadApiClient {
         const path = `/v1/job/${encodeURIComponent(jobId)}/allocations?all=true`
         const url = `${this.address}${this.path(path)}`
         return Effect.tryPromise({
-            try: async () => {
+            try: async (signal) => {
+                signal.throwIfAborted()
                 const response = await this.fetchImpl(url, {
                     method: 'GET',
                     headers: {
@@ -173,6 +289,78 @@ export class NomadApiClient {
         return this.request('GET', `/v1/node/${encodeURIComponent(nodeId)}`, {
             allowNotFound: true,
         })
+    }
+
+    /** Plain-text allocation logs with offset/stream selection, bounded by `maxBytes`. */
+    getAllocationLogs(
+        allocationId: string,
+        options: NomadAllocationLogsOptions = {}
+    ): Effect.Effect<string, RuntimeInvalid> {
+        const query = new URLSearchParams()
+        if (options.task !== undefined && options.task !== '') {
+            query.set('task', options.task)
+        }
+        if (options.logType !== undefined) {
+            query.set('log_type', options.logType)
+        }
+        if (options.offset !== undefined) {
+            query.set('offset', String(Math.max(0, Math.trunc(options.offset))))
+        }
+        if (options.plain === true) query.set('plain', 'true')
+        const suffix = query.toString() === '' ? '' : `?${query.toString()}`
+        const path = `/v1/client/allocation/${encodeURIComponent(allocationId)}/logs${suffix}`
+        const maxBytes = Math.max(
+            1,
+            Math.trunc(
+                options.maxBytes ?? NOMAD_ALLOCATION_LOGS_DEFAULT_MAX_BYTES
+            )
+        )
+        const url = `${this.address}${this.path(path)}`
+        return Effect.tryPromise({
+            try: async (signal) => {
+                signal.throwIfAborted()
+                const response = await this.fetchImpl(url, {
+                    method: 'GET',
+                    headers: {
+                        Accept: 'text/plain',
+                        ...(this.token === null
+                            ? {}
+                            : { 'X-Nomad-Token': this.token }),
+                    },
+                })
+                if (!response.ok) {
+                    const text = await response.text()
+                    throw new RuntimeInvalid({
+                        reason: `Nomad API GET ${path} failed with HTTP ${String(response.status)}${text.trim() === '' ? '' : `: ${text.trim().slice(0, 500)}`}`,
+                    })
+                }
+                return await readBoundedText(response, maxBytes, path)
+            },
+            catch: (error) =>
+                error instanceof RuntimeInvalid
+                    ? error
+                    : new RuntimeInvalid({
+                          reason: `Nomad API GET ${path} failed: ${errorMessage(error)}`,
+                      }),
+        })
+    }
+
+    /** Raw allocation resource usage stats; null when Nomad has none. */
+    getAllocationStats(
+        allocationId: string
+    ): Effect.Effect<Record<string, unknown> | null, RuntimeInvalid> {
+        return this.request(
+            'GET',
+            `/v1/client/allocation/${encodeURIComponent(allocationId)}/stats`
+        )
+    }
+
+    /** Nomad's own `/v1/metrics` snapshot (JSON), when the cluster exposes it. */
+    getMetrics(): Effect.Effect<
+        Record<string, unknown> | null,
+        RuntimeInvalid
+    > {
+        return this.request('GET', '/v1/metrics')
     }
 
     /** Deregister (and optionally purge) a job; a job already gone is not an error. */

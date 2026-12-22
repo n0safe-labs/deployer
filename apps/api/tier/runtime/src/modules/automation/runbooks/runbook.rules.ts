@@ -353,6 +353,34 @@ export function validateScheduleTrigger(
     return { ok: true, expression, timezone }
 }
 
+export type RunbookWebhookTriggerValidation =
+    | { readonly ok: true; readonly dedupeKey: string | null }
+    | { readonly ok: false; readonly reason: string }
+
+/** A webhook trigger accepts an optional dedupe key (exact or bounded glob). */
+export function validateWebhookTrigger(
+    config: RunbookTriggerConfig
+): RunbookWebhookTriggerValidation {
+    const raw = config.dedupeKey
+    if (raw === undefined || raw === null) {
+        return { ok: true, dedupeKey: null }
+    }
+    if (typeof raw !== 'string') {
+        return {
+            ok: false,
+            reason: 'a webhook trigger dedupeKey must be a string when provided',
+        }
+    }
+    const key = raw.trim()
+    if (key.length === 0 || key.length > 200) {
+        return {
+            ok: false,
+            reason: 'a webhook trigger dedupeKey must be 1–200 characters when provided',
+        }
+    }
+    return { ok: true, dedupeKey: key }
+}
+
 /** The first occurrence strictly after `after`, or null when unparseable. */
 export function nextScheduleSlot(
     config: RunbookTriggerConfig,
@@ -1043,6 +1071,10 @@ export function runbookWarning(input: {
     }
     if (input.triggerKind === 'schedule') {
         const validated = validateScheduleTrigger(input.triggerConfig)
+        if (!validated.ok) return validated.reason
+    }
+    if (input.triggerKind === 'webhook') {
+        const validated = validateWebhookTrigger(input.triggerConfig)
         if (!validated.ok) return validated.reason
     }
     return null

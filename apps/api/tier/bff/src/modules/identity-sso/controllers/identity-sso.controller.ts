@@ -251,4 +251,44 @@ export class IdentitySsoController {
                 return yield* sso.updateMfaPolicy(input)
             })
     }
+
+    @Implement(contract.securityPolicy.getOrganization)
+    getOrganizationMfaPolicy() {
+        return procedure(contract.securityPolicy.getOrganization)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED_READ))
+            .effect(function* ({ input }) {
+                const sso = yield* IdentitySsoService
+                return yield* sso.getOrganizationMfaPolicy(
+                    input.params.organizationId
+                )
+            })
+    }
+
+    @Implement(contract.securityPolicy.updateOrganization)
+    updateOrganizationMfaPolicy() {
+        return procedure(contract.securityPolicy.updateOrganization)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED_WRITE))
+            .effect(function* ({ input }) {
+                const sso = yield* IdentitySsoService
+                return yield* sso.updateOrganizationMfaPolicy(
+                    input.params.organizationId,
+                    input.body
+                )
+            })
+    }
+
+    @Implement(contract.securityPolicy.clearOrganization)
+    clearOrganizationMfaPolicy() {
+        return procedure(contract.securityPolicy.clearOrganization)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED_WRITE))
+            .effect(function* ({ input }) {
+                const sso = yield* IdentitySsoService
+                return yield* sso.clearOrganizationMfaPolicy(
+                    input.params.organizationId
+                )
+            })
+    }
 }

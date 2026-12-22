@@ -60,3 +60,33 @@ export class FeatureFlagInvalidError extends domainError(
         return this.reason
     }
 }
+
+/** The schedule id names no schedule in this tenant (or it was cascaded away). */
+export class FeatureFlagScheduleNotFoundError extends domainError(
+    'FeatureFlagScheduleNotFoundError',
+    'not_found'
+)<{ readonly scheduleId: string }>() {
+    override publicMessage() {
+        return 'That scheduled flag change does not exist. Reload the schedule list and try again.'
+    }
+}
+
+/** The caller is not an administrator or an active approval delegate. */
+export class FeatureFlagForbiddenError extends domainError(
+    'FeatureFlagForbiddenError',
+    'forbidden'
+)<{ readonly reason: string }>() {
+    override publicMessage() {
+        return this.reason
+    }
+}
+
+/** A delegation id names no delegation in this tenant. */
+export class FeatureFlagDelegationNotFoundError extends domainError(
+    'FeatureFlagDelegationNotFoundError',
+    'not_found'
+)<{ readonly delegationId: string }>() {
+    override publicMessage() {
+        return 'That approval delegation does not exist. Reload the delegation list and try again.'
+    }
+}

@@ -22,6 +22,7 @@ import {
 } from '../../../../core/database/runtime-db'
 import {
     DEFAULT_RUNTIME_DIR,
+    DEFAULT_RUNTIME_TOKEN_PATH,
     DEFAULT_SOCKET_MODE,
     DEFAULT_TOKEN_MODE,
     DEFAULT_WORKLOAD_GID,
@@ -155,7 +156,7 @@ export function bindingDoorFields(
         tokenPath:
             overrides.tokenPath ??
             enabled?.tokenPath ??
-            `${DEFAULT_RUNTIME_DIR}/token`,
+            DEFAULT_RUNTIME_TOKEN_PATH,
         tokenMode:
             overrides.tokenMode ?? enabled?.tokenMode ?? DEFAULT_TOKEN_MODE,
     }

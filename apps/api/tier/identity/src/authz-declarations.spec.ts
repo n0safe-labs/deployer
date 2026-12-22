@@ -16,6 +16,7 @@ import { OrganizationController } from './modules/organization/controllers/organ
 import { PushController } from './modules/push/controllers/push.controller'
 import { RoleController } from './modules/role/controllers/role.controller'
 import { InvitationController } from './modules/role/invitations/controllers/invitation.controller'
+import { ServiceAccountController } from './modules/service-account/service-account.controller'
 import { StepUpController } from './modules/step-up/controllers/step-up.controller'
 import { RecoveryController } from './modules/user/controllers/recovery.controller'
 import { UserController } from './modules/user/controllers/user.controller'
@@ -49,6 +50,10 @@ const converted: AccessAudit[] = [
     auditController(
         new OrganizationRoleBindingController(),
         'organization.roleBindings'
+    ),
+    auditController(
+        new ServiceAccountController(),
+        'organization.serviceAccounts'
     ),
     auditController(new RoleController(), 'role'),
     auditController(new AnalyticsController(), 'analytics'),

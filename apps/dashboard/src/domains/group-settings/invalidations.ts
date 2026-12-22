@@ -15,6 +15,9 @@ export const groupSettingsInvalidations = defineInvalidations(
     groupSettingsEndpoints,
     {
         resourceConfigUpdate: ({ keys }) => [keys.resourceConfigRead()],
-        groupSettingsPatch: ({ keys }) => [keys.groupSettingsRead()],
+        groupSettingsPatch: ({ keys }) => [
+            keys.groupSettingsRead(),
+            keys.groupSettingsViolations(),
+        ],
     }
 )

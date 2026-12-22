@@ -13,12 +13,20 @@ import {
     type RuntimeDomainGatewayShape,
     type RuntimeUsageRead,
 } from './runtime-domain-gateway.service'
+import { RuntimeGovernanceUnavailableError } from './runtime-governance-gateway.service'
+import {
+    RuntimeQuotaPolicyService,
+    type RuntimeQuotaPolicyResolution,
+    type RuntimeQuotaPolicyServiceShape,
+} from './runtime-quota-policy.service'
+import { RUNTIME_QUOTA_DEFAULTS } from './runtime-quota.service'
 import {
     RuntimeUsageMeter,
     type RuntimeUsageMeterShape,
 } from './runtime-usage-meter.service'
 import {
     RuntimeUsageInvalidArgumentError,
+    RuntimeUsageQuotaPolicyUnavailableError,
     RuntimeUsageService,
     RuntimeUsageStoreUnavailableError,
 } from './runtime-usage.service'
@@ -61,13 +69,47 @@ const readWith = (
     ...overrides,
 })
 
-type Deps = RuntimeDomainGateway | RuntimeUsageMeter | NodeState
+const defaultResolution = (
+    overrides: Partial<RuntimeQuotaPolicyResolution> = {}
+): RuntimeQuotaPolicyResolution => ({
+    config: RUNTIME_QUOTA_DEFAULTS,
+    source: 'default',
+    policyId: null,
+    scopeKind: null,
+    scopeRef: null,
+    revision: null,
+    fetchedAt: NOW_MS,
+    workloadKey: JSON.stringify([workload.workloadId, workload.deploymentId]),
+    ...overrides,
+})
+
+function fakeQuotaPolicy(
+    overrides: Partial<RuntimeQuotaPolicyServiceShape> = {}
+): RuntimeQuotaPolicyServiceShape {
+    return {
+        failureMode: 'fail_closed',
+        syncEnabled: true,
+        sync: () => Effect.succeed(defaultResolution()),
+        syncIfNeeded: () => Effect.succeed(defaultResolution()),
+        resolveConfig: () => Effect.succeed(defaultResolution().config),
+        cached: () => null,
+        invalidate: () => undefined,
+        ...overrides,
+    }
+}
+
+type Deps =
+    | RuntimeDomainGateway
+    | RuntimeUsageMeter
+    | NodeState
+    | RuntimeQuotaPolicyService
 
 async function runUsage<A, E>(
     effect: Effect.Effect<A, E, Deps>,
     options: {
         readonly gateway?: Partial<RuntimeDomainGatewayShape>
         readonly meter?: Partial<RuntimeUsageMeterShape>
+        readonly quotaPolicy?: Partial<RuntimeQuotaPolicyServiceShape>
     } = {}
 ): Promise<A> {
     return Effect.runPromise(
@@ -82,7 +124,11 @@ async function runUsage<A, E>(
                     flush: () => Effect.void,
                 }) as RuntimeUsageMeterShape
             ),
-            Effect.provideService(NodeState, nodeState)
+            Effect.provideService(NodeState, nodeState),
+            Effect.provideService(
+                RuntimeQuotaPolicyService,
+                fakeQuotaPolicy(options.quotaPolicy)
+            )
         )
     )
 }
@@ -92,6 +138,7 @@ async function failUsage<A, E>(
     options: {
         readonly gateway?: Partial<RuntimeDomainGatewayShape>
         readonly meter?: Partial<RuntimeUsageMeterShape>
+        readonly quotaPolicy?: Partial<RuntimeQuotaPolicyServiceShape>
     } = {}
 ): Promise<E> {
     return Effect.runPromise(
@@ -106,7 +153,11 @@ async function failUsage<A, E>(
                     flush: () => Effect.void,
                 }) as RuntimeUsageMeterShape
             ),
-            Effect.provideService(NodeState, nodeState)
+            Effect.provideService(NodeState, nodeState),
+            Effect.provideService(
+                RuntimeQuotaPolicyService,
+                fakeQuotaPolicy(options.quotaPolicy)
+            )
         ) as Effect.Effect<E>
     )
 }
@@ -259,5 +310,134 @@ describe('RuntimeUsageService', () => {
         expect((invalid as RuntimeDomainUnavailableError).reason).toBe(
             'invalid_response'
         )
+    })
+
+    it('resolves effective persisted quota limits and metadata as runtime_policy', async () => {
+        const config = {
+            requestWindowMs: 120_000,
+            requestMax: 10,
+            mutationWindowMs: 120_000,
+            mutationMax: 4,
+            maxConcurrency: 3,
+            maxStreams: 1,
+            leaseRetryAfterMs: 500,
+        }
+        const policyResolution = defaultResolution({
+            config,
+            source: 'policy',
+            policyId: 'policy-1',
+            scopeKind: 'workload',
+            scopeRef: 'api:production',
+            revision: 7,
+            fetchedAt: Date.parse('2025-12-31T00:00:00.000Z'),
+        })
+        const syncIfNeeded = vi.fn(() => Effect.succeed(policyResolution))
+        const read = readWith({
+            series: [
+                {
+                    bucketStart: '2026-01-01T11:59:20.000Z',
+                    requests: 6,
+                    mutations: 3,
+                    streamOpens: 0,
+                    rateLimitRefusals: 0,
+                    bytesIn: 0,
+                    bytesOut: 0,
+                    sampleCount: 1,
+                },
+            ],
+            totals: {
+                requests: 6,
+                mutations: 3,
+                streamOpens: 0,
+                rateLimitRefusals: 0,
+                bytesIn: 0,
+                bytesOut: 0,
+                sampleCount: 1,
+            },
+            sampleCount: 1,
+        })
+        const result = await runUsage(service.get(call, {}), {
+            gateway: { getUsage: () => Effect.succeed(read) },
+            quotaPolicy: { syncIfNeeded },
+        })
+        expect(syncIfNeeded).toHaveBeenCalledWith(call)
+        expect(result.quota).toEqual({
+            source: 'runtime_policy',
+            requestWindowMs: 120_000,
+            requestMax: 10,
+            mutationWindowMs: 120_000,
+            mutationMax: 4,
+            maxConcurrency: 3,
+            maxStreams: 1,
+            policyId: 'policy-1',
+            scopeKind: 'workload',
+            scopeRef: 'api:production',
+            revision: 7,
+            fetchedAt: '2025-12-31T00:00:00.000Z',
+            used: { requests: 6, mutations: 3 },
+            remaining: { requests: 4, mutations: 1 },
+        })
+    })
+
+    it('reports runtime_defaults when no policy exists or remote sync is disabled', async () => {
+        const read = readWith()
+        const noPolicy = await runUsage(service.get(call, {}), {
+            gateway: { getUsage: () => Effect.succeed(read) },
+            quotaPolicy: {
+                syncIfNeeded: () => Effect.succeed(defaultResolution()),
+            },
+        })
+        expect(noPolicy.quota).toEqual({
+            ...RUNTIME_USAGE_QUOTA_DEFAULTS,
+            used: { requests: null, mutations: null },
+            remaining: { requests: null, mutations: null },
+        })
+
+        const syncIfNeeded = vi.fn(() => Effect.succeed(defaultResolution()))
+        const disabled = await runUsage(service.get(call, {}), {
+            gateway: { getUsage: () => Effect.succeed(read) },
+            quotaPolicy: { syncEnabled: false, syncIfNeeded },
+        })
+        expect(syncIfNeeded).not.toHaveBeenCalled()
+        expect(disabled.quota).toEqual({
+            ...RUNTIME_USAGE_QUOTA_DEFAULTS,
+            used: { requests: null, mutations: null },
+            remaining: { requests: null, mutations: null },
+        })
+    })
+
+    it('fails typed when policy lookup fails or resolves a fallback_default', async () => {
+        const read = readWith()
+        const failedLookup = await failUsage(service.get(call, {}), {
+            gateway: { getUsage: () => Effect.succeed(read) },
+            quotaPolicy: {
+                syncIfNeeded: () =>
+                    Effect.fail(
+                        new RuntimeGovernanceUnavailableError('network')
+                    ),
+            },
+        })
+        expect(failedLookup).toBeInstanceOf(
+            RuntimeUsageQuotaPolicyUnavailableError
+        )
+        expect(failedLookup).toMatchObject({
+            code: 'UNAVAILABLE',
+            reason: 'quota_policy_unavailable',
+        })
+
+        const fallback = await failUsage(service.get(call, {}), {
+            gateway: { getUsage: () => Effect.succeed(read) },
+            quotaPolicy: {
+                syncIfNeeded: () =>
+                    Effect.succeed(
+                        defaultResolution({ source: 'default_fallback' })
+                    ),
+            },
+        })
+        expect(fallback).toBeInstanceOf(RuntimeUsageQuotaPolicyUnavailableError)
+        expect(fallback).toMatchObject({
+            code: 'UNAVAILABLE',
+            reason: 'quota_policy_unavailable',
+        })
     })
 })

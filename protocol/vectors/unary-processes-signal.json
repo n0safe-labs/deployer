@@ -1,0 +1,24 @@
+{
+    "name": "unary-processes-signal",
+    "category": "unary",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/processes/00000000-0000-4000-8000-0000000000f1/signal",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json",
+            "idempotency-key": "idem-vector-process-signal"
+        },
+        "body": "{\"signal\":\"SIGTERM\"}"
+    },
+    "expect": {
+        "status": 200,
+        "json": {
+            "id": "00000000-0000-4000-8000-0000000000f1",
+            "name": "web",
+            "status": "running"
+        }
+    },
+    "requires": "fake-agent"
+}

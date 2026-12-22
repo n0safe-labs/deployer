@@ -2,8 +2,8 @@ import { Cause, Context, Effect } from 'effect'
 
 import { CLI_PROTOCOL_VERSION, CLI_VERSION } from '../version'
 
-import type { DeploymentModeReport } from '../config/deployment-mode'
 import type { CliFailurePayload } from './errors'
+import type { DeploymentModeReport } from '../config/deployment-mode'
 
 export type OutputMode = 'human' | 'json'
 

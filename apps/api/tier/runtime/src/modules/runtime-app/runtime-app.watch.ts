@@ -1,8 +1,6 @@
-import { createHash } from 'node:crypto'
-
 export type RuntimeAppWatchCursorErrorKind = 'invalid' | 'expired'
 
-/** Typed cursor refusal: malformed/foreign cursor or past the retained ring. */
+/** Typed cursor refusal: malformed/foreign cursor or past retained history. */
 export class RuntimeAppWatchCursorError extends Error {
     readonly kind: RuntimeAppWatchCursorErrorKind
 
@@ -18,119 +16,56 @@ export class RuntimeAppWatchCursorError extends Error {
     }
 }
 
-export type SnapshotWatchLoaded<TEvent> = {
-    readonly revision: string
-    readonly etag?: string
+export type SnapshotWatchLoadedEvent<TEvent> = {
+    readonly sequence: number
     readonly event: TEvent
 }
 
-export type SnapshotWatchEvent<TEvent> = TEvent & {
-    readonly changedKeys: string[]
+export type SnapshotWatchCommit<TEvent> = {
+    readonly headSequence: number
+    readonly event: SnapshotWatchLoadedEvent<TEvent> | null
 }
 
 export type SnapshotWatchItem<TEvent> = {
     readonly cursor: string
-    readonly event: SnapshotWatchEvent<TEvent>
+    readonly event: TEvent
 }
 
 export type SnapshotWatchOpenInput<TEvent> = {
     readonly scopeKey: string
-    readonly cursorPrefix: string
-    readonly after?: string | null
-    readonly load: () => Promise<SnapshotWatchLoaded<TEvent>>
-    readonly diff: (previous: TEvent, next: TEvent) => readonly string[]
-    readonly initialKeys: (event: TEvent) => readonly string[]
+    readonly afterSequence?: number | null
+    readonly commit: () => Promise<SnapshotWatchCommit<TEvent>>
+    readonly latestEvent: () => Promise<SnapshotWatchLoadedEvent<TEvent> | null>
+    readonly listEventsAfter: (
+        afterSequence: number,
+        limit: number
+    ) => Promise<readonly SnapshotWatchLoadedEvent<TEvent>[]>
+    readonly issueCursor: (lastSequence: number) => Promise<string>
     readonly listen?: (
         onChange: () => void
     ) => Promise<() => Promise<void> | void>
-    readonly historyLimit?: number
 }
 
-export type SnapshotWatchHubOptions = {
-    readonly historyLimit?: number
-}
-
-type HistoryEntry<TEvent> = {
-    readonly seq: number
-    readonly cursor: string
-    readonly revision: string
-    readonly etag?: string
-    readonly event: SnapshotWatchEvent<TEvent>
-}
+const REPLAY_PAGE_SIZE = 200
 
 type WatchChannel<TEvent> = {
     readonly key: string
-    readonly scopeKey: string
-    readonly scopeHash: string
-    readonly cursorPrefix: string
-    readonly historyLimit: number
-    readonly load: () => Promise<SnapshotWatchLoaded<TEvent>>
-    readonly diff: (previous: TEvent, next: TEvent) => readonly string[]
-    readonly initialKeys: (event: TEvent) => readonly string[]
-    readonly entries: HistoryEntry<TEvent>[]
+    readonly commit: () => Promise<SnapshotWatchCommit<TEvent>>
+    readonly latestEvent: () => Promise<SnapshotWatchLoadedEvent<TEvent> | null>
+    readonly listEventsAfter: (
+        afterSequence: number,
+        limit: number
+    ) => Promise<readonly SnapshotWatchLoadedEvent<TEvent>[]>
+    readonly issueCursor: (lastSequence: number) => Promise<string>
+    readonly listen?: (
+        onChange: () => void
+    ) => Promise<() => Promise<void> | void>
     readonly subscribers: Set<SnapshotWatchIterator<TEvent>>
-    latestSeq: number
-    latestRevision: string | undefined
-    latestEtag: string | undefined
     listenerClose: (() => Promise<void> | void) | null
     listenerAttached: boolean
-    syncing: Promise<void> | null
-    pending: boolean
+    tail: Promise<void>
     closed: boolean
-}
-
-const DEFAULT_HISTORY_LIMIT = 64
-
-function normalizeHistoryLimit(limit: number | undefined): number {
-    if (
-        limit === undefined ||
-        !Number.isFinite(limit) ||
-        !Number.isInteger(limit) ||
-        limit < 1
-    ) {
-        return DEFAULT_HISTORY_LIMIT
-    }
-    return limit
-}
-
-function normalizeChangedKeys(keys: readonly string[]): string[] {
-    return [...new Set(keys.filter((key) => typeof key === 'string'))].sort()
-}
-
-function scopeHashOf(scopeKey: string): string {
-    return createHash('sha256').update(scopeKey).digest('hex').slice(0, 16)
-}
-
-function parseCursor(
-    cursorPrefix: string,
-    scopeHash: string,
-    after: string
-): { readonly seq: number } {
-    const base = `${cursorPrefix}_`
-    if (typeof after !== 'string' || !after.startsWith(base)) {
-        throw new RuntimeAppWatchCursorError('invalid')
-    }
-    const parts = after.slice(base.length).split('_')
-    if (parts.length !== 2) {
-        throw new RuntimeAppWatchCursorError('invalid')
-    }
-    const [hash, seqRaw] = parts
-    if (
-        typeof hash !== 'string' ||
-        !/^[0-9a-f]{16}$/.test(hash) ||
-        typeof seqRaw !== 'string' ||
-        !/^\d+$/.test(seqRaw)
-    ) {
-        throw new RuntimeAppWatchCursorError('invalid')
-    }
-    const seq = Number(seqRaw)
-    if (!Number.isSafeInteger(seq) || seq < 0) {
-        throw new RuntimeAppWatchCursorError('invalid')
-    }
-    if (hash !== scopeHash) {
-        throw new RuntimeAppWatchCursorError('expired')
-    }
-    return { seq }
+    lastBroadcastSequence: number
 }
 
 export class SnapshotWatchIterator<TEvent> implements AsyncIterableIterator<
@@ -140,6 +75,7 @@ export class SnapshotWatchIterator<TEvent> implements AsyncIterableIterator<
     private wake: (() => void) | null = null
     private closed = false
     private disposed = false
+    private disposal: Promise<void> | null = null
 
     constructor(private readonly onDispose: () => Promise<void>) {}
 
@@ -162,7 +98,8 @@ export class SnapshotWatchIterator<TEvent> implements AsyncIterableIterator<
     private async dispose(): Promise<void> {
         if (this.disposed) return
         this.disposed = true
-        await this.onDispose()
+        this.disposal = this.onDispose()
+        await this.disposal
     }
 
     [Symbol.asyncIterator](): AsyncIterableIterator<SnapshotWatchItem<TEvent>> {
@@ -206,114 +143,127 @@ export class SnapshotWatchIterator<TEvent> implements AsyncIterableIterator<
 }
 
 /**
- * Event-driven snapshot watch hub: one shared channel/history ring per scope,
- * async iterators fed by a queue + wake promise, and zero timers or polling.
+ * Durable-watch live fan-out hub: one LISTEN connection per active scope, a
+ * serialized per-scope sync queue, and async iterators fed by push + wake.
  *
- * A change notification only schedules a reload; the loaded revision/etag
- * decides whether a new event exists, so duplicate notifications are ignored.
+ * History and cursors live in the repository; the hub only replays persisted
+ * events on open and broadcasts freshly committed events to subscribers.
  */
 export class SnapshotWatchHub {
     private readonly channels = new Map<string, WatchChannel<unknown>>()
-    private readonly defaultHistoryLimit: number
-
-    constructor(options: SnapshotWatchHubOptions = {}) {
-        this.defaultHistoryLimit = normalizeHistoryLimit(options.historyLimit)
-    }
 
     async open<TEvent>(
         input: SnapshotWatchOpenInput<TEvent>
     ): Promise<SnapshotWatchIterator<TEvent>> {
-        const scopeHash = scopeHashOf(input.scopeKey)
-        const parsedAfter =
-            input.after === undefined || input.after === null
-                ? null
-                : parseCursor(input.cursorPrefix, scopeHash, input.after)
-        const channelKey = `${input.cursorPrefix}\u0000${input.scopeKey}`
+        const channelKey = input.scopeKey
         let channel = this.channels.get(channelKey) as
             WatchChannel<TEvent> | undefined
-
         const created = channel === undefined
         if (channel === undefined) {
-            const createdChannel: WatchChannel<TEvent> = {
+            channel = {
                 key: channelKey,
-                scopeKey: input.scopeKey,
-                scopeHash,
-                cursorPrefix: input.cursorPrefix,
-                historyLimit: normalizeHistoryLimit(
-                    input.historyLimit ?? this.defaultHistoryLimit
-                ),
-                load: input.load,
-                diff: input.diff,
-                initialKeys: input.initialKeys,
-                entries: [],
+                commit: input.commit,
+                latestEvent: input.latestEvent,
+                listEventsAfter: input.listEventsAfter,
+                issueCursor: input.issueCursor,
+                ...(input.listen === undefined ? {} : { listen: input.listen }),
                 subscribers: new Set(),
-                latestSeq: 0,
-                latestRevision: undefined,
-                latestEtag: undefined,
                 listenerClose: null,
                 listenerAttached: false,
-                syncing: null,
-                pending: false,
+                tail: Promise.resolve(),
                 closed: false,
+                lastBroadcastSequence: 0,
             }
-            this.channels.set(
-                channelKey,
-                createdChannel as WatchChannel<unknown>
-            )
-            channel = createdChannel
+            this.channels.set(channelKey, channel as WatchChannel<unknown>)
         }
+        const activeChannel = channel
 
+        let iterator: SnapshotWatchIterator<TEvent> | null = null
         try {
-            if (!channel.listenerAttached && input.listen !== undefined) {
-                await this.attachListener(channel, input.listen)
-            }
-            if (created || channel.subscribers.size === 0) {
-                await this.syncChannel(channel)
-            }
+            await enqueueChannel(activeChannel, async () => {
+                if (activeChannel.closed) {
+                    throw new RuntimeAppWatchCursorError('expired')
+                }
+                if (
+                    !activeChannel.listenerAttached &&
+                    activeChannel.listen !== undefined
+                ) {
+                    await attachListener(this, activeChannel)
+                }
+                const committed = await activeChannel.commit()
+                if (activeChannel.subscribers.size > 0) {
+                    await broadcastPending(
+                        activeChannel,
+                        committed.headSequence
+                    )
+                } else if (
+                    committed.headSequence > activeChannel.lastBroadcastSequence
+                ) {
+                    activeChannel.lastBroadcastSequence = committed.headSequence
+                }
+
+                const postponed: SnapshotWatchItem<TEvent>[] = []
+                if (
+                    input.afterSequence === undefined ||
+                    input.afterSequence === null
+                ) {
+                    const latest = await activeChannel.latestEvent()
+                    if (latest !== null) postponed.push(await toItem(latest))
+                } else {
+                    let cursor = input.afterSequence
+                    for (;;) {
+                        const batch = await activeChannel.listEventsAfter(
+                            cursor,
+                            REPLAY_PAGE_SIZE
+                        )
+                        if (batch.length === 0) break
+                        for (const loaded of batch) {
+                            postponed.push(await toItem(loaded))
+                        }
+                        const last = batch[batch.length - 1]
+                        if (last === undefined) break
+                        cursor = last.sequence
+                        if (batch.length < REPLAY_PAGE_SIZE) break
+                    }
+                }
+
+                let subscriber: SnapshotWatchIterator<TEvent> | null = null
+                subscriber = new SnapshotWatchIterator<TEvent>(async () => {
+                    await this.removeSubscriber(
+                        channelKey,
+                        activeChannel,
+                        subscriber as SnapshotWatchIterator<TEvent>
+                    )
+                })
+                iterator = subscriber
+                activeChannel.subscribers.add(subscriber)
+                for (const item of postponed) subscriber.push(item)
+
+                async function toItem(
+                    loaded: SnapshotWatchLoadedEvent<TEvent>
+                ): Promise<SnapshotWatchItem<TEvent>> {
+                    const cursor = await activeChannel.issueCursor(
+                        loaded.sequence
+                    )
+                    return { cursor, event: loaded.event }
+                }
+            })
         } catch (error) {
-            if (created) {
-                await this.discardChannel(channelKey, channel)
-            } else if (channel.subscribers.size === 0) {
-                await this.closeListener(channel)
+            if (
+                created &&
+                activeChannel.subscribers.size === 0 &&
+                this.channels.get(channelKey) === activeChannel
+            ) {
+                this.channels.delete(channelKey)
+                activeChannel.closed = true
+                await closeListener(activeChannel)
             }
             throw error
         }
 
-        if (parsedAfter !== null) {
-            const oldest = channel.entries[0]?.seq
-            const latest = channel.latestSeq
-            if (
-                channel.entries.length === 0 ||
-                oldest === undefined ||
-                parsedAfter.seq < oldest ||
-                parsedAfter.seq > latest
-            ) {
-                if (created && channel.subscribers.size === 0) {
-                    await this.discardChannel(channelKey, channel)
-                }
-                throw new RuntimeAppWatchCursorError('expired')
-            }
+        if (iterator === null) {
+            throw new Error('Snapshot watch iterator was not created')
         }
-
-        let iterator: SnapshotWatchIterator<TEvent>
-        iterator = new SnapshotWatchIterator<TEvent>(async () => {
-            await this.removeSubscriber(channelKey, channel!, iterator)
-        })
-        channel.subscribers.add(iterator)
-
-        if (parsedAfter !== null) {
-            for (const entry of channel.entries) {
-                if (entry.seq > parsedAfter.seq) {
-                    iterator.push({ cursor: entry.cursor, event: entry.event })
-                }
-            }
-        } else {
-            const latest = channel.entries[channel.entries.length - 1]
-            if (latest !== undefined) {
-                iterator.push({ cursor: latest.cursor, event: latest.event })
-            }
-        }
-
         return iterator
     }
 
@@ -326,132 +276,108 @@ export class SnapshotWatchHub {
                 subscriber.end()
                 channel.subscribers.delete(subscriber)
             }
-            await this.closeListener(channel)
+            await closeListener(channel)
             this.channels.delete(key)
         }
     }
 
-    private async attachListener<TEvent>(
-        channel: WatchChannel<TEvent>,
-        listen: SnapshotWatchOpenInput<TEvent>['listen']
-    ): Promise<void> {
-        if (listen === undefined) return
-        const close = await listen(() => {
-            if (!channel.listenerAttached || channel.closed) return
-            void this.syncChannel(channel).catch(() => undefined)
-        })
-        channel.listenerClose = close ?? null
-        channel.listenerAttached = true
-    }
-
-    private async closeListener<TEvent>(
-        channel: WatchChannel<TEvent>
-    ): Promise<void> {
-        const close = channel.listenerClose
-        channel.listenerClose = null
-        channel.listenerAttached = false
-        if (close === null) return
-        try {
-            await close()
-        } catch {
-            // Cleanup is best effort; the stream is already ending.
-        }
-    }
-
     private async removeSubscriber<TEvent>(
-        _channelKey: string,
+        channelKey: string,
         channel: WatchChannel<TEvent>,
         subscriber: SnapshotWatchIterator<TEvent>
     ): Promise<void> {
         if (!channel.subscribers.delete(subscriber)) return
         if (channel.subscribers.size === 0) {
-            await this.closeListener(channel)
+            if (this.channels.get(channelKey) === channel) {
+                this.channels.delete(channelKey)
+            }
+            channel.closed = true
+            await closeListener(channel)
         }
     }
 
-    private async discardChannel<TEvent>(
-        channelKey: string,
-        channel: WatchChannel<TEvent>
-    ): Promise<void> {
-        if (this.channels.get(channelKey) === channel) {
-            this.channels.delete(channelKey)
-        }
-        channel.closed = true
-        await this.closeListener(channel)
-    }
-
-    private async syncChannel<TEvent>(
-        channel: WatchChannel<TEvent>
-    ): Promise<void> {
-        if (channel.closed) return
-        if (channel.syncing !== null) {
-            channel.pending = true
-            return channel.syncing
-        }
-        const run = (async () => {
+    private scheduleSync<TEvent>(channel: WatchChannel<TEvent>): void {
+        void enqueueChannel(channel, async () => {
+            if (channel.closed) return
             try {
-                do {
-                    channel.pending = false
-                    const loaded = await channel.load()
-                    if (channel.closed) return
-                    this.applyLoaded(channel, loaded)
-                } while (channel.pending && !channel.closed)
-            } catch (error) {
+                const committed = await channel.commit()
+                await broadcastPending(channel, committed.headSequence)
+            } catch {
                 for (const subscriber of [...channel.subscribers]) {
                     subscriber.end()
                 }
-                throw error
-            } finally {
-                channel.syncing = null
             }
-        })()
-        channel.syncing = run
-        return run
+        }).catch(() => undefined)
     }
+}
 
-    private applyLoaded<TEvent>(
-        channel: WatchChannel<TEvent>,
-        loaded: SnapshotWatchLoaded<TEvent>
-    ): void {
-        const changed =
-            channel.latestRevision === undefined ||
-            loaded.revision !== channel.latestRevision ||
-            (loaded.etag ?? undefined) !== (channel.latestEtag ?? undefined)
-        if (!changed) return
+function enqueueChannel<TEvent>(
+    channel: WatchChannel<TEvent>,
+    task: () => Promise<void>
+): Promise<void> {
+    const run = channel.tail.then(task, task)
+    channel.tail = run.then(
+        () => undefined,
+        () => undefined
+    )
+    return run
+}
 
-        const previous = channel.entries[channel.entries.length - 1]
-        const changedKeys = normalizeChangedKeys(
-            previous === undefined
-                ? channel.initialKeys(loaded.event)
-                : channel.diff(previous.event, loaded.event)
-        )
-
-        channel.latestRevision = loaded.revision
-        channel.latestEtag = loaded.etag
-        const seq = channel.latestSeq + 1
-        channel.latestSeq = seq
-        const cursor = `${channel.cursorPrefix}_${channel.scopeHash}_${seq}`
-        const event = {
-            ...(loaded.event as object),
-            changedKeys,
-        } as SnapshotWatchEvent<TEvent>
-        const entry: HistoryEntry<TEvent> = {
-            seq,
-            cursor,
-            revision: loaded.revision,
-            ...(loaded.etag === undefined ? {} : { etag: loaded.etag }),
-            event,
+async function broadcastPending<TEvent>(
+    channel: WatchChannel<TEvent>,
+    headSequence: number
+): Promise<void> {
+    if (headSequence <= channel.lastBroadcastSequence) return
+    let cursor = channel.lastBroadcastSequence
+    let progressed = false
+    for (;;) {
+        const batch = await channel.listEventsAfter(cursor, REPLAY_PAGE_SIZE)
+        if (batch.length === 0) break
+        for (const loaded of batch) {
+            const cursorId = await channel.issueCursor(loaded.sequence)
+            const item: SnapshotWatchItem<TEvent> = {
+                cursor: cursorId,
+                event: loaded.event,
+            }
+            for (const subscriber of [...channel.subscribers]) {
+                subscriber.push(item)
+            }
+            cursor = loaded.sequence
+            channel.lastBroadcastSequence = loaded.sequence
+            progressed = true
         }
-        channel.entries.push(entry)
-        if (channel.entries.length > channel.historyLimit) {
-            channel.entries.splice(
-                0,
-                channel.entries.length - channel.historyLimit
-            )
-        }
+        if (batch.length < REPLAY_PAGE_SIZE) break
+    }
+    if (!progressed && headSequence > channel.lastBroadcastSequence) {
+        // Events can be pruned past the last broadcast sequence; advance to
+        // avoid replaying them forever on duplicate notifications.
+        channel.lastBroadcastSequence = headSequence
+    }
+}
 
-        for (const subscriber of [...channel.subscribers]) {
-            subscriber.push({ cursor, event })
-        }
+async function attachListener<TEvent>(
+    hub: SnapshotWatchHub,
+    channel: WatchChannel<TEvent>
+): Promise<void> {
+    if (channel.listen === undefined) return
+    const close = await channel.listen(() => {
+        if (!channel.listenerAttached || channel.closed) return
+        hub['scheduleSync'](channel)
+    })
+    channel.listenerClose = close ?? null
+    channel.listenerAttached = true
+}
+
+async function closeListener<TEvent>(
+    channel: WatchChannel<TEvent>
+): Promise<void> {
+    const close = channel.listenerClose
+    channel.listenerClose = null
+    channel.listenerAttached = false
+    if (close === null) return
+    try {
+        await close()
+    } catch {
+        // Cleanup is best effort; the stream is already ending.
     }
 }

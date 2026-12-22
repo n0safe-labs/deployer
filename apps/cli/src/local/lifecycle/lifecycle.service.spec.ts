@@ -12,11 +12,11 @@ import {
 } from '@deployer/release'
 
 import { DeploymentMode } from '../../runtime/config/deployment-mode'
+import { OrchestratorClient } from '../clients/orchestrator-client'
 
 import { BackupGate } from './backup-gate'
 import { ComposeStack } from './compose-stack'
 import { LifecycleService } from './lifecycle.service'
-import { OrchestratorClient } from '../clients/orchestrator-client'
 import { ReleaseService } from './release.service'
 
 import type { CommandResult } from '../../runtime/output-errors/cli-output'

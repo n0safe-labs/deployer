@@ -6,10 +6,9 @@ import {
     serviceComposeReviews,
     type ServiceComposeReviewRow,
 } from '@deployer/schema/global/project/service-compose-review'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { attempt, type AttemptFailure } from '@/modules/project/project-effects'
-
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import type {
     ComposeReviewRowFacts,

@@ -60,6 +60,11 @@ describe('runtime policy options', () => {
             'secrets',
             'auth',
             'access_log',
+            'gateway',
+            'network',
+            'webhooks',
+            'cdn',
+            'sidecars',
         ])
         expect(RUNTIME_SCOPE_OPTIONS.map((o) => o.value)).toEqual([
             'identity',
@@ -69,6 +74,7 @@ describe('runtime policy options', () => {
             'logs.read',
             'logs.write',
             'metrics.read',
+            'metrics.write',
             'usage.read',
             'health.read',
             'health.report',
@@ -92,8 +98,20 @@ describe('runtime policy options', () => {
             'auth.peer',
             'auth.verify',
             'access_log.read',
+            'gateway.exchange',
+            'gateway.read',
+            'gateway.revoke',
+            'network.read',
+            'network.manage',
+            'webhooks.read',
+            'webhooks.manage',
+            'cdn.read',
+            'cdn.write',
+            'sidecars.read',
+            'sidecars.manage',
         ])
         expect(RUNTIME_SCOPE_LABELS['logs.read']).toBe('Logs read')
+        expect(RUNTIME_SCOPE_LABELS['metrics.write']).toBe('Metrics write')
         expect(
             RUNTIME_FEATURE_OPTIONS.find((o) => o.value === 'database')
         ).toMatchObject({ label: 'Databases' })
@@ -108,6 +126,13 @@ describe('runtime policy options', () => {
         expect(
             RUNTIME_FEATURE_OPTIONS.find((o) => o.value === 'access_log')
         ).toMatchObject({ label: 'Access log' })
+        expect(
+            RUNTIME_FEATURE_OPTIONS.find((o) => o.value === 'gateway')
+        ).toMatchObject({ label: 'Remote runtime gateway' })
+        expect(RUNTIME_SCOPE_LABELS['gateway.exchange']).toBe(
+            'Gateway exchange'
+        )
+        expect(RUNTIME_SCOPE_LABELS['sidecars.manage']).toBe('Sidecars manage')
     })
 })
 

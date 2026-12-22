@@ -8,7 +8,9 @@ import {
     approvalConsumeContract,
     approvalDecideContract,
     approvalListContract,
+    approvalRequestActionContract,
     approvalRequestContract,
+    approvalRequireActionContract,
     approvalRequireContract,
 } from '@deployer/identity-contracts'
 import {
@@ -44,6 +46,17 @@ export class ApprovalController {
             .effect(function* ({ input }) {
                 const approvals = yield* ApprovalService
                 return yield* approvals.request(input)
+            })
+    }
+
+    @Implement(approvalRequestActionContract)
+    requestAction() {
+        return procedure(approvalRequestActionContract)
+            .use(requireAuth())
+            .use(accessSelf(SELF_REASON, ({ context }) => context.auth.user.id))
+            .effect(function* ({ input }) {
+                const approvals = yield* ApprovalService
+                return yield* approvals.requestAction(input)
             })
     }
 
@@ -98,11 +111,52 @@ export class ApprovalController {
                     )
                 }
                 const approvals = yield* ApprovalService
-                yield* approvals.requireFor(
-                    input.requesterId,
-                    input.permission,
-                    input.actionHash
+                const hasBinding =
+                    input.actionType !== undefined ||
+                    input.actionId !== undefined ||
+                    input.resourceHash !== undefined
+                if (hasBinding) {
+                    yield* approvals.requireActionFor(input.requesterId, {
+                        actionType: input.actionType ?? '',
+                        actionId: input.actionId ?? '',
+                        resourceHash: input.resourceHash ?? '',
+                        permission: input.permission,
+                    })
+                } else {
+                    yield* approvals.requireFor(
+                        input.requesterId,
+                        input.permission,
+                        input.actionHash
+                    )
+                }
+                return { allowed: true as const }
+            })
+    }
+
+    @Implement(approvalRequireActionContract)
+    requireAction() {
+        return procedure(approvalRequireActionContract)
+            .use(requireSystemActor('identity'))
+            .use(
+                accessDelegated(
+                    'a peer service authenticated its caller and signs the claim that names the requester; the action-bound ledger decides inside'
                 )
+            )
+            .effect(function* ({ input, context }) {
+                if (context.systemActor.subject !== input.requesterId) {
+                    return yield* Effect.fail(
+                        new ForbiddenError(
+                            'the claim does not name the requester this check is about'
+                        )
+                    )
+                }
+                const approvals = yield* ApprovalService
+                yield* approvals.requireActionFor(input.requesterId, {
+                    actionType: input.actionType,
+                    actionId: input.actionId,
+                    resourceHash: input.resourceHash,
+                    permission: input.permission,
+                })
                 return { allowed: true as const }
             })
     }

@@ -27,6 +27,8 @@ import { encryptedText } from '../../codecs/codec-registry'
 
 export type PlatformSecretKind = 'string' | 'secret' | 'file'
 
+export type PlatformSecretVersionStatus = 'active' | 'retired'
+
 export type PlatformSecretAuditAction =
     'created' | 'updated' | 'rotated' | 'revealed' | 'deleted'
 
@@ -115,15 +117,29 @@ export const platformSecretVersions = pgTable(
         createdAt: timestamp('created_at', { withTimezone: true })
             .notNull()
             .defaultNow(),
+        status: text('status')
+            .$type<PlatformSecretVersionStatus>()
+            .default('active')
+            .notNull(),
+        retiredAt: timestamp('retired_at', { withTimezone: true }),
+        retiredBy: text('retired_by'),
     },
     (table) => [
         uniqueIndex('platform_secret_versions_secret_version_uidx').on(
             table.secretId,
             table.version
         ),
+        index('platform_secret_versions_secret_status_idx').on(
+            table.secretId,
+            table.status
+        ),
         check(
             'platform_secret_versions_kind_check',
             sql`${table.kind} IN ('string', 'secret', 'file')`
+        ),
+        check(
+            'platform_secret_versions_status_check',
+            sql`${table.status} IN ('active', 'retired')`
         ),
         check(
             'platform_secret_versions_origin_check',

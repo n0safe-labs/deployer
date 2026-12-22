@@ -9,9 +9,9 @@ import {
 import { domainContract } from '@deployer/project-contracts'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 import { ProjectDomainRepository } from '@deployer/shared/core/modules/domain/repositories/project-domain.repository'
+import { actorFromContext } from '@deployer/shared/core/utils/actor.utils'
 
 import { Project, ServiceDomain } from '@project/core/access/project.resources'
-import { actorFromContext } from '@deployer/shared/core/utils/actor.utils'
 
 import { DomainServiceService } from '../services/domain-service/domain-service.service'
 

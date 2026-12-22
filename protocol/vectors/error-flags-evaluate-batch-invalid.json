@@ -1,0 +1,23 @@
+{
+    "name": "error-flags-evaluate-batch-invalid",
+    "category": "error",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/flags/evaluate-batch",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json"
+        },
+        "body": "{\"items\":[]}"
+    },
+    "expect": {
+        "status": 400,
+        "errorCode": "INVALID_ARGUMENT",
+        "json": {
+            "code": "INVALID_ARGUMENT",
+            "reason": "invalid_evaluate_batch_input"
+        }
+    },
+    "requires": "fake-agent"
+}

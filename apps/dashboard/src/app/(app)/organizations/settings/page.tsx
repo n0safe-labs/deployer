@@ -25,6 +25,7 @@ import {
 
 import { DeleteOrganizationPanel } from '../_components/delete-organization-dialog'
 import { RoleBindingsPanel } from '../_components/role-bindings-panel'
+import { ServiceAccountsPanel } from './_components/service-accounts-panel'
 
 function OrganizationDetailsForm({
     organization,
@@ -168,6 +169,7 @@ export default function OrganizationSettingsPage() {
                 organizationId={scope.active.id}
                 canGrantOwner={data.capabilities.canTransfer}
             />
+            <ServiceAccountsPanel />
             {data.capabilities.canDelete ? (
                 <DeleteOrganizationPanel organization={scope.active} />
             ) : (

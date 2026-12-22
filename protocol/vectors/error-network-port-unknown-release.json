@@ -1,0 +1,21 @@
+{
+    "name": "error-network-port-unknown-release",
+    "category": "error",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/network/ports/00000000-0000-4000-8000-000000000999/release",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 404,
+        "errorCode": "NOT_FOUND",
+        "json": {
+            "code": "NOT_FOUND",
+            "reason": "publication_not_found"
+        }
+    },
+    "requires": "fake-agent"
+}

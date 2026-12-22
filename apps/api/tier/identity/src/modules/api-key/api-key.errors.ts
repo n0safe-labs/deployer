@@ -34,6 +34,21 @@ export class ApiKeyNotFound extends domainError('ApiKeyNotFound', 'not_found')<{
     }
 }
 
+/** The key's CIDR allowlist is not a valid list of canonical IPs/CIDRs (`H06`). */
+export class ApiKeyIpAllowlistInvalid extends domainError(
+    'ApiKeyIpAllowlistInvalid',
+    'validation'
+)<{
+    readonly reason: string
+}>() {
+    override publicData() {
+        return { code: 'invalid_ip_allowlist', reason: this.reason }
+    }
+    override publicMessage() {
+        return `invalid_ip_allowlist: ${this.reason}`
+    }
+}
+
 /** A database or auth call failed. The boundary answers it as an internal error. */
 export class ApiKeyRepositoryFailure extends Data.TaggedError(
     'ApiKeyRepositoryFailure'
@@ -42,4 +57,8 @@ export class ApiKeyRepositoryFailure extends Data.TaggedError(
 }> {}
 
 export type ApiKeyFailure =
-    ApiKeyForbidden | ApiKeyInvalid | ApiKeyNotFound | ApiKeyRepositoryFailure
+    | ApiKeyForbidden
+    | ApiKeyInvalid
+    | ApiKeyIpAllowlistInvalid
+    | ApiKeyNotFound
+    | ApiKeyRepositoryFailure

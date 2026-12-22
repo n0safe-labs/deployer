@@ -1,0 +1,22 @@
+{
+    "name": "auth-gateway-tokenexchange-missing-scope",
+    "category": "auth",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/gateway/token",
+        "headers": {
+            "authorization": "Bearer tok_limited",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json"
+        },
+        "body": "{\"audience\":\"runtime-gateway\",\"ttlSeconds\":900}"
+    },
+    "expect": {
+        "status": 403,
+        "errorCode": "PERMISSION_DENIED",
+        "json": {
+            "code": "PERMISSION_DENIED"
+        }
+    },
+    "requires": "fake-agent"
+}

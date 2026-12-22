@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gt, inArray, lt, sql } from 'drizzle-orm'
+import { and, count, desc, eq, gt, inArray, isNull, lt, sql } from 'drizzle-orm'
 import { Context, Data, Effect } from 'effect'
 
 import {
@@ -27,6 +27,9 @@ export type AccessRequestRow = {
     readonly via: string | null
     readonly scope: Record<string, unknown>
     readonly actionHash: string
+    readonly actionType: string | null
+    readonly actionId: string | null
+    readonly resourceHash: string | null
     readonly reason: string
     readonly requiredApprovals: number
     readonly status: 'pending' | 'approved' | 'denied' | 'expired' | 'consumed'
@@ -43,6 +46,9 @@ export type NewAccessRequest = {
     readonly via: string | null
     readonly scope: Record<string, unknown>
     readonly actionHash: string
+    readonly actionType?: string | null
+    readonly actionId?: string | null
+    readonly resourceHash?: string | null
     readonly reason: string
     readonly requiredApprovals: number
     readonly ttlSec: number
@@ -52,6 +58,26 @@ export type NewAccessRequest = {
 export type AccessRequestFilter = {
     readonly status: AccessRequestRow['status']
     readonly limit: number
+    readonly actionType?: string | undefined
+}
+
+/** Exact binding lookup for refusal classification and replay proof. */
+export type ActionRequestLookup = {
+    readonly requesterId: string
+    readonly actionHash: string
+    readonly actionType?: string | null
+    readonly actionId?: string | null
+    readonly resourceHash?: string | null
+}
+
+/** The exact fields an atomic action-bound consume must match. */
+export type ConsumeActionInput = {
+    readonly requesterId: string
+    readonly actionHash: string
+    readonly actionType: string
+    readonly actionId: string
+    readonly resourceHash: string
+    readonly now: Date
 }
 
 export type AccessRequestVote = 'approve' | 'deny'
@@ -87,6 +113,18 @@ export type ApprovalRepositoryShape = {
     readonly expireStale: (
         now: Date
     ) => Effect.Effect<void, ApprovalRepositoryFailure, DatabasePort>
+    /**
+     * Latest request for this exact requester/action binding (or legacy actionHash), with its
+     * status/expiry/consumedAt for typed refusal classification. Wrong actor/resource/tenant
+     * binding returns null, so a mismatched caller can never learn or consume another request.
+     */
+    readonly findLatestForAction: (
+        lookup: ActionRequestLookup
+    ) => Effect.Effect<
+        AccessRequestRow | null,
+        ApprovalRepositoryFailure,
+        DatabasePort
+    >
     /** How many accounts hold any role that can approve — the solo-mode probe (`DEC-AUTH-16`). */
     readonly countApprovers: (
         roleNames: readonly string[]
@@ -122,6 +160,13 @@ export type ApprovalRepositoryShape = {
         actionHash: string,
         now: Date
     ) => Effect.Effect<boolean, ApprovalRepositoryFailure, DatabasePort>
+    /**
+     * Action-bound consume-once: matches requester, canonical actionHash and the exact
+     * actionType/actionId/resourceHash columns, only while approved, unexpired and unconsumed.
+     */
+    readonly consumeAction: (
+        input: ConsumeActionInput
+    ) => Effect.Effect<boolean, ApprovalRepositoryFailure, DatabasePort>
 }
 
 /** The row projection every read shares: the request plus how many DISTINCT people approved it. */
@@ -134,6 +179,9 @@ const rowSelection = {
     via: accessRequests.via,
     scope: accessRequests.scope,
     actionHash: accessRequests.actionHash,
+    actionType: accessRequests.actionType,
+    actionId: accessRequests.actionId,
+    resourceHash: accessRequests.resourceHash,
     reason: accessRequests.reason,
     requiredApprovals: accessRequests.requiredApprovals,
     status: accessRequests.status,
@@ -191,7 +239,12 @@ export class ApprovalRepository extends Context.Service<
                 return yield* attempt(async () => {
                     const [created] = await db
                         .insert(accessRequests)
-                        .values(request)
+                        .values({
+                            ...request,
+                            actionType: request.actionType ?? null,
+                            actionId: request.actionId ?? null,
+                            resourceHash: request.resourceHash ?? null,
+                        })
                         .returning({ id: accessRequests.id })
                     if (created === undefined)
                         throw new Error('access request insert returned no row')
@@ -218,6 +271,55 @@ export class ApprovalRepository extends Context.Service<
                                 lt(accessRequests.expiresAt, now)
                             )
                         )
+                })
+            })
+        }
+
+        findLatestForAction(
+            lookup: ActionRequestLookup
+        ): ReturnType<ApprovalRepositoryShape['findLatestForAction']> {
+            return Effect.gen({ self: this }, function* () {
+                const { db } = yield* DatabasePort
+                return yield* attempt(async () => {
+                    const conditions = [
+                        eq(accessRequests.requesterId, lookup.requesterId),
+                        eq(accessRequests.actionHash, lookup.actionHash),
+                    ]
+                    if (
+                        lookup.actionType !== undefined &&
+                        lookup.actionType !== null
+                    ) {
+                        conditions.push(
+                            eq(accessRequests.actionType, lookup.actionType)
+                        )
+                    }
+                    if (
+                        lookup.actionId !== undefined &&
+                        lookup.actionId !== null
+                    ) {
+                        conditions.push(
+                            eq(accessRequests.actionId, lookup.actionId)
+                        )
+                    }
+                    if (
+                        lookup.resourceHash !== undefined &&
+                        lookup.resourceHash !== null
+                    ) {
+                        conditions.push(
+                            eq(accessRequests.resourceHash, lookup.resourceHash)
+                        )
+                    }
+                    const [latest] = await db
+                        .select({ id: accessRequests.id })
+                        .from(accessRequests)
+                        .where(and(...conditions))
+                        .orderBy(
+                            desc(accessRequests.createdAt),
+                            desc(accessRequests.id)
+                        )
+                        .limit(1)
+                    if (latest === undefined) return null
+                    return readById(db, latest.id)
                 })
             })
         }
@@ -273,7 +375,17 @@ export class ApprovalRepository extends Context.Service<
                             eq(accessRequestVotes.requestId, accessRequests.id)
                         )
                         .leftJoin(user, eq(user.id, accessRequests.requesterId))
-                        .where(eq(accessRequests.status, filter.status))
+                        .where(
+                            filter.actionType === undefined
+                                ? eq(accessRequests.status, filter.status)
+                                : and(
+                                      eq(accessRequests.status, filter.status),
+                                      eq(
+                                          accessRequests.actionType,
+                                          filter.actionType
+                                      )
+                                  )
+                        )
                         .groupBy(accessRequests.id)
                         .orderBy(desc(accessRequests.createdAt))
                         .limit(filter.limit)
@@ -326,7 +438,11 @@ export class ApprovalRepository extends Context.Service<
                                 .from(accessRequests)
                                 .where(eq(accessRequests.id, id))
                             const [{ value: yes } = { value: 0 }] = await tx
-                                .select({ value: count() })
+                                .select({
+                                    value: sql<number>`count(distinct ${accessRequestVotes.approverId})`.mapWith(
+                                        Number
+                                    ),
+                                })
                                 .from(accessRequestVotes)
                                 .where(
                                     and(
@@ -373,7 +489,41 @@ export class ApprovalRepository extends Context.Service<
                                 eq(accessRequests.requesterId, requesterId),
                                 eq(accessRequests.actionHash, actionHash),
                                 eq(accessRequests.status, 'approved'),
+                                isNull(accessRequests.consumedAt),
                                 gt(accessRequests.expiresAt, now)
+                            )
+                        )
+                        .returning({ id: accessRequests.id })
+                    return spent.length > 0
+                })
+            })
+        }
+
+        consumeAction(
+            input: ConsumeActionInput
+        ): ReturnType<ApprovalRepositoryShape['consumeAction']> {
+            return Effect.gen({ self: this }, function* () {
+                const { db } = yield* DatabasePort
+                return yield* attempt(async () => {
+                    const spent = await db
+                        .update(accessRequests)
+                        .set({ status: 'consumed', consumedAt: input.now })
+                        .where(
+                            and(
+                                eq(
+                                    accessRequests.requesterId,
+                                    input.requesterId
+                                ),
+                                eq(accessRequests.actionHash, input.actionHash),
+                                eq(accessRequests.actionType, input.actionType),
+                                eq(accessRequests.actionId, input.actionId),
+                                eq(
+                                    accessRequests.resourceHash,
+                                    input.resourceHash
+                                ),
+                                eq(accessRequests.status, 'approved'),
+                                isNull(accessRequests.consumedAt),
+                                gt(accessRequests.expiresAt, input.now)
                             )
                         )
                         .returning({ id: accessRequests.id })

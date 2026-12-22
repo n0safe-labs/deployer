@@ -8,6 +8,11 @@ import {
 
 // ─── Shared schemas ─────────────────────────────────────────────────────────
 
+export const appInstanceTokenClaimsOutputSchema = z.object({
+    kind: z.literal('app_instance'),
+    scopes: z.array(z.string().min(1)).min(1),
+})
+
 export const appInstanceEntityOutputSchema = z.object({
     id: z.uuid(),
     label: z.string().min(1),
@@ -15,6 +20,10 @@ export const appInstanceEntityOutputSchema = z.object({
     status: z.enum(['active', 'stale', 'revoked']),
     lastSeenAt: z.date(),
     createdAt: z.date(),
+    expiresAt: z.date().optional(),
+    revokedAt: z.date().nullable().optional(),
+    tokenGeneration: z.number().int().positive().optional(),
+    claims: appInstanceTokenClaimsOutputSchema.optional(),
 })
 
 export const registerAppInstanceInputSchema = z.object({
@@ -27,6 +36,7 @@ export const registerAppInstanceOutputSchema = z.object({
     instanceId: z.string().min(1),
     appToken: z.string().min(1),
     heartbeatIntervalMs: z.number().int().positive(),
+    expiresAt: z.date().optional(),
 })
 
 export const heartbeatAppInstanceInputSchema = z.object({})
@@ -45,6 +55,7 @@ export const appInstanceTokenHeadersSchema = z.object({
 
 export const heartbeatAppInstanceOutputSchema = z.object({
     renewUntil: z.date(),
+    expiresAt: z.date().optional(),
 })
 
 export const listAppInstancesInputSchema = z.object({})
@@ -57,6 +68,16 @@ export const revokeAppInstanceInputSchema = z.object({
 })
 export const revokeAppInstanceOutputSchema = z.object({
     revoked: z.boolean(),
+})
+
+export const rotateAppInstanceInputSchema = z.object({
+    instanceId: z.uuid(),
+})
+export const rotateAppInstanceOutputSchema = z.object({
+    instanceId: z.string().min(1),
+    appToken: z.string().min(1),
+    expiresAt: z.date(),
+    tokenGeneration: z.number().int().positive(),
 })
 
 // ─── Managed web app (platform console surface) ─────────────────────────────
@@ -202,6 +223,19 @@ export const revokeAppInstanceContract = revokeOps
     .path('/platform/app-instances/revoke')
     .input((b) => b.body(revokeAppInstanceInputSchema))
     .output((b) => b.body(revokeAppInstanceOutputSchema))
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const rotateOps = standard.zod(
+    rotateAppInstanceOutputSchema,
+    'rotateAppInstance'
+)
+/** Rotate an instance's token: returns the new raw token exactly once. */
+export const rotateAppInstanceContract = rotateOps
+    .create()
+    .path('/platform/app-instances/rotate')
+    .input((b) => b.body(rotateAppInstanceInputSchema))
+    .output((b) => b.body(rotateAppInstanceOutputSchema))
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 

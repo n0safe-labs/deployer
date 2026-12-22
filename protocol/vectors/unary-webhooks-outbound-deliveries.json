@@ -1,0 +1,42 @@
+{
+    "name": "unary-webhooks-outbound-deliveries",
+    "category": "unary",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/webhooks/outbound/deliveries",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "json": {
+            "deliveries": [
+                {
+                    "id": "00000000-0000-4000-8000-000000000961",
+                    "subscriptionId": "00000000-0000-4000-8000-000000000941",
+                    "eventId": "evt_seed_1",
+                    "eventType": "deployer.lifecycle.event",
+                    "payload": {
+                        "ok": true
+                    },
+                    "status": "delivered",
+                    "attempts": 1,
+                    "maxAttempts": 5,
+                    "nextAttemptAt": null,
+                    "lastStatusCode": 202,
+                    "lastError": null,
+                    "refusal": null,
+                    "deliveredAt": "2026-01-02T00:00:00.000Z",
+                    "completedAt": "2026-01-02T00:00:00.000Z",
+                    "createdAt": "2026-01-02T00:00:00.000Z",
+                    "updatedAt": "2026-01-02T00:00:00.000Z"
+                }
+            ],
+            "nextCursor": null,
+            "generatedAt": "2026-01-02T00:00:00.000Z"
+        }
+    },
+    "requires": "fake-agent"
+}

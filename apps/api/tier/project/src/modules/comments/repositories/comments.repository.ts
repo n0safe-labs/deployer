@@ -11,14 +11,14 @@ import {
     type ResourceCommentKind,
     type ResourceCommentRow,
 } from '@deployer/schema/global/project/resource-comment'
-
 import {
     DatabasePort,
     type DatabaseShape,
 } from '@deployer/shared/core/modules/database/storage'
-import { ProjectDb } from '@project/core/database/project-db'
 
 import { attempt } from '@/modules/project/project-effects'
+
+import { ProjectDb } from '@project/core/database/project-db'
 
 export type CommentAuthor = {
     readonly id: string

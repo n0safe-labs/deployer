@@ -1,0 +1,21 @@
+{
+    "name": "error-webhooks-inbound-delete-unknown",
+    "category": "error",
+    "request": {
+        "method": "DELETE",
+        "path": "/api/v1/webhooks/inbound/00000000-0000-4000-8000-000000000999",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 404,
+        "errorCode": "NOT_FOUND",
+        "json": {
+            "code": "NOT_FOUND",
+            "reason": "webhook_endpoint_not_found"
+        }
+    },
+    "requires": "fake-agent"
+}

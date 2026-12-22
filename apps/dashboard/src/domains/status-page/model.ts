@@ -1,4 +1,11 @@
 import type {
+    StatusPageAdminSubscriber,
+    StatusPageAdminSubscriberChannel,
+    StatusPageAdminSubscriberDetail,
+    StatusPageAdminSubscriberStatus,
+    StatusPageAdminSubscribersListQuery,
+} from '@deployer/bff-contracts/modules/status-page-admin/status-page-admin'
+import type {
     InboxIncident,
     StatusPageCertificate,
     StatusPageCheckService,
@@ -14,6 +21,8 @@ import type { SortState, Tone } from '@deployer/ui/dashboard'
 import { pathOfGroup } from '@/domains/tree/core/path'
 import { resolveSetting } from '@/domains/tree/settings-previews/settings'
 import type { TreeState } from '@/domains/tree/core/types'
+
+import { STATUS_PAGE_ADMIN_COPY } from './admin-copy'
 
 /**
  * The status page preview, as pure derivations.
@@ -612,4 +621,118 @@ export function statusPageDraftProblems(draft: StatusPageDraft): {
             ? { message: 'Use at most 500 characters.' }
             : {}),
     }
+}
+
+// ─── Subscriber administration (H10 F3) ──────────────────────────────────────
+
+export type StatusAdminSubscriber = StatusPageAdminSubscriber
+export type StatusAdminSubscriberDetail = StatusPageAdminSubscriberDetail
+export type StatusAdminSubscriberStatus = StatusPageAdminSubscriberStatus
+export type StatusAdminSubscriberChannel = StatusPageAdminSubscriberChannel
+
+export const STATUS_ADMIN_SUBSCRIBER_STATUSES = [
+    'pending',
+    'confirmed',
+    'unsubscribed',
+] as const
+
+export const STATUS_ADMIN_SUBSCRIBER_CHANNELS = ['email', 'webhook'] as const
+
+export function subscriberChannelWord(
+    channel: StatusAdminSubscriberChannel
+): string {
+    return STATUS_PAGE_ADMIN_COPY.channel[channel]
+}
+
+export function subscriberStatusMark(
+    status: StatusAdminSubscriberStatus
+): StatusPageCheckMark {
+    switch (status) {
+        case 'pending':
+            return {
+                word: STATUS_PAGE_ADMIN_COPY.status.pending,
+                tone: 'motion',
+            }
+        case 'confirmed':
+            return {
+                word: STATUS_PAGE_ADMIN_COPY.status.confirmed,
+                tone: 'live',
+            }
+        case 'unsubscribed':
+            return {
+                word: STATUS_PAGE_ADMIN_COPY.status.unsubscribed,
+                tone: 'idle',
+            }
+    }
+}
+
+export function subscriberSuppressionMark(
+    suppressed: boolean
+): StatusPageCheckMark {
+    return suppressed
+        ? { word: STATUS_PAGE_ADMIN_COPY.suppression.active, tone: 'fault' }
+        : { word: STATUS_PAGE_ADMIN_COPY.suppression.inactive, tone: 'idle' }
+}
+
+export interface StatusAdminSubscriberActions {
+    readonly canVerify: boolean
+    readonly canRemove: boolean
+    readonly canResend: boolean
+    readonly canSuppress: boolean
+    readonly canUnsuppress: boolean
+}
+
+export function subscriberActions(
+    row: Pick<StatusAdminSubscriber, 'channel' | 'status' | 'suppression'>
+): StatusAdminSubscriberActions {
+    const suppressed = row.suppression.suppressed
+    return {
+        canVerify: !suppressed && row.status !== 'confirmed',
+        canRemove: row.status !== 'unsubscribed',
+        canResend: row.channel === 'email' && !suppressed,
+        canSuppress: !suppressed,
+        canUnsuppress: suppressed,
+    }
+}
+
+export interface StatusAdminSubscriberFilter {
+    readonly query?: string
+    readonly status?: StatusAdminSubscriberStatus | 'all'
+    readonly channel?: StatusAdminSubscriberChannel | 'all'
+    readonly limit?: number
+    readonly offset?: number
+}
+
+export function buildStatusAdminSubscriberQuery(
+    rootId: string,
+    filter: StatusAdminSubscriberFilter = {}
+): StatusPageAdminSubscribersListQuery {
+    const query = filter.query?.trim() ?? ''
+    return {
+        rootId,
+        ...(filter.status === undefined || filter.status === 'all'
+            ? {}
+            : { status: filter.status }),
+        ...(filter.channel === undefined || filter.channel === 'all'
+            ? {}
+            : { channel: filter.channel }),
+        ...(query === '' ? {} : { query }),
+        limit: filter.limit ?? 50,
+        offset: filter.offset ?? 0,
+    }
+}
+
+export function subscriberSuppressionDetail(
+    row: Pick<StatusAdminSubscriber, 'suppression'>
+): string | null {
+    const suppression = row.suppression
+    if (!suppression.suppressed) return null
+    const parts: string[] = []
+    if (suppression.reason !== null && suppression.reason !== '') {
+        parts.push(
+            STATUS_PAGE_ADMIN_COPY.suppression.reason(suppression.reason)
+        )
+    }
+    parts.push(STATUS_PAGE_ADMIN_COPY.suppression.by(suppression.createdBy))
+    return parts.join(' · ')
 }

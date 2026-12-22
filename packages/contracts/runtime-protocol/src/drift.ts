@@ -6,6 +6,7 @@ import {
     checkProtocolCoverage,
     type CoverageIssueCode,
 } from '../../../../scripts/g05/protocol-coverage'
+
 import { generateArtifacts } from './artifacts'
 import { REQUIRED_VECTOR_CATEGORIES, RUNTIME_ERROR_CODES } from './constants'
 import { loadVectors } from './runner'

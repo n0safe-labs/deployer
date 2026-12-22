@@ -1,6 +1,14 @@
-import { conditionFailure } from '../authz'
+import { conditionViolation, evaluateCondition } from '../authz'
 
-import type { Condition, Decision, Facts, Permission, Scope } from '../authz'
+import type {
+    Condition,
+    ConditionRefusal,
+    Decision,
+    Facts,
+    Permission,
+    PermissionViolation,
+    Scope,
+} from '../authz'
 
 /**
  * The pure decision over GRANTS (`SEC-053`).
@@ -50,6 +58,8 @@ export interface GrantDecision extends Decision {
     readonly code: GrantDecisionCode
     /** The grant ids that decided it: the deny that refused, or the allows that permitted. */
     readonly ruleIds: readonly string[]
+    /** Snapshot-level fail-closed violations (e.g. unresolved node selectors), when the reader reported any. */
+    readonly violations?: readonly PermissionViolation[]
 }
 
 export interface GrantEvaluation {
@@ -146,13 +156,34 @@ export function evaluate(input: GrantEvaluation): GrantDecision {
 
     const matching = candidates.filter(({ grant }) => isLive(grant, facts.now))
 
-    // 1. A matching deny wins over every allow. Its condition applies like any other: a deny whose condition does not
-    //    hold is not a matching deny, which keeps P-DENY true (it can only ever remove an allow).
+    const verdictOf = (grant: Grant) =>
+        grant.condition === undefined
+            ? ({ ok: true } as const)
+            : evaluateCondition(grant.condition, facts)
+
+    // 1. A matching deny wins over every allow. A deny whose condition is not met does not apply; a deny whose
+    //    condition cannot be evaluated (unknown/missing fact) stays fail-closed.
     const denies = matching.filter(({ grant }) => grant.effect === 'deny')
-    const activeDeny = denies.find(
-        ({ grant }) => conditionFailure(grant.condition, facts) === null
-    )
+    const activeDeny = denies.find(({ grant }) => {
+        const verdict = verdictOf(grant)
+        return !verdict.ok && verdict.refusal === 'condition-not-met'
+            ? false
+            : true
+    })
     if (activeDeny !== undefined) {
+        const verdict = verdictOf(activeDeny.grant)
+        if (verdict.ok) {
+            return {
+                allowed: false,
+                code: 'explicit-deny',
+                reason: `denied by grant ${activeDeny.grant.id}`,
+                permission,
+                scope,
+                ruleIds: [activeDeny.grant.id],
+                conditionRefusal: null,
+                violations: [],
+            }
+        }
         return {
             allowed: false,
             code: 'explicit-deny',
@@ -160,17 +191,40 @@ export function evaluate(input: GrantEvaluation): GrantDecision {
             permission,
             scope,
             ruleIds: [activeDeny.grant.id],
+            conditionRefusal: verdict.refusal,
+            violations: [
+                conditionViolation({
+                    refusal: verdict.refusal,
+                    permission,
+                    grantId: activeDeny.grant.id,
+                    detail: verdict.reason,
+                }),
+            ],
         }
     }
 
     // 2. At least one allow whose condition holds.
     const allows = matching.filter(({ grant }) => grant.effect === 'allow')
-    const granted = allows.filter(
-        ({ grant }) => conditionFailure(grant.condition, facts) === null
-    )
+    const granted: { grant: Grant }[] = []
+    let refused: {
+        grant: Grant
+        refusal: ConditionRefusal
+        reason: string
+    } | null = null
+    for (const candidate of allows) {
+        const verdict = verdictOf(candidate.grant)
+        if (verdict.ok) {
+            granted.push(candidate)
+            continue
+        }
+        refused ??= {
+            grant: candidate.grant,
+            refusal: verdict.refusal,
+            reason: verdict.reason,
+        }
+    }
     if (granted.length === 0) {
-        const refused = allows[0]
-        if (refused === undefined) {
+        if (refused === null) {
             // Nothing live, but the grant exists: the expiry is the reason, which is what the explain output needs.
             return {
                 allowed: false,
@@ -182,17 +236,25 @@ export function evaluate(input: GrantEvaluation): GrantDecision {
                 permission,
                 scope,
                 ruleIds: candidates.map(({ grant }) => grant.id),
+                conditionRefusal: null,
             }
         }
         return {
             allowed: false,
             code: 'condition-failed',
-            reason:
-                conditionFailure(refused.grant.condition, facts) ??
-                'no grant in this scope',
+            reason: refused.reason,
             permission,
             scope,
             ruleIds: [refused.grant.id],
+            conditionRefusal: refused.refusal,
+            violations: [
+                conditionViolation({
+                    refusal: refused.refusal,
+                    permission,
+                    grantId: refused.grant.id,
+                    detail: refused.reason,
+                }),
+            ],
         }
     }
 
@@ -203,5 +265,7 @@ export function evaluate(input: GrantEvaluation): GrantDecision {
         permission,
         scope,
         ruleIds: granted.map(({ grant }) => grant.id),
+        conditionRefusal: null,
+        violations: [],
     }
 }

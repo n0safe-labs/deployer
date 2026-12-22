@@ -571,10 +571,16 @@ describe('G04 schedules service', () => {
             )?.error
         ).toBe('placement_unsupported')
 
+        const runsBeforeGate = h.repo.state.scheduleRuns.length
         const notLeader = await h.run(
             h.schedules.runDueSchedules(dueAgain, { leader: false })
         )
-        expect(notLeader.every((entry) => entry.action === 'skip')).toBe(true)
+        expect(notLeader).toEqual([])
+        const notConfigured = await h.run(
+            h.schedules.runDueSchedules(dueAgain, { nodeConfigured: false })
+        )
+        expect(notConfigured).toEqual([])
+        expect(h.repo.state.scheduleRuns.length).toBe(runsBeforeGate)
     })
 })
 

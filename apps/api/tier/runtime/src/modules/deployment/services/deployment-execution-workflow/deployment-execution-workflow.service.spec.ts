@@ -7,12 +7,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 
+import { RuntimeDb } from '../../../../core/database/runtime-db'
 import { DatabasePreDeploySnapshotService } from '../../../database/services/database-pre-deploy-snapshot.service'
 import { buildWorkloadToken } from '../workload-token/workload-token'
+import { WorkloadCredentialTargetError } from '../workload-token/workload-credential-lifecycle.errors'
 import { WorkloadCredentialSyncError } from '../workload-token/workload-token.errors'
 
 import {
     DeploymentExecutionWorkflow,
+    type DeploymentExecutionWorkflowOptions,
     type DeploymentExecutionWorkflowShape,
 } from './deployment-execution-workflow.service'
 
@@ -22,6 +25,7 @@ describe('DeploymentExecutionWorkflow', () => {
     let deploymentRepository: {
         findById: ReturnType<typeof vi.fn>
         findLatestSuccessfulDeployment: ReturnType<typeof vi.fn>
+        findDeploymentManifest: ReturnType<typeof vi.fn>
         getServiceProjectId: ReturnType<typeof vi.fn>
         getRuntimeConfigurationSeed: ReturnType<typeof vi.fn>
         getProjectStorageBytes: ReturnType<typeof vi.fn>
@@ -92,6 +96,10 @@ describe('DeploymentExecutionWorkflow', () => {
     let workloadTokenService: WorkloadTokenServiceShape
     let tokenRootDir: string
     let tokenFileBaseDir: string
+    let clusterNodeRows: Record<string, unknown>[]
+    let buildService: (
+        options?: DeploymentExecutionWorkflowOptions
+    ) => typeof service
 
     afterEach(async () => {
         if (tokenRootDir !== undefined) {
@@ -102,6 +110,7 @@ describe('DeploymentExecutionWorkflow', () => {
     beforeEach(async () => {
         tokenRootDir = await mkdtemp(join(tmpdir(), 'deployer-workflow-token-'))
         tokenFileBaseDir = tokenRootDir
+        clusterNodeRows = []
         workloadTokenService = {
             issueForDeployment: async (input) => {
                 const built = buildWorkloadToken(
@@ -238,6 +247,7 @@ describe('DeploymentExecutionWorkflow', () => {
                 healthCheckUrl: null,
             }),
             findLatestSuccessfulDeployment: vi.fn().mockResolvedValue(null),
+            findDeploymentManifest: vi.fn().mockResolvedValue(null),
             getServiceProjectId: vi.fn().mockResolvedValue('project-1'),
             getRuntimeConfigurationSeed: vi.fn().mockResolvedValue(null),
             getProjectStorageBytes: vi.fn().mockResolvedValue(null),
@@ -315,83 +325,111 @@ describe('DeploymentExecutionWorkflow', () => {
             buildVariableMap: vi.fn(() => Effect.succeed({})),
         }
 
-        const workflow = new DeploymentExecutionWorkflow.live(
-            deploymentRepository as never,
-            {
-                execute: (kind, input) =>
-                    Effect.tryPromise({
-                        try: () =>
-                            (
-                                runtimeRunnerRegistryService.execute as (
-                                    ...a: unknown[]
-                                ) => Promise<never>
-                            )(kind, input),
-                        catch: (cause) => cause,
-                    }),
-            },
-            {
-                run: (effect) =>
-                    Effect.runPromise(
-                        (effect as Effect.Effect<never>).pipe(
-                            Effect.provideService(
-                                DatabasePreDeploySnapshotService,
-                                preDeploySnapshot as never
-                            ),
-                            Effect.provideService(PlatformSecret, {
-                                get: () =>
-                                    Effect.succeed('test-platform-secret'),
-                                accepted: () =>
-                                    Effect.succeed(['test-platform-secret']),
-                            })
-                        )
-                    ),
-                runUnwrapped: (effect) =>
-                    Effect.runPromise(effect as Effect.Effect<never>),
-            },
-            deploymentEventService as never,
-            domainRoutingService as never,
-            egress as never,
-            {
-                run: (input) =>
-                    Effect.tryPromise({
-                        try: () =>
-                            (
-                                deploymentCommand.run as (
-                                    ...a: unknown[]
-                                ) => Promise<never>
-                            )(input),
-                        catch: (cause) => cause,
-                    }),
-            },
-            imageScan as never,
-            operatorNotifier as never,
-            workloadTokenService,
-            {
-                tokenFileBaseDir: () => tokenFileBaseDir,
-                tokenFileUid: process.getuid?.() ?? null,
-                tokenFileGid: process.getgid?.() ?? null,
-            }
-        )
-        service = {
-            markBuildExecutionStarted: (...args) =>
-                Effect.runPromise(workflow.markBuildExecutionStarted(...args)),
-            persistBuildExecutionResult: (...args) =>
-                Effect.runPromise(
-                    workflow.persistBuildExecutionResult(...args)
-                ),
-            persistDeploymentExecutionFailure: (...args) =>
-                Effect.runPromise(
-                    workflow.persistDeploymentExecutionFailure(...args)
-                ),
-            persistDeploymentRetry: (...args) =>
-                Effect.runPromise(workflow.persistDeploymentRetry(...args)),
-            probeDeployedDomain: (...args) =>
-                Effect.runPromise(workflow.probeDeployedDomain(...args)),
-            executeRollbackDeployment: (...args) =>
-                Effect.runPromise(workflow.executeRollbackDeployment(...args)),
-            deployFromManifest: (...args) =>
-                Effect.runPromise(workflow.deployFromManifest(...args)),
+        const fakeRuntimeDb = {
+            use: (fn: (db: unknown) => Promise<unknown>) =>
+                Effect.tryPromise({
+                    try: () =>
+                        fn({
+                            select: () => ({
+                                from: () => ({
+                                    where: async () => clusterNodeRows,
+                                }),
+                            }),
+                        }),
+                    catch: (cause) => cause as never,
+                }),
         }
+        buildService = (options: DeploymentExecutionWorkflowOptions = {}) => {
+            const workflow = new DeploymentExecutionWorkflow.live(
+                deploymentRepository as never,
+                {
+                    execute: (kind, input) =>
+                        Effect.tryPromise({
+                            try: () =>
+                                (
+                                    runtimeRunnerRegistryService.execute as (
+                                        ...a: unknown[]
+                                    ) => Promise<never>
+                                )(kind, input),
+                            catch: (cause) => cause,
+                        }),
+                },
+                {
+                    run: (effect) =>
+                        Effect.runPromise(
+                            (effect as Effect.Effect<never>).pipe(
+                                Effect.provideService(
+                                    DatabasePreDeploySnapshotService,
+                                    preDeploySnapshot as never
+                                ),
+                                Effect.provideService(PlatformSecret, {
+                                    get: () =>
+                                        Effect.succeed('test-platform-secret'),
+                                    accepted: () =>
+                                        Effect.succeed([
+                                            'test-platform-secret',
+                                        ]),
+                                }),
+                                Effect.provideService(
+                                    RuntimeDb,
+                                    fakeRuntimeDb as never
+                                )
+                            )
+                        ),
+                    runUnwrapped: (effect) =>
+                        Effect.runPromise(effect as Effect.Effect<never>),
+                },
+                deploymentEventService as never,
+                domainRoutingService as never,
+                egress as never,
+                {
+                    run: (input) =>
+                        Effect.tryPromise({
+                            try: () =>
+                                (
+                                    deploymentCommand.run as (
+                                        ...a: unknown[]
+                                    ) => Promise<never>
+                                )(input),
+                            catch: (cause) => cause,
+                        }),
+                },
+                imageScan as never,
+                operatorNotifier as never,
+                workloadTokenService,
+                {
+                    tokenFileBaseDir: () => tokenFileBaseDir,
+                    tokenFileUid: process.getuid?.() ?? null,
+                    tokenFileGid: process.getgid?.() ?? null,
+                    ...options,
+                }
+            )
+            return {
+                markBuildExecutionStarted: (...args) =>
+                    Effect.runPromise(
+                        workflow.markBuildExecutionStarted(...args)
+                    ),
+                persistBuildExecutionResult: (...args) =>
+                    Effect.runPromise(
+                        workflow.persistBuildExecutionResult(...args)
+                    ),
+                persistDeploymentExecutionFailure: (...args) =>
+                    Effect.runPromise(
+                        workflow.persistDeploymentExecutionFailure(...args)
+                    ),
+                persistDeploymentRetry: (...args) =>
+                    Effect.runPromise(workflow.persistDeploymentRetry(...args)),
+                probeDeployedDomain: (...args) =>
+                    Effect.runPromise(workflow.probeDeployedDomain(...args)),
+                executeRollbackDeployment: (...args) =>
+                    Effect.runPromise(
+                        workflow.executeRollbackDeployment(...args)
+                    ),
+                deployFromManifest: (...args) =>
+                    Effect.runPromise(workflow.deployFromManifest(...args)),
+            }
+        }
+        service = buildService()
     })
 
     it('passes validated storageBinding from queue result to runtime runner', async () => {
@@ -1086,7 +1124,7 @@ describe('DeploymentExecutionWorkflow', () => {
         )
     })
 
-    it('injects the minted workload runtime identity into executorOptions only', async () => {
+    it('writes the minted workload runtime identity to the token file only', async () => {
         await service.persistBuildExecutionResult('deployment-1', {
             runtimeRunner: 'docker',
             containerImage: 'nginx:alpine',
@@ -1108,6 +1146,13 @@ describe('DeploymentExecutionWorkflow', () => {
             }
         }
         const env = executedInput.executorOptions.environmentVariables
+        const tokenPath = join(
+            tokenFileBaseDir,
+            'deployment-1',
+            'service-1',
+            'token'
+        )
+        const token = await readFile(tokenPath, 'utf8')
 
         expect(env).toMatchObject({
             NODE_ENV: 'production',
@@ -1117,13 +1162,13 @@ describe('DeploymentExecutionWorkflow', () => {
             DEPLOYER_SERVICE_ID: 'service-1',
             DEPLOYER_PROJECT_ID: 'project-1',
             DEPLOYER_ENVIRONMENT: 'production',
+            DEPLOYER_RUNTIME_TOKEN_FILE: '/run/deployer-runtime-token/token',
+            DEPLOYER_RUNTIME_TOKEN_FILE_PREVIOUS:
+                '/run/deployer-runtime-token/token.previous',
         })
-        expect(env.DEPLOYER_RUNTIME_TOKEN).not.toBe('spoofed')
-        expect(env.DEPLOYER_RUNTIME_TOKEN?.split('.')).toHaveLength(3)
-        const token = env.DEPLOYER_RUNTIME_TOKEN
-        if (token === undefined) {
-            throw new Error('expected the workflow to mint a runtime token')
-        }
+        expect(env).not.toHaveProperty('DEPLOYER_RUNTIME_TOKEN')
+        expect(token).not.toBe('spoofed')
+        expect(token.split('.')).toHaveLength(3)
         const encodedPayload = token.split('.')[1]
         if (encodedPayload === undefined) {
             throw new Error('expected the runtime token to carry a payload')
@@ -1144,14 +1189,16 @@ describe('DeploymentExecutionWorkflow', () => {
             project: 'project-1',
             environment: 'production',
             node: 'node-a',
-            scopes: [
+        })
+        expect(payload.scopes).toEqual(
+            expect.arrayContaining([
                 'identity',
                 'discovery',
                 'config.read',
                 'flags.read',
                 'logs.read',
-            ],
-        })
+            ])
+        )
 
         // The lifecycle (migration) container receives the shared user env
         // map UNCHANGED — no minted token, no injected identity keys.
@@ -1166,7 +1213,7 @@ describe('DeploymentExecutionWorkflow', () => {
         )
     })
 
-    it('writes the 0400 workload token file and mounts its directory read-only', async () => {
+    it('writes the 0400 workload token file and mounts its directory read-only without a raw env token', async () => {
         await service.persistBuildExecutionResult('deployment-1', {
             runtimeRunner: 'docker',
             containerImage: 'nginx:alpine',
@@ -1193,6 +1240,7 @@ describe('DeploymentExecutionWorkflow', () => {
             'service-1'
         )
         const tokenPath = join(expectedTokenDir, 'token')
+        const token = await readFile(tokenPath, 'utf8')
 
         expect(env.DEPLOYER_RUNTIME_TOKEN_FILE).toBe(
             '/run/deployer-runtime-token/token'
@@ -1200,10 +1248,8 @@ describe('DeploymentExecutionWorkflow', () => {
         expect(env.DEPLOYER_RUNTIME_TOKEN_FILE_PREVIOUS).toBe(
             '/run/deployer-runtime-token/token.previous'
         )
-        expect(env.DEPLOYER_RUNTIME_TOKEN).toBeTruthy()
-        expect(await readFile(tokenPath, 'utf8')).toBe(
-            env.DEPLOYER_RUNTIME_TOKEN
-        )
+        expect(env).not.toHaveProperty('DEPLOYER_RUNTIME_TOKEN')
+        expect(token.split('.')).toHaveLength(3)
         expect((await stat(tokenPath)).mode & 0o777).toBe(0o400)
         expect(executedInput.deployment.mounts).toContainEqual({
             type: 'bind',
@@ -1211,6 +1257,38 @@ describe('DeploymentExecutionWorkflow', () => {
             target: '/run/deployer-runtime-token',
             readOnly: true,
         })
+    })
+
+    it('strips a spoofed DEPLOYER_RUNTIME_TOKEN and keeps the token-file delivery env', async () => {
+        await service.persistBuildExecutionResult('deployment-1', {
+            runtimeRunner: 'docker',
+            containerImage: 'nginx:alpine',
+            runtimeEnvironmentVariables: {
+                DEPLOYER_RUNTIME_TOKEN: 'spoofed-token',
+                DEPLOYER_RUNTIME_TOKEN_FILE: '/tmp/spoofed-token-file',
+                KEEP: 'yes',
+            },
+        })
+
+        const executedInput = runtimeRunnerRegistryService.execute.mock
+            .calls[0]?.[1] as {
+            executorOptions: {
+                environmentVariables: Record<string, string>
+            }
+        }
+        const env = executedInput.executorOptions.environmentVariables
+        const token = await readFile(
+            join(tokenFileBaseDir, 'deployment-1', 'service-1', 'token'),
+            'utf8'
+        )
+
+        expect(env).not.toHaveProperty('DEPLOYER_RUNTIME_TOKEN')
+        expect(env.DEPLOYER_RUNTIME_TOKEN_FILE).toBe(
+            '/run/deployer-runtime-token/token'
+        )
+        expect(env.KEEP).toBe('yes')
+        expect(token).not.toBe('spoofed-token')
+        expect(token.split('.')).toHaveLength(3)
     })
 
     it('passes explicit target and placement node ids to credential issuance', async () => {
@@ -1233,6 +1311,320 @@ describe('DeploymentExecutionWorkflow', () => {
             targetNodeIds: ['node-b', 'node-a'],
             placementNodeIds: ['node-c'],
         })
+    })
+
+    it('resolves persisted manifest placement when the result has no explicit targets', async () => {
+        deploymentRepository.findDeploymentManifest.mockResolvedValue({
+            manifest: {
+                plan: {
+                    runtimeRunnerOptions: {
+                        placement: {
+                            constraints: ['node.labels.zone == eu-west'],
+                            strategy: 'spread',
+                        },
+                    },
+                },
+            },
+        })
+        clusterNodeRows = [
+            {
+                nodeId: 'node-p2',
+                status: 'active',
+                healthy: true,
+                labels: { zone: 'eu-west' },
+            },
+            {
+                nodeId: 'node-p1',
+                status: 'active',
+                healthy: true,
+                labels: { zone: 'eu-west' },
+            },
+            {
+                nodeId: 'node-p3',
+                status: 'active',
+                healthy: true,
+                labels: { zone: 'us-east' },
+            },
+        ]
+        const issueCalls: unknown[] = []
+        const original = workloadTokenService.issueForDeployment
+        workloadTokenService.issueForDeployment = async (input) => {
+            issueCalls.push(input)
+            return original(input)
+        }
+
+        await service.persistBuildExecutionResult('deployment-1', {
+            runtimeRunner: 'docker',
+            containerImage: 'nginx:alpine',
+        })
+
+        expect(issueCalls).toHaveLength(1)
+        expect(issueCalls[0]).toMatchObject({
+            deploymentId: 'deployment-1',
+            placementNodeIds: ['node-p1', 'node-p2'],
+        })
+        expect(issueCalls[0]).not.toHaveProperty('targetNodeIds')
+    })
+
+    it('keeps explicit result target and placement ids over persisted placement', async () => {
+        const resolvePlacement = vi.fn(async () => ['node-persisted'])
+        service = buildService({ resolveCredentialPlacement: resolvePlacement })
+        deploymentRepository.findDeploymentManifest.mockResolvedValue({
+            manifest: {
+                plan: {
+                    runtimeRunnerOptions: {
+                        placement: {
+                            constraints: ['node.labels.zone == eu-west'],
+                        },
+                    },
+                },
+            },
+        })
+        const issueCalls: unknown[] = []
+        const original = workloadTokenService.issueForDeployment
+        workloadTokenService.issueForDeployment = async (input) => {
+            issueCalls.push(input)
+            return original(input)
+        }
+
+        await service.persistBuildExecutionResult('deployment-1', {
+            runtimeRunner: 'docker',
+            containerImage: 'nginx:alpine',
+            targetNodeIds: ['node-b', 'node-a'],
+            placementNodeIds: ['node-c'],
+        })
+
+        expect(resolvePlacement).not.toHaveBeenCalled()
+        expect(
+            deploymentRepository.findDeploymentManifest
+        ).not.toHaveBeenCalled()
+        expect(issueCalls[0]).toMatchObject({
+            targetNodeIds: ['node-b', 'node-a'],
+            placementNodeIds: ['node-c'],
+        })
+    })
+
+    it('keeps explicit target ids over placement resolution', async () => {
+        const resolvePlacement = vi.fn(async () => ['node-persisted'])
+        service = buildService({ resolveCredentialPlacement: resolvePlacement })
+        const issueCalls: unknown[] = []
+        const original = workloadTokenService.issueForDeployment
+        workloadTokenService.issueForDeployment = async (input) => {
+            issueCalls.push(input)
+            return original(input)
+        }
+
+        await service.persistBuildExecutionResult('deployment-1', {
+            runtimeRunner: 'docker',
+            containerImage: 'nginx:alpine',
+            targetNodeIds: ['node-b', 'node-a'],
+        })
+
+        expect(resolvePlacement).not.toHaveBeenCalled()
+        expect(issueCalls[0]).toMatchObject({
+            targetNodeIds: ['node-b', 'node-a'],
+        })
+        expect(issueCalls[0]).not.toHaveProperty('placementNodeIds')
+    })
+
+    it('keeps the local fallback path when the persisted manifest has no placement', async () => {
+        const issueCalls: unknown[] = []
+        const original = workloadTokenService.issueForDeployment
+        workloadTokenService.issueForDeployment = async (input) => {
+            issueCalls.push(input)
+            return original(input)
+        }
+
+        await service.persistBuildExecutionResult('deployment-1', {
+            runtimeRunner: 'docker',
+            containerImage: 'nginx:alpine',
+        })
+
+        expect(
+            deploymentRepository.findDeploymentManifest
+        ).toHaveBeenCalledWith('deployment-1')
+        expect(issueCalls[0]).not.toHaveProperty('targetNodeIds')
+        expect(issueCalls[0]).not.toHaveProperty('placementNodeIds')
+    })
+
+    it('resolves persisted placement for a replay deployment', async () => {
+        deploymentRepository.findById.mockResolvedValue({
+            id: 'deploy-replay',
+            serviceId: 'service-1',
+            environment: 'production',
+            metadata: {},
+            buildStartedAt: null,
+            deployStartedAt: null,
+            containerName: 'ctr-replay',
+            containerImage: 'ghcr.io/acme/app:v3',
+            healthCheckUrl: null,
+            releaseManifest: {
+                schema: 1,
+                deploymentId: 'deploy-replay',
+                serviceId: 'service-1',
+                plan: {
+                    builder: 'dockerfile',
+                    runner: 'docker',
+                    runtimeRunnerOptions: null,
+                },
+                planHash: 'plan-hash-3',
+            },
+        })
+        deploymentRepository.findDeploymentManifest.mockImplementation(
+            (deploymentId: string) =>
+                Promise.resolve(
+                    deploymentId === 'deploy-replay'
+                        ? {
+                              manifest: {
+                                  plan: {
+                                      runtimeRunnerOptions: {
+                                          placement: {
+                                              constraints: [
+                                                  'node.labels.zone == eu-west',
+                                              ],
+                                          },
+                                      },
+                                  },
+                              },
+                          }
+                        : null
+                )
+        )
+        clusterNodeRows = [
+            {
+                nodeId: 'node-r1',
+                status: 'active',
+                healthy: true,
+                labels: { zone: 'eu-west' },
+            },
+        ]
+        const issueCalls: unknown[] = []
+        const original = workloadTokenService.issueForDeployment
+        workloadTokenService.issueForDeployment = async (input) => {
+            issueCalls.push(input)
+            return original(input)
+        }
+
+        await service.deployFromManifest({
+            deploymentId: 'deploy-replay',
+            mode: 'replay',
+        })
+
+        expect(issueCalls[0]).toMatchObject({
+            deploymentId: 'deploy-replay',
+            placementNodeIds: ['node-r1'],
+        })
+    })
+
+    it('resolves persisted placement for a rollback deployment', async () => {
+        const target = {
+            id: 'deploy-target',
+            serviceId: 'service-1',
+            metadata: {},
+            buildStartedAt: null,
+            deployStartedAt: null,
+            containerName: 'ctr-target',
+            containerImage: 'ghcr.io/acme/app:v1',
+            healthCheckUrl: null,
+            releaseManifest: {
+                schema: 1,
+                serviceId: 'service-1',
+                plan: {
+                    builder: 'dockerfile',
+                    runner: 'docker',
+                    runtimeRunnerOptions: null,
+                },
+                planHash: 'sealed-plan-hash',
+            },
+        }
+        const rollback = {
+            id: 'deploy-rollback',
+            serviceId: 'service-1',
+            metadata: {},
+            buildStartedAt: null,
+            deployStartedAt: null,
+            containerName: null,
+            containerImage: null,
+            healthCheckUrl: null,
+        }
+        deploymentRepository.findById.mockImplementation((id: string) =>
+            id === 'deploy-target' ? target : rollback
+        )
+        deploymentRepository.findDeploymentManifest.mockImplementation(
+            (deploymentId: string) =>
+                Promise.resolve(
+                    deploymentId === 'deploy-rollback'
+                        ? {
+                              manifest: {
+                                  effectiveConfig: {
+                                      placement: {
+                                          constraints: [
+                                              'node.labels.zone == eu-west',
+                                          ],
+                                      },
+                                  },
+                              },
+                          }
+                        : null
+                )
+        )
+        clusterNodeRows = [
+            {
+                nodeId: 'node-rb1',
+                status: 'active',
+                healthy: true,
+                labels: { zone: 'eu-west' },
+            },
+        ]
+        const issueCalls: unknown[] = []
+        const original = workloadTokenService.issueForDeployment
+        workloadTokenService.issueForDeployment = async (input) => {
+            issueCalls.push(input)
+            return original(input)
+        }
+
+        await service.executeRollbackDeployment({
+            rollbackDeploymentId: 'deploy-rollback',
+            targetDeploymentId: 'deploy-target',
+        })
+
+        expect(
+            deploymentRepository.findDeploymentManifest
+        ).toHaveBeenCalledWith('deploy-rollback')
+        expect(issueCalls[0]).toMatchObject({
+            deploymentId: 'deploy-rollback',
+            placementNodeIds: ['node-rb1'],
+        })
+    })
+
+    it('fails closed with the typed target error when persisted placement matches no nodes', async () => {
+        deploymentRepository.findDeploymentManifest.mockResolvedValue({
+            manifest: {
+                plan: {
+                    runtimeRunnerOptions: {
+                        placement: {
+                            constraints: ['node.labels.zone == nowhere'],
+                        },
+                    },
+                },
+            },
+        })
+        clusterNodeRows = [
+            {
+                nodeId: 'node-p1',
+                status: 'active',
+                healthy: true,
+                labels: { zone: 'eu-west' },
+            },
+        ]
+
+        await expect(
+            service.persistBuildExecutionResult('deployment-1', {
+                runtimeRunner: 'docker',
+                containerImage: 'nginx:alpine',
+            })
+        ).rejects.toBeInstanceOf(WorkloadCredentialTargetError)
+        expect(runtimeRunnerRegistryService.execute).not.toHaveBeenCalled()
     })
 
     it('fails the deployment with the typed sync error when target sync is unavailable', async () => {

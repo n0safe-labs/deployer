@@ -1,9 +1,13 @@
 import { createModuleContext, serviceLifecycle } from '@deployer/nest-effect'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
+import { ApprovalDomainModule } from '@identity/modules/approval/approval.module'
 import { AuditDomainModule } from '@identity/modules/audit/audit.module'
 import { EmailOutboxService } from '@identity/modules/role/invitations/email/email-outbox.service'
 import { RoleDomainModule } from '@identity/modules/role/role.module'
+import { ServiceAccountController } from '@identity/modules/service-account/service-account.controller'
+import { ServiceAccountRepository } from '@identity/modules/service-account/service-account.repository'
+import { ServiceAccountService } from '@identity/modules/service-account/service-account.service'
 import { StepUpDomainModule } from '@identity/modules/step-up/step-up.module'
 
 import { OrganizationInvitationController } from './controllers/organization-invitation.controller'
@@ -34,8 +38,14 @@ export class OrganizationDomainModule extends createModuleContext(
             OrganizationMemberController,
             OrganizationInvitationController,
             OrganizationRoleBindingController,
+            ServiceAccountController,
         ],
-        imports: [AuditDomainModule, StepUpDomainModule, RoleDomainModule],
+        imports: [
+            ApprovalDomainModule,
+            AuditDomainModule,
+            StepUpDomainModule,
+            RoleDomainModule,
+        ],
         exports: [
             OrganizationService,
             OrganizationInvitationService,
@@ -44,6 +54,8 @@ export class OrganizationDomainModule extends createModuleContext(
             OrganizationInvitationRepository,
             OrganizationRoleBindingRepository,
             OrganizationEmailService,
+            ServiceAccountService,
+            ServiceAccountRepository,
         ],
         providers: [
             {
@@ -69,6 +81,14 @@ export class OrganizationDomainModule extends createModuleContext(
             {
                 provide: OrganizationRoleBindingService,
                 useClass: OrganizationRoleBindingService.live,
+            },
+            {
+                provide: ServiceAccountRepository,
+                useClass: ServiceAccountRepository.live,
+            },
+            {
+                provide: ServiceAccountService,
+                useClass: ServiceAccountService.live,
             },
             {
                 provide: OrganizationEmailService,

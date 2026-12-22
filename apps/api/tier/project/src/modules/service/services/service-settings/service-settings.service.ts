@@ -31,14 +31,13 @@ import {
     type PromotionRole,
     type PromotionTargetKind,
 } from '@deployer/contracts-entities'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import {
     ProjectConflict,
     ProjectForbidden,
     ProjectInvalid,
 } from '@/modules/project/domain/project/project.errors'
-
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import {
     ServiceSettingsRepository,

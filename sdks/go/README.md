@@ -77,15 +77,17 @@ client := runtimesdk.New(runtimesdk.Options{
 })
 ```
 
-Token precedence: `Options.Token`, then `DEPLOYER_RUNTIME_TOKEN`, then the token
-file (`Options.TokenFile`, `DEPLOYER_RUNTIME_TOKEN_FILE`, fallback
-`/run/deployer-runtime/token`). Deployer mounts the token directory read-only
-at `/run/deployer-runtime-token` and sets
+Token precedence: `Options.Token`, then the token file (`Options.TokenFile`,
+`DEPLOYER_RUNTIME_TOKEN_FILE`, fallback `/run/deployer-runtime-token/token`),
+then `DEPLOYER_RUNTIME_TOKEN` only when the token file is unreadable or empty.
+Deployer mounts the token directory read-only at
+`/run/deployer-runtime-token` and sets
 `DEPLOYER_RUNTIME_TOKEN_FILE=/run/deployer-runtime-token/token` (with the
 previous credential at `/run/deployer-runtime-token/token.previous` for
-rotation overlap). The file is re-read and trimmed on every call so token
-rotation is picked up without rebuilding the client. The token is sent only as
-`Authorization: Bearer …` and redacted from error messages/details.
+rotation overlap; the client reads only the current file). The file is re-read
+and trimmed on every call so token rotation is picked up without rebuilding the
+client. The token is sent only as `Authorization: Bearer …` and redacted from
+error messages/details.
 
 ## Errors
 

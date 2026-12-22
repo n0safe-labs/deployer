@@ -11,14 +11,17 @@ import {
     requiredPermissions,
 } from '@deployer/shared/core/authz/declaration-rules'
 
+import { AcmeHttp01Controller } from './modules/acme-http01/controllers/acme-http01.controller'
 import { CloudController } from './modules/cloud/controllers/cloud.controller'
 import { ClusterController } from './modules/cluster/controllers/cluster.controller'
+import { FailoverExecutionController } from './modules/failover-execution/controllers/failover-execution.controller'
 import { FleetController } from './modules/fleet/controllers/fleet.controller'
 import { GitProviderConnectionsController } from './modules/git-providers/controllers/git-provider-connections.controller'
 import { GitProviderWebhooksController } from './modules/git-providers/previews/controllers/git-provider-webhooks.controller'
 import { PreviewsController } from './modules/git-providers/previews/controllers/previews.controller'
 import { IngressController } from './modules/ingress/controllers/ingress.controller'
 import { MeshViewController } from './modules/mesh-view/mesh-view.controller'
+import { NodeTelemetryController } from './modules/node-telemetry/node-telemetry.controller'
 import { PlatformManagedWebController } from './modules/platform/controllers/platform-managed-web.controller'
 import { PlatformController } from './modules/platform/controllers/platform.controller'
 import { PreviewProtectionController } from './modules/previews/preview-protection.controller'
@@ -31,6 +34,7 @@ import { GitlabWebhooksController } from './modules/providers/code/gitlab/contro
 import { CloudflareController } from './modules/providers/dns/cloudflare/controllers/cloudflare.controller'
 import { RegistriesController } from './modules/providers/registry/controllers/registries.controller'
 import { ReachabilityController } from './modules/reachability/controllers/reachability.controller'
+import { RegistryMutationsController } from './modules/registry-mutations/controllers/registry-mutations.controller'
 import { SecretInventoryController } from './modules/secrets/secret-inventory.controller'
 import { StatusChecksController } from './modules/status-checks/controllers/status-checks.controller'
 import { DnsProvidersController } from './shared/dns/controllers/dns-providers.controller'
@@ -96,6 +100,19 @@ const converted = new Map<string, AccessAudit>([
     [
         'statusChecks',
         auditController(new StatusChecksController(), 'statusChecks'),
+    ],
+    ['acmeHttp01', auditController(new AcmeHttp01Controller(), 'acmeHttp01')],
+    [
+        'failoverExecution',
+        auditController(new FailoverExecutionController(), 'failoverExecution'),
+    ],
+    [
+        'nodeTelemetry',
+        auditController(new NodeTelemetryController(), 'nodeTelemetry'),
+    ],
+    [
+        'registryMutations',
+        auditController(new RegistryMutationsController(), 'registryMutations'),
     ],
     [
         'gitProviders',
@@ -164,13 +181,17 @@ describe('fleet authz declarations', () => {
             ['cloud', 15],
             ['nodes', 14],
             ['previews', 3],
-            ['platform', 11],
+            ['platform', 12],
             ['providerSchema', 8],
             ['providers', 47],
             ['reachability', 17],
             ['secrets', 4],
             ['ingress', 25],
             ['statusChecks', 4],
+            ['acmeHttp01', 7],
+            ['failoverExecution', 10],
+            ['nodeTelemetry', 3],
+            ['registryMutations', 13],
             // 9 connection procedures + 3 previews + 3 protection bindings + 1 public webhook.
             ['gitProviders', 31],
         ])

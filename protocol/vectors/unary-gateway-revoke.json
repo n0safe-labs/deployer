@@ -1,0 +1,25 @@
+{
+    "name": "unary-gateway-revoke",
+    "category": "unary",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/gateway/revoke",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json"
+        },
+        "body": "{\"sessionId\":\"00000000-0000-4000-8000-000000000902\"}"
+    },
+    "expect": {
+        "status": 200,
+        "json": {
+            "revoked": 1,
+            "revokedAt": "2026-01-02T00:00:00.000Z",
+            "sessionIds": [
+                "00000000-0000-4000-8000-000000000902"
+            ]
+        }
+    },
+    "requires": "fake-agent"
+}

@@ -1,0 +1,23 @@
+{
+    "name": "error-network-hostname-invalid",
+    "category": "error",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/network/hostnames",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json"
+        },
+        "body": "{\"host\":\"INVALID_HOST\"}"
+    },
+    "expect": {
+        "status": 400,
+        "errorCode": "INVALID_ARGUMENT",
+        "json": {
+            "code": "INVALID_ARGUMENT",
+            "reason": "invalid_hostname_input"
+        }
+    },
+    "requires": "fake-agent"
+}

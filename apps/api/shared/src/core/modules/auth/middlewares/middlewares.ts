@@ -42,7 +42,10 @@ export function SkipBodyParsingMiddleware(basePath = '/api/auth') {
                 // B08: a Stripe webhook is signed over the exact bytes as well;
                 // retaining them is what lets the billing route verify
                 // `stripe-signature` before it trusts the parsed JSON.
-                req.headers['stripe-signature'] !== undefined
+                req.headers['stripe-signature'] !== undefined ||
+                req.url?.startsWith('/inbound-webhooks/') ||
+                req.headers['x-deployer-signature'] !== undefined ||
+                req.headers['x-deployer-timestamp'] !== undefined
             ) {
                 ;(req as express.Request & { rawBody?: Buffer }).rawBody = buf
             }

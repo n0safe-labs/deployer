@@ -1,9 +1,8 @@
 import { Effect } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { GithubDeploymentRulesRepository } from '@deployer/shared/core/modules/git/github/repositories/github-deployment-rules.repository'
-
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { GithubDeploymentRulesRepository } from '@deployer/shared/core/modules/git/github/repositories/github-deployment-rules.repository'
 
 import {
     ProjectForbidden,

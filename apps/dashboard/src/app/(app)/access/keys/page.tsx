@@ -31,7 +31,11 @@ import {
     useRevokeKey,
     useRotateKey,
 } from '@/domains/access/hooks'
-import { scopeIdLabel } from '@/domains/access/models/key-model'
+import {
+    scopeIdLabel,
+    buildRotateKeyPayload,
+} from '@/domains/access/models/key-model'
+import { KEY_COPY } from '@/domains/access/models/key-copy'
 import { ActorLabel } from '@/domains/access-extras/actor-label'
 import {
     daysUntil,
@@ -123,6 +127,68 @@ function RenameKeySheet({
     )
 }
 
+/** Rotate one key: mint a replacement and optionally override its IP allowlist. */
+function RotateKeySheet({
+    target,
+    onClose,
+    onRotated,
+}: {
+    target: AccessApiKey
+    onClose: () => void
+    onRotated: (key: string, apiKey: AccessApiKey) => void
+}) {
+    const [allowlistText, setAllowlistText] = useState(
+        target.ipAllowlist.join(', ')
+    )
+    const rotate = useRotateKey((key, apiKey) => {
+        onRotated(key, apiKey)
+    })
+    return (
+        <FormSheet
+            open
+            onOpenChange={(open) => {
+                if (!open) onClose()
+            }}
+            title={KEY_COPY.rotateTitle(target.name)}
+            description={KEY_COPY.rotateDescription}
+            submitLabel={KEY_COPY.rotateSubmit}
+            pending={rotate.pending}
+            error={rotate.error ? errorMessage(rotate.error) : undefined}
+            onSubmit={(event) => {
+                event.preventDefault()
+                rotate.mutate({
+                    params: { id: target.id },
+                    body: buildRotateKeyPayload({
+                        allowlistInput: allowlistText,
+                        overlapHours: 24,
+                    }),
+                })
+            }}
+        >
+            <div className="space-y-4">
+                <Field
+                    label={KEY_COPY.allowlistLabel}
+                    optional
+                    hint={KEY_COPY.rotateAllowlistHint}
+                >
+                    <TextInput
+                        value={allowlistText}
+                        onChange={(event) => {
+                            setAllowlistText(event.target.value)
+                        }}
+                        mono
+                        autoComplete="off"
+                        placeholder={KEY_COPY.allowlistPlaceholder}
+                    />
+                </Field>
+                <p className="text-muted-foreground text-sm">
+                    {KEY_COPY.rotateOverlapNote}
+                </p>
+            </div>
+        </FormSheet>
+    )
+}
+
 export default function ApiKeysPage() {
     const query = useApiKeys()
     const caps = useAccessCapabilities()
@@ -140,11 +206,6 @@ export default function ApiKeysPage() {
 
     const revoke = useRevokeKey(() => {
         setTarget(null)
-    })
-    const rotate = useRotateKey((key, apiKey) => {
-        setRotating(null)
-        setSecretRotated(true)
-        setSecret({ key, name: apiKey.name })
     })
 
     const now = new Date()
@@ -438,6 +499,16 @@ export default function ApiKeysPage() {
                                         value: scopeWords(details),
                                     },
                                     {
+                                        label: KEY_COPY.allowlistDetailLabel,
+                                        value:
+                                            details.ipAllowlist.length === 0
+                                                ? KEY_COPY.allowlistNone
+                                                : details.ipAllowlist.join(
+                                                      ', '
+                                                  ),
+                                        mono: details.ipAllowlist.length > 0,
+                                    },
+                                    {
                                         label: 'Replaces',
                                         value:
                                             details.rotatedFromId === null
@@ -599,24 +670,19 @@ export default function ApiKeysPage() {
                     }}
                 />
             ) : null}
-            <ConfirmDialog
-                open={rotating !== null}
-                onOpenChange={(open) => {
-                    if (!open) setRotating(null)
-                }}
-                title={`Rotate the API key ${rotating?.name ?? ''}?`}
-                consequence="A replacement key is created and shown once. The old key keeps working for 24 hours so a pipeline can be updated; after that it stops."
-                confirmLabel="Rotate API key"
-                pending={rotate.pending}
-                onConfirm={() =>
-                    rotating === null
-                        ? undefined
-                        : rotate.mutateAsync({
-                              params: { id: rotating.id },
-                              body: { overlapHours: 24 },
-                          })
-                }
-            />
+            {rotating !== null ? (
+                <RotateKeySheet
+                    target={rotating}
+                    onClose={() => {
+                        setRotating(null)
+                    }}
+                    onRotated={(key, apiKey) => {
+                        setRotating(null)
+                        setSecretRotated(true)
+                        setSecret({ key, name: apiKey.name })
+                    }}
+                />
+            ) : null}
             <ConfirmDialog
                 open={target !== null}
                 onOpenChange={(open) => {

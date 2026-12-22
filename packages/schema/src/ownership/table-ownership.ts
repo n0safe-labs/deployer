@@ -623,6 +623,119 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     runtime_audit_checkpoints: 'runtime',
     runtime_audit_exports: 'runtime',
     deployment_runtime_bindings: 'runtime',
+
+    // H06: service accounts for machine identity.
+    service_accounts: 'identity',
+    service_account_tokens: 'identity',
+    service_account_memberships: 'identity',
+    // H07: tenant config-repository connections, compose stack lifecycle,
+    // scheduled flag changes/approvals/delegations.
+    config_repo_connections: 'project',
+    compose_stacks: 'runtime',
+    compose_stack_operations: 'runtime',
+    feature_flag_schedules: 'bff',
+    feature_flag_change_approvals: 'bff',
+    feature_flag_approval_delegations: 'bff',
+    // H08: persisted OTLP trace store + ingest audit.
+    otlp_trace_spans: 'runtime',
+    otlp_trace_ingest_audits: 'runtime',
+    // H08: object-storage measurement run ledger + singleton lease.
+    storage_bucket_measure_runs: 'runtime',
+    storage_bucket_measure_state: 'runtime',
+    // H08: external database connectors + query history.
+    database_connectors: 'bff',
+    database_connector_queries: 'bff',
+    // H08: heartbeat/dead-man monitors, pings, events, evaluator lease.
+    heartbeat_monitors: 'bff',
+    heartbeat_pings: 'bff',
+    heartbeat_monitor_events: 'bff',
+    heartbeat_evaluator_state: 'bff',
+    // H08: runtime-log retention policies, runs, lease/checkpoint state.
+    runtime_log_retention_policies: 'bff',
+    runtime_log_retention_runs: 'bff',
+    runtime_log_retention_state: 'bff',
+    // H09 F1: failover execution / drills.
+    fleet_failover_executions: 'fleet',
+    fleet_failover_execution_steps: 'fleet',
+    fleet_game_day_drills: 'fleet',
+    fleet_failover_idempotency_keys: 'fleet',
+    fleet_failover_audit_events: 'fleet',
+    // H09 F2: node hardware/telemetry inventory.
+    node_telemetry_snapshots: 'fleet',
+    node_telemetry_ingests: 'fleet',
+    // H09 F3: K8s/Nomad schedule executors.
+    schedule_external_resources: 'runtime',
+    schedule_executor_operations: 'runtime',
+    // H09 F4: ACME HTTP-01 solver.
+    acme_http01_accounts: 'fleet',
+    acme_http01_orders: 'fleet',
+    acme_http01_challenges: 'fleet',
+    acme_http01_order_attempts: 'fleet',
+    // H09 F5: external registry tag/manifest mutations.
+    registry_mutation_operations: 'fleet',
+    registry_tag_policies: 'fleet',
+    // H10 F1: audit SIEM streaming.
+    audit_siem_sinks: 'bff',
+    audit_siem_checkpoints: 'bff',
+    audit_siem_deliveries: 'bff',
+    // H10 F2: access-review reminders / reviewer assignments.
+    access_review_reminder_settings: 'bff',
+    access_review_reminder_state: 'bff',
+    access_review_reviewer_assignments: 'bff',
+    // H10 F3: status-page subscriber administration.
+    status_page_subscriber_suppressions: 'bff',
+    status_page_subscriber_admin_events: 'bff',
+    // H10 F4: status-page custom domains / verification ledger.
+    status_page_custom_domains: 'bff',
+    status_page_domain_verifications: 'bff',
+    // H10 F5: generic inbound webhooks.
+    inbound_webhook_endpoints: 'bff',
+    inbound_webhook_events: 'bff',
+    // H02: runtime-app process hardening policy.
+    runtime_app_process_hardening_policies: 'runtime',
+    // H02: K8s/Nomad deployment door resource mapping + operation ledger + runtime door.
+    deployment_runtime_resources: 'runtime',
+    deployment_runtime_operations: 'runtime',
+    runtime_door_provisionings: 'runtime',
+    // H02: runtime-app GC run ledger/state and app health probe history/state.
+    runtime_app_gc_runs: 'runtime',
+    runtime_app_gc_state: 'runtime',
+    runtime_app_health_probe_runs: 'runtime',
+    runtime_app_health_probe_state: 'runtime',
+    // H03: runtime-app self-service backups, secrets, storage and DB lifecycle tables.
+    runtime_app_volume_backups: 'runtime',
+    runtime_app_volume_backup_runs: 'runtime',
+    runtime_app_owned_secrets: 'runtime',
+    runtime_app_owned_secret_bindings: 'runtime',
+    runtime_app_platform_secret_bindings: 'runtime',
+    runtime_app_step_up_proofs: 'runtime',
+    runtime_app_database_credential_leases: 'runtime',
+    managed_database_runtime_resources: 'runtime',
+    managed_database_runtime_operations: 'runtime',
+    runtime_app_volume_snapshot_operations: 'runtime',
+    // H04: runtime-app hostname requests, webhooks, CDN purge ledger, sidecars/public ports.
+    runtime_app_hostnames: 'runtime',
+    runtime_app_webhook_endpoints: 'runtime',
+    runtime_app_webhook_inbound_deliveries: 'runtime',
+    runtime_app_webhook_subscriptions: 'runtime',
+    runtime_app_webhook_deliveries: 'runtime',
+    runtime_app_cdn_purge_requests: 'runtime',
+    runtime_app_sidecars: 'runtime',
+    runtime_app_port_publications: 'runtime',
+    // H05: runtime-app metrics, collectors, access-log/log-drain ledgers, durable watch history.
+    runtime_app_metric_emit_requests: 'runtime',
+    runtime_app_scrape_configs: 'runtime',
+    runtime_metric_history_state: 'runtime',
+    runtime_metric_history_runs: 'runtime',
+    runtime_collector_state: 'runtime',
+    runtime_collector_runs: 'runtime',
+    runtime_app_log_drain_state: 'runtime',
+    runtime_app_log_drain_runs: 'runtime',
+    runtime_access_log_source_state: 'runtime',
+    runtime_access_log_source_runs: 'runtime',
+    runtime_app_watch_heads: 'runtime',
+    runtime_app_watch_events: 'runtime',
+    runtime_app_watch_cursors: 'runtime',
 }
 
 /**
@@ -671,8 +784,8 @@ export const SHARED_TABLES: readonly SharedTable[] = [
     {
         table: 'ingress_routes',
         writer: 'fleet',
-        readers: ['project'],
-        reason: "a service's Networking tab lists the routes that reach it, and the service page is composed by the project tier. Only fleet decides what a route IS (it compiles them), so fleet is the single writer; project reads name, matcher, priority and source to render the read-only list.",
+        readers: ['project', 'runtime'],
+        reason: "a service's Networking tab lists the routes that reach it, and the service page is composed by the project tier. Only fleet decides what a route IS (it compiles them), so fleet is the single writer; project reads name, matcher, priority and source to render the read-only list. runtime-app URL read model lists routes targeting the workload service read-only.",
     },
     // ── the rest of the 22c ingress model ───────────────────────────────────
     // Fleet is the only reader and writer of these tables, but they are declared
@@ -972,6 +1085,48 @@ export const SHARED_TABLES: readonly SharedTable[] = [
         writer: 'bff',
         readers: ['runtime'],
         reason: 'G02: the runtime app metrics series route reads platform metric rollups for the workload own service; the BFF remains sole writer.',
+    },
+    {
+        table: 'otlp_trace_spans',
+        writer: 'runtime',
+        readers: ['bff'],
+        reason: 'H08: runtime OTLP ingestion is the sole writer of persisted spans; the BFF trace explorer reads them scoped to currentOrganizationId and never writes.',
+    },
+    {
+        table: 'cluster_nodes',
+        writer: 'fleet',
+        readers: ['identity'],
+        reason: 'H06: live node-selector grant enforcement resolves active/healthy node labels from cluster_nodes read-only; fleet remains the sole writer.',
+    },
+    {
+        table: 'project_domains',
+        writer: 'project',
+        readers: ['runtime'],
+        reason: "runtime-app URL read model lists the workload service's own hostnames and must not write project domain rows.",
+    },
+    {
+        table: 'service_domain_mappings',
+        writer: 'project',
+        readers: ['runtime'],
+        reason: "runtime-app URL read model lists the workload service's own domain mappings read-only.",
+    },
+    {
+        table: 'domain_certificates',
+        writer: 'project',
+        readers: ['runtime'],
+        reason: 'runtime-app URL read model reports probed TLS certificate metadata read-only.',
+    },
+    {
+        table: 'tls_certificate_versions',
+        writer: 'fleet',
+        readers: ['runtime'],
+        reason: 'runtime-app URL read model reports active assigned TLS certificate metadata read-only.',
+    },
+    {
+        table: 'tls_certificate_assignments',
+        writer: 'fleet',
+        readers: ['runtime'],
+        reason: 'runtime-app URL read model resolves hostname TLS assignments read-only.',
     },
 ]
 

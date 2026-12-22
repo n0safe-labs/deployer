@@ -1,0 +1,147 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "appInstanceId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "appInstanceLabel": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "audience": {
+      "type": "string"
+    },
+    "deploymentId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "expiresAt": {
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+      "type": "string"
+    },
+    "issuedAt": {
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+      "type": "string"
+    },
+    "jti": {
+      "type": "string"
+    },
+    "nodeId": {
+      "type": "string"
+    },
+    "organizationId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "principalKind": {
+      "enum": [
+        "workload",
+        "app_instance"
+      ],
+      "type": "string"
+    },
+    "scopes": {
+      "items": {
+        "enum": [
+          "identity",
+          "discovery",
+          "config.read",
+          "flags.read",
+          "logs.read",
+          "logs.write",
+          "metrics.read",
+          "metrics.write",
+          "usage.read",
+          "health.read",
+          "health.report",
+          "storage.read",
+          "storage.write",
+          "database.read",
+          "database.write",
+          "secrets.metadata",
+          "secrets.read",
+          "secrets.write",
+          "secrets.rotate",
+          "processes.read",
+          "processes.write",
+          "processes.exec",
+          "jobs.read",
+          "jobs.write",
+          "schedules.read",
+          "schedules.manage",
+          "events.read",
+          "events.publish",
+          "auth.peer",
+          "auth.verify",
+          "access_log.read",
+          "gateway.exchange",
+          "gateway.read",
+          "gateway.revoke",
+          "network.read",
+          "network.manage",
+          "webhooks.read",
+          "webhooks.manage",
+          "cdn.read",
+          "cdn.write",
+          "sidecars.read",
+          "sidecars.manage"
+        ],
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "serviceId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "sessionId": {
+      "type": "string"
+    },
+    "token": {
+      "type": "string"
+    },
+    "tokenType": {
+      "const": "Bearer",
+      "type": "string"
+    },
+    "workloadId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "sessionId",
+    "token",
+    "tokenType",
+    "principalKind",
+    "workloadId",
+    "serviceId",
+    "deploymentId",
+    "appInstanceId",
+    "appInstanceLabel",
+    "organizationId",
+    "nodeId",
+    "audience",
+    "scopes",
+    "issuedAt",
+    "expiresAt",
+    "jti"
+  ],
+  "type": "object"
+}

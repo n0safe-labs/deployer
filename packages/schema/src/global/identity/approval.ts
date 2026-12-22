@@ -31,6 +31,12 @@ export const accessRequests = pgTable('access_requests', {
         .default({}),
     /** sha256 of the canonical action; single-use, checked again when the approval is consumed. */
     actionHash: text('action_hash').notNull(),
+    /** Concrete high-risk action type (e.g. `organization.role_binding.grant`); NULL for legacy rows. */
+    actionType: text('action_type'),
+    /** The target identifier the action is bound to; NULL for legacy rows. */
+    actionId: text('action_id'),
+    /** Canonical hash of the bound resource/tenant; NULL for legacy rows. */
+    resourceHash: text('resource_hash'),
     /** Why — required, and read by whoever has to decide. */
     reason: text('reason').notNull(),
     requiredApprovals: integer('required_approvals').notNull().default(1),

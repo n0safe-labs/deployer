@@ -50,6 +50,18 @@
       "name": "runtimeLogHistoryStreamQuery"
     },
     {
+      "file": "runtimeLogTailQuery.json",
+      "name": "runtimeLogTailQuery"
+    },
+    {
+      "file": "runtimeLogTailEvent.json",
+      "name": "runtimeLogTailEvent"
+    },
+    {
+      "file": "runtimeLogTailLine.json",
+      "name": "runtimeLogTailLine"
+    },
+    {
       "file": "runtimeMetricsCatalog.json",
       "name": "runtimeMetricsCatalog"
     },
@@ -64,6 +76,54 @@
     {
       "file": "runtimeMetricsScrape.json",
       "name": "runtimeMetricsScrape"
+    },
+    {
+      "file": "runtimeMetricEmitInput.json",
+      "name": "runtimeMetricEmitInput"
+    },
+    {
+      "file": "runtimeMetricEmitResult.json",
+      "name": "runtimeMetricEmitResult"
+    },
+    {
+      "file": "runtimeMetricStreamQuery.json",
+      "name": "runtimeMetricStreamQuery"
+    },
+    {
+      "file": "runtimeMetricStreamEvent.json",
+      "name": "runtimeMetricStreamEvent"
+    },
+    {
+      "file": "runtimeMetricScrapeConfig.json",
+      "name": "runtimeMetricScrapeConfig"
+    },
+    {
+      "file": "runtimeMetricScrapeConfigSetInput.json",
+      "name": "runtimeMetricScrapeConfigSetInput"
+    },
+    {
+      "file": "runtimeMetricScrapeConfigDeleteResult.json",
+      "name": "runtimeMetricScrapeConfigDeleteResult"
+    },
+    {
+      "file": "runtimeMetricCollectors.json",
+      "name": "runtimeMetricCollectors"
+    },
+    {
+      "file": "runtimeMetricCollector.json",
+      "name": "runtimeMetricCollector"
+    },
+    {
+      "file": "runtimeMetricCollectorRunInput.json",
+      "name": "runtimeMetricCollectorRunInput"
+    },
+    {
+      "file": "runtimeMetricCollectorRunResult.json",
+      "name": "runtimeMetricCollectorRunResult"
+    },
+    {
+      "file": "runtimeMetricCollectorParams.json",
+      "name": "runtimeMetricCollectorParams"
     },
     {
       "file": "runtimeUsage.json",
@@ -130,6 +190,26 @@
       "name": "runtimeConfigWatchQuery"
     },
     {
+      "file": "runtimeConfigHistoryQuery.json",
+      "name": "runtimeConfigHistoryQuery"
+    },
+    {
+      "file": "runtimeConfigHistoryPage.json",
+      "name": "runtimeConfigHistoryPage"
+    },
+    {
+      "file": "runtimeConfigWatchHistoryEvent.json",
+      "name": "runtimeConfigWatchHistoryEvent"
+    },
+    {
+      "file": "runtimeConfigWatchPollQuery.json",
+      "name": "runtimeConfigWatchPollQuery"
+    },
+    {
+      "file": "runtimeConfigWatchPollResponse.json",
+      "name": "runtimeConfigWatchPollResponse"
+    },
+    {
       "file": "runtimeFlagSnapshot.json",
       "name": "runtimeFlagSnapshot"
     },
@@ -148,6 +228,42 @@
     {
       "file": "runtimeFlagWatchQuery.json",
       "name": "runtimeFlagWatchQuery"
+    },
+    {
+      "file": "runtimeFlagHistoryQuery.json",
+      "name": "runtimeFlagHistoryQuery"
+    },
+    {
+      "file": "runtimeFlagHistoryPage.json",
+      "name": "runtimeFlagHistoryPage"
+    },
+    {
+      "file": "runtimeFlagWatchHistoryEvent.json",
+      "name": "runtimeFlagWatchHistoryEvent"
+    },
+    {
+      "file": "runtimeFlagWatchPollQuery.json",
+      "name": "runtimeFlagWatchPollQuery"
+    },
+    {
+      "file": "runtimeFlagWatchPollResponse.json",
+      "name": "runtimeFlagWatchPollResponse"
+    },
+    {
+      "file": "runtimeFlagEvaluateBatchInput.json",
+      "name": "runtimeFlagEvaluateBatchInput"
+    },
+    {
+      "file": "runtimeFlagEvaluateBatchOutput.json",
+      "name": "runtimeFlagEvaluateBatchOutput"
+    },
+    {
+      "file": "runtimeFlagEvaluateBatchResult.json",
+      "name": "runtimeFlagEvaluateBatchResult"
+    },
+    {
+      "file": "runtimeFlagBatchItemError.json",
+      "name": "runtimeFlagBatchItemError"
     },
     {
       "file": "runtimeStorageVolumes.json",
@@ -228,6 +344,22 @@
     {
       "file": "runtimeProcess.json",
       "name": "runtimeProcess"
+    },
+    {
+      "file": "runtimeProcessHealth.json",
+      "name": "runtimeProcessHealth"
+    },
+    {
+      "file": "runtimeProcessPolicy.json",
+      "name": "runtimeProcessPolicy"
+    },
+    {
+      "file": "runtimeProcessPolicyUpdateInput.json",
+      "name": "runtimeProcessPolicyUpdateInput"
+    },
+    {
+      "file": "runtimeProcessSignal.json",
+      "name": "runtimeProcessSignal"
     },
     {
       "file": "runtimeProcessList.json",
@@ -352,6 +484,346 @@
     {
       "file": "runtimeAccessLogResponse.json",
       "name": "runtimeAccessLogResponse"
+    },
+    {
+      "file": "runtimeAccessLogSources.json",
+      "name": "runtimeAccessLogSources"
+    },
+    {
+      "file": "runtimeAccessLogSourceInfo.json",
+      "name": "runtimeAccessLogSourceInfo"
+    },
+    {
+      "file": "runtimeStorageFreeSpaceQuery.json",
+      "name": "runtimeStorageFreeSpaceQuery"
+    },
+    {
+      "file": "runtimeStorageVolumeStat.json",
+      "name": "runtimeStorageVolumeStat"
+    },
+    {
+      "file": "runtimeStorageVolumeStats.json",
+      "name": "runtimeStorageVolumeStats"
+    },
+    {
+      "file": "runtimeVolumeBackupListQuery.json",
+      "name": "runtimeVolumeBackupListQuery"
+    },
+    {
+      "file": "runtimeVolumeBackup.json",
+      "name": "runtimeVolumeBackup"
+    },
+    {
+      "file": "runtimeVolumeBackupRun.json",
+      "name": "runtimeVolumeBackupRun"
+    },
+    {
+      "file": "runtimeVolumeBackupList.json",
+      "name": "runtimeVolumeBackupList"
+    },
+    {
+      "file": "runtimeVolumeBackupCreateInput.json",
+      "name": "runtimeVolumeBackupCreateInput"
+    },
+    {
+      "file": "runtimeVolumeBackupCreate.json",
+      "name": "runtimeVolumeBackupCreate"
+    },
+    {
+      "file": "runtimeVolumeBackupRestoreInput.json",
+      "name": "runtimeVolumeBackupRestoreInput"
+    },
+    {
+      "file": "runtimeVolumeBackupRestore.json",
+      "name": "runtimeVolumeBackupRestore"
+    },
+    {
+      "file": "runtimeVolumeBackupDrill.json",
+      "name": "runtimeVolumeBackupDrill"
+    },
+    {
+      "file": "runtimeVolumeBackupDelete.json",
+      "name": "runtimeVolumeBackupDelete"
+    },
+    {
+      "file": "runtimeSecretWriteInput.json",
+      "name": "runtimeSecretWriteInput"
+    },
+    {
+      "file": "runtimeSecretWrite.json",
+      "name": "runtimeSecretWrite"
+    },
+    {
+      "file": "runtimeSecretBindInput.json",
+      "name": "runtimeSecretBindInput"
+    },
+    {
+      "file": "runtimeSecretBinding.json",
+      "name": "runtimeSecretBinding"
+    },
+    {
+      "file": "runtimeSecretBind.json",
+      "name": "runtimeSecretBind"
+    },
+    {
+      "file": "runtimeSecretRevokeInput.json",
+      "name": "runtimeSecretRevokeInput"
+    },
+    {
+      "file": "runtimeSecretRevoke.json",
+      "name": "runtimeSecretRevoke"
+    },
+    {
+      "file": "runtimePlatformSecretBinding.json",
+      "name": "runtimePlatformSecretBinding"
+    },
+    {
+      "file": "runtimePlatformSecretBindingsListQuery.json",
+      "name": "runtimePlatformSecretBindingsListQuery"
+    },
+    {
+      "file": "runtimePlatformSecretBindingsList.json",
+      "name": "runtimePlatformSecretBindingsList"
+    },
+    {
+      "file": "runtimeSecretBindingResolveInput.json",
+      "name": "runtimeSecretBindingResolveInput"
+    },
+    {
+      "file": "runtimeSecretBindingResolve.json",
+      "name": "runtimeSecretBindingResolve"
+    },
+    {
+      "file": "runtimeStepUpIssueInput.json",
+      "name": "runtimeStepUpIssueInput"
+    },
+    {
+      "file": "runtimeStepUpProof.json",
+      "name": "runtimeStepUpProof"
+    },
+    {
+      "file": "runtimeDatabaseCredentialLease.json",
+      "name": "runtimeDatabaseCredentialLease"
+    },
+    {
+      "file": "runtimeDatabaseCredentialLeaseInput.json",
+      "name": "runtimeDatabaseCredentialLeaseInput"
+    },
+    {
+      "file": "runtimeDatabaseCredentialsListQuery.json",
+      "name": "runtimeDatabaseCredentialsListQuery"
+    },
+    {
+      "file": "runtimeDatabaseCredentialsList.json",
+      "name": "runtimeDatabaseCredentialsList"
+    },
+    {
+      "file": "runtimeDatabaseCredentialRedeemInput.json",
+      "name": "runtimeDatabaseCredentialRedeemInput"
+    },
+    {
+      "file": "runtimeDatabaseCredentialRedeem.json",
+      "name": "runtimeDatabaseCredentialRedeem"
+    },
+    {
+      "file": "runtimeDatabaseCredentialRevokeInput.json",
+      "name": "runtimeDatabaseCredentialRevokeInput"
+    },
+    {
+      "file": "runtimeDatabaseCredentialRevoke.json",
+      "name": "runtimeDatabaseCredentialRevoke"
+    },
+    {
+      "file": "runtimeDatabaseConnectionDeliveryQuery.json",
+      "name": "runtimeDatabaseConnectionDeliveryQuery"
+    },
+    {
+      "file": "runtimeDatabaseConnectionDelivery.json",
+      "name": "runtimeDatabaseConnectionDelivery"
+    },
+    {
+      "file": "runtimeVolumeSnapshotOperation.json",
+      "name": "runtimeVolumeSnapshotOperation"
+    },
+    {
+      "file": "runtimeVolumeSnapshotOperationEnvelope.json",
+      "name": "runtimeVolumeSnapshotOperationEnvelope"
+    },
+    {
+      "file": "runtimeVolumeSnapshotDelete.json",
+      "name": "runtimeVolumeSnapshotDelete"
+    },
+    {
+      "file": "runtimeVolumeSnapshotsListQuery.json",
+      "name": "runtimeVolumeSnapshotsListQuery"
+    },
+    {
+      "file": "runtimeVolumeSnapshotsList.json",
+      "name": "runtimeVolumeSnapshotsList"
+    },
+    {
+      "file": "runtimeVolumeSnapshotBackupInput.json",
+      "name": "runtimeVolumeSnapshotBackupInput"
+    },
+    {
+      "file": "runtimeVolumeSnapshotRestoreInput.json",
+      "name": "runtimeVolumeSnapshotRestoreInput"
+    },
+    {
+      "file": "runtimeGatewayTokenExchangeInput.json",
+      "name": "runtimeGatewayTokenExchangeInput"
+    },
+    {
+      "file": "runtimeGatewayTokenExchange.json",
+      "name": "runtimeGatewayTokenExchange"
+    },
+    {
+      "file": "runtimeGatewaySession.json",
+      "name": "runtimeGatewaySession"
+    },
+    {
+      "file": "runtimeGatewayRevokeInput.json",
+      "name": "runtimeGatewayRevokeInput"
+    },
+    {
+      "file": "runtimeGatewayRevoke.json",
+      "name": "runtimeGatewayRevoke"
+    },
+    {
+      "file": "runtimeAppUrls.json",
+      "name": "runtimeAppUrls"
+    },
+    {
+      "file": "runtimeAppHostnameAddInput.json",
+      "name": "runtimeAppHostnameAddInput"
+    },
+    {
+      "file": "runtimeAppHostnameAdd.json",
+      "name": "runtimeAppHostnameAdd"
+    },
+    {
+      "file": "runtimeAppHostnameVerify.json",
+      "name": "runtimeAppHostnameVerify"
+    },
+    {
+      "file": "runtimeAppHostnameRemove.json",
+      "name": "runtimeAppHostnameRemove"
+    },
+    {
+      "file": "runtimeAppPortPublication.json",
+      "name": "runtimeAppPortPublication"
+    },
+    {
+      "file": "runtimeAppPortsList.json",
+      "name": "runtimeAppPortsList"
+    },
+    {
+      "file": "runtimeAppPortAllocateInput.json",
+      "name": "runtimeAppPortAllocateInput"
+    },
+    {
+      "file": "runtimeAppPortExposeInput.json",
+      "name": "runtimeAppPortExposeInput"
+    },
+    {
+      "file": "runtimeWebhookEndpointCreateInput.json",
+      "name": "runtimeWebhookEndpointCreateInput"
+    },
+    {
+      "file": "runtimeWebhookEndpointCreate.json",
+      "name": "runtimeWebhookEndpointCreate"
+    },
+    {
+      "file": "runtimeWebhookEndpointRotateSecretInput.json",
+      "name": "runtimeWebhookEndpointRotateSecretInput"
+    },
+    {
+      "file": "runtimeWebhookEndpointRotateSecret.json",
+      "name": "runtimeWebhookEndpointRotateSecret"
+    },
+    {
+      "file": "runtimeWebhookEndpointDelete.json",
+      "name": "runtimeWebhookEndpointDelete"
+    },
+    {
+      "file": "runtimeWebhookEndpointsList.json",
+      "name": "runtimeWebhookEndpointsList"
+    },
+    {
+      "file": "runtimeWebhookInboundDeliveriesQuery.json",
+      "name": "runtimeWebhookInboundDeliveriesQuery"
+    },
+    {
+      "file": "runtimeWebhookInboundDeliveries.json",
+      "name": "runtimeWebhookInboundDeliveries"
+    },
+    {
+      "file": "runtimeWebhookSubscriptionCreateInput.json",
+      "name": "runtimeWebhookSubscriptionCreateInput"
+    },
+    {
+      "file": "runtimeWebhookSubscriptionCreate.json",
+      "name": "runtimeWebhookSubscriptionCreate"
+    },
+    {
+      "file": "runtimeWebhookSubscriptionDelete.json",
+      "name": "runtimeWebhookSubscriptionDelete"
+    },
+    {
+      "file": "runtimeWebhookSubscriptionsList.json",
+      "name": "runtimeWebhookSubscriptionsList"
+    },
+    {
+      "file": "runtimeWebhookOutboundDeliveriesQuery.json",
+      "name": "runtimeWebhookOutboundDeliveriesQuery"
+    },
+    {
+      "file": "runtimeWebhookOutboundDeliveries.json",
+      "name": "runtimeWebhookOutboundDeliveries"
+    },
+    {
+      "file": "runtimeCdnPurgeCreateInput.json",
+      "name": "runtimeCdnPurgeCreateInput"
+    },
+    {
+      "file": "runtimeCdnPurgeCreate.json",
+      "name": "runtimeCdnPurgeCreate"
+    },
+    {
+      "file": "runtimeCdnPurgeListQuery.json",
+      "name": "runtimeCdnPurgeListQuery"
+    },
+    {
+      "file": "runtimeCdnPurgeList.json",
+      "name": "runtimeCdnPurgeList"
+    },
+    {
+      "file": "runtimeCdnPurgeRequest.json",
+      "name": "runtimeCdnPurgeRequest"
+    },
+    {
+      "file": "runtimeSidecarCreateInput.json",
+      "name": "runtimeSidecarCreateInput"
+    },
+    {
+      "file": "runtimeSidecar.json",
+      "name": "runtimeSidecar"
+    },
+    {
+      "file": "runtimeSidecarsList.json",
+      "name": "runtimeSidecarsList"
+    },
+    {
+      "file": "runtimeSidecarLogsQuery.json",
+      "name": "runtimeSidecarLogsQuery"
+    },
+    {
+      "file": "runtimeSidecarLogs.json",
+      "name": "runtimeSidecarLogs"
+    },
+    {
+      "file": "runtimeSidecarRemove.json",
+      "name": "runtimeSidecarRemove"
     }
   ]
 }

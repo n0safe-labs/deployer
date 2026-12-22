@@ -16,8 +16,9 @@ import {
     CredentialStore,
     type CredentialStoreShape,
 } from '../../client/credential-store'
-import { DeployConfigCommandService } from './deploy-config/deploy-config.service'
 import { CliError } from '../../runtime/output-errors/errors'
+
+import { DeployConfigCommandService } from './deploy-config/deploy-config.service'
 
 const emptyStore = {} as CredentialStoreShape
 

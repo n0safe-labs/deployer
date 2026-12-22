@@ -36,6 +36,16 @@ const PROCESSES_EXEC_SCOPES = [
     'processes.exec',
 ] as const satisfies readonly RuntimeScope[]
 
+function bodyFieldsOf<T>(input: T): T {
+    if (typeof input === 'object' && input !== null) {
+        const record = input as Record<string, unknown>
+        if (record.body !== undefined) return record.body as T
+        const { params: _params, query: _query, ...rest } = record
+        return rest as T
+    }
+    return input
+}
+
 function headerOf(context: unknown, name: string): string | null {
     if (context === null || typeof context !== 'object') return null
     const request: unknown = Reflect.get(context, 'request')
@@ -188,6 +198,104 @@ export class RuntimeAppProcessesController {
                 )
                 return yield* service
                     .restartProcess(claims, params.processId ?? '')
+                    .pipe(
+                        Effect.mapError((error) =>
+                            mapRuntimeAppG04Error(error, claims, builders)
+                        )
+                    )
+            })
+    }
+
+    @Implement(runtimeDomainAppContract.processesPolicyGet)
+    processesPolicyGet() {
+        return procedure(runtimeDomainAppContract.processesPolicyGet)
+            .use(accessDelegated(G03_DELEGATED_REASON))
+            .effect(function* ({ context, errors }) {
+                const claims = yield* authorizeG03Request(
+                    context,
+                    errors,
+                    PROCESSES_READ_SCOPES
+                )
+                const service = yield* RuntimeAppProcessesService
+                const builders = errors as unknown as G04ErrorBuilders
+                return yield* service
+                    .getPolicy(claims)
+                    .pipe(
+                        Effect.mapError((error) =>
+                            mapRuntimeAppG04Error(error, claims, builders)
+                        )
+                    )
+            })
+    }
+
+    @Implement(runtimeDomainAppContract.processesPolicyUpdate)
+    processesPolicyUpdate() {
+        return procedure(runtimeDomainAppContract.processesPolicyUpdate)
+            .use(accessDelegated(G03_DELEGATED_REASON))
+            .effect(function* ({ input, context, errors }) {
+                const claims = yield* authorizeG03Request(
+                    context,
+                    errors,
+                    PROCESSES_WRITE_SCOPES
+                )
+                const service = yield* RuntimeAppProcessesService
+                const builders = errors as unknown as G04ErrorBuilders
+                const body = bodyFieldsOf(input)
+                return yield* service
+                    .updatePolicy(claims, body)
+                    .pipe(
+                        Effect.mapError((error) =>
+                            mapRuntimeAppG04Error(error, claims, builders)
+                        )
+                    )
+            })
+    }
+
+    @Implement(runtimeDomainAppContract.processesStart)
+    processesStart() {
+        return procedure(runtimeDomainAppContract.processesStart)
+            .use(accessDelegated(G03_DELEGATED_REASON))
+            .effect(function* ({ input, context, errors }) {
+                const claims = yield* authorizeG03Request(
+                    context,
+                    errors,
+                    PROCESSES_WRITE_SCOPES
+                )
+                const service = yield* RuntimeAppProcessesService
+                const builders = errors as unknown as G04ErrorBuilders
+                const params = paramsOf(
+                    input as never as { params?: { processId?: string } },
+                    { processId: '' }
+                )
+                return yield* service
+                    .startProcess(claims, params.processId ?? '')
+                    .pipe(
+                        Effect.mapError((error) =>
+                            mapRuntimeAppG04Error(error, claims, builders)
+                        )
+                    )
+            })
+    }
+
+    @Implement(runtimeDomainAppContract.processesSignal)
+    processesSignal() {
+        return procedure(runtimeDomainAppContract.processesSignal)
+            .use(accessDelegated(G03_DELEGATED_REASON))
+            .effect(function* ({ input, context, errors }) {
+                const claims = yield* authorizeG03Request(
+                    context,
+                    errors,
+                    PROCESSES_WRITE_SCOPES
+                )
+                const service = yield* RuntimeAppProcessesService
+                const builders = errors as unknown as G04ErrorBuilders
+                const params = paramsOf(
+                    input as never as { params?: { processId?: string } },
+                    { processId: '' }
+                )
+                const body = bodyFieldsOf(input)
+                return yield* service
+                    .signalProcess(claims, params.processId ?? '', body)
                     .pipe(
                         Effect.mapError((error) =>
                             mapRuntimeAppG04Error(error, claims, builders)

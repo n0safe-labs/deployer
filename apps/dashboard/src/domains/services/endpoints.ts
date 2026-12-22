@@ -20,4 +20,14 @@ export const servicesEndpoints = {
     detachDomain: orpc.services.detachDomain,
 } as const
 
+export const serviceDraftsEndpoints = {
+    list: orpc.services.drafts.list,
+    update: orpc.services.drafts.update,
+    publish: orpc.services.drafts.publish,
+    discard: orpc.services.drafts.discard,
+    adoptLegacy: orpc.services.drafts.adoptLegacy,
+} as const
+
+export type ServiceDraftsEndpoints = typeof serviceDraftsEndpoints
+
 export type ServicesEndpoints = typeof servicesEndpoints

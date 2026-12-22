@@ -30,8 +30,10 @@ import {
     dockerContract,
     observabilityContract,
     scheduleContract,
+    scheduleExecutorsContract,
     serviceVolumeContract,
 } from '@deployer/runtime-contracts'
+import { composeStacksContract } from '@deployer/runtime-contracts/modules/docker/stacks/contracts'
 import { runtimeDomainAppContract } from '@deployer/runtime-app-contracts'
 import { databaseBranchContract } from '@deployer/runtime-contracts/modules/database/branching'
 import { requestsContract } from '@deployer/runtime-contracts/modules/requests'
@@ -89,13 +91,22 @@ const contract = oc.router({
     storageProducts: storageProductContract,
     runtimeGovernance: runtimeGovernanceContract,
     runtimeQuotaPolicyResolution: runtimeQuotaPolicyResolutionContract,
+    scheduleExecutors: scheduleExecutorsContract,
+    stacks: composeStacksContract,
 })
 
 /** Procedures the contract promises and this service does not implement yet. */
 const KNOWN_GAPS: readonly string[] = []
 
 /** Routes the service serves with no contract yet. Each entry is a decision with a reason. */
-const KNOWN_UNCONTRACTED: readonly string[] = []
+const KNOWN_UNCONTRACTED: readonly string[] = [
+    // H04: public signed webhook receiver (raw bytes, plain Nest route).
+    'POST /app-webhooks/inbound/{}',
+    // H04: node-signed gateway app-instance token verifier.
+    'POST /app/v1/runtime/gateway/app-instance/verify',
+    // H08: OTLP/HTTP trace ingestion plain route (OTLP exporters, not oRPC).
+    'POST /observability/otlp/v1/traces',
+]
 
 const controllerFiles = (
     readdirSync(import.meta.dirname, { recursive: true }) as string[]

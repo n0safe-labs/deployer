@@ -10,6 +10,7 @@ import {
     SsoSignInRefused,
 } from './mapping'
 import { genericOAuthConfigFor, assertSsoEndpointUrl } from './provider'
+
 import type { SsoProviderConfig } from './types'
 
 const provider = (

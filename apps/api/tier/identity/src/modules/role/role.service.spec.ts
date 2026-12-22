@@ -138,6 +138,7 @@ describe('RoleService', () => {
         seedTemplates: vi.fn(),
         listSubjectGrants: vi.fn(),
         listSubjectGroupGrants: vi.fn(),
+        listNodeInventory: vi.fn(),
         appendDecisions: vi.fn(),
         recentDecisions: vi.fn(),
     }
@@ -223,6 +224,9 @@ describe('RoleService', () => {
         repo.seedTemplates.mockImplementation(() => Effect.void)
         repo.listSubjectGrants.mockImplementation(() => Effect.succeed([]))
         repo.listSubjectGroupGrants.mockImplementation(() => Effect.succeed([]))
+        repo.listNodeInventory.mockImplementation(() =>
+            Effect.succeed({ ok: true, nodes: [] })
+        )
         repo.appendDecisions.mockImplementation(() => Effect.void)
         repo.recentDecisions.mockImplementation(() => Effect.succeed([]))
         projectAccess.projectPermissions.mockImplementation((actorId: string) =>
@@ -1835,7 +1839,7 @@ describe('RoleService', () => {
             )
             expect(refused.allowed).toBe(false)
             expect(refusedDecision?.conditionRefusal).toBe(
-                'missing-request-fact'
+                'client_ip_unavailable'
             )
             expect(refusedDecision?.reason).toContain(
                 'condition requires request facts (ip)'
@@ -2107,6 +2111,252 @@ describe('RoleService', () => {
             expect(explain.allowed).toBe(true)
             expect(explain.unattributed).toEqual([])
         })
+
+        it('evaluates cidr/ip-range/time/weekday conditions and surfaces typed violations', async () => {
+            const now = new Date()
+            const today = now.getUTCDay()
+            const otherDay = (today + 1) % 7
+
+            repo.listSubjectGrants.mockImplementation(() =>
+                Effect.succeed([
+                    subjectGrant({
+                        id: 'grant-cidr',
+                        permissions: ['service:deploy'],
+                        condition: {
+                            kind: 'cidr',
+                            params: { cidr: '10.0.0.0/8' },
+                            reason: null,
+                        },
+                    }),
+                ])
+            )
+            const missing = await Effect.runPromise(
+                run(Actor.user('u1', 'viewer'), (r) =>
+                    r.effectiveExplain({
+                        subjectId: 'u-target',
+                        scope: 'project',
+                        scopeId: 'project-1',
+                        permission: 'service:deploy',
+                    })
+                )
+            )
+            expect(missing.allowed).toBe(false)
+            expect(missing.violations).toEqual([
+                expect.objectContaining({
+                    code: 'client_ip_unavailable',
+                    permission: 'service:deploy',
+                    grantId: 'grant-cidr',
+                    dependency: 'trusted_proxy_client_ip',
+                }),
+            ])
+            const matched = await Effect.runPromise(
+                run(Actor.user('u1', 'viewer'), (r) =>
+                    r.effectiveExplain({
+                        subjectId: 'u-target',
+                        scope: 'project',
+                        scopeId: 'project-1',
+                        permission: 'service:deploy',
+                        requestIp: '10.0.0.7',
+                    })
+                )
+            )
+            expect(matched.allowed).toBe(true)
+            expect(matched.violations).toEqual([])
+
+            repo.listSubjectGrants.mockImplementation(() =>
+                Effect.succeed([
+                    subjectGrant({
+                        id: 'grant-range',
+                        permissions: ['service:deploy'],
+                        condition: {
+                            kind: 'ip-range',
+                            params: { from: '10.0.0.10', to: '10.0.0.20' },
+                            reason: null,
+                        },
+                    }),
+                ])
+            )
+            const range = await Effect.runPromise(
+                run(Actor.user('u1', 'viewer'), (r) =>
+                    r.effectiveExplain({
+                        subjectId: 'u-target',
+                        scope: 'project',
+                        scopeId: 'project-1',
+                        permission: 'service:deploy',
+                        requestIp: '10.0.0.15',
+                    })
+                )
+            )
+            expect(range.allowed).toBe(true)
+
+            repo.listSubjectGrants.mockImplementation(() =>
+                Effect.succeed([
+                    subjectGrant({
+                        id: 'grant-time',
+                        permissions: ['service:deploy'],
+                        condition: {
+                            kind: 'time',
+                            params: {
+                                notAfter: '2000-01-01T00:00:00.000Z',
+                            },
+                            reason: null,
+                        },
+                    }),
+                ])
+            )
+            const expired = await Effect.runPromise(
+                run(Actor.user('u1', 'viewer'), (r) =>
+                    r.effectiveExplain({
+                        subjectId: 'u-target',
+                        scope: 'project',
+                        scopeId: 'project-1',
+                        permission: 'service:deploy',
+                    })
+                )
+            )
+            expect(expired.allowed).toBe(false)
+            expect(expired.violations).toEqual([
+                expect.objectContaining({
+                    code: 'condition_not_met',
+                    permission: 'service:deploy',
+                    grantId: 'grant-time',
+                }),
+            ])
+
+            repo.listSubjectGrants.mockImplementation(() =>
+                Effect.succeed([
+                    subjectGrant({
+                        id: 'grant-weekday',
+                        permissions: ['service:deploy'],
+                        condition: {
+                            kind: 'weekday',
+                            params: { days: [otherDay] },
+                            reason: null,
+                        },
+                    }),
+                ])
+            )
+            const weekday = await Effect.runPromise(
+                run(Actor.user('u1', 'viewer'), (r) =>
+                    r.effectiveExplain({
+                        subjectId: 'u-target',
+                        scope: 'project',
+                        scopeId: 'project-1',
+                        permission: 'service:deploy',
+                    })
+                )
+            )
+            expect(weekday.allowed).toBe(false)
+            expect(weekday.violations[0]).toMatchObject({
+                code: 'condition_not_met',
+                permission: 'service:deploy',
+            })
+        })
+
+        it('expands node_selector grants against active node inventory and fails closed when unavailable', async () => {
+            repo.listSubjectGrants.mockImplementation(() =>
+                Effect.succeed([
+                    subjectGrant({
+                        id: 'grant-selector',
+                        permissions: ['node:read'],
+                        scope: 'node_selector',
+                        scopeId: null,
+                        scopeSelector: { region: 'eu' },
+                    }),
+                ])
+            )
+            repo.listNodeInventory.mockImplementation(() =>
+                Effect.succeed({
+                    ok: true,
+                    nodes: [
+                        { nodeId: 'node-eu', labels: { region: 'eu' } },
+                        { nodeId: 'node-us', labels: { region: 'us' } },
+                    ],
+                })
+            )
+            const matched = await Effect.runPromise(
+                run(Actor.user('u1', 'viewer'), (r) =>
+                    r.effectiveExplain({
+                        subjectId: 'u-target',
+                        scope: 'node',
+                        scopeId: 'node-eu',
+                        permission: 'node:read',
+                    })
+                )
+            )
+            expect(matched.allowed).toBe(true)
+            expect(
+                matched.grants.find(
+                    (entry) => entry.id === 'grant-selector:node-eu'
+                )
+            ).toEqual(
+                expect.objectContaining({
+                    scope: 'node',
+                    scopeId: 'node-eu',
+                })
+            )
+            const notMatched = await Effect.runPromise(
+                run(Actor.user('u1', 'viewer'), (r) =>
+                    r.effectiveExplain({
+                        subjectId: 'u-target',
+                        scope: 'node',
+                        scopeId: 'node-us',
+                        permission: 'node:read',
+                    })
+                )
+            )
+            expect(notMatched.allowed).toBe(false)
+
+            repo.listNodeInventory.mockImplementation(() =>
+                Effect.succeed({
+                    ok: false,
+                    reason: 'relation cluster_nodes does not exist',
+                })
+            )
+            const unavailable = await Effect.runPromise(
+                run(Actor.user('u1', 'viewer'), (r) =>
+                    r.effectiveExplain({
+                        subjectId: 'u-target',
+                        scope: 'node',
+                        scopeId: 'node-eu',
+                        permission: 'node:read',
+                    })
+                )
+            )
+            expect(unavailable.allowed).toBe(false)
+            expect(unavailable.violations).toEqual([
+                {
+                    code: 'node_selector_unresolved',
+                    permission: null,
+                    grantId: 'grant-selector',
+                    dependency: 'node_inventory',
+                    detail: expect.stringContaining('cluster_nodes'),
+                },
+            ])
+
+            repo.listNodeInventory.mockImplementation(() =>
+                Effect.succeed({
+                    ok: true,
+                    nodes: [{ nodeId: 'node-us', labels: { region: 'us' } }],
+                })
+            )
+            const noMatch = await Effect.runPromise(
+                run(Actor.user('u1', 'viewer'), (r) =>
+                    r.effectiveExplain({
+                        subjectId: 'u-target',
+                        scope: 'node',
+                        scopeId: 'node-eu',
+                        permission: 'node:read',
+                    })
+                )
+            )
+            expect(noMatch.allowed).toBe(false)
+            expect(noMatch.violations[0]).toMatchObject({
+                code: 'node_selector_unresolved',
+                dependency: 'node_inventory',
+                grantId: 'grant-selector',
+            })
+        })
     })
 
     describe('simulate', () => {
@@ -2351,7 +2601,14 @@ describe('RoleService', () => {
                 refused.decisions.find(
                     (decision) => decision.permission === 'service:deploy'
                 )?.conditionRefusal
-            ).toBe('missing-request-fact')
+            ).toBe('client_ip_unavailable')
+            expect(refused.violations).toEqual([
+                expect.objectContaining({
+                    code: 'client_ip_unavailable',
+                    permission: 'service:deploy',
+                    dependency: 'trusted_proxy_client_ip',
+                }),
+            ])
 
             const allowed = await Effect.runPromise(
                 run(Actor.user('a1', 'admin'), (r) =>

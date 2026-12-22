@@ -9,8 +9,8 @@ import { CliCommand, globalOptions } from '../cli-command'
 
 import type { InstallPreflight } from '../../local/install/install-preflight'
 import type { InstallReport } from '../../local/install/installer.service'
-import type { CommandResult } from '../../runtime/output-errors/cli-output'
 import type { CommandError } from '../../runtime/command/effect-command'
+import type { CommandResult } from '../../runtime/output-errors/cli-output'
 
 const installInput = z.object({
     args: z.array(z.string()).max(0),

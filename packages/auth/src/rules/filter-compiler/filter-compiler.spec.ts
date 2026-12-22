@@ -1,9 +1,10 @@
 import { sql as rawSql, type SQL } from 'drizzle-orm'
 import { describe, it, expect } from 'vitest'
 
-import { compileDFilter, type ColumnResolver } from './filter-compiler'
 import { MAX_FILTER_DEPTH } from '../filter-matcher/filter-matcher'
 import { Variable } from '../types'
+
+import { compileDFilter, type ColumnResolver } from './filter-compiler'
 
 import type { DFilter } from '../types'
 

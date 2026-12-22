@@ -442,17 +442,54 @@ describe('0282 runtime app secret grants migration', () => {
     })
 
     it('matches the Drizzle schemas', () => {
+        // 0329 additively extends both tables (columns, checks, indexes). Base
+        // 0282 parity stays exact above; Drizzle reflects the cumulative schema.
+        const additiveSql = migrationSql(
+            '_0329_runtime_app_secret_write_bindings'
+        )
+        const expectedTables = new Map(
+            Array.from(parsedTables, ([name, table]) => [
+                name,
+                {
+                    columns: [...table.columns],
+                    checks: [...table.checks],
+                },
+            ])
+        )
+        for (const match of additiveSql.matchAll(
+            /ALTER TABLE "([a-z0-9_]+)"([\s\S]*?);/g
+        )) {
+            const tableName = match[1] ?? ''
+            const body = match[2] ?? ''
+            const table = expectedTables.get(tableName)
+            if (table === undefined) continue
+            for (const column of body.matchAll(
+                /ADD COLUMN IF NOT EXISTS "([a-z0-9_]+)"/g
+            )) {
+                table.columns.push(column[1] ?? '')
+            }
+            for (const constraint of body.matchAll(
+                /ADD CONSTRAINT "([a-z0-9_]+)"/g
+            )) {
+                table.checks.push(constraint[1] ?? '')
+            }
+        }
+        for (const table of expectedTables.values()) {
+            table.columns = [...new Set(table.columns)].sort()
+            table.checks = [...new Set(table.checks)].sort()
+        }
+        const expectedIndexes = [...parsedIndexes, ...parseIndexes(additiveSql)]
         expectDrizzleMatchesSql(
             runtimeAppSecretGrants,
             grantTableName,
-            parsedTables,
-            parsedIndexes
+            expectedTables,
+            expectedIndexes
         )
         expectDrizzleMatchesSql(
             runtimeAppSecretLeases,
             leaseTableName,
-            parsedTables,
-            parsedIndexes
+            expectedTables,
+            expectedIndexes
         )
         const scopeUnique = getTableConfig(runtimeAppSecretGrants).indexes.find(
             (index) =>

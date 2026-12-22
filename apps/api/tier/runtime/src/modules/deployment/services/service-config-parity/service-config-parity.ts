@@ -74,6 +74,17 @@ export const SERVICE_CONFIG_PARITY: Readonly<
     depth: project('sub-service hierarchy'),
     createdAt: project('row metadata'),
     updatedAt: project('row metadata'),
+    // H07 persisted draft lifecycle metadata (owned by svc-project; never a deploy input).
+    state: project(
+        'H07 service state active|draft; deploy gate reads it, not the plan'
+    ),
+    revision: project(
+        'H07 optimistic draft revision; API conflict metadata only'
+    ),
+    setup: project(
+        'H07 server draft setup metadata; publish clears it before deploy'
+    ),
+    createdBy: project('H07 draft author audit metadata; never a deploy input'),
 
     // ── source and build (resolved into the plan) ──────────────────────────
     providerId: plan('effectiveConfig.providerId + source selection'),

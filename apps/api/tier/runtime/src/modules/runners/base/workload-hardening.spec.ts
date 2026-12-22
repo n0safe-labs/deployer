@@ -202,16 +202,21 @@ describe('workload hardening spec', () => {
             uid: 1001,
             gid: 1001,
             socketMode: 0o660,
-            tokenPath: '/run/deployer-runtime/token',
+            tokenPath: '/run/deployer-runtime-token/token',
             tokenMode: 0o400,
         })
         expect(
             resolveRuntimeSocketOwnership({
                 uid: '1000',
                 gid: '2000',
-                tokenPath: '/run/deployer-runtime/token-a',
+                tokenPath: '/run/deployer-runtime-token/token-a',
             })
         ).toMatchObject({ uid: 1000, gid: 2000 })
+        expect(() =>
+            resolveRuntimeSocketOwnership({
+                tokenPath: '/run/deployer-runtime/token',
+            })
+        ).toThrow(/dedicated runtime token directory/)
         expect(() => resolveRuntimeSocketOwnership({ uid: '1000' })).toThrow(
             /configured together/
         )

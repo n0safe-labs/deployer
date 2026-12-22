@@ -8,6 +8,10 @@ import { Context, Effect } from 'effect'
 import { fromAbortable } from '@n0safe-labs/effect-core'
 
 import {
+    redactConfigRepoRemoteUrl,
+    redactSecretText,
+} from '../domain/config-repo-connection'
+import {
     ConfigRepoConflict,
     ConfigRepoInvalid,
     ConfigRepoUnavailable,
@@ -48,6 +52,10 @@ export type ConfigRepoGitShape = {
     readonly root: string
     readonly remoteUrl: string | null
     readonly branch: string
+    /** Write-only connection token, absent on env fallback / legacy fakes. */
+    readonly accessToken?: string | null
+    readonly provider?: string | null
+    readonly connectionId?: string | null
     /** Create or clone the repository. Idempotent. */
     readonly ensure: () => Effect.Effect<void, ConfigRepoUnavailable>
     /** Current HEAD, or null for a repository with no commits. */
@@ -122,12 +130,31 @@ export class ConfigRepoGit extends Context.Service<
         constructor(
             readonly root: string,
             readonly remoteUrl: string | null,
-            readonly branch = 'main'
+            readonly branch = 'main',
+            readonly accessToken: string | null = null,
+            readonly provider: string | null = null,
+            readonly connectionId: string | null = null
         ) {}
+
+        /** Strip credentials/token from any git diagnostic before it reaches a caller or log. */
+        private redact(message: string): string {
+            const safeRemote = redactConfigRepoRemoteUrl(this.remoteUrl)
+            let out = message
+            if (this.remoteUrl !== null && safeRemote !== null) {
+                out = out.split(this.remoteUrl).join(safeRemote)
+            }
+            out = redactSecretText(out, this.accessToken)
+            return out.replace(/(https?:\/\/)[^\s/@'"]+@/gi, '$1')
+        }
+
+        private unavailable(reason: string): ConfigRepoUnavailable {
+            return new ConfigRepoUnavailable({ reason: this.redact(reason) })
+        }
 
         private git(args: readonly string[]) {
             return Effect.tryPromise({
-                try: async () => {
+                try: async (signal) => {
+                    signal.throwIfAborted()
                     const { stdout } = await run('git', [...args], {
                         cwd: this.root,
                         env: GIT_ENV,
@@ -136,20 +163,21 @@ export class ConfigRepoGit extends Context.Service<
                     return stdout
                 },
                 catch: (error) =>
-                    new ConfigRepoUnavailable({
-                        reason: `git ${args.join(' ')} failed: ${
+                    this.unavailable(
+                        `git ${args.join(' ')} failed: ${
                             error instanceof Error
                                 ? error.message
                                 : String(error)
-                        }`,
-                    }),
+                        }`
+                    ),
             })
         }
 
         /** A command whose non-zero exit is a normal answer (`rev-parse` on an empty repo). */
         private gitOrNull(args: readonly string[]) {
             return Effect.tryPromise({
-                try: async () => {
+                try: async (signal) => {
+                    signal.throwIfAborted()
                     try {
                         const { stdout } = await run('git', [...args], {
                             cwd: this.root,
@@ -161,19 +189,23 @@ export class ConfigRepoGit extends Context.Service<
                     }
                 },
                 catch: (error) =>
-                    new ConfigRepoUnavailable({
-                        reason:
-                            error instanceof Error
-                                ? error.message
-                                : String(error),
-                    }),
+                    this.unavailable(
+                        error instanceof Error ? error.message : String(error)
+                    ),
             })
         }
 
         ensure(): Effect.Effect<void, ConfigRepoUnavailable> {
             return Effect.gen({ self: this }, function* () {
                 yield* Effect.tryPromise({
-                    try: () => mkdir(this.root, { recursive: true }),
+                    try: async (signal) => {
+                        signal.throwIfAborted()
+                        const result = await mkdir(this.root, {
+                            recursive: true,
+                        })
+                        signal.throwIfAborted()
+                        return result
+                    },
                     catch: (error) =>
                         new ConfigRepoUnavailable({
                             reason: `cannot create ${this.root}: ${
@@ -201,11 +233,13 @@ export class ConfigRepoGit extends Context.Service<
                             ),
                         (error) =>
                             new ConfigRepoUnavailable({
-                                reason: `git clone ${remoteUrl} failed: ${
-                                    error instanceof Error
-                                        ? error.message
-                                        : String(error)
-                                }`,
+                                reason: this.redact(
+                                    `git clone ${redactConfigRepoRemoteUrl(remoteUrl) ?? remoteUrl} failed: ${
+                                        error instanceof Error
+                                            ? error.message
+                                            : String(error)
+                                    }`
+                                ),
                             })
                     )
                     return
@@ -216,7 +250,8 @@ export class ConfigRepoGit extends Context.Service<
 
         private hasGitDir(): Effect.Effect<boolean, ConfigRepoUnavailable> {
             return Effect.tryPromise({
-                try: async () => {
+                try: async (signal) => {
+                    signal.throwIfAborted()
                     try {
                         await stat(`${this.root}/.git`)
                         return true
@@ -338,7 +373,8 @@ export class ConfigRepoGit extends Context.Service<
             descendant: string
         ): Effect.Effect<boolean, ConfigRepoUnavailable> {
             return Effect.tryPromise({
-                try: async () => {
+                try: async (signal) => {
+                    signal.throwIfAborted()
                     try {
                         await run(
                             'git',
@@ -393,7 +429,8 @@ export class ConfigRepoGit extends Context.Service<
         ): Effect.Effect<void, ConfigRepoConflict | ConfigRepoUnavailable> {
             return Effect.gen({ self: this }, function* () {
                 const fastForward = yield* Effect.tryPromise({
-                    try: async () => {
+                    try: async (signal) => {
+                        signal.throwIfAborted()
                         try {
                             await run('git', ['merge', '--ff-only', sha], {
                                 cwd: this.root,

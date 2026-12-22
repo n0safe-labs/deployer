@@ -2,7 +2,6 @@ import { Context, Effect } from 'effect'
 
 import { ResourceNotFound } from '../../domain/project/project.errors'
 import { ProjectStore } from '../../repositories/project.repository'
-
 import { assertProjectAccess } from '../project-access'
 
 export type EnvironmentHealthStatus =

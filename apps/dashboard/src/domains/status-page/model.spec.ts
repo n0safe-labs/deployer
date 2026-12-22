@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest'
 
 import type { StatusPageCheckService } from '@deployer/bff-contracts'
 
+import { STATUS_PAGE_ADMIN_COPY } from './admin-copy'
 import {
     activeByServiceId,
+    buildStatusAdminSubscriberQuery,
     buildStatusCheckRows,
     certificateMark,
     checkStateMark,
@@ -12,6 +14,11 @@ import {
     readStatusPageDraft,
     sameStatusPageDraft,
     statusPageDraftProblems,
+    subscriberActions,
+    subscriberChannelWord,
+    subscriberStatusMark,
+    subscriberSuppressionDetail,
+    subscriberSuppressionMark,
     uptimePercentLabel,
     uptimeTone,
     uptimeTripletLabel,
@@ -200,5 +207,144 @@ describe('the publishing draft', () => {
                 title: 'x'.repeat(81),
             }).title
         ).toBe('Use at most 80 characters.')
+    })
+})
+
+describe('subscriber administration model', () => {
+    const subscriber = {
+        id: '11111111-1111-4111-8111-111111111111',
+        statusPageId: '22222222-2222-4222-8222-222222222222',
+        channel: 'email' as const,
+        maskedAddress: 'o***@example.com',
+        addressHash: 'a'.repeat(64),
+        status: 'pending' as const,
+        suppression: {
+            suppressed: false,
+            reason: null,
+            createdBy: null,
+            createdAt: null,
+            updatedAt: null,
+        },
+        confirmExpiresAt: '2026-12-17T00:00:00.000Z',
+        confirmedAt: null,
+        unsubscribedAt: null,
+        createdAt: '2026-12-16T00:00:00.000Z',
+        updatedAt: '2026-12-16T00:00:00.000Z',
+    }
+
+    it('labels channel and status with the copy module and honest tones', () => {
+        expect(subscriberChannelWord('email')).toBe(
+            STATUS_PAGE_ADMIN_COPY.channel.email
+        )
+        expect(subscriberChannelWord('webhook')).toBe(
+            STATUS_PAGE_ADMIN_COPY.channel.webhook
+        )
+        expect(subscriberStatusMark('pending')).toEqual({
+            word: STATUS_PAGE_ADMIN_COPY.status.pending,
+            tone: 'motion',
+        })
+        expect(subscriberStatusMark('confirmed').tone).toBe('live')
+        expect(subscriberStatusMark('unsubscribed').tone).toBe('idle')
+        expect(subscriberSuppressionMark(true)).toEqual({
+            word: STATUS_PAGE_ADMIN_COPY.suppression.active,
+            tone: 'fault',
+        })
+        expect(subscriberSuppressionMark(false).tone).toBe('idle')
+    })
+
+    it('derives action availability from channel, status and suppression', () => {
+        expect(subscriberActions(subscriber)).toEqual({
+            canVerify: true,
+            canRemove: true,
+            canResend: true,
+            canSuppress: true,
+            canUnsuppress: false,
+        })
+        expect(
+            subscriberActions({ ...subscriber, status: 'confirmed' })
+        ).toMatchObject({ canVerify: false, canRemove: true })
+        expect(
+            subscriberActions({ ...subscriber, status: 'unsubscribed' })
+        ).toMatchObject({ canVerify: true, canRemove: false })
+        expect(
+            subscriberActions({ ...subscriber, channel: 'webhook' })
+        ).toMatchObject({ canResend: false })
+        const suppressed = subscriberActions({
+            ...subscriber,
+            suppression: {
+                suppressed: true,
+                reason: 'hard bounce',
+                createdBy: 'user-1',
+                createdAt: '2026-12-16T00:00:00.000Z',
+                updatedAt: '2026-12-16T00:00:00.000Z',
+            },
+        })
+        expect(suppressed).toEqual({
+            canVerify: false,
+            canRemove: true,
+            canResend: false,
+            canSuppress: false,
+            canUnsuppress: true,
+        })
+    })
+
+    it('builds a bounded list query and omits empty or all filters', () => {
+        const rootId = '33333333-3333-4333-8333-333333333333'
+        expect(buildStatusAdminSubscriberQuery(rootId)).toEqual({
+            rootId,
+            limit: 50,
+            offset: 0,
+        })
+        expect(
+            buildStatusAdminSubscriberQuery(rootId, {
+                query: '  ops@example.com  ',
+                status: 'confirmed',
+                channel: 'email',
+                limit: 25,
+                offset: 10,
+            })
+        ).toEqual({
+            rootId,
+            query: 'ops@example.com',
+            status: 'confirmed',
+            channel: 'email',
+            limit: 25,
+            offset: 10,
+        })
+        expect(
+            buildStatusAdminSubscriberQuery(rootId, {
+                query: '   ',
+                status: 'all',
+                channel: 'all',
+            })
+        ).toEqual({ rootId, limit: 50, offset: 0 })
+    })
+
+    it('renders suppression detail only while suppressed', () => {
+        expect(subscriberSuppressionDetail(subscriber)).toBeNull()
+        const detail = subscriberSuppressionDetail({
+            ...subscriber,
+            suppression: {
+                suppressed: true,
+                reason: 'hard bounce',
+                createdBy: 'user-1',
+                createdAt: '2026-12-16T00:00:00.000Z',
+                updatedAt: '2026-12-16T00:00:00.000Z',
+            },
+        })
+        expect(detail).toContain('hard bounce')
+        expect(detail).toContain('user-1')
+        expect(
+            subscriberSuppressionDetail({
+                ...subscriber,
+                suppression: {
+                    suppressed: true,
+                    reason: '',
+                    createdBy: null,
+                    createdAt: '2026-12-16T00:00:00.000Z',
+                    updatedAt: '2026-12-16T00:00:00.000Z',
+                },
+            })
+        ).toBe(STATUS_PAGE_ADMIN_COPY.suppression.by(null))
     })
 })

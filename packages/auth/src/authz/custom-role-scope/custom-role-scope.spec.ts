@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
 import { checkCustomRole } from '../custom-roles'
+import { capabilitiesOfRole } from '../definition'
+
 import {
     assignmentScopeApplies,
     effectivePermissions,
@@ -10,7 +12,6 @@ import {
     roleScopeOfKind,
     scopeKindOfRoleScope,
 } from './custom-role-scope'
-import { capabilitiesOfRole } from '../definition'
 
 describe('custom role scopes (FEAT-112)', () => {
     it('maps the product global scope to the stored platform kind', () => {

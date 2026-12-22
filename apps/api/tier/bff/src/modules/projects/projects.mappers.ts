@@ -294,6 +294,8 @@ export interface ServiceCreateFields {
               assets?: string | undefined
           }
         | undefined
+    /** H07: optional persisted draft setup passed through on create. */
+    draft?: ServiceCreateInputInput['draft']
 }
 
 /** True when the fields carry what the chosen source needs. */
@@ -544,6 +546,7 @@ export function buildServiceCreate(
                 ? { port: 80 }
                 : {}
             : { port: fields.port }),
+        ...(fields.draft === undefined ? {} : { draft: fields.draft }),
         ...(health === ''
             ? {}
             : {

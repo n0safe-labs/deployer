@@ -1,0 +1,41 @@
+{
+    "name": "unary-webhooks-inbound-create",
+    "category": "unary",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/webhooks/inbound",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json"
+        },
+        "body": "{\"name\":\"conformance-inbound-created\"}"
+    },
+    "expect": {
+        "status": 200,
+        "json": {
+            "endpoint": {
+                "id": "00000000-0000-4000-8000-000000000934",
+                "name": "conformance-inbound-created",
+                "enabled": true,
+                "eventFilters": [
+                    "*"
+                ],
+                "maxBodyBytes": 65536,
+                "rateLimitPerMinute": 60,
+                "forwardTimeoutMs": 10000,
+                "publicPath": "/app-webhooks/inbound/whpub_conformance_inbound_created",
+                "publicBaseUrlConfigured": false,
+                "signingSecretRotatedAt": null,
+                "createdAt": "2026-01-02T00:00:00.000Z",
+                "updatedAt": "2026-01-02T00:00:00.000Z"
+            },
+            "publicToken": "whpub_conformance_inbound_created",
+            "publicPath": "/app-webhooks/inbound/whpub_conformance_inbound_created",
+            "signingSecret": "whsec_conformance_inbound_secret",
+            "webhookSecretHeader": "x-deployer-webhook-secret",
+            "signatureHeader": "x-deployer-signature"
+        }
+    },
+    "requires": "fake-agent"
+}

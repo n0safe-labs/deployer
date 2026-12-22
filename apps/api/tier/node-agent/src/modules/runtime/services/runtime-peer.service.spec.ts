@@ -145,6 +145,7 @@ describe('node-agent RuntimePeerService and RuntimeAccessLogService', () => {
             })
             const log = yield* access.query(CALL, {
                 window: '1h',
+                source: 'all',
                 limit: 10,
             })
             return { minted, verified, log }

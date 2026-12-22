@@ -17,10 +17,14 @@ import { DomainSetup } from './domain-setup'
 import { hasScopedValue, nodeName } from './ladder-model'
 import { LadderPopover } from './ladder-popover'
 import { envScopable } from './lens-model'
+import { NarrowingControl } from './narrowing-control'
+import { violationsCopy } from './narrowing-copy'
 import { describeValue } from './spec-model'
 import { RULE_CLASS, StateMarker } from './state-marker'
 import { useSettingEditor } from './use-setting-editor'
 import { summarise, ValueEditor } from './value-editor'
+import { constraintOf } from '../../routing-policy/policy'
+import { rowViolationOf } from '../../routing-policy/violations-view'
 
 import type { SchemaEditorContext } from './types'
 import type { SettingSpec } from '../../schema/types'
@@ -90,6 +94,25 @@ export function SettingLine({
             ? nodeName(state, resolved.enforcedBy)
             : null
     const availability = editor.availability
+    const rowViolation = rowViolationOf(
+        state,
+        schemaCtx,
+        ctx.specs,
+        nodeId,
+        spec.key
+    )
+    const parentConstraint = constraintOf(
+        state,
+        nodeId,
+        spec.key,
+        rowCtx.scope,
+        false
+    )
+    const narrowedByNames = [
+        ...new Set(
+            parentConstraint.steps.map((step) => nodeName(state, step.nodeId))
+        ),
+    ]
     const facts: StateFacts = {
         setHere: ownLayer !== undefined,
         enforcedHere: ownLayer?.enforced === true,
@@ -118,6 +141,9 @@ export function SettingLine({
               ? availability.reason
               : null,
         isGroup,
+        narrowedBy:
+            narrowedByNames.length === 0 ? null : narrowedByNames.join(', '),
+        violation: rowViolation === null ? null : rowViolation.message,
     }
     const described = describeState(facts)
     const hintId = `${uid}-hint`
@@ -339,6 +365,7 @@ export function SettingLine({
                 </div>
                 <div className="flex w-full items-center gap-2 sm:w-auto sm:justify-end">
                     <div className="min-w-0 flex-1 sm:flex-none">{inline}</div>
+                    <NarrowingControl ctx={rowCtx} spec={spec} />
                     <LadderPopover
                         ctx={rowCtx}
                         spec={spec}
@@ -354,6 +381,11 @@ export function SettingLine({
                     />
                 </div>
             </div>
+            {rowViolation === null ? null : (
+                <p role="alert" className="text-fault mt-2 text-xs">
+                    {violationsCopy.rowText(rowViolation.message)}
+                </p>
+            )}
             {editor.confirmNode}
             {spec.key === lastDomainKey &&
             crumb === undefined &&

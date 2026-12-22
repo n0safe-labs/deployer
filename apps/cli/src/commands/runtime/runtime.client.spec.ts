@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { CliError } from '../../runtime/output-errors/errors'
 
 import {
+    DEFAULT_RUNTIME_TOKEN_FILE,
     RuntimeUnavailableError,
     normalizeRuntimePath,
     resolveRuntimeTarget,
@@ -236,12 +237,26 @@ describe('runtime debug client', () => {
             {},
             {
                 DEPLOYER_RUNTIME_SOCKET: '/env.sock',
+                DEPLOYER_RUNTIME_TOKEN: 'env-token',
                 DEPLOYER_RUNTIME_TOKEN_FILE: tokenFile,
             }
         )
         expect(fromEnv.socketPath).toBe('/env.sock')
         expect(fromEnv.token).toBe('file-token')
         expect(fromEnv.timeoutMs).toBe(30_000)
+
+        const missingFile = resolveRuntimeTarget(
+            {},
+            {
+                DEPLOYER_RUNTIME_SOCKET: '/env.sock',
+                DEPLOYER_RUNTIME_TOKEN: 'env-token',
+                DEPLOYER_RUNTIME_TOKEN_FILE: join(tempDir(), 'missing-token'),
+            }
+        )
+        expect(missingFile.token).toBe('env-token')
+        expect(DEFAULT_RUNTIME_TOKEN_FILE).toBe(
+            '/run/deployer-runtime-token/token'
+        )
 
         expect(normalizeRuntimePath('/api/v1/meta')).toBe('/api/v1/meta')
         expect(normalizeRuntimePath('/v1/meta')).toBe('/api/v1/meta')

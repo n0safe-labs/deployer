@@ -225,6 +225,8 @@ export const storageBucketUsageSampleSchema = z.object({
     measuredAt: z.string(),
     sizeBytes: z.number().int().nonnegative(),
     objectCount: z.number().int().nonnegative(),
+    /** True when this sample stopped at the listing cap: totals are a lower bound. */
+    truncated: z.boolean(),
 })
 export type StorageBucketUsageSample = z.output<
     typeof storageBucketUsageSampleSchema
@@ -234,7 +236,8 @@ export const storageBucketUsageSchema = z.object({
     bucketId: z.uuid(),
     sizeBytes: z.number().int().nonnegative(),
     objectCount: z.number().int().nonnegative(),
-    measuredAt: z.string(),
+    /** Null until the bucket has actually been measured; never a fallback timestamp. */
+    measuredAt: z.string().nullable(),
     /** True when the listing stopped at its object cap: totals are a lower bound. */
     truncated: z.boolean(),
 })
@@ -247,7 +250,180 @@ export type StorageBucketUsageView = z.output<
     typeof storageBucketUsageViewSchema
 >
 
+export const STORAGE_OBJECT_MAX_UPLOAD_BYTES = 5 * 1024 * 1024
+export const STORAGE_OBJECT_MAX_DOWNLOAD_BYTES = 1024 * 1024
+export const STORAGE_OBJECT_MAX_UPLOAD_BASE64_CHARS =
+    Math.ceil(STORAGE_OBJECT_MAX_UPLOAD_BYTES / 3) * 4
+export const STORAGE_OBJECT_MAX_DOWNLOAD_BASE64_CHARS =
+    Math.ceil(STORAGE_OBJECT_MAX_DOWNLOAD_BYTES / 3) * 4
+
+export const storageBucketObjectSchema = z.object({
+    key: z.string(),
+    sizeBytes: z.number().int().nonnegative(),
+    etag: z.string().nullable(),
+})
+export type StorageBucketObject = z.output<typeof storageBucketObjectSchema>
+
+export const storageBucketObjectListQuerySchema = z.object({
+    prefix: z.string().max(512).optional(),
+    delimiter: z.string().max(16).optional(),
+    continuationToken: z.string().max(2048).optional(),
+    limit: z.coerce.number().int().min(1).max(1000).default(100),
+})
+export type StorageBucketObjectListQuery = z.output<
+    typeof storageBucketObjectListQuerySchema
+>
+
+export const storageBucketObjectListSchema = z.object({
+    bucketId: z.uuid(),
+    prefix: z.string().nullable(),
+    delimiter: z.string().nullable(),
+    objects: z.array(storageBucketObjectSchema),
+    commonPrefixes: z.array(z.string()),
+    nextContinuationToken: z.string().nullable(),
+    isTruncated: z.boolean(),
+})
+export type StorageBucketObjectList = z.output<
+    typeof storageBucketObjectListSchema
+>
+
+export const storageBucketObjectStatQuerySchema = z.object({
+    key: z.string().min(1).max(1024),
+})
+export type StorageBucketObjectStatQuery = z.output<
+    typeof storageBucketObjectStatQuerySchema
+>
+
+export const storageBucketObjectStatSchema = z.object({
+    bucketId: z.uuid(),
+    key: z.string(),
+    sizeBytes: z.number().int().nonnegative().nullable(),
+    etag: z.string().nullable(),
+    sha256: z.string().nullable(),
+    contentType: z.string().nullable(),
+})
+export type StorageBucketObjectStat = z.output<
+    typeof storageBucketObjectStatSchema
+>
+
+export const storageBucketObjectDownloadInputSchema = z.object({
+    key: z.string().min(1).max(1024),
+})
+export type StorageBucketObjectDownloadInput = z.input<
+    typeof storageBucketObjectDownloadInputSchema
+>
+
+export const storageBucketObjectDownloadSchema = z.object({
+    bucketId: z.uuid(),
+    key: z.string(),
+    sizeBytes: z.number().int().nonnegative(),
+    etag: z.string().nullable(),
+    sha256: z.string().nullable(),
+    contentType: z.string().nullable(),
+    bodyBase64: z.string().max(STORAGE_OBJECT_MAX_DOWNLOAD_BASE64_CHARS),
+})
+export type StorageBucketObjectDownload = z.output<
+    typeof storageBucketObjectDownloadSchema
+>
+
+export const storageBucketObjectUploadInputSchema = z.object({
+    key: z.string().min(1).max(1024),
+    bodyBase64: z.string().max(STORAGE_OBJECT_MAX_UPLOAD_BASE64_CHARS),
+    contentType: z.string().max(256).optional(),
+})
+export type StorageBucketObjectUploadInput = z.input<
+    typeof storageBucketObjectUploadInputSchema
+>
+
+export const storageBucketObjectDeleteInputSchema = z.object({
+    key: z.string().min(1).max(1024),
+    /** Explicit destructive confirmation: an unconfirmed delete is rejected by the schema. */
+    confirm: z.literal(true),
+    /** Optimistic guard: refuse when the live ETag differs from the one the screen showed. */
+    expectedEtag: z.string().min(1).max(256).optional(),
+})
+export type StorageBucketObjectDeleteInput = z.input<
+    typeof storageBucketObjectDeleteInputSchema
+>
+
+export const storageBucketObjectDeleteResultSchema = z.object({
+    success: z.boolean(),
+    key: z.string(),
+})
+export type StorageBucketObjectDeleteResult = z.output<
+    typeof storageBucketObjectDeleteResultSchema
+>
+
+export const storageBucketMeasureFailureSchema = z.object({
+    bucketId: z.uuid(),
+    /** A bounded, credential-free sentence. */
+    reason: z.string(),
+})
+export type StorageBucketMeasureFailure = z.output<
+    typeof storageBucketMeasureFailureSchema
+>
+
+export const storageBucketMeasureRunTriggerSchema = z.enum([
+    'manual',
+    'scheduled',
+])
+export type StorageBucketMeasureRunTrigger = z.output<
+    typeof storageBucketMeasureRunTriggerSchema
+>
+
+export const storageBucketMeasureRunStatusSchema = z.enum([
+    'running',
+    'succeeded',
+    'partial',
+    'failed',
+])
+export type StorageBucketMeasureRunStatus = z.output<
+    typeof storageBucketMeasureRunStatusSchema
+>
+
+export const storageBucketMeasureRunSchema = z.object({
+    id: z.uuid(),
+    trigger: storageBucketMeasureRunTriggerSchema,
+    status: storageBucketMeasureRunStatusSchema,
+    measured: z.number().int().nonnegative(),
+    failed: z.array(storageBucketMeasureFailureSchema),
+    truncated: z.boolean(),
+    error: z.string().nullable(),
+    actorId: z.string().nullable(),
+    startedAt: z.string(),
+    finishedAt: z.string().nullable(),
+})
+export type StorageBucketMeasureRun = z.output<
+    typeof storageBucketMeasureRunSchema
+>
+
+export const storageBucketMeasureLeaseSchema = z.object({
+    owner: z.string(),
+    expiresAt: z.string(),
+})
+export type StorageBucketMeasureLease = z.output<
+    typeof storageBucketMeasureLeaseSchema
+>
+
+export const storageBucketMeasureRunsSchema = z.object({
+    data: z.array(storageBucketMeasureRunSchema),
+    /** The live lease when a sweep is currently running; null when idle. */
+    lease: storageBucketMeasureLeaseSchema.nullable(),
+})
+export type StorageBucketMeasureRuns = z.output<
+    typeof storageBucketMeasureRunsSchema
+>
+
+export const storageBucketMeasureAllInputSchema = z.object({
+    trigger: storageBucketMeasureRunTriggerSchema.optional(),
+})
+export type StorageBucketMeasureAllInput = z.input<
+    typeof storageBucketMeasureAllInputSchema
+>
+
 export const storageBucketMeasureAllResultSchema = z.object({
+    runId: z.uuid(),
+    status: z.enum(['succeeded', 'partial', 'failed']),
     measured: z.number().int().nonnegative(),
     failed: z.array(
         z.object({
@@ -499,8 +675,29 @@ export const storageBucketMeasureAllContract = measureAllOps
     .create()
     .path('/measure')
     .summary('Measure every measurable bucket (operator)')
-    .input((b) => b.body(z.object({})))
+    .input((b) => b.body(storageBucketMeasureAllInputSchema))
     .output(storageBucketMeasureAllResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const measureRunsOps = standard.zod(
+    storageBucketMeasureRunsSchema,
+    'storageBucketMeasureRuns'
+)
+
+/** GET /storage/buckets/measure/runs — latest sweep ledger rows and the active lease. */
+export const storageBucketMeasureRunsContract = measureRunsOps
+    .list()
+    .path('/measure/runs')
+    .summary('Read recent measure-all runs and the active lease (operator)')
+    .input((b) =>
+        b.query(
+            z.object({
+                limit: z.coerce.number().int().min(1).max(100).default(20),
+            })
+        )
+    )
+    .output(storageBucketMeasureRunsSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
@@ -512,6 +709,143 @@ export const storageBucketHealthContract = healthOps
     .summary('Probe the backend bucket and record the derived status')
     .input((b) => b.params((p) => p`/${p('bucketId', z.uuid())}/health`))
     .output(storageBucketHealthSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+// ── Object browser (H08) ────────────────────────────────────────────────────
+
+const objectListOps = standard.zod(
+    storageBucketObjectListSchema,
+    'storageBucketObjectsList'
+)
+
+/** GET /storage/buckets/:bucketId/objects */
+export const storageBucketObjectsListContract = objectListOps
+    .read({ idFieldName: 'bucketId' })
+    .path('/:bucketId/objects')
+    .summary('List one page of objects and common prefixes under a prefix')
+    .input((b) =>
+        b
+            .params((p) => p`/${p('bucketId', z.uuid())}/objects`)
+            .query(storageBucketObjectListQuerySchema)
+    )
+    .output(storageBucketObjectListSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const objectStatOps = standard.zod(
+    storageBucketObjectStatSchema,
+    'storageBucketObjectStat'
+)
+
+/** GET /storage/buckets/:bucketId/objects/stat */
+export const storageBucketObjectStatContract = objectStatOps
+    .read({ idFieldName: 'bucketId' })
+    .path('/:bucketId/objects/stat')
+    .summary('Read the metadata of one object')
+    .input((b) =>
+        b
+            .params((p) => p`/${p('bucketId', z.uuid())}/objects/stat`)
+            .query(storageBucketObjectStatQuerySchema)
+    )
+    .output(storageBucketObjectStatSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const objectDownloadOps = standard.zod(
+    storageBucketObjectDownloadSchema,
+    'storageBucketObjectDownload'
+)
+
+/** POST /storage/buckets/:bucketId/objects/download */
+export const storageBucketObjectDownloadContract = objectDownloadOps
+    .create()
+    .path('/:bucketId/objects/download')
+    .summary('Download one object body within the bounded size limit')
+    .input((b) =>
+        b
+            .params((p) => p`/${p('bucketId', z.uuid())}/objects/download`)
+            .body(storageBucketObjectDownloadInputSchema)
+    )
+    .output(storageBucketObjectDownloadSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const objectUploadOps = standard.zod(
+    storageBucketObjectStatSchema,
+    'storageBucketObjectUpload'
+)
+
+/** POST /storage/buckets/:bucketId/objects/upload */
+export const storageBucketObjectUploadContract = objectUploadOps
+    .create()
+    .path('/:bucketId/objects/upload')
+    .summary('Upload one object body within the bounded size limit')
+    .input((b) =>
+        b
+            .params((p) => p`/${p('bucketId', z.uuid())}/objects/upload`)
+            .body(storageBucketObjectUploadInputSchema)
+    )
+    .output(storageBucketObjectStatSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const objectPresignGetOps = standard.zod(
+    storageBucketPresignedUrlSchema,
+    'storageBucketObjectPresignGet'
+)
+
+/** POST /storage/buckets/:bucketId/objects/presign/get */
+export const storageBucketObjectPresignGetContract = objectPresignGetOps
+    .create()
+    .path('/:bucketId/objects/presign/get')
+    .summary('Presign a browser GET URL for one object')
+    .input((b) =>
+        b
+            .params((p) => p`/${p('bucketId', z.uuid())}/objects/presign/get`)
+            .body(storageBucketPresignInputSchema)
+    )
+    .output(storageBucketPresignedUrlSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const objectPresignPutOps = standard.zod(
+    storageBucketPresignedUrlSchema,
+    'storageBucketObjectPresignPut'
+)
+
+/** POST /storage/buckets/:bucketId/objects/presign/put */
+export const storageBucketObjectPresignPutContract = objectPresignPutOps
+    .create()
+    .path('/:bucketId/objects/presign/put')
+    .summary('Presign a browser PUT URL for one object')
+    .input((b) =>
+        b
+            .params((p) => p`/${p('bucketId', z.uuid())}/objects/presign/put`)
+            .body(storageBucketPresignPutInputSchema)
+    )
+    .output(storageBucketPresignedUrlSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const objectDeleteOps = standard.zod(
+    storageBucketObjectDeleteResultSchema,
+    'storageBucketObjectDelete'
+)
+
+/** POST /storage/buckets/:bucketId/objects/delete */
+export const storageBucketObjectDeleteContract = objectDeleteOps
+    .create()
+    .path('/:bucketId/objects/delete')
+    .summary(
+        'Delete one object with explicit confirmation and optional ETag guard'
+    )
+    .input((b) =>
+        b
+            .params((p) => p`/${p('bucketId', z.uuid())}/objects/delete`)
+            .body(storageBucketObjectDeleteInputSchema)
+    )
+    .output(storageBucketObjectDeleteResultSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
@@ -543,7 +877,17 @@ export const storageBucketContract = oc
         usage: storageBucketUsageContract,
         measure: storageBucketMeasureContract,
         measureAll: storageBucketMeasureAllContract,
+        measureRuns: storageBucketMeasureRunsContract,
         health: storageBucketHealthContract,
+        objects: oc.router({
+            list: storageBucketObjectsListContract,
+            stat: storageBucketObjectStatContract,
+            download: storageBucketObjectDownloadContract,
+            upload: storageBucketObjectUploadContract,
+            presignGet: storageBucketObjectPresignGetContract,
+            presignPut: storageBucketObjectPresignPutContract,
+            delete: storageBucketObjectDeleteContract,
+        }),
     })
 
 export type StorageBucketContract = typeof storageBucketContract

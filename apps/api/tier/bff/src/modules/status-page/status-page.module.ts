@@ -6,13 +6,17 @@ import { ServiceClientRegistry } from '@/clients/service-registry'
 import { InboxModule } from '../inbox/inbox.module'
 import { PlatformAuditModule } from '../platform-audit/platform-audit.module'
 
+import { StatusPageAdminController } from './controllers/status-page-admin.controller'
 import { StatusPageController } from './controllers/status-page.controller'
+import { StatusPageAdminStoreRepository } from './repositories/status-page-admin.repository'
 import { FleetStatusPageChecksRepository } from './repositories/status-page-checks.repository'
 import { StatusPageEmailRepository } from './repositories/status-page-email.repository'
 import { StatusPageStoreRepository } from './repositories/status-page-store.repository'
 import { StatusPageProjectRepository } from './repositories/status-page.repository'
+import { StatusPageAdminService } from './services/status-page-admin.service'
 import { StatusPageWebhookDelivery } from './services/status-page-webhook.service'
 import { StatusPageService } from './services/status-page.service'
+import { StatusPageAdminStorePort } from './status-page-admin.port'
 import {
     StatusPageChecksPort,
     StatusPageClientsPort,
@@ -36,7 +40,7 @@ import {
 export class StatusPageModule extends createModuleContext(
     {
         imports: [InboxModule, PlatformAuditModule],
-        controllers: [StatusPageController],
+        controllers: [StatusPageController, StatusPageAdminController],
         providers: [
             {
                 provide: StatusPageClientsPort,
@@ -62,7 +66,15 @@ export class StatusPageModule extends createModuleContext(
                 provide: StatusPageWebhookPort,
                 useClass: StatusPageWebhookDelivery.live,
             },
+            {
+                provide: StatusPageAdminStorePort,
+                useClass: StatusPageAdminStoreRepository.live,
+            },
             { provide: StatusPageService, useClass: StatusPageService.live },
+            {
+                provide: StatusPageAdminService,
+                useClass: StatusPageAdminService.live,
+            },
         ],
     },
     DatabasePort

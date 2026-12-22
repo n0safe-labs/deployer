@@ -31,6 +31,11 @@ const createBody = z
          * Scope only LABELS the credential; the role is still the ceiling.
          */
         scope: apiKeyScopeSchema.optional(),
+        /**
+         * Source-address allowlist (`H06`): exact IPs or CIDRs (canonicalized by the service).
+         * Absent or `[]` means no network restriction.
+         */
+        ipAllowlist: z.array(z.string()).optional(),
     })
     .strict()
 
@@ -119,6 +124,12 @@ export const apiKeyRotateContract = apiKeyOps
                         .min(1)
                         .max(API_KEY_MAX_OVERLAP_HOURS)
                         .optional(),
+                    /**
+                     * Optional allowlist override for the replacement (`H06`). Absent keeps the old
+                     * key's allowlist; `[]` clears it on the replacement. The old key keeps its own
+                     * allowlist during the overlap window.
+                     */
+                    ipAllowlist: z.array(z.string()).optional(),
                 })
                 .strict()
                 .optional()

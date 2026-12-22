@@ -3,8 +3,8 @@ import { Context, Effect } from 'effect'
 import { BffClient } from '../../../client/bff-client'
 
 import type { CredentialStore } from '../../../client/credential-store'
-import type { CommandResult } from '../../../runtime/output-errors/cli-output'
 import type { CommandError } from '../../../runtime/command/effect-command'
+import type { CommandResult } from '../../../runtime/output-errors/cli-output'
 
 export type DomainRow = {
     readonly id: string

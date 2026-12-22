@@ -2,7 +2,6 @@ import { eq, and } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import { webhooks } from '@deployer/schema/global/project/deployment'
-
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { ProjectConflict } from '../domain/project/project.errors'

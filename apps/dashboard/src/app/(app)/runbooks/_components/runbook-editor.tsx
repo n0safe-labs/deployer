@@ -275,7 +275,8 @@ export function RunbookEditor({
                         </div>
                     ) : null}
                     {form.triggerKind === 'alert' ||
-                    form.triggerKind === 'incident' ? (
+                    form.triggerKind === 'incident' ||
+                    form.triggerKind === 'webhook' ? (
                         <div className="grid gap-4 sm:grid-cols-2">
                             <Field
                                 label={copy.editor.fields.dedupeKey}

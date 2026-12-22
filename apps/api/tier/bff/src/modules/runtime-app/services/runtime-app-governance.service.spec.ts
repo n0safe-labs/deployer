@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type {
     RuntimeGovernanceAuditRetentionApplyResult,
     RuntimeGovernanceAuditVerification,
+    RuntimeGovernanceAuditVerifyAll,
     RuntimeGovernanceQuotaPolicy,
     RuntimeGovernanceQuotaPolicyList,
 } from '@deployer/bff-contracts'
@@ -121,6 +122,41 @@ function makeWorld() {
                     firstBroken: null,
                 })
         ),
+        verifyAll: vi.fn(
+            (): Effect.Effect<RuntimeGovernanceAuditVerifyAll, unknown> =>
+                Effect.succeed({
+                    ok: true,
+                    nodes: [
+                        {
+                            nodeId: 'node-a',
+                            ok: true,
+                            checked: 1,
+                            headSeq: 1,
+                            headHash: 'a'.repeat(64),
+                            firstBroken: null,
+                        },
+                    ],
+                    failures: [],
+                })
+        ),
+        exportAll: vi.fn(() =>
+            Effect.succeed({
+                ok: true,
+                exports: [
+                    {
+                        exportId: '22222222-2222-4222-8222-222222222222',
+                        nodeId: 'node-a',
+                        jsonl: JSON.stringify({ seq: 1 }),
+                        contentHash: 'b'.repeat(64),
+                        eventCount: 1,
+                        firstSeq: 1,
+                        lastSeq: 1,
+                        createdAt: NOW_ISO,
+                    },
+                ],
+                failures: [],
+            })
+        ),
         export: vi.fn(() =>
             Effect.succeed({
                 exportId: '22222222-2222-4222-8222-222222222222',
@@ -152,6 +188,71 @@ function makeWorld() {
                 })
             ),
         },
+        checkpointsAll: {
+            list: vi.fn(() =>
+                Effect.succeed({
+                    ok: true,
+                    nodes: [{ nodeId: 'node-a', checkpoints: [] }],
+                    failures: [],
+                })
+            ),
+            create: vi.fn(() =>
+                Effect.succeed({
+                    ok: true,
+                    nodes: [
+                        {
+                            nodeId: 'node-a',
+                            checkpoint: {
+                                checkpointId: 1,
+                                headSeq: 1,
+                                headHash: 'a'.repeat(64),
+                                digest: 'b'.repeat(64),
+                                createdAt: NOW_ISO,
+                                mirroredAt: NOW_ISO,
+                                actor: 'user-1',
+                            },
+                        },
+                    ],
+                    failures: [],
+                })
+            ),
+        },
+        retentionStatsAll: vi.fn(() =>
+            Effect.succeed({
+                ok: true,
+                nodes: [
+                    {
+                        nodeId: 'node-a',
+                        eventCount: 0,
+                        bytes: 0,
+                        oldestSeq: null,
+                        newestSeq: null,
+                        oldestOccurredAt: null,
+                        newestOccurredAt: null,
+                        checkpointCount: 0,
+                        prunedCount: 0,
+                    },
+                ],
+                failures: [],
+            })
+        ),
+        retentionApplyAll: vi.fn(() =>
+            Effect.succeed({
+                ok: true,
+                nodes: [
+                    {
+                        nodeId: 'node-a',
+                        ok: true,
+                        pruned: 0,
+                        prunedThroughSeq: null,
+                        retained: 0,
+                        dryRun: false,
+                        reason: null,
+                    },
+                ],
+                failures: [],
+            })
+        ),
         retention: {
             policyGet: vi.fn(() => Effect.succeed({ policy: null })),
             policySet: vi.fn(
@@ -431,6 +532,83 @@ describe('RuntimeAppGovernanceService proxy', () => {
                 organizationId: currentOrganizationId(),
                 actorId: 'user-1',
             },
+        })
+    })
+
+    it('forwards all fan-out audit calls with request tenant and actor', async () => {
+        const { service, audit, run } = makeWorld()
+        const tenant = currentOrganizationId()
+
+        await expect(run(service.verifyAuditAll())).resolves.toMatchObject({
+            ok: true,
+        })
+        expect(audit.verifyAll).toHaveBeenCalledWith({
+            body: { organizationId: tenant },
+        })
+
+        await expect(
+            run(service.exportAuditAll('user-1'))
+        ).resolves.toMatchObject({ ok: true })
+        expect(audit.exportAll).toHaveBeenCalledWith({
+            body: { organizationId: tenant, actorId: 'user-1' },
+        })
+
+        await expect(
+            run(service.listAuditCheckpointsAll())
+        ).resolves.toMatchObject({ ok: true })
+        expect(audit.checkpointsAll.list).toHaveBeenCalledWith({
+            query: { organizationId: tenant },
+        })
+
+        await expect(
+            run(service.createAuditCheckpointAll('user-1'))
+        ).resolves.toMatchObject({ ok: true })
+        expect(audit.checkpointsAll.create).toHaveBeenCalledWith({
+            body: { organizationId: tenant, actorId: 'user-1' },
+        })
+
+        await expect(run(service.retentionStatsAll())).resolves.toMatchObject({
+            ok: true,
+        })
+        expect(audit.retentionStatsAll).toHaveBeenCalledWith({
+            query: { organizationId: tenant },
+        })
+
+        await expect(
+            run(service.retentionApplyAll('user-1', { dryRun: true }))
+        ).resolves.toMatchObject({ ok: true })
+        expect(audit.retentionApplyAll).toHaveBeenCalledWith({
+            body: {
+                organizationId: tenant,
+                actorId: 'user-1',
+                dryRun: true,
+            },
+        })
+    })
+
+    it('passes typed fan-out dependency errors through unchanged', async () => {
+        const { service, audit, run } = makeWorld()
+        audit.verifyAll.mockReturnValueOnce(
+            Effect.fail(
+                new ORPCError('RUNTIME_GOVERNANCE_DEPENDENCY_UNAVAILABLE', {
+                    message: 'runtime unavailable',
+                    data: {
+                        statusCode: 503,
+                        code: 'RUNTIME_GOVERNANCE_DEPENDENCY_UNAVAILABLE',
+                        message: 'runtime unavailable',
+                        orpcCode: 'RUNTIME_GOVERNANCE_DEPENDENCY_UNAVAILABLE',
+                        dependency: 'node-admin-transport',
+                        manualPath: 'Mount NODE_AGENT_ADMIN_SOCKETS.',
+                        reason: 'admin_socket_missing',
+                    },
+                })
+            )
+        )
+        await expect(
+            run(service.verifyAuditAll().pipe(Effect.flip))
+        ).resolves.toMatchObject({
+            code: 'RUNTIME_GOVERNANCE_DEPENDENCY_UNAVAILABLE',
+            data: { reason: 'admin_socket_missing' },
         })
     })
 })

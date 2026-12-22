@@ -1,0 +1,53 @@
+{
+    "name": "unary-databases-connection-delivery",
+    "category": "unary",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/databases/connection-delivery",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "json": {
+            "databaseId": "00000000-0000-4000-8000-0000000000d1",
+            "engine": "postgres",
+            "credentialRef": "database-credentials:primary",
+            "source": "managed_database_binding",
+            "files": [
+                {
+                    "id": "env",
+                    "path": "/run/deployer-secrets/database/00000000-0000-4000-8000-0000000000d1.env",
+                    "mode": "0400",
+                    "previousPath": "/run/deployer-secrets/database/00000000-0000-4000-8000-0000000000d1.env.previous"
+                },
+                {
+                    "id": "dsn",
+                    "path": "/run/deployer-secrets/database/00000000-0000-4000-8000-0000000000d1.dsn",
+                    "mode": "0400",
+                    "previousPath": "/run/deployer-secrets/database/00000000-0000-4000-8000-0000000000d1.dsn.previous"
+                }
+            ],
+            "env": {
+                "DEPLOYER_DB_HOST": "postgres.internal",
+                "DEPLOYER_DB_PORT": "5432",
+                "DEPLOYER_DB_NAME": "app",
+                "DEPLOYER_DB_USER": "app_user",
+                "DEPLOYER_DB_ENV_FILE": "/run/deployer-secrets/database/00000000-0000-4000-8000-0000000000d1.env",
+                "DEPLOYER_DB_DSN_FILE": "/run/deployer-secrets/database/00000000-0000-4000-8000-0000000000d1.dsn",
+                "DEPLOYER_DB_PREVIOUS_ENV_FILE": "/run/deployer-secrets/database/00000000-0000-4000-8000-0000000000d1.env.previous",
+                "DEPLOYER_DB_PREVIOUS_DSN_FILE": "/run/deployer-secrets/database/00000000-0000-4000-8000-0000000000d1.dsn.previous"
+            },
+            "mount": {
+                "source": "/var/lib/deployer/secrets",
+                "target": "/run/deployer-secrets/database",
+                "readOnly": true
+            },
+            "leaseRequired": true,
+            "generatedAt": "2026-01-02T00:00:00.000Z"
+        }
+    },
+    "requires": "fake-agent"
+}

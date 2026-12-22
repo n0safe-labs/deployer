@@ -1,0 +1,133 @@
+{
+    "name": "unary-network-urls-list",
+    "category": "unary",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/network/urls",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "json": {
+            "serviceId": "svc_conformance",
+            "deploymentId": "dep_conformance",
+            "environment": "test",
+            "organizationId": "00000000-0000-4000-8000-000000000001",
+            "urls": [
+                {
+                    "id": "url_conformance_route",
+                    "scheme": "https",
+                    "host": "api.example.com",
+                    "path": "/",
+                    "url": "https://api.example.com/",
+                    "targetPort": 8080,
+                    "visibility": "public",
+                    "lane": "public",
+                    "source": "ingress_route",
+                    "status": "active",
+                    "verification": {
+                        "status": "verified",
+                        "method": "dns_txt",
+                        "checkedAt": "2026-01-02T00:00:00.000Z",
+                        "verifiedAt": "2026-01-02T00:00:00.000Z",
+                        "reason": null
+                    },
+                    "ownership": {
+                        "routeId": "route_conformance_1",
+                        "projectDomainId": null,
+                        "mappingId": null,
+                        "hostnameRequestId": null
+                    },
+                    "tls": {
+                        "enabled": true,
+                        "status": "valid",
+                        "provider": "letsencrypt",
+                        "issuer": "CN=Deployer Conformance CA",
+                        "sans": [
+                            "api.example.com"
+                        ],
+                        "notBefore": "2026-01-01T00:00:00.000Z",
+                        "notAfter": "2026-12-31T00:00:00.000Z",
+                        "lastCheckedAt": "2026-01-02T00:00:00.000Z",
+                        "source": "assignment",
+                        "reason": null
+                    }
+                },
+                {
+                    "id": "url_conformance_domain",
+                    "scheme": "https",
+                    "host": "www.example.com",
+                    "path": "/app",
+                    "url": "https://www.example.com/app",
+                    "targetPort": 8080,
+                    "visibility": "public",
+                    "lane": "public",
+                    "source": "service_domain_mapping",
+                    "status": "active",
+                    "verification": {
+                        "status": "verified",
+                        "method": "txt_record",
+                        "checkedAt": "2026-01-02T00:00:00.000Z",
+                        "verifiedAt": "2026-01-02T00:00:00.000Z",
+                        "reason": null
+                    },
+                    "ownership": {
+                        "routeId": null,
+                        "projectDomainId": "pd_conformance_1",
+                        "mappingId": "map_conformance_1",
+                        "hostnameRequestId": null
+                    },
+                    "tls": {
+                        "enabled": true,
+                        "status": "expiring",
+                        "provider": "acme",
+                        "issuer": "CN=Deployer Conformance CA",
+                        "sans": [
+                            "www.example.com"
+                        ],
+                        "notBefore": "2025-12-01T00:00:00.000Z",
+                        "notAfter": "2026-01-10T00:00:00.000Z",
+                        "lastCheckedAt": "2026-01-02T00:00:00.000Z",
+                        "source": "domain_probe",
+                        "reason": "certificate_expires_soon"
+                    }
+                }
+            ],
+            "sources": [
+                {
+                    "source": "ingress",
+                    "status": "available",
+                    "dependency": null,
+                    "manualPath": null,
+                    "reason": null
+                },
+                {
+                    "source": "domains",
+                    "status": "available",
+                    "dependency": null,
+                    "manualPath": null,
+                    "reason": null
+                },
+                {
+                    "source": "tls",
+                    "status": "available",
+                    "dependency": null,
+                    "manualPath": null,
+                    "reason": null
+                },
+                {
+                    "source": "bindings",
+                    "status": "empty",
+                    "dependency": null,
+                    "manualPath": null,
+                    "reason": null
+                }
+            ],
+            "generatedAt": "2026-01-02T00:00:00.000Z"
+        }
+    },
+    "requires": "fake-agent"
+}

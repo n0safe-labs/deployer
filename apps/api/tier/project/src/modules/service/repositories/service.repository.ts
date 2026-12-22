@@ -1,6 +1,6 @@
 import * as crypto from 'node:crypto'
 
-import { and, eq, ilike, asc, count, inArray, sql } from 'drizzle-orm'
+import { and, eq, ilike, asc, desc, count, inArray, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import { isRecord } from '@n0safe-labs/type-guards'
@@ -23,6 +23,7 @@ import {
     serviceSidecarsSchema,
     type ServicePatch,
 } from '@deployer/contracts-entities'
+import { serviceDraftSetupSchema } from '@deployer/contracts-entities/entities/service/index'
 import { resolveNodeId } from '@deployer/env'
 import type { ServiceCreateInput } from '@deployer/project-contracts/modules/service/crud/create'
 import type { ServiceUpdateInput } from '@deployer/project-contracts/modules/service/crud/update'
@@ -40,9 +41,20 @@ import {
     servicePatches,
     projects,
 } from '@deployer/schema/global/project/deployment'
-import { groupSettings, groups } from '@deployer/schema/global/project/group'
+import { serviceDomainMappings } from '@deployer/schema/global/project/domain'
+import {
+    environmentVariables,
+    serviceEnvironments,
+} from '@deployer/schema/global/project/environment'
+import {
+    groupSettings,
+    groups,
+    servicePorts,
+} from '@deployer/schema/global/project/group'
+import { serviceSettings } from '@deployer/schema/global/project/service-settings'
 import { localEventOutbox } from '@deployer/schema/global/runtime/runtime'
 import type { GlobalDatabase } from '@deployer/shared/core/modules/database/global/global-database/global-database.service'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 import { TraefikConfigBuilder } from '@deployer/shared/core/modules/traefik/config-builder/builders/index'
 import {
@@ -56,7 +68,6 @@ import {
     translateUniqueViolation,
 } from '@/modules/project/project-effects'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ProjectDb } from '@project/core/database/project-db'
 import {
     maskEnvValues,
@@ -121,6 +132,13 @@ export function toDto(row: ServiceRow, patches: readonly ServicePatch[] = []) {
     const configFiles = row.configFiles
         ? (serviceConfigFilesSchema.safeParse(row.configFiles).data ?? null)
         : null
+    // H07: legacy draft metadata is validated through the contract schema so
+    // the read model carries the typed setup (or null) rather than the column's
+    // loose jsonb hint.
+    const setup =
+        row.setup === null
+            ? null
+            : (serviceDraftSetupSchema.safeParse(row.setup).data ?? null)
     return {
         ...row,
         // PROJ-047: DB columns are free-form text; the contract narrows them.
@@ -165,6 +183,11 @@ export function toDto(row: ServiceRow, patches: readonly ServicePatch[] = []) {
         // FEAT-046: the overlay belongs to the service's saved config; an empty
         // list (rather than null) is the stable read for "no patches".
         patches: [...patches],
+        // H07: read model always fills lifecycle/draft metadata.
+        state: row.state === 'draft' ? ('draft' as const) : ('active' as const),
+        revision: (row as { readonly revision?: number }).revision ?? 1,
+        setup,
+        createdBy: row.createdBy ?? null,
         createdAt: row.createdAt.toISOString(),
         updatedAt: row.updatedAt.toISOString(),
     }
@@ -512,6 +535,11 @@ async function insertChildrenRecursive(
                 parentPath: childPath,
                 depth: childDepth,
                 metadata: child.metadata ?? null,
+                // H07: children inherit the draft state/setup/author.
+                state: parent.state === 'draft' ? 'draft' : 'active',
+                revision: 1,
+                setup: parent.state === 'draft' ? (parent.setup ?? null) : null,
+                createdBy: actorId,
             })
             .returning()
 
@@ -638,6 +666,7 @@ export class ServiceStoreImpl {
                     name: services.name,
                     type: services.type,
                     isActive: services.isActive,
+                    state: services.state,
                     parentId: services.parentId,
                 }
                 // The tenant condition is unconditional: a page can never mix
@@ -1140,6 +1169,12 @@ export class ServiceStoreImpl {
                                     parentPath,
                                     depth,
                                     metadata: input.metadata ?? null,
+                                    // H07: draft create persists state/setup atomically.
+                                    state: input.draft ? 'draft' : 'active',
+                                    revision: 1,
+                                    setup: (input.draft ??
+                                        null) as ServiceRow['setup'],
+                                    createdBy: actorId,
                                 })
                                 .returning()
 
@@ -1294,9 +1329,21 @@ export class ServiceStoreImpl {
 
     update(
         id: string,
-        input: Omit<ServiceUpdateInput, 'id'> & { parentId?: string | null },
+        input: Omit<ServiceUpdateInput, 'id'> & {
+            parentId?: string | null
+            /** H07: draft-only setup replacement, omitted keeps the stored value. */
+            setup?: unknown
+            /** H07: optimistic-concurrency guard used by draft mutations. */
+            expectedRevision?: number
+        },
         /** The caller, for the secret audit. Absent for internal writes. */
-        actorId?: string
+        actorId?: string,
+        options?: {
+            /** Only a row whose state is still 'draft' may be written. */
+            draftOnly?: boolean
+            /** Bump the optimistic revision by one in the same UPDATE. */
+            bumpRevision?: boolean
+        }
     ) {
         return Effect.gen(function* () {
             const database = yield* ProjectDb
@@ -1310,8 +1357,17 @@ export class ServiceStoreImpl {
                             secretEnvironmentVariables: incomingSecretKeys,
                             environmentVariableScopes: incomingScopes,
                             patches: incomingPatches,
+                            setup: incomingSetup,
+                            expectedRevision,
+                            state: _inputState,
+                            revision: _inputRevision,
+                            createdBy: _inputCreatedBy,
                             ...restInput
-                        } = input
+                        } = input as typeof input & {
+                            state?: unknown
+                            revision?: unknown
+                            createdBy?: unknown
+                        }
                         const rows = await (async (tx: typeof db) => {
                             const [current] = await tx
                                 .select()
@@ -1449,6 +1505,16 @@ export class ServiceStoreImpl {
                                               metadata: metadata,
                                           }
                                         : {}),
+                                    ...(incomingSetup !== undefined
+                                        ? {
+                                              setup: incomingSetup as ServiceRow['setup'],
+                                          }
+                                        : {}),
+                                    ...(options?.bumpRevision === true
+                                        ? {
+                                              revision: sql`${services.revision} + 1`,
+                                          }
+                                        : {}),
                                     updatedAt: new Date(),
                                 })
                                 .where(
@@ -1457,7 +1523,18 @@ export class ServiceStoreImpl {
                                         eq(
                                             services.organizationId,
                                             currentOrganizationId()
-                                        )
+                                        ),
+                                        ...(options?.draftOnly === true
+                                            ? [eq(services.state, 'draft')]
+                                            : []),
+                                        ...(expectedRevision !== undefined
+                                            ? [
+                                                  eq(
+                                                      services.revision,
+                                                      expectedRevision
+                                                  ),
+                                              ]
+                                            : [])
                                     )
                                 )
                                 .returning()
@@ -1983,6 +2060,389 @@ export class ServiceStoreImpl {
                     .limit(1)
                 return !!row
             })
+        })
+    }
+
+    /** H07: tenant-scoped page of persisted drafts (newest first). */
+    listDrafts(input: {
+        readonly projectId?: string
+        readonly groupId?: string
+        readonly projectIds?: readonly string[]
+        readonly limit: number
+        readonly offset: number
+    }) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                if (input.projectIds?.length === 0) {
+                    return { data: [], total: 0 }
+                }
+                const conditions = [
+                    eq(services.organizationId, currentOrganizationId()),
+                    eq(services.state, 'draft'),
+                    ...(input.projectId === undefined
+                        ? []
+                        : [eq(services.projectId, input.projectId)]),
+                    ...(input.groupId === undefined
+                        ? []
+                        : [eq(services.groupId, input.groupId)]),
+                    ...(input.projectIds === undefined
+                        ? []
+                        : [inArray(services.projectId, [...input.projectIds])]),
+                ]
+                const where = and(...conditions)
+                const rows = await db
+                    .select()
+                    .from(services)
+                    .where(where)
+                    .orderBy(desc(services.updatedAt))
+                    .limit(input.limit)
+                    .offset(input.offset)
+                const [totalRow] = await db
+                    .select({ value: count() })
+                    .from(services)
+                    .where(where)
+                const total = totalRow?.value ?? 0
+                const patches = await loadServicePatches(
+                    db,
+                    rows.map((row) => row.id)
+                )
+                return {
+                    data: rows.map((row) =>
+                        toDto(row, patches.get(row.id) ?? [])
+                    ),
+                    total,
+                }
+            })
+        })
+    }
+
+    /** H07: atomic draft update guarded by state='draft' + revision. */
+    updateDraft(
+        id: string,
+        input: Omit<ServiceUpdateInput, 'id'> & {
+            parentId?: string | null
+            setup?: unknown
+        },
+        expectedRevision: number,
+        actorId: string
+    ) {
+        return this.update(id, { ...input, expectedRevision }, actorId, {
+            draftOnly: true,
+            bumpRevision: true,
+        })
+    }
+
+    /** H07: atomic draft -> active publish guarded by revision. */
+    publishDraft(id: string, expectedRevision: number) {
+        return Effect.gen(function* () {
+            const database = yield* ProjectDb
+            const outcome = yield* database.transaction(
+                database.use(async (db) =>
+                    (async (tx: typeof db) => {
+                        const [current] = await tx
+                            .select()
+                            .from(services)
+                            .where(
+                                and(
+                                    eq(services.id, id),
+                                    eq(
+                                        services.organizationId,
+                                        currentOrganizationId()
+                                    )
+                                )
+                            )
+                            .limit(1)
+                        if (!current) return { kind: 'not_found' as const }
+                        if (current.state !== 'draft') {
+                            return {
+                                kind: 'conflict' as const,
+                                currentRevision: current.revision,
+                                reason: 'not_draft',
+                            }
+                        }
+                        if (current.revision !== expectedRevision) {
+                            return {
+                                kind: 'conflict' as const,
+                                currentRevision: current.revision,
+                                reason: 'stale_revision',
+                            }
+                        }
+                        const [updated] = await tx
+                            .update(services)
+                            .set({
+                                state: 'active',
+                                setup: null,
+                                revision: sql`${services.revision} + 1`,
+                                updatedAt: new Date(),
+                            })
+                            .where(
+                                and(
+                                    eq(services.id, id),
+                                    eq(
+                                        services.organizationId,
+                                        currentOrganizationId()
+                                    ),
+                                    eq(services.state, 'draft'),
+                                    eq(services.revision, expectedRevision)
+                                )
+                            )
+                            .returning()
+                        if (!updated) {
+                            const [latest] = await tx
+                                .select({ revision: services.revision })
+                                .from(services)
+                                .where(
+                                    and(
+                                        eq(services.id, id),
+                                        eq(
+                                            services.organizationId,
+                                            currentOrganizationId()
+                                        )
+                                    )
+                                )
+                                .limit(1)
+                            return {
+                                kind: 'conflict' as const,
+                                currentRevision: latest?.revision ?? null,
+                                reason: 'stale_revision',
+                            }
+                        }
+                        await tx.insert(localEventOutbox).values({
+                            id: crypto.randomUUID(),
+                            nodeId: resolveNodeId(),
+                            topic: 'service.updated',
+                            payload: buildDomainEventEnvelope({
+                                aggregateType: 'service',
+                                aggregateId: updated.id,
+                                eventType: 'service.updated',
+                                payload: {
+                                    serviceId: updated.id,
+                                    projectId: updated.projectId,
+                                    state: 'active',
+                                },
+                            }),
+                            state: 'pending',
+                            retryCount: 0,
+                            nextRetryAt: new Date(),
+                            createdAt: new Date(),
+                            updatedAt: new Date(),
+                        })
+                        const patches = await loadServicePatches(tx, [id])
+                        return {
+                            kind: 'ok' as const,
+                            row: toDto(updated, patches.get(id) ?? []),
+                        }
+                    })(db)
+                )
+            )
+            return outcome
+        })
+    }
+
+    /** H07: atomic discard of a draft plus explicit cleanup of owned child rows. */
+    discardDraft(id: string, expectedRevision: number) {
+        return Effect.gen(function* () {
+            const database = yield* ProjectDb
+            const outcome = yield* database.transaction(
+                database.use(async (db) =>
+                    (async (tx: typeof db) => {
+                        const [current] = await tx
+                            .select()
+                            .from(services)
+                            .where(
+                                and(
+                                    eq(services.id, id),
+                                    eq(
+                                        services.organizationId,
+                                        currentOrganizationId()
+                                    )
+                                )
+                            )
+                            .limit(1)
+                        if (!current) return { kind: 'not_found' as const }
+                        if (current.state !== 'draft') {
+                            return {
+                                kind: 'conflict' as const,
+                                currentRevision: current.revision,
+                                reason: 'not_draft',
+                            }
+                        }
+                        if (current.revision !== expectedRevision) {
+                            return {
+                                kind: 'conflict' as const,
+                                currentRevision: current.revision,
+                                reason: 'stale_revision',
+                            }
+                        }
+                        const [deleted] = await tx
+                            .delete(services)
+                            .where(
+                                and(
+                                    eq(services.id, id),
+                                    eq(
+                                        services.organizationId,
+                                        currentOrganizationId()
+                                    ),
+                                    eq(services.state, 'draft'),
+                                    eq(services.revision, expectedRevision)
+                                )
+                            )
+                            .returning({ id: services.id })
+                        if (!deleted) {
+                            const [latest] = await tx
+                                .select({ revision: services.revision })
+                                .from(services)
+                                .where(
+                                    and(
+                                        eq(services.id, id),
+                                        eq(
+                                            services.organizationId,
+                                            currentOrganizationId()
+                                        )
+                                    )
+                                )
+                                .limit(1)
+                            return {
+                                kind: 'conflict' as const,
+                                currentRevision: latest?.revision ?? null,
+                                reason: 'stale_revision',
+                            }
+                        }
+                        // Most FKs cascade; these deletes name every owned row
+                        // explicitly so a future FK relaxation cannot orphan it.
+                        await tx
+                            .delete(serviceDependencies)
+                            .where(inArray(serviceDependencies.serviceId, [id]))
+                        await tx
+                            .delete(servicePatches)
+                            .where(eq(servicePatches.serviceId, id))
+                        await tx
+                            .delete(serviceSettings)
+                            .where(eq(serviceSettings.serviceId, id))
+                        await tx
+                            .delete(servicePorts)
+                            .where(eq(servicePorts.serviceId, id))
+                        await tx
+                            .delete(serviceDomainMappings)
+                            .where(eq(serviceDomainMappings.serviceId, id))
+                        await tx
+                            .delete(serviceEnvironments)
+                            .where(eq(serviceEnvironments.serviceId, id))
+                        await tx
+                            .delete(environmentVariables)
+                            .where(eq(environmentVariables.serviceId, id))
+                        await tx.insert(localEventOutbox).values({
+                            id: crypto.randomUUID(),
+                            nodeId: resolveNodeId(),
+                            topic: 'service.deleted',
+                            payload: buildDomainEventEnvelope({
+                                aggregateType: 'service',
+                                aggregateId: id,
+                                eventType: 'service.deleted',
+                                payload: {
+                                    serviceId: id,
+                                    projectId: current.projectId,
+                                },
+                            }),
+                            state: 'pending',
+                            retryCount: 0,
+                            nextRetryAt: new Date(),
+                            createdAt: new Date(),
+                            updatedAt: new Date(),
+                        })
+                        return { kind: 'ok' as const }
+                    })(db)
+                )
+            )
+            return outcome
+        })
+    }
+
+    /** H07: atomic legacy active -> draft adoption guarded by revision. */
+    adoptLegacyDraft(id: string, expectedRevision: number, setup: unknown) {
+        return Effect.gen(function* () {
+            const database = yield* ProjectDb
+            const outcome = yield* database.transaction(
+                database.use(async (db) =>
+                    (async (tx: typeof db) => {
+                        const [current] = await tx
+                            .select()
+                            .from(services)
+                            .where(
+                                and(
+                                    eq(services.id, id),
+                                    eq(
+                                        services.organizationId,
+                                        currentOrganizationId()
+                                    )
+                                )
+                            )
+                            .limit(1)
+                        if (!current) return { kind: 'not_found' as const }
+                        if (current.state === 'draft') {
+                            return {
+                                kind: 'conflict' as const,
+                                currentRevision: current.revision,
+                                reason: 'already_draft',
+                            }
+                        }
+                        if (current.revision !== expectedRevision) {
+                            return {
+                                kind: 'conflict' as const,
+                                currentRevision: current.revision,
+                                reason: 'stale_revision',
+                            }
+                        }
+                        const [updated] = await tx
+                            .update(services)
+                            .set({
+                                state: 'draft',
+                                setup: setup as ServiceRow['setup'],
+                                revision: sql`${services.revision} + 1`,
+                                updatedAt: new Date(),
+                            })
+                            .where(
+                                and(
+                                    eq(services.id, id),
+                                    eq(
+                                        services.organizationId,
+                                        currentOrganizationId()
+                                    ),
+                                    eq(services.state, 'active'),
+                                    eq(services.revision, expectedRevision)
+                                )
+                            )
+                            .returning()
+                        if (!updated) {
+                            const [latest] = await tx
+                                .select({ revision: services.revision })
+                                .from(services)
+                                .where(
+                                    and(
+                                        eq(services.id, id),
+                                        eq(
+                                            services.organizationId,
+                                            currentOrganizationId()
+                                        )
+                                    )
+                                )
+                                .limit(1)
+                            return {
+                                kind: 'conflict' as const,
+                                currentRevision: latest?.revision ?? null,
+                                reason: 'stale_revision',
+                            }
+                        }
+                        const patches = await loadServicePatches(tx, [id])
+                        return {
+                            kind: 'ok' as const,
+                            row: toDto(updated, patches.get(id) ?? []),
+                        }
+                    })(db)
+                )
+            )
+            return outcome
         })
     }
 }

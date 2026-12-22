@@ -21,10 +21,25 @@ const REQUIRED_SCHEMAS = [
     'runtimeLogHistoryPage',
     'runtimeLogHistoryLine',
     'runtimeLogHistoryStreamQuery',
+    'runtimeLogTailQuery',
+    'runtimeLogTailEvent',
+    'runtimeLogTailLine',
     'runtimeMetricsCatalog',
     'runtimeMetricsSeries',
     'runtimeMetricsSeriesQuery',
     'runtimeMetricsScrape',
+    'runtimeMetricEmitInput',
+    'runtimeMetricEmitResult',
+    'runtimeMetricStreamQuery',
+    'runtimeMetricStreamEvent',
+    'runtimeMetricScrapeConfig',
+    'runtimeMetricScrapeConfigSetInput',
+    'runtimeMetricScrapeConfigDeleteResult',
+    'runtimeMetricCollectors',
+    'runtimeMetricCollector',
+    'runtimeMetricCollectorRunInput',
+    'runtimeMetricCollectorRunResult',
+    'runtimeMetricCollectorParams',
     'runtimeUsage',
     'runtimeUsageQuery',
     'runtimeUsageRead',
@@ -41,11 +56,25 @@ const REQUIRED_SCHEMAS = [
     'runtimeConfigSnapshot',
     'runtimeConfigWatchEvent',
     'runtimeConfigWatchQuery',
+    'runtimeConfigHistoryQuery',
+    'runtimeConfigHistoryPage',
+    'runtimeConfigWatchHistoryEvent',
+    'runtimeConfigWatchPollQuery',
+    'runtimeConfigWatchPollResponse',
     'runtimeFlagSnapshot',
     'runtimeFlagEvaluation',
     'runtimeFlagEvaluateInput',
     'runtimeFlagWatchEvent',
     'runtimeFlagWatchQuery',
+    'runtimeFlagHistoryQuery',
+    'runtimeFlagHistoryPage',
+    'runtimeFlagWatchHistoryEvent',
+    'runtimeFlagWatchPollQuery',
+    'runtimeFlagWatchPollResponse',
+    'runtimeFlagEvaluateBatchInput',
+    'runtimeFlagEvaluateBatchOutput',
+    'runtimeFlagEvaluateBatchResult',
+    'runtimeFlagBatchItemError',
     'runtimeStorageVolumes',
     'runtimeStoragePresignInput',
     'runtimeStoragePresign',
@@ -66,6 +95,10 @@ const REQUIRED_SCHEMAS = [
     'runtimeSecretRotateInput',
     'runtimeSecretRotate',
     'runtimeProcess',
+    'runtimeProcessHealth',
+    'runtimeProcessPolicy',
+    'runtimeProcessPolicyUpdateInput',
+    'runtimeProcessSignal',
     'runtimeProcessList',
     'runtimeProcessCreateInput',
     'runtimeProcessExecInput',
@@ -97,6 +130,91 @@ const REQUIRED_SCHEMAS = [
     'runtimePeerAssertionVerifyOutput',
     'runtimeAccessLogQuery',
     'runtimeAccessLogResponse',
+    'runtimeAccessLogSources',
+    'runtimeAccessLogSourceInfo',
+    'runtimeStorageFreeSpaceQuery',
+    'runtimeStorageVolumeStat',
+    'runtimeStorageVolumeStats',
+    'runtimeVolumeBackupListQuery',
+    'runtimeVolumeBackup',
+    'runtimeVolumeBackupRun',
+    'runtimeVolumeBackupList',
+    'runtimeVolumeBackupCreateInput',
+    'runtimeVolumeBackupCreate',
+    'runtimeVolumeBackupRestoreInput',
+    'runtimeVolumeBackupRestore',
+    'runtimeVolumeBackupDrill',
+    'runtimeVolumeBackupDelete',
+    'runtimeSecretWriteInput',
+    'runtimeSecretWrite',
+    'runtimeSecretBindInput',
+    'runtimeSecretBinding',
+    'runtimeSecretBind',
+    'runtimeSecretRevokeInput',
+    'runtimeSecretRevoke',
+    'runtimePlatformSecretBinding',
+    'runtimePlatformSecretBindingsListQuery',
+    'runtimePlatformSecretBindingsList',
+    'runtimeSecretBindingResolveInput',
+    'runtimeSecretBindingResolve',
+    'runtimeStepUpIssueInput',
+    'runtimeStepUpProof',
+    'runtimeDatabaseCredentialLease',
+    'runtimeDatabaseCredentialLeaseInput',
+    'runtimeDatabaseCredentialsListQuery',
+    'runtimeDatabaseCredentialsList',
+    'runtimeDatabaseCredentialRedeemInput',
+    'runtimeDatabaseCredentialRedeem',
+    'runtimeDatabaseCredentialRevokeInput',
+    'runtimeDatabaseCredentialRevoke',
+    'runtimeDatabaseConnectionDeliveryQuery',
+    'runtimeDatabaseConnectionDelivery',
+    'runtimeVolumeSnapshotOperation',
+    'runtimeVolumeSnapshotOperationEnvelope',
+    'runtimeVolumeSnapshotDelete',
+    'runtimeVolumeSnapshotsListQuery',
+    'runtimeVolumeSnapshotsList',
+    'runtimeVolumeSnapshotBackupInput',
+    'runtimeVolumeSnapshotRestoreInput',
+    'runtimeGatewayTokenExchangeInput',
+    'runtimeGatewayTokenExchange',
+    'runtimeGatewaySession',
+    'runtimeGatewayRevokeInput',
+    'runtimeGatewayRevoke',
+    'runtimeAppUrls',
+    'runtimeAppHostnameAddInput',
+    'runtimeAppHostnameAdd',
+    'runtimeAppHostnameVerify',
+    'runtimeAppHostnameRemove',
+    'runtimeAppPortPublication',
+    'runtimeAppPortsList',
+    'runtimeAppPortAllocateInput',
+    'runtimeAppPortExposeInput',
+    'runtimeWebhookEndpointCreateInput',
+    'runtimeWebhookEndpointCreate',
+    'runtimeWebhookEndpointRotateSecretInput',
+    'runtimeWebhookEndpointRotateSecret',
+    'runtimeWebhookEndpointDelete',
+    'runtimeWebhookEndpointsList',
+    'runtimeWebhookInboundDeliveriesQuery',
+    'runtimeWebhookInboundDeliveries',
+    'runtimeWebhookSubscriptionCreateInput',
+    'runtimeWebhookSubscriptionCreate',
+    'runtimeWebhookSubscriptionDelete',
+    'runtimeWebhookSubscriptionsList',
+    'runtimeWebhookOutboundDeliveriesQuery',
+    'runtimeWebhookOutboundDeliveries',
+    'runtimeCdnPurgeCreateInput',
+    'runtimeCdnPurgeCreate',
+    'runtimeCdnPurgeListQuery',
+    'runtimeCdnPurgeList',
+    'runtimeCdnPurgeRequest',
+    'runtimeSidecarCreateInput',
+    'runtimeSidecar',
+    'runtimeSidecarsList',
+    'runtimeSidecarLogsQuery',
+    'runtimeSidecarLogs',
+    'runtimeSidecarRemove',
 ]
 
 const ROOT = new URL('../../../../', import.meta.url)
@@ -136,21 +254,35 @@ describe('runtime OpenAPI document', () => {
                 '/api/v1/logs/emit',
                 '/api/v1/logs/history',
                 '/api/v1/logs/history/stream',
+                '/api/v1/logs/tail',
                 '/api/v1/metrics',
                 '/api/v1/metrics/series',
                 '/api/v1/metrics/scrape',
+                '/api/v1/metrics/emit',
+                '/api/v1/metrics/stream',
+                '/api/v1/metrics/scrape-config',
+                '/api/v1/metrics/collectors',
+                '/api/v1/metrics/collectors/{collectorId}/run',
                 '/api/v1/usage',
                 '/api/v1/health',
                 '/api/v1/health/report',
                 '/api/v1/config',
                 '/api/v1/config/watch',
+                '/api/v1/config/history',
+                '/api/v1/config/watch/poll',
                 '/api/v1/flags',
                 '/api/v1/flags/evaluate',
                 '/api/v1/flags/watch',
+                '/api/v1/flags/history',
+                '/api/v1/flags/watch/poll',
+                '/api/v1/flags/evaluate-batch',
                 '/api/v1/processes',
                 '/api/v1/processes/{processId}',
                 '/api/v1/processes/{processId}/stop',
                 '/api/v1/processes/{processId}/restart',
+                '/api/v1/processes/policy',
+                '/api/v1/processes/{processId}/start',
+                '/api/v1/processes/{processId}/signal',
                 '/api/v1/processes/{processId}/logs',
                 '/api/v1/processes/exec',
                 '/api/v1/processes/tasks',
@@ -171,8 +303,28 @@ describe('runtime OpenAPI document', () => {
                 '/api/v1/auth/peer-assertion',
                 '/api/v1/auth/peer/verify',
                 '/api/v1/access-log',
+                '/api/v1/access-log/sources',
             ])
         )
+    })
+
+    it('keeps the static processes policy route distinct from the parameterized process route', async () => {
+        const doc = (await generateOpenApiDocument()) as Record<string, any>
+        expect(doc.paths['/api/v1/processes/policy'].get.operationId).toBe(
+            'processes.policy.get'
+        )
+        expect(doc.paths['/api/v1/processes/policy'].post.operationId).toBe(
+            'processes.policy.update'
+        )
+        expect(doc.paths['/api/v1/processes/{processId}'].get.operationId).toBe(
+            'processes.get'
+        )
+        expect(
+            doc.paths['/api/v1/processes/{processId}/start'].post.operationId
+        ).toBe('processes.start')
+        expect(
+            doc.paths['/api/v1/processes/{processId}/signal'].post.operationId
+        ).toBe('processes.signal')
     })
 
     it('requires the version header and common response headers on every operation', async () => {
@@ -455,6 +607,198 @@ describe('runtime OpenAPI document', () => {
                 outputSchema
             ).toBeDefined()
         }
+    })
+
+    it('documents H05 logs.tail and metrics.stream SSE streams', async () => {
+        const doc = (await generateOpenApiDocument()) as Record<string, any>
+        const streams = [
+            [
+                '/api/v1/logs/tail',
+                'logs.tail',
+                'RuntimeLogTailStream',
+                'RuntimeLogTailEvent',
+                [
+                    'mode',
+                    'level',
+                    'stream',
+                    'text',
+                    'fields',
+                    'after',
+                    'since',
+                    'until',
+                    'tail',
+                    'follow',
+                    'maxBuffer',
+                ],
+            ],
+            [
+                '/api/v1/metrics/stream',
+                'metrics.stream',
+                'RuntimeMetricsStream',
+                'RuntimeMetricStreamEvent',
+                [
+                    'metric',
+                    'labels',
+                    'after',
+                    'tail',
+                    'follow',
+                    'mode',
+                    'bucketSeconds',
+                    'since',
+                    'until',
+                ],
+            ],
+        ] as const
+        for (const [
+            path,
+            operationId,
+            streamSchema,
+            eventSchema,
+            queryNames,
+        ] of streams) {
+            const operation = doc.paths[path].get
+            expect(operation.operationId, path).toBe(operationId)
+            expect(operation.responses['200'].content).toHaveProperty(
+                'text/event-stream'
+            )
+            expect(operation.responses['200'].content).not.toHaveProperty(
+                'application/json'
+            )
+            expect(
+                operation.responses['200'].content['text/event-stream'].schema
+                    .$ref,
+                path
+            ).toBe(`#/components/schemas/${streamSchema}`)
+            expect(
+                doc.components.schemas[streamSchema]['x-deployer-sse-event']
+                    .$ref,
+                path
+            ).toBe(`#/components/schemas/${eventSchema}`)
+            expect(
+                doc.components.schemas[eventSchema],
+                eventSchema
+            ).toBeDefined()
+            expect(
+                doc.components.schemas[eventSchema]['x-deployer-sse-event'],
+                eventSchema
+            ).toBeUndefined()
+            const names = (
+                operation.parameters as {
+                    $ref?: string
+                    in?: string
+                    name?: string
+                }[]
+            ).map(
+                (parameter) =>
+                    parameter.$ref ??
+                    `${parameter.in ?? ''}:${parameter.name ?? ''}`
+            )
+            expect(names, path).toEqual(
+                expect.arrayContaining([
+                    '#/components/parameters/RuntimeVersion',
+                    '#/components/parameters/LastEventId',
+                    ...queryNames.map((name) => `query:${name}`),
+                ])
+            )
+        }
+    })
+
+    it('documents H05 conditional watchPoll headers and typed 304/200 bodies', async () => {
+        const doc = (await generateOpenApiDocument()) as Record<string, any>
+        expect(doc.components.parameters.IfNoneMatch).toMatchObject({
+            name: 'if-none-match',
+            in: 'header',
+            required: false,
+        })
+        expect(doc.components.parameters.IfModifiedSince).toMatchObject({
+            name: 'if-modified-since',
+            in: 'header',
+            required: false,
+        })
+        expect(doc.components.headers.Etag).toBeDefined()
+        expect(doc.components.headers.LastModified).toBeDefined()
+        for (const [path, responseSchema, outputField] of [
+            [
+                '/api/v1/config/watch/poll',
+                'RuntimeConfigWatchPollResponse',
+                'revision',
+            ],
+            [
+                '/api/v1/flags/watch/poll',
+                'RuntimeFlagWatchPollResponse',
+                'version',
+            ],
+        ] as const) {
+            const operation = doc.paths[path].get
+            const parameterRefs = (
+                operation.parameters as { $ref?: string }[]
+            ).map((parameter) => parameter.$ref)
+            expect(parameterRefs, path).toEqual(
+                expect.arrayContaining([
+                    '#/components/parameters/IfNoneMatch',
+                    '#/components/parameters/IfModifiedSince',
+                ])
+            )
+            const successHeaders = operation.responses['200'].headers
+            expect(successHeaders, path).toHaveProperty('ETag')
+            expect(successHeaders, path).toHaveProperty('Last-Modified')
+            const schema = doc.components.schemas[responseSchema]
+            expect(schema, path).toBeDefined()
+            expect(schema.required, path).toEqual(
+                expect.arrayContaining([
+                    'httpStatus',
+                    'notModified',
+                    'timedOut',
+                    'cursor',
+                    'etag',
+                    'lastModified',
+                    outputField,
+                ])
+            )
+            expect(schema.properties.httpStatus.anyOf, path).toBeDefined()
+        }
+    })
+
+    it('documents H05 metrics emit, scrape-config, collectors and flag batch routes', async () => {
+        const doc = (await generateOpenApiDocument()) as Record<string, any>
+        expect(doc.paths['/api/v1/metrics/emit'].post.operationId).toBe(
+            'metrics.emit'
+        )
+        expect(doc.paths['/api/v1/metrics/scrape-config'].get.operationId).toBe(
+            'metrics.scrapeConfig.get'
+        )
+        expect(
+            doc.paths['/api/v1/metrics/scrape-config'].post.operationId
+        ).toBe('metrics.scrapeConfig.set')
+        expect(
+            doc.paths['/api/v1/metrics/scrape-config'].delete.operationId
+        ).toBe('metrics.scrapeConfig.delete')
+        expect(doc.paths['/api/v1/metrics/collectors'].get.operationId).toBe(
+            'metrics.collectors.list'
+        )
+        expect(
+            doc.paths['/api/v1/metrics/collectors/{collectorId}/run'].post
+                .operationId
+        ).toBe('metrics.collectors.run')
+        expect(doc.paths['/api/v1/flags/evaluate-batch'].post.operationId).toBe(
+            'flags.evaluateBatch'
+        )
+        expect(doc.paths['/api/v1/config/history'].get.operationId).toBe(
+            'config.history'
+        )
+        expect(doc.paths['/api/v1/flags/history'].get.operationId).toBe(
+            'flags.history'
+        )
+        expect(doc.paths['/api/v1/access-log/sources'].get.operationId).toBe(
+            'accessLog.sources'
+        )
+        expect(
+            doc.components.schemas.RuntimeConfigWatchPollResponse
+        ).toBeDefined()
+        expect(
+            doc.components.schemas.RuntimeFlagEvaluateBatchOutput
+        ).toBeDefined()
+        expect(doc.components.schemas.RuntimeMetricCollectors).toBeDefined()
     })
 
     it('documents all component responses with canonical error schema references', async () => {

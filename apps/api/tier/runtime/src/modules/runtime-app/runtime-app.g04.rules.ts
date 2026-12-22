@@ -97,6 +97,13 @@ export const RUNTIME_APP_TASK_DEFAULT_ALLOWLIST = [
 ] as const
 export const RUNTIME_JOB_LEASE_DEFAULT_MS = 30_000
 export const RUNTIME_SCHEDULE_DEFAULT_WORKLOAD_TTL_SECONDS = 3600
+export const RUNTIME_SCHEDULE_JOB_TIMEOUT_MS = 30_000
+export const RUNTIME_SCHEDULE_DISPATCH_LEASE_DEFAULT_MS = 30_000
+export const RUNTIME_SCHEDULE_DISPATCH_BATCH_DEFAULT = 100
+export const RUNTIME_SCHEDULE_DISPATCH_BATCH_MAX = 1000
+export const RUNTIME_SCHEDULE_EXTERNAL_TTL_MAX_SECONDS = 86_400
+export const RUNTIME_SCHEDULE_MISSED_WINDOW_REASON = 'missed_window'
+export const RUNTIME_SCHEDULE_OVERLAP_SKIP_REASON = 'overlap_skip'
 
 export const PROCESS_DIGEST_IMAGE_PATTERN = /^[^\s@]+@sha256:[0-9a-f]{64}$/
 export const PROCESS_OWNERSHIP_LABEL_KEYS = [
@@ -286,10 +293,26 @@ export type RuntimeScheduleRecord = {
     readonly lastRunAt: Date | null
     readonly nextRunAt: Date | null
     readonly runCount: number
+    readonly dispatchLeaseOwner: string | null
+    readonly dispatchLeaseExpiresAt: Date | null
+    readonly externalClusterId: string
+    readonly externalNamespace: string
+    readonly externalDatacenter: string
+    readonly externalJobName: string
     readonly createdBy: string | null
     readonly createdAt: Date
     readonly updatedAt: Date
 }
+
+export type RuntimeScheduleExternalProvider = 'kubernetes' | 'nomad'
+export type RuntimeScheduleExternalStatus =
+    | 'pending'
+    | 'provisioned'
+    | 'active'
+    | 'suspended'
+    | 'failed'
+    | 'deleted'
+    | 'unknown'
 
 export type RuntimeScheduleRunRecord = {
     readonly id: string
@@ -307,6 +330,16 @@ export type RuntimeScheduleRunRecord = {
     readonly startedAt: Date | null
     readonly finishedAt: Date | null
     readonly error: string | null
+    readonly externalProvider?: RuntimeScheduleExternalProvider | null
+    readonly externalClusterId?: string
+    readonly externalNamespace?: string
+    readonly externalName?: string | null
+    readonly externalUid?: string | null
+    readonly externalStatus?: RuntimeScheduleExternalStatus | null
+    readonly specHash?: string | null
+    readonly refusalCode?: string | null
+    readonly dependency?: string | null
+    readonly manualPath?: string | null
     readonly createdAt: Date
     readonly updatedAt: Date
 }
@@ -504,6 +537,7 @@ export type HardenedProcessSpec = {
     readonly HostConfig: {
         readonly NetworkMode: string
         readonly CapDrop: string[]
+        readonly CapAdd: string[]
         readonly SecurityOpt: string[]
         readonly ReadonlyRootfs: true
         readonly Tmpfs: Record<string, string>
@@ -603,6 +637,7 @@ export function buildHardenedProcessSpec(
         HostConfig: {
             NetworkMode: network,
             CapDrop: ['ALL'],
+            CapAdd: [],
             SecurityOpt: ['no-new-privileges=true'],
             ReadonlyRootfs: true,
             Tmpfs: {
@@ -1018,6 +1053,47 @@ export function computeScheduleNextRunAt(
         after
     )
     return next.ok ? next.at : null
+}
+
+export function scheduleSpecOf(
+    row: Pick<RuntimeScheduleRecord, 'kind' | 'expression' | 'timezone'>
+): {
+    readonly kind: RuntimeScheduleKind
+    readonly expression: string
+    readonly timezone: string | null
+} {
+    return {
+        kind: row.kind,
+        expression: row.expression,
+        timezone: row.timezone,
+    }
+}
+
+export function clampScheduleBatchLimit(
+    value: number | undefined,
+    fallback = RUNTIME_SCHEDULE_DISPATCH_BATCH_DEFAULT
+): number {
+    if (typeof value !== 'number' || !Number.isFinite(value)) return fallback
+    const truncated = Math.trunc(value)
+    if (truncated < 1) return fallback
+    return Math.min(RUNTIME_SCHEDULE_DISPATCH_BATCH_MAX, truncated)
+}
+
+export function clampScheduleLeaseMs(value: number | undefined): number {
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+        return RUNTIME_SCHEDULE_DISPATCH_LEASE_DEFAULT_MS
+    }
+    const truncated = Math.trunc(value)
+    return truncated < 1
+        ? RUNTIME_SCHEDULE_DISPATCH_LEASE_DEFAULT_MS
+        : Math.min(truncated, 86_400_000)
+}
+
+export function scheduleJobIdempotencyKey(
+    scheduleId: string,
+    scheduledFor: Date
+): string {
+    return `schedule:${scheduleId}:${scheduledFor.toISOString()}`
 }
 
 export function schedulePlacementRefusal(

@@ -451,6 +451,161 @@ export function validatePresignInput(input: {
     }
 }
 
+/** A listing prefix: relative to the bucket prefix, optional trailing slash, no navigation. */
+export function validateObjectListPrefix(
+    raw: unknown
+): RuleResult<string | null> {
+    if (raw === undefined || raw === null) return { ok: true, value: null }
+    if (typeof raw !== 'string') {
+        return { ok: false, reason: 'Object prefix must be a string' }
+    }
+    const trimmed = raw.trim()
+    if (trimmed === '') return { ok: true, value: null }
+    if (trimmed.length > MAX_PREFIX_LENGTH) {
+        return {
+            ok: false,
+            reason: `Object prefix must be at most ${String(MAX_PREFIX_LENGTH)} characters`,
+        }
+    }
+    if (trimmed.startsWith('/')) {
+        return {
+            ok: false,
+            reason: 'Object prefix must not start with a slash',
+        }
+    }
+    if (/[\u0000-\u001f\u007f]/.test(trimmed)) {
+        return {
+            ok: false,
+            reason: 'Object prefix must not contain control characters',
+        }
+    }
+    const segments = trimmed.split('/')
+    if (segments.some((segment) => segment === '.' || segment === '..')) {
+        return {
+            ok: false,
+            reason: 'Object prefix must not contain . or .. segments',
+        }
+    }
+    const value = segments.filter((segment) => segment !== '').join('/')
+    if (value === '') return { ok: true, value: null }
+    return {
+        ok: true,
+        value: trimmed.endsWith('/') ? `${value}/` : value,
+    }
+}
+
+export function validateListDelimiter(raw: unknown): RuleResult<string | null> {
+    if (raw === undefined || raw === null) return { ok: true, value: null }
+    if (typeof raw !== 'string') {
+        return { ok: false, reason: 'List delimiter must be a string' }
+    }
+    const value = raw.trim()
+    if (value === '') return { ok: true, value: null }
+    if (value.length > 16 || /[\u0000-\u001f\u007f]/.test(value)) {
+        return {
+            ok: false,
+            reason: 'List delimiter must be at most 16 control-free characters',
+        }
+    }
+    return { ok: true, value }
+}
+
+export function validateContinuationToken(
+    raw: unknown
+): RuleResult<string | null> {
+    if (raw === undefined || raw === null) return { ok: true, value: null }
+    if (typeof raw !== 'string') {
+        return { ok: false, reason: 'Continuation token must be a string' }
+    }
+    const value = raw.trim()
+    if (value === '') return { ok: true, value: null }
+    if (value.length > 2048 || /[\u0000-\u001f\u007f]/.test(value)) {
+        return { ok: false, reason: 'Continuation token is invalid' }
+    }
+    return { ok: true, value }
+}
+
+const BASE64_SHAPE =
+    /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/
+
+export function validateUploadBase64(
+    raw: unknown,
+    maxBytes: number
+): RuleResult<{ readonly base64: string; readonly estimatedBytes: number }> {
+    if (typeof raw !== 'string') {
+        return { ok: false, reason: 'Upload body must be base64 text' }
+    }
+    if (raw.length > Math.ceil(maxBytes / 3) * 4) {
+        return {
+            ok: false,
+            reason: `Upload exceeds the ${String(maxBytes)} byte limit; use a presigned PUT URL for larger objects`,
+        }
+    }
+    if (!BASE64_SHAPE.test(raw)) {
+        return {
+            ok: false,
+            reason: 'Upload body is not valid base64',
+        }
+    }
+    const padding = raw.endsWith('==') ? 2 : raw.endsWith('=') ? 1 : 0
+    const estimatedBytes = (raw.length / 4) * 3 - padding
+    if (estimatedBytes > maxBytes) {
+        return {
+            ok: false,
+            reason: `Upload exceeds the ${String(maxBytes)} byte limit; use a presigned PUT URL for larger objects`,
+        }
+    }
+    return { ok: true, value: { base64: raw, estimatedBytes } }
+}
+
+export function validateObjectContentType(
+    raw: unknown
+): RuleResult<string | null> {
+    if (raw === undefined || raw === null) return { ok: true, value: null }
+    if (typeof raw !== 'string') {
+        return { ok: false, reason: 'Content type must be a string' }
+    }
+    if (/[\u0000-\u001f\u007f]/.test(raw)) {
+        return {
+            ok: false,
+            reason: 'Content type must be at most 256 control-free characters',
+        }
+    }
+    const value = raw.trim()
+    if (value === '') return { ok: true, value: null }
+    if (value.length > 256) {
+        return {
+            ok: false,
+            reason: 'Content type must be at most 256 control-free characters',
+        }
+    }
+    return { ok: true, value }
+}
+
+export function validateExpectedEtag(raw: unknown): RuleResult<string | null> {
+    if (raw === undefined || raw === null) return { ok: true, value: null }
+    if (typeof raw !== 'string') {
+        return { ok: false, reason: 'Expected ETag must be a string' }
+    }
+    const value = raw.trim().replace(/^"|"$/g, '')
+    if (value === '') return { ok: true, value: null }
+    if (value.length > 256 || /[\u0000-\u001f\u007f]/.test(value)) {
+        return { ok: false, reason: 'Expected ETag is invalid' }
+    }
+    return { ok: true, value }
+}
+
+/** S3 answers with keys prefixed by the bucket namespace; the browser shows relative keys. */
+export function relativeBucketKey(
+    key: string,
+    bucketPrefix: string | null
+): string {
+    if (bucketPrefix === null || bucketPrefix === '') return key
+    return key.startsWith(`${bucketPrefix}/`)
+        ? key.slice(bucketPrefix.length + 1)
+        : key
+}
+
 /** What a health probe says about the row's status. Absent is `failed`, not `degraded`. */
 export function deriveBucketStatusFromProbe(probe: {
     readonly exists: boolean

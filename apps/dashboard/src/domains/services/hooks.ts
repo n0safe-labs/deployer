@@ -9,7 +9,9 @@ import { useMutationToast } from '@/lib/query/use-mutation-toast'
 import { treeEndpoints } from '@/domains/tree/endpoints'
 import { treeInvalidations } from '@/domains/tree/invalidations'
 
-import { servicesEndpoints } from './endpoints'
+import { serviceDraftsEndpoints, servicesEndpoints } from './endpoints'
+import { orpc } from '@/lib/orpc'
+import { servicesIndexEndpoints } from '@/domains/services-index/endpoints'
 import { servicesInvalidations } from './invalidations'
 
 /** Services by id: the group is resolved by the BFF, so no legacy project id is in the address. */
@@ -187,5 +189,81 @@ export function useDetachServiceDomain(
         onSuccess: enhanced.detachDomain.withInvalidationOnSuccess((data) =>
             done?.onSuccess?.(data)
         ),
+    })
+}
+
+// ── H07: server-persisted drafts ─────────────────────────────────────────────
+
+function draftKeys() {
+    return [
+        orpc.services.key(),
+        servicesIndexEndpoints.servicesGet.key(),
+        servicesIndexEndpoints.catalog.key(),
+        treeEndpoints.groupsTree.key(),
+    ]
+}
+
+export function useServiceDrafts(
+    query: {
+        projectId?: string
+        groupId?: string
+        limit?: number
+        offset?: number
+    } = {}
+) {
+    return useQuery({
+        ...serviceDraftsEndpoints.list.queryOptions({ input: { query } }),
+    })
+}
+
+export function useUpdateServiceDraft(done?: Done<unknown>) {
+    return useMutationToast({
+        label: 'Save draft',
+        success: 'Draft saved',
+        invalidate: draftKeys(),
+        mutationFn: (
+            input: Parameters<typeof serviceDraftsEndpoints.update.call>[0]
+        ) => serviceDraftsEndpoints.update.call(input),
+        onSuccess: (data) => done?.onSuccess?.(data),
+    })
+}
+
+export function usePublishServiceDraft(done?: Done<unknown>) {
+    return useMutationToast({
+        label: 'Publish draft',
+        success: 'Draft published',
+        invalidate: draftKeys(),
+        mutationFn: (input: { draftId: string; expectedRevision: number }) =>
+            serviceDraftsEndpoints.publish.call({
+                params: { draftId: input.draftId },
+                body: { expectedRevision: input.expectedRevision },
+            }),
+        onSuccess: (data) => done?.onSuccess?.(data),
+    })
+}
+
+export function useDiscardServiceDraft(done?: Done<unknown>) {
+    return useMutationToast({
+        label: 'Discard draft',
+        success: 'Draft discarded',
+        invalidate: draftKeys(),
+        mutationFn: (input: { draftId: string; expectedRevision: number }) =>
+            serviceDraftsEndpoints.discard.call({
+                params: { draftId: input.draftId },
+                query: { expectedRevision: input.expectedRevision },
+            }),
+        onSuccess: (data) => done?.onSuccess?.(data),
+    })
+}
+
+export function useAdoptLegacyServiceDraft(done?: Done<unknown>) {
+    return useMutationToast({
+        label: 'Move draft to server',
+        success: 'Draft moved to the server',
+        invalidate: draftKeys(),
+        mutationFn: (
+            input: Parameters<typeof serviceDraftsEndpoints.adoptLegacy.call>[0]
+        ) => serviceDraftsEndpoints.adoptLegacy.call(input),
+        onSuccess: (data) => done?.onSuccess?.(data),
     })
 }

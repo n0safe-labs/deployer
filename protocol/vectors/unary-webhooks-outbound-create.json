@@ -1,0 +1,38 @@
+{
+    "name": "unary-webhooks-outbound-create",
+    "category": "unary",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/webhooks/outbound",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json"
+        },
+        "body": "{\"name\":\"conformance-outbound-created\",\"url\":\"https://hooks.example.com/deployer\"}"
+    },
+    "expect": {
+        "status": 200,
+        "json": {
+            "subscription": {
+                "id": "00000000-0000-4000-8000-000000000943",
+                "name": "conformance-outbound-created",
+                "url": "https://hooks.example.com/deployer",
+                "enabled": true,
+                "eventFilters": [
+                    "*"
+                ],
+                "timeoutMs": 10000,
+                "maxAttempts": 5,
+                "backoffBaseMs": 1000,
+                "backoffMaxMs": 60000,
+                "secretRotatedAt": null,
+                "createdAt": "2026-01-02T00:00:00.000Z",
+                "updatedAt": "2026-01-02T00:00:00.000Z"
+            },
+            "signingSecret": "whsec_conformance_outbound_secret",
+            "signatureHeader": "x-deployer-signature"
+        }
+    },
+    "requires": "fake-agent"
+}

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-import { Context, Effect } from 'effect'
+import { Context, Effect, Option } from 'effect'
 
 import { fromAbortable } from '@n0safe-labs/effect-core'
 
@@ -19,11 +19,11 @@ import type {
 import { ApiEnvironment } from '@deployer/shared/config/env/env.module'
 
 import { ActivityRecorder } from '@/modules/activity/services/activity-recorder.service'
+import { redactedPaths } from '@/modules/config-history/domain/config-snapshot'
 import {
     ConfigRevisionStore,
     type ConfigResourceType,
 } from '@/modules/config-history/repositories/config-history.repository'
-import { redactedPaths } from '@/modules/config-history/domain/config-snapshot'
 import { ConfigHistoryService } from '@/modules/config-history/services/config-history.service'
 import {
     diffManifest,
@@ -34,6 +34,7 @@ import {
 import { ProjectStore } from '@/modules/project/repositories/project.repository'
 import { assertProjectAccess } from '@/modules/project/services/project-access'
 
+import { redactConfigRepoRemoteUrl } from '../domain/config-repo-connection'
 import {
     composeConfigRepository,
     type ComposedProject,
@@ -63,6 +64,7 @@ import {
     type ConfigRepoCommitInfo,
     type ConfigRepoGitShape,
 } from './config-repo-git'
+import { ConfigRepoGitResolver } from './config-repo-git-resolver'
 import {
     createConfigRepoPullRequest,
     parseRemote,
@@ -99,7 +101,8 @@ function compareUrlFor(
     branch: string
 ): string | null {
     if (remoteUrl === null) return null
-    const normalized = remoteUrl
+    const safeRemote = redactConfigRepoRemoteUrl(remoteUrl) ?? remoteUrl
+    const normalized = safeRemote
         .replace(/^git@([^:]+):/, 'https://$1/')
         .replace(/\.git$/, '')
         .replace(/\/$/, '')
@@ -148,6 +151,26 @@ class ConfigRepoServiceImpl {
             .split(',')
             .map((entry) => entry.trim())
             .filter((entry) => entry !== '')
+    }
+
+    /**
+     * Resolve the git instance for this call: the active tenant connection when
+     * one exists (or the environment-configured repo when none does). Existing
+     * specs provide a fake `ConfigRepoGit` directly and no resolver, so the
+     * fallback keeps their behaviour unchanged.
+     */
+    private resolveGit(): Effect.Effect<
+        ConfigRepoGitShape,
+        ConfigRepoUnavailable,
+        ConfigRepoGit
+    > {
+        return Effect.gen(function* () {
+            const resolver = yield* Effect.serviceOption(ConfigRepoGitResolver)
+            if (Option.isSome(resolver)) {
+                return yield* resolver.value.resolve()
+            }
+            return yield* ConfigRepoGit
+        })
     }
 
     private policy() {
@@ -337,12 +360,13 @@ class ConfigRepoServiceImpl {
 
     status() {
         return Effect.gen({ self: this }, function* () {
-            const git = yield* ConfigRepoGit
+            const git = yield* this.resolveGit()
             const store = yield* ConfigRepoStore
             const policy = yield* this.policy()
             yield* git.ensure()
             const sha = yield* git.head()
             const info = sha === null ? null : yield* git.commitInfo(sha)
+            const branch = yield* git.currentBranch()
             const [dirty, revisionCount] = yield* Effect.all([
                 git.isDirty(),
                 store.revisionCount(),
@@ -355,7 +379,8 @@ class ConfigRepoServiceImpl {
                               ...this.commitView(info),
                               trust: evaluateCommitTrust(info, policy),
                           },
-                remoteUrl: git.remoteUrl,
+                remoteUrl: redactConfigRepoRemoteUrl(git.remoteUrl),
+                branch,
                 dirty,
                 policy,
                 revisionCount,
@@ -365,7 +390,7 @@ class ConfigRepoServiceImpl {
 
     plan(commit?: string) {
         return Effect.gen({ self: this }, function* () {
-            const git = yield* ConfigRepoGit
+            const git = yield* this.resolveGit()
             const store = yield* ConfigRepoStore
             const policy = yield* this.policy()
             yield* git.ensure()
@@ -395,7 +420,7 @@ class ConfigRepoServiceImpl {
 
     apply(input: { commit: string; planHash: string; actor: ConfigRepoActor }) {
         return Effect.gen({ self: this }, function* () {
-            const git = yield* ConfigRepoGit
+            const git = yield* this.resolveGit()
             const store = yield* ConfigRepoStore
             const policy = yield* this.policy()
             yield* git.ensure()
@@ -522,7 +547,7 @@ class ConfigRepoServiceImpl {
         actor: ConfigRepoActor
     }) {
         return Effect.gen({ self: this }, function* () {
-            const git = yield* ConfigRepoGit
+            const git = yield* this.resolveGit()
             const store = yield* ConfigRepoStore
             const policy = yield* this.policy()
             yield* git.ensure()
@@ -598,7 +623,7 @@ class ConfigRepoServiceImpl {
 
     drift(commit?: string) {
         return Effect.gen({ self: this }, function* () {
-            const git = yield* ConfigRepoGit
+            const git = yield* this.resolveGit()
             const store = yield* ConfigRepoStore
             const policy = yield* this.policy()
             yield* git.ensure()
@@ -994,7 +1019,7 @@ class ConfigRepoServiceImpl {
 
     sync(branch?: string) {
         return Effect.gen({ self: this }, function* () {
-            const git = yield* ConfigRepoGit
+            const git = yield* this.resolveGit()
             const policy = yield* this.policy()
             yield* git.ensure()
             if (git.remoteUrl === null) {
@@ -1014,12 +1039,14 @@ class ConfigRepoServiceImpl {
             }
 
             const fetched = yield* git.fetch(branch ?? git.branch)
+            const safeRemoteUrl =
+                redactConfigRepoRemoteUrl(git.remoteUrl) ?? git.remoteUrl
             if (fetched.incoming === null) {
                 return {
                     updated: false,
                     from: fetched.from,
                     to: fetched.from,
-                    remoteUrl: git.remoteUrl,
+                    remoteUrl: safeRemoteUrl,
                 }
             }
             if (fetched.incoming === fetched.from) {
@@ -1027,7 +1054,7 @@ class ConfigRepoServiceImpl {
                     updated: false,
                     from: fetched.from,
                     to: fetched.from,
-                    remoteUrl: git.remoteUrl,
+                    remoteUrl: safeRemoteUrl,
                 }
             }
 
@@ -1041,7 +1068,7 @@ class ConfigRepoServiceImpl {
                 updated: true,
                 from: fetched.from,
                 to: fetched.incoming,
-                remoteUrl: git.remoteUrl,
+                remoteUrl: safeRemoteUrl,
             }
         })
     }
@@ -1157,7 +1184,7 @@ class ConfigRepoServiceImpl {
         readonly message?: string | undefined
     }) {
         return Effect.gen({ self: this }, function* () {
-            const git = yield* ConfigRepoGit
+            const git = yield* this.resolveGit()
             yield* git.ensure()
             const files = sortDrafts(input.files)
             const composed = composeConfigRepository(files)
@@ -1232,7 +1259,7 @@ class ConfigRepoServiceImpl {
         actor: ConfigRepoActor
     ) {
         return Effect.gen({ self: this }, function* () {
-            const git = yield* ConfigRepoGit
+            const git = yield* this.resolveGit()
             const preview = yield* this.publishPreview({
                 files: input.files,
                 mode: input.mode,
@@ -1294,8 +1321,15 @@ class ConfigRepoServiceImpl {
 
             if (input.mode === 'pull-request') {
                 const remoteUrl = git.remoteUrl
-                const remote = parseRemote(remoteUrl)
-                const credentials = providerTokenFor(remoteUrl)
+                const remote =
+                    git.provider === 'generic' ? null : parseRemote(remoteUrl)
+                const connectionToken = git.accessToken ?? null
+                const credentials =
+                    git.provider === 'generic'
+                        ? null
+                        : connectionToken !== null && connectionToken !== ''
+                          ? { token: connectionToken, username: null }
+                          : providerTokenFor(remoteUrl)
                 if (
                     remoteUrl !== null &&
                     remote !== null &&

@@ -37,6 +37,7 @@ import {
     RUNBOOK_WRITE_ROLES,
     runbookWarning,
     validateScheduleTrigger,
+    validateWebhookTrigger,
 } from '../../runbook.rules'
 import { RunbookDispatchPort } from '../../runbook.ports'
 import {
@@ -221,6 +222,9 @@ type Requirements =
 
 const SYSTEM_RUNBOOK_ACTOR = 'system:runbook-scheduler'
 const SYSTEM_ALERT_ACTOR = 'system:alert-dispatcher'
+const SYSTEM_WEBHOOK_ACTOR = 'system:webhook-runner'
+
+export type RunbookSystemTriggerKind = 'alert' | 'incident' | 'webhook'
 
 function toActionView(action: RunbookActionRow): RunbookActionView {
     return {
@@ -409,9 +413,11 @@ export type RunbookServiceShape = {
     }) => Effect.Effect<RunbookRunView, unknown, Requirements>
     readonly triggerSystem: (input: {
         readonly id: string
-        readonly trigger: 'alert' | 'incident'
+        readonly trigger: RunbookSystemTriggerKind
         readonly reason: string
         readonly dedupeKey?: string
+        readonly organizationId?: string
+        readonly dryRun?: boolean
     }) => Effect.Effect<RunbookRunView, unknown, Requirements>
     /**
      * The fan-out entry point for the alert/incident dispatcher. Matches enabled
@@ -419,7 +425,7 @@ export type RunbookServiceShape = {
      * isolation; one refusal never hides the others.
      */
     readonly dispatchSystem: (input: {
-        readonly trigger: 'alert' | 'incident'
+        readonly trigger: RunbookSystemTriggerKind
         readonly dedupeKey: string
         readonly reason: string
         readonly eventType?: string
@@ -625,9 +631,15 @@ export class RunbookService extends Context.Service<
             readonly triggerKind: RunbookTriggerKind
             readonly triggerConfig: RunbookTriggerConfig
         }): string | null {
-            if (input.triggerKind !== 'schedule') return null
-            const validated = validateScheduleTrigger(input.triggerConfig)
-            return validated.ok ? null : validated.reason
+            if (input.triggerKind === 'schedule') {
+                const validated = validateScheduleTrigger(input.triggerConfig)
+                return validated.ok ? null : validated.reason
+            }
+            if (input.triggerKind === 'webhook') {
+                const validated = validateWebhookTrigger(input.triggerConfig)
+                return validated.ok ? null : validated.reason
+            }
+            return null
         }
 
         private resolveScope(input: {
@@ -1465,6 +1477,14 @@ export class RunbookService extends Context.Service<
                         reason: `Runbook '${input.id}' not found`,
                     })
                 }
+                if (
+                    input.organizationId !== undefined &&
+                    runbook.organizationId !== input.organizationId
+                ) {
+                    return yield* new RuntimeConflict({
+                        reason: `Runbook '${runbook.name}' belongs to a different organization`,
+                    })
+                }
                 if (!runbook.enabled) {
                     return yield* new RuntimeConflict({
                         reason: `Runbook '${runbook.name}' is disabled`,
@@ -1489,6 +1509,10 @@ export class RunbookService extends Context.Service<
                         reason: `Runbook '${runbook.name}' matches dedupe key '${configuredKey}'`,
                     })
                 }
+                const systemActor =
+                    input.trigger === 'webhook'
+                        ? SYSTEM_WEBHOOK_ACTOR
+                        : SYSTEM_ALERT_ACTOR
                 if (input.dedupeKey !== undefined) {
                     const existing = yield* repository
                         .findActiveRunByDedupe(runbook.id, input.dedupeKey)
@@ -1499,7 +1523,7 @@ export class RunbookService extends Context.Service<
                                 runId: existing.id,
                                 runbookId: runbook.id,
                                 kind: 'runbook.trigger-deduped',
-                                actor: SYSTEM_ALERT_ACTOR,
+                                actor: systemActor,
                                 detail: {
                                     dedupeKey: input.dedupeKey,
                                     trigger: input.trigger,
@@ -1513,11 +1537,11 @@ export class RunbookService extends Context.Service<
                     runbook,
                     trigger: input.trigger,
                     actor: {
-                        systemActor: SYSTEM_ALERT_ACTOR,
+                        systemActor,
                         source: input.trigger,
                         reason: input.reason,
                     },
-                    dryRun: runbook.dryRunDefault,
+                    dryRun: input.dryRun ?? runbook.dryRunDefault,
                     summary: buildRunSummary({
                         actionStatuses: [],
                         ...(input.dedupeKey === undefined
@@ -1634,6 +1658,7 @@ export class RunbookService extends Context.Service<
                         trigger: input.trigger,
                         reason: input.reason,
                         dedupeKey: input.dedupeKey,
+                        organizationId,
                     }).pipe(
                         Effect.map((run) => ({
                             ok: true as const,

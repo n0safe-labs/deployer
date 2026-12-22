@@ -28,6 +28,7 @@ const key = (overrides: Record<string, unknown> = {}) => ({
     role: 'viewer',
     permissions: ['project:read'],
     scope: { type: 'platform' as const },
+    ipAllowlist: [],
     rotatedFromId: null,
     rotatedToId: null,
     rotationEndsAt: null,
@@ -109,6 +110,40 @@ describe('ApiKeyService.rotateScheduled', () => {
                 action: 'api-key-rotated',
                 actorId: 'system:secret-rotation',
                 targetId: 'k1',
+            })
+        )
+    })
+
+    it('preserves the ipAllowlist on the scheduled replacement without changing the old row', async () => {
+        const { run, repo, audit, createApiKey } = harness({
+            current: key({ ipAllowlist: ['10.0.0.0/8'] }),
+        })
+        const issued = await run()
+
+        expect(issued.apiKey.ipAllowlist).toEqual(['10.0.0.0/8'])
+        expect(issued.rotated.ipAllowlist).toEqual(['10.0.0.0/8'])
+        const oldPatch = (
+            repo.updateCredentialsForRotation.mock.calls as unknown as [
+                string,
+                Record<string, unknown>,
+            ][]
+        )[0]?.[1]
+        expect(oldPatch).not.toHaveProperty('ipAllowlist')
+        expect(createApiKey).toHaveBeenCalledWith({
+            body: expect.objectContaining({
+                metadata: { credentialRole: 'viewer' },
+            }),
+        })
+        expect(audit.record).toHaveBeenCalledWith(
+            expect.objectContaining({
+                action: 'api-key-rotated',
+                detail: expect.objectContaining({
+                    previousIpAllowlist: ['10.0.0.0/8'],
+                    ipAllowlist: ['10.0.0.0/8'],
+                    ipAllowlistOverridden: false,
+                    ipAllowlistChanged: false,
+                    trigger: 'scheduled',
+                }),
             })
         )
     })

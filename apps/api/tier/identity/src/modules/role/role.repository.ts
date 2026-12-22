@@ -17,13 +17,19 @@ import { Context, Effect } from 'effect'
 
 import {
     SYSTEM_ROLES_TABLE,
+    parseStoredGrantCondition,
     roleContentHash,
+    type PermissionViolation,
     type ScopeKind,
+    type StoredGrantCondition,
 } from '@deployer/auth/authz'
-import type {
-    CatalogueAssignment,
-    CatalogueRole,
+import {
+    catalogueAssignments,
+    type CatalogueAssignment,
+    type CatalogueRole,
+    type NodeInventoryEntry,
 } from '@deployer/auth/permissions'
+import { clusterNodes } from '@deployer/schema/global/fleet/cluster'
 import {
     authzDecisions,
     authzEpoch,
@@ -47,10 +53,11 @@ import {
 
 import {
     conditionSummary,
-    type GrantConditionKind,
     type GroupGrantRecord,
     type TypedGrantConditionKind,
 } from './effective-access'
+
+export type { GroupGrantRecord }
 
 /** One role, as the tables store it. `source` says which table answered. */
 export type RoleRow = {
@@ -110,11 +117,7 @@ export type RoleAssignmentCondition = {
 }
 
 /** A condition as stored on a grant row; `unknown` preserves raw jsonb the writer did not type. */
-export type StoredGrantCondition = {
-    readonly kind: GrantConditionKind
-    readonly params: Readonly<Record<string, unknown>>
-    readonly reason: string | null
-}
+export type { StoredGrantCondition }
 
 /** A live custom-role assignment. */
 export type RoleAssignmentRow = {
@@ -145,14 +148,23 @@ export type SubjectGrantRow = {
     readonly roleName: string | null
     readonly roleScope: ScopeKind | null
     readonly permissions: string[]
-    readonly scope: ScopeKind
+    readonly scope: ScopeKind | 'node_selector'
     readonly scopeId: string | null
     readonly effect: 'allow' | 'deny'
     readonly expiresAt: Date | null
     readonly notBefore: Date | null
     readonly condition: StoredGrantCondition | null
+    readonly scopeSelector?: Readonly<Record<string, unknown>> | null
     readonly createdAt: Date
 }
+
+/** One active node labels row from the persisted node inventory (`cluster_nodes`). */
+export type NodeInventoryResult =
+    | {
+          readonly ok: true
+          readonly nodes: readonly NodeInventoryEntry[]
+      }
+    | { readonly ok: false; readonly reason: string }
 
 /** A role template row, as the editor reads it. */
 export type RoleTemplateRow = {
@@ -427,6 +439,12 @@ export type RoleRepositoryShape = {
         subjectId: string,
         roleNames: readonly string[]
     ) => Effect.Effect<GroupGrantRecord[], never, DatabasePort>
+    /** Active node labels from `cluster_nodes`, or a typed failure when the inventory cannot be read. */
+    readonly listNodeInventory: () => Effect.Effect<
+        NodeInventoryResult,
+        never,
+        DatabasePort
+    >
     /** Append decisions and prune the oldest beyond `DECISION_LOG_LIMIT`, in one transaction. */
     readonly appendDecisions: (
         entries: readonly NewDecisionRow[]
@@ -445,6 +463,7 @@ export type RoleRepositoryShape = {
             epoch: number
             roles: CatalogueRole[]
             assignments: CatalogueAssignment[]
+            violations?: readonly PermissionViolation[]
         },
         never,
         DatabasePort
@@ -563,24 +582,6 @@ export function grantConditionJson(
     }
 }
 
-const CONDITION_KINDS: ReadonlySet<string> = new Set([
-    'owner',
-    'environment',
-    'time',
-    'ip',
-    'cidr',
-    'ip-range',
-    'weekday',
-])
-
-function isConditionKind(value: unknown): value is TypedGrantConditionKind {
-    return typeof value === 'string' && CONDITION_KINDS.has(value)
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
 export type ConditionColumns = {
     readonly conditionJson: unknown
     readonly conditionKind: string | null
@@ -591,66 +592,33 @@ export type ConditionColumns = {
 /**
  * The typed condition of a joined grant row, from the sibling row or the JSONB fallback.
  *
- * An unrecognised jsonb condition is preserved as `unknown` (params carry the raw
- * kind) so the evaluator can fail closed; dropping it would turn it into an
- * unconditional allow. A deny carrying only `{ reason }` has no predicate and
- * stays a plain deny (`null`), not an unknown condition.
+ * Delegates to the shared parser so the live path, shared catalogue loader and explain
+ * read the same stored shape; malformed/unknown conditions stay fail-closed.
  */
 export function parseGrantCondition(
-    row: ConditionColumns
+    row: ConditionColumns,
+    effect?: 'allow' | 'deny'
 ): StoredGrantCondition | null {
-    if (typeof row.conditionKind === 'string' && row.conditionKind.length > 0) {
-        const params = isRecord(row.conditionParams) ? row.conditionParams : {}
-        if (isConditionKind(row.conditionKind)) {
-            return {
-                kind: row.conditionKind,
-                params,
-                reason: row.conditionReason,
-            }
-        }
-        return {
-            kind: 'unknown',
-            params: { ...params, rawKind: row.conditionKind },
-            reason: row.conditionReason,
-        }
-    }
-    if (isRecord(row.conditionJson)) {
-        const rawKind = row.conditionJson.kind
-        const rest = Object.fromEntries(
-            Object.entries(row.conditionJson).filter(
-                ([key]) => key !== 'kind' && key !== 'reason'
-            )
-        )
-        const reason =
-            typeof row.conditionJson.reason === 'string'
-                ? row.conditionJson.reason
-                : null
-        if (isConditionKind(rawKind)) {
-            return { kind: rawKind, params: rest, reason }
-        }
-        // A deny with only `{reason}` carries no predicate: a plain deny.
-        if (rawKind === undefined && Object.keys(rest).length === 0) return null
-        return {
-            kind: 'unknown',
-            params: {
-                ...rest,
-                rawKind: typeof rawKind === 'string' ? rawKind : '(missing)',
-            },
-            reason,
-        }
-    }
-    return null
+    return parseStoredGrantCondition(row, effect)
 }
 
 /** The display form of a joined grant row's typed condition. */
-function conditionOf(row: ConditionColumns): RoleAssignmentCondition | null {
-    const typed = parseGrantCondition(row)
+function conditionOf(
+    row: ConditionColumns,
+    effect?: 'allow' | 'deny'
+): RoleAssignmentCondition | null {
+    const typed = parseGrantCondition(row, effect)
     if (typed === null || typed.kind === 'unknown') return null
     const condition = { kind: typed.kind, params: typed.params }
     return {
         ...condition,
         summary: conditionSummary(condition) ?? 'condition',
     }
+}
+
+/** A plain object guard for untyped JSONB columns. */
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 /** The reason a deny/condition carries, preferring the typed sibling row. */
@@ -755,7 +723,7 @@ function assignmentRow(
         effect: row.effect === 'deny' ? 'deny' : 'allow',
         expiresAt: row.expiresAt,
         notBefore: row.notBefore,
-        condition: conditionOf(row),
+        condition: conditionOf(row, row.effect === 'deny' ? 'deny' : 'allow'),
         reason: conditionReasonOf(row),
         createdAt: row.createdAt,
     }
@@ -1863,27 +1831,44 @@ export class RoleRepository extends Context.Service<
                     const cap = Math.max(1, Math.min(maxDepth, 8))
                     const ids: string[] = []
                     const seen = new Set<string>()
-                    let cursor: string | null = groupId
-                    while (
-                        cursor !== null &&
-                        !seen.has(cursor) &&
-                        ids.length < cap
-                    ) {
+                    let cursor: string = groupId
+                    let organizationId: string | null | undefined
+                    for (;;) {
+                        // A cycle, a missing row, an over-deep chain or an
+                        // unattached root leaves the project root unresolved:
+                        // omit every group grant from this chain (fail closed).
+                        if (seen.has(cursor) || ids.length >= cap) return []
                         seen.add(cursor)
-                        ids.push(cursor)
                         const [row] = await database.db
                             .select({
                                 parentId: groups.parentId,
                                 projectId: groups.projectId,
+                                organizationId: groups.organizationId,
                             })
                             .from(groups)
                             .where(eq(groups.id, cursor))
                             .limit(1)
-                        // The project root declares projectId; stop there and
-                        // never walk into a group above the project boundary.
-                        cursor = groupChainNextId(row)
+                        if (row === undefined) return []
+                        if (organizationId === undefined)
+                            organizationId = row.organizationId
+                        else if (organizationId !== row.organizationId)
+                            return []
+                        ids.push(cursor)
+                        if (row.projectId !== null) {
+                            const [project] = await database.db
+                                .select({
+                                    organizationId: projects.organizationId,
+                                })
+                                .from(projects)
+                                .where(eq(projects.id, row.projectId))
+                                .limit(1)
+                            if (project?.organizationId !== organizationId)
+                                return []
+                            return ids
+                        }
+                        if (row.parentId === null) return []
+                        cursor = row.parentId
                     }
-                    return ids
                 })
             })
         }
@@ -1897,7 +1882,16 @@ export class RoleRepository extends Context.Service<
                     const [row] = await database.db
                         .select({ id: groups.id })
                         .from(groups)
-                        .where(eq(groups.projectId, projectId))
+                        .innerJoin(projects, eq(projects.id, groups.projectId))
+                        .where(
+                            and(
+                                eq(groups.projectId, projectId),
+                                eq(
+                                    groups.organizationId,
+                                    projects.organizationId
+                                )
+                            )
+                        )
                         .limit(1)
                     return row?.id ?? null
                 })
@@ -1966,6 +1960,7 @@ export class RoleRepository extends Context.Service<
                             permissions: authzGrants.permissions,
                             scopeType: authzGrants.scopeType,
                             scopeId: authzGrants.scopeId,
+                            scopeSelector: authzGrants.scopeSelector,
                             effect: authzGrants.effect,
                             expiresAt: authzGrants.expiresAt,
                             notBefore: authzGrants.notBefore,
@@ -1994,7 +1989,8 @@ export class RoleRepository extends Context.Service<
                         .orderBy(desc(authzGrants.createdAt))
 
                     return rows.map((row): SubjectGrantRow => {
-                        const typed = parseGrantCondition(row)
+                        const effect = row.effect === 'deny' ? 'deny' : 'allow'
+                        const typed = parseGrantCondition(row, effect)
                         return {
                             id: row.id,
                             roleId: row.roleId,
@@ -2005,12 +2001,13 @@ export class RoleRepository extends Context.Service<
                                     row.permissions ??
                                     []),
                             ],
-                            scope: row.scopeType as ScopeKind,
+                            scope: row.scopeType,
                             scopeId: row.scopeId,
-                            effect: row.effect === 'deny' ? 'deny' : 'allow',
+                            effect,
                             expiresAt: row.expiresAt,
                             notBefore: row.notBefore,
                             condition: typed,
+                            scopeSelector: row.scopeSelector ?? null,
                             createdAt: row.createdAt,
                         }
                     })
@@ -2068,6 +2065,57 @@ export class RoleRepository extends Context.Service<
                         subjectId: row.subjectId,
                     }))
                 })
+            })
+        }
+
+        listNodeInventory(): ReturnType<
+            RoleRepositoryShape['listNodeInventory']
+        > {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* Effect.promise(
+                    async (): Promise<NodeInventoryResult> => {
+                        try {
+                            const rows = await database.db
+                                .select({
+                                    nodeId: clusterNodes.nodeId,
+                                    labels: clusterNodes.labels,
+                                    status: clusterNodes.status,
+                                    healthy: clusterNodes.healthy,
+                                })
+                                .from(clusterNodes)
+                                .where(
+                                    and(
+                                        eq(clusterNodes.status, 'active'),
+                                        eq(clusterNodes.healthy, true)
+                                    )
+                                )
+                            return {
+                                ok: true,
+                                nodes: rows
+                                    .filter(
+                                        (row) =>
+                                            row.status === 'active' &&
+                                            row.healthy &&
+                                            typeof row.nodeId === 'string' &&
+                                            row.nodeId.length > 0
+                                    )
+                                    .map((row) => ({
+                                        nodeId: row.nodeId,
+                                        labels: row.labels ?? null,
+                                    })),
+                            }
+                        } catch (cause) {
+                            return {
+                                ok: false,
+                                reason:
+                                    cause instanceof Error
+                                        ? cause.message
+                                        : String(cause),
+                            }
+                        }
+                    }
+                )
             })
         }
 
@@ -2170,6 +2218,7 @@ export class RoleRepository extends Context.Service<
                         .from(authzEpoch)
                         .where(eq(authzEpoch.id, 'global'))
                         .limit(1)
+                    const now = new Date()
                     const [builtIn, custom, grants] = await Promise.all([
                         database.db
                             .select({
@@ -2180,20 +2229,35 @@ export class RoleRepository extends Context.Service<
                             .where(eq(roles.scope, 'platform')),
                         database.db.select().from(authzRoles),
                         database.db
-                            .select()
+                            .select({
+                                id: authzGrants.id,
+                                subjectType: authzGrants.subjectType,
+                                subjectId: authzGrants.subjectId,
+                                roleId: authzGrants.roleId,
+                                scopeType: authzGrants.scopeType,
+                                scopeId: authzGrants.scopeId,
+                                scopeSelector: authzGrants.scopeSelector,
+                                effect: authzGrants.effect,
+                                conditionJson: authzGrants.condition,
+                                conditionKind: authzGrantConditions.kind,
+                                conditionParams: authzGrantConditions.params,
+                                conditionReason: authzGrantConditions.reason,
+                            })
                             .from(authzGrants)
+                            .leftJoin(
+                                authzGrantConditions,
+                                eq(authzGrantConditions.grantId, authzGrants.id)
+                            )
                             .where(
                                 and(
                                     isNull(authzGrants.revokedAt),
-                                    isNull(authzGrants.condition),
-                                    isNull(authzGrants.scopeSelector),
                                     or(
                                         isNull(authzGrants.expiresAt),
-                                        gt(authzGrants.expiresAt, new Date())
+                                        gt(authzGrants.expiresAt, now)
                                     ),
                                     or(
                                         isNull(authzGrants.notBefore),
-                                        lte(authzGrants.notBefore, new Date())
+                                        lte(authzGrants.notBefore, now)
                                     )
                                 )
                             ),
@@ -2213,39 +2277,52 @@ export class RoleRepository extends Context.Service<
                             name,
                         ])
                     )
-                    const assignments = grants.flatMap(
-                        (row): CatalogueAssignment[] => {
-                            if (
-                                row.roleId === null ||
-                                (row.subjectType !== 'user' &&
-                                    row.subjectType !== 'organization') ||
-                                row.scopeType === 'node_selector' ||
-                                row.scopeSelector !== null
-                            ) {
-                                return []
-                            }
-                            const name = nameById.get(row.roleId)
-                            if (name === undefined) return []
-                            return [
-                                {
-                                    id: row.id,
-                                    subjectType: row.subjectType,
-                                    subjectId: row.subjectId,
-                                    role: name,
-                                    scope: {
-                                        kind: row.scopeType,
-                                        ...(row.scopeId === null
-                                            ? {}
-                                            : { id: row.scopeId }),
-                                    },
-                                    effect:
-                                        row.effect === 'deny'
-                                            ? 'deny'
-                                            : 'allow',
-                                },
-                            ]
+                    let nodes: readonly NodeInventoryEntry[] | null = null
+                    let inventoryUnavailableReason: string | null = null
+                    if (
+                        grants.some((row) => row.scopeType === 'node_selector')
+                    ) {
+                        try {
+                            const nodeRows = await database.db
+                                .select({
+                                    nodeId: clusterNodes.nodeId,
+                                    labels: clusterNodes.labels,
+                                    status: clusterNodes.status,
+                                    healthy: clusterNodes.healthy,
+                                })
+                                .from(clusterNodes)
+                                .where(
+                                    and(
+                                        eq(clusterNodes.status, 'active'),
+                                        eq(clusterNodes.healthy, true)
+                                    )
+                                )
+                            nodes = nodeRows
+                                .filter(
+                                    (row) =>
+                                        row.status === 'active' &&
+                                        row.healthy &&
+                                        typeof row.nodeId === 'string' &&
+                                        row.nodeId.length > 0
+                                )
+                                .map((row) => ({
+                                    nodeId: row.nodeId,
+                                    labels: row.labels ?? null,
+                                }))
+                        } catch (cause) {
+                            nodes = null
+                            inventoryUnavailableReason =
+                                cause instanceof Error
+                                    ? cause.message
+                                    : String(cause)
                         }
-                    )
+                    }
+                    const { assignments, violations } = catalogueAssignments({
+                        rows: grants,
+                        roleNameById: nameById,
+                        nodes,
+                        inventoryUnavailableReason,
+                    })
                     return {
                         epoch: epochRow?.value ?? 1,
                         roles: [
@@ -2263,6 +2340,7 @@ export class RoleRepository extends Context.Service<
                             })),
                         ],
                         assignments,
+                        ...(violations.length === 0 ? {} : { violations }),
                     }
                 })
             })

@@ -1,7 +1,13 @@
 import type {
+    FeatureFlag,
+    FeatureFlagDelegationScopeKind,
     FeatureFlagEvaluationReason,
     FeatureFlagEventAction,
     FeatureFlagKind,
+    FeatureFlagSchedule,
+    FeatureFlagScheduleFailureCode,
+    FeatureFlagSchedulePatch,
+    FeatureFlagScheduleStatus,
     FeatureFlagScopeKind,
     FeatureFlagValue,
 } from '@deployer/bff-contracts/modules/flags'
@@ -322,4 +328,179 @@ export function eventActionLabel(action: FeatureFlagEventAction): string {
         case 'scope_changed':
             return 'Scope changed'
     }
+}
+
+// ── Scheduled changes, approvals and delegations ─────────────────────────────
+
+export const SCHEDULE_STATUS_LABELS: Readonly<
+    Record<FeatureFlagScheduleStatus, string>
+> = {
+    pending_approval: 'Pending approval',
+    approved: 'Approved',
+    applied: 'Applied',
+    rejected: 'Rejected',
+    cancelled: 'Cancelled',
+    refused: 'Refused',
+}
+
+export function scheduleStatusLabel(status: FeatureFlagScheduleStatus): string {
+    return SCHEDULE_STATUS_LABELS[status]
+}
+
+export function scheduleStatusTone(status: FeatureFlagScheduleStatus): Tone {
+    switch (status) {
+        case 'applied':
+        case 'approved':
+            return 'live'
+        case 'pending_approval':
+            return 'motion'
+        case 'rejected':
+        case 'refused':
+            return 'fault'
+        case 'cancelled':
+            return 'idle'
+    }
+}
+
+export function scheduleFailureLabel(
+    code: FeatureFlagScheduleFailureCode | null
+): string {
+    switch (code) {
+        case 'flag_change_pending_approval':
+            return 'Approval missing or expired'
+        case 'flag_schedule_conflict':
+            return 'Flag changed or schedule conflicts'
+        case null:
+            return ''
+    }
+}
+
+export function scheduleFailureMessage(
+    code: FeatureFlagScheduleFailureCode | null
+): string {
+    switch (code) {
+        case 'flag_change_pending_approval':
+            return 'This change needed a valid approval when it became due, so it was refused without changing the flag. Schedule a fresh change and approve it.'
+        case 'flag_schedule_conflict':
+            return 'The flag changed, moved scope or disappeared before this change became due. Reload the flag and schedule a new change.'
+        case null:
+            return ''
+    }
+}
+
+/**
+ * What a schedule patch would change on the current flag row. Pure preview; the
+ * server re-reads and re-validates the row at apply time.
+ */
+export function mergeSchedulePatchPreview(
+    flag: FeatureFlag,
+    patch: FeatureFlagSchedulePatch
+): Pick<
+    FeatureFlag,
+    | 'name'
+    | 'description'
+    | 'kind'
+    | 'value'
+    | 'enabled'
+    | 'priority'
+    | 'rolloutPercentage'
+> {
+    return {
+        name: patch.name ?? flag.name,
+        description: patch.description ?? flag.description,
+        kind: patch.kind ?? flag.kind,
+        value: patch.value ?? flag.value,
+        enabled: patch.enabled ?? flag.enabled,
+        priority: patch.priority ?? flag.priority,
+        rolloutPercentage: patch.rolloutPercentage ?? flag.rolloutPercentage,
+    }
+}
+
+export function patchSummary(patch: FeatureFlagSchedulePatch): string {
+    const parts: string[] = []
+    if (patch.name !== undefined) parts.push(`Name → ${patch.name}`)
+    if (patch.description !== undefined) parts.push('Description updated')
+    if (patch.value !== undefined) {
+        parts.push(
+            `Value → ${valueSummary(patch.kind ?? 'json', patch.value, 60)}`
+        )
+    }
+    if (patch.kind !== undefined && patch.value === undefined) {
+        parts.push(`Kind → ${patch.kind}`)
+    }
+    if (patch.enabled !== undefined) {
+        parts.push(patch.enabled ? 'Enabled → on' : 'Enabled → off')
+    }
+    if (patch.priority !== undefined) {
+        parts.push(`Priority → ${String(patch.priority)}`)
+    }
+    if (patch.rolloutPercentage !== undefined) {
+        parts.push(`Rollout → ${rolloutSummary(patch.rolloutPercentage)}`)
+    }
+    return parts.length === 0 ? 'No fields changed' : parts.join('; ')
+}
+
+export type ScheduleConflictReason =
+    'flag_change_pending_approval' | 'flag_schedule_conflict'
+
+/** Pull the declared 409 reason out of an oRPC/Error-shaped client failure. */
+export function scheduleConflictReason(
+    error: unknown
+): ScheduleConflictReason | null {
+    if (typeof error !== 'object' || error === null) return null
+    const data = (error as { readonly data?: unknown }).data
+    if (typeof data === 'object' && data !== null) {
+        const reason = (data as { readonly reason?: unknown }).reason
+        if (
+            reason === 'flag_change_pending_approval' ||
+            reason === 'flag_schedule_conflict'
+        ) {
+            return reason
+        }
+    }
+    const code = (error as { readonly code?: unknown }).code
+    if (code === 'flag_change_pending_approval') {
+        return 'flag_change_pending_approval'
+    }
+    if (code === 'flag_schedule_conflict') return 'flag_schedule_conflict'
+    return null
+}
+
+export function scheduleErrorMessage(error: unknown): string {
+    const reason = scheduleConflictReason(error)
+    if (reason !== null) return scheduleFailureMessage(reason)
+    if (error instanceof Error && error.message.trim() !== '') {
+        return error.message
+    }
+    return 'The feature flag schedule request was refused.'
+}
+
+export function delegationScopeLabel(
+    scopeKind: FeatureFlagDelegationScopeKind,
+    flagId: string | null
+): string {
+    if (scopeKind === 'organization') return 'Organization-wide'
+    if (flagId === null) return 'One flag'
+    return `Flag ${flagId.length > 8 ? flagId.slice(0, 8) : flagId}`
+}
+
+/** Human due text relative to `now`; overdue is explicit rather than negative. */
+export function scheduleDueLabel(scheduledFor: string, now: Date): string {
+    const dueMs = Date.parse(scheduledFor)
+    if (!Number.isFinite(dueMs)) return 'Unknown time'
+    const deltaMs = dueMs - now.getTime()
+    if (deltaMs <= 0) return 'Due now'
+    const minutes = Math.ceil(deltaMs / 60_000)
+    if (minutes < 60) return `In ${String(minutes)} min`
+    const hours = Math.ceil(minutes / 60)
+    if (hours < 48) return `In ${String(hours)} h`
+    const days = Math.ceil(hours / 24)
+    return `In ${String(days)} d`
+}
+
+export function scheduleBaseVersionMatches(
+    schedule: FeatureFlagSchedule,
+    flag: FeatureFlag
+): boolean {
+    return schedule.baseRowVersion === flag.rowVersion
 }

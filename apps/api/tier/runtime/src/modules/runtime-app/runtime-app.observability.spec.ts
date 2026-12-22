@@ -261,6 +261,20 @@ function createRepo(overrides: Partial<FakeState> = {}) {
         flagsForKey: async () => [],
         policiesForWorkload: async () => [] as RuntimeCapabilityPolicyRow[],
         listenRuntimeAppChanges: async () => async () => undefined,
+        watchHead: async () => null,
+        latestWatchEvent: async () => null,
+        latestWatchEventAfter: async () => null,
+        listWatchEventsAfter: async () => [],
+        oldestWatchEventSequence: async () => null,
+        commitWatchSnapshot: async () => {
+            throw new Error('watch persistence unused in observability spec')
+        },
+        createWatchCursor: async () => {
+            throw new Error('watch persistence unused in observability spec')
+        },
+        getWatchCursor: async () => null,
+        pruneWatch: async () => ({ eventsDeleted: 0, cursorsDeleted: 0 }),
+        prune: async () => ({ eventsDeleted: 0, cursorsDeleted: 0 }),
         emitLogs: async (claims, records) => {
             if (state.failEmit) throw new Error('database unavailable')
             const inserted: { id: string; fingerprint: string }[] = []

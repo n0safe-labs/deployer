@@ -1,4 +1,4 @@
-import { conditionFailure } from '../authz'
+import { evaluateCondition } from '../authz'
 
 import {
     evaluate,
@@ -8,7 +8,13 @@ import {
     type GrantDecision,
 } from './evaluate'
 
-import type { Facts, Permission, Scope } from '../authz'
+import type {
+    Condition,
+    Facts,
+    Permission,
+    PermissionViolation,
+    Scope,
+} from '../authz'
 import type { PermissionCatalogue } from './permission-store'
 
 /**
@@ -29,6 +35,8 @@ export interface PermissionSnapshot {
     readonly epoch: number
     readonly roles: PermissionCatalogue['roles']
     readonly grants: readonly Grant[]
+    /** Fail-closed refusals from the snapshot read (e.g. `node_selector_unresolved`). */
+    readonly violations?: readonly PermissionViolation[]
 }
 
 /** Where one subject's grants and the role catalogue come from. */
@@ -59,7 +67,9 @@ export interface ResolutionRequest {
     readonly scope: Scope
     /** The requested scope first, then its ancestors; the platform last. */
     readonly lineage: readonly Scope[]
-    readonly facts?: Partial<Pick<Facts, 'ownerId' | 'environmentKind' | 'now'>>
+    readonly facts?: Partial<
+        Pick<Facts, 'ownerId' | 'environmentKind' | 'ip' | 'now'>
+    >
     /** The credential's ceiling (`AUTH-056`); the resolved set is intersected with it. */
     readonly ceiling?: readonly string[]
     /** Skip the cache for `risk >= high` permissions and for a post-write read. */
@@ -83,6 +93,18 @@ const rolesOf = (
 
 const scopeKey = (scope: Scope): string =>
     `${scope.kind}${scope.id === undefined ? '' : `:${scope.id}`}`
+
+const conditionApplies = (
+    condition: Condition | undefined,
+    effect: 'allow' | 'deny',
+    facts: Facts
+): boolean => {
+    if (condition === undefined) return true
+    const verdict = evaluateCondition(condition, facts)
+    if (verdict.ok) return true
+    if (effect === 'allow') return false
+    return verdict.refusal !== 'condition-not-met'
+}
 
 const requestKey = (request: ResolutionRequest): string =>
     [
@@ -126,7 +148,7 @@ export class PermissionResolver {
         request: ResolutionRequest & { readonly permission: Permission }
     ): Promise<GrantDecision> {
         const { snapshot, roles, facts } = await this.resolve(request)
-        return evaluate({
+        const decision = evaluate({
             actorId: request.subjectId,
             permission: request.permission,
             scope: request.scope,
@@ -136,6 +158,11 @@ export class PermissionResolver {
             facts,
             ceiling: request.ceiling,
         })
+        const violations = [
+            ...(decision.violations ?? []),
+            ...(snapshot.violations ?? []),
+        ]
+        return violations.length === 0 ? decision : { ...decision, violations }
     }
 
     /** Every permission the subject holds in this scope, after denies, conditions, expiry and the ceiling. */
@@ -156,7 +183,8 @@ export class PermissionResolver {
             request.lineage,
             facts.now
         )) {
-            if (conditionFailure(grant.condition, facts) !== null) continue
+            if (!conditionApplies(grant.condition, grant.effect, facts))
+                continue
             const target = grant.effect === 'deny' ? denied : allowed
             for (const permission of expandGrant(grant, roles)) {
                 target.add(permission)
@@ -187,6 +215,9 @@ export class PermissionResolver {
                 actorId: request.subjectId,
                 ownerId: request.facts?.ownerId ?? null,
                 environmentKind: request.facts?.environmentKind ?? null,
+                ...(request.facts?.ip === undefined
+                    ? {}
+                    : { ip: request.facts.ip }),
                 now: request.facts?.now ?? this.now(),
             },
         }

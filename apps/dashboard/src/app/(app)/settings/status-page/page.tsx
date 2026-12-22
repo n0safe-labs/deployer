@@ -20,6 +20,7 @@ import { rootGroup } from '@/domains/tree/core/path'
 import { useTree } from '@/domains/tree/core/store'
 
 import { ChecksPanel } from './_components/checks-panel'
+import { DomainsPanel } from '@/domains/status-domains/components/domains-panel'
 import { IncidentsPanel } from './_components/incidents-panel'
 import { PreviewPanel } from './_components/preview-panel'
 import { SubscribersPanel } from './_components/subscribers-panel'
@@ -102,6 +103,8 @@ export default function StatusPagePreview() {
                     />
 
                     <IncidentsPanel rootId={rootId} />
+
+                    <DomainsPanel rootId={rootId} />
 
                     <SubscribersPanel />
                 </>

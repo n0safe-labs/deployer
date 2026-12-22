@@ -20,6 +20,7 @@ import {
     redactText,
     runbookWarning,
     validateScheduleTrigger,
+    validateWebhookTrigger,
 } from './runbook.rules'
 
 const NOW = new Date('2026-12-09T12:00:00.000Z')
@@ -619,6 +620,40 @@ describe('runbookWarning', () => {
                 approverUserIds: [],
                 triggerKind: 'manual',
                 triggerConfig: {},
+            })
+        ).toBeNull()
+    })
+
+    it('validates webhook trigger dedupe keys and names invalid ones in warnings', () => {
+        expect(validateWebhookTrigger({})).toEqual({
+            ok: true,
+            dedupeKey: null,
+        })
+        expect(validateWebhookTrigger({ dedupeKey: ' deploy:* ' })).toEqual({
+            ok: true,
+            dedupeKey: 'deploy:*',
+        })
+        expect(validateWebhookTrigger({ dedupeKey: '   ' }).ok).toBe(false)
+        expect(validateWebhookTrigger({ dedupeKey: 'x'.repeat(201) }).ok).toBe(
+            false
+        )
+        expect(
+            validateWebhookTrigger({ dedupeKey: 42 as unknown as string }).ok
+        ).toBe(false)
+        expect(
+            runbookWarning({
+                approvalRequired: false,
+                approverUserIds: [],
+                triggerKind: 'webhook',
+                triggerConfig: { dedupeKey: '' },
+            })
+        ).toContain('dedupeKey')
+        expect(
+            runbookWarning({
+                approvalRequired: false,
+                approverUserIds: [],
+                triggerKind: 'webhook',
+                triggerConfig: { dedupeKey: 'deploy:*' },
             })
         ).toBeNull()
     })

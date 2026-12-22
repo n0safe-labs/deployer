@@ -7,8 +7,8 @@ import { Context, Effect, Option, Redacted } from 'effect'
 import { configuratorControlContract } from '@deployer/setup-contracts'
 import { sha256Hex } from '@deployer/setup-e2e'
 
-import { CliOutput } from '../runtime/output-errors/cli-output'
 import { DeploymentMode } from '../runtime/config/deployment-mode'
+import { CliOutput } from '../runtime/output-errors/cli-output'
 import { CliError } from '../runtime/output-errors/errors'
 import { CLI_PROTOCOL_VERSION, CLI_VERSION } from '../runtime/version'
 

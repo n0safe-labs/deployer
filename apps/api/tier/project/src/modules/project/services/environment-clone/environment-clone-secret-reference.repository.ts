@@ -2,10 +2,10 @@ import { asc, eq } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import { secretReferences } from '@deployer/schema/global/project/secret-reference'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { attempt } from '@/modules/project/project-effects'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ProjectDb } from '@project/core/database/project-db'
 
 /**

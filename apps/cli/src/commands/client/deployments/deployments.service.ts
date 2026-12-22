@@ -19,7 +19,6 @@ import type {
 import { BffClient } from '../../../client/bff-client'
 import { forEachStream, type StreamSource } from '../../../client/streams'
 import { CliError } from '../../../runtime/output-errors/errors'
-
 import { formatLogLine, renderLogs } from '../log-format'
 import {
     resolveDefaultEnvironmentId,
@@ -27,11 +26,11 @@ import {
 } from '../services/services.service'
 
 import type { CredentialStore } from '../../../client/credential-store'
+import type { CommandError } from '../../../runtime/command/effect-command'
 import type {
     CliOutputShape,
     CommandResult,
 } from '../../../runtime/output-errors/cli-output'
-import type { CommandError } from '../../../runtime/command/effect-command'
 
 export type DeploymentState = ReleaseRow['status'] | 'running'
 

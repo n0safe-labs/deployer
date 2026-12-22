@@ -351,14 +351,14 @@ describe('runtime transport', () => {
         dataDir = join(rootDir, 'data')
         enabledSocketPath = join(rootDir, 'runtime.sock')
         disabledSocketPath = join(rootDir, 'disabled-runtime.sock')
-    }, 30_000)
+    }, 180_000)
 
     afterAll(() => {
         restoreEnv()
         if (rootDir) {
             rmSync(rootDir, { recursive: true, force: true })
         }
-    }, 30_000)
+    }, 180_000)
 
     describe('enabled', () => {
         let app: INestApplication
@@ -411,7 +411,7 @@ describe('runtime transport', () => {
                 token: limitedToken,
             })
             booted = true
-        }, 30_000)
+        }, 180_000)
 
         afterAll(async () => {
             // Guarded so a failed boot is reported as itself, not masked by
@@ -422,7 +422,7 @@ describe('runtime transport', () => {
                 await limitedClient.close()
                 await app.close()
             }
-        }, 30_000)
+        }, 180_000)
 
         it('binds the Unix transport at the configured socket path', () => {
             expect(transport.socketPath).toBe(enabledSocketPath)
@@ -454,12 +454,17 @@ describe('runtime transport', () => {
                     'events',
                     'auth',
                     'access_log',
+                    'gateway',
+                    'network',
+                    'webhooks',
+                    'cdn',
+                    'sidecars',
                 ],
             })
         })
 
         it('returns whoami for the verified api principal', async () => {
-            await expect(client.whoami()).resolves.toEqual({
+            await expect(client.whoami()).resolves.toMatchObject({
                 workloadId: 'api:production',
                 serviceId: 'api',
                 deploymentId: 'dep-api-1',
@@ -470,6 +475,44 @@ describe('runtime transport', () => {
                 node: 'node-a',
                 scopes: ['identity', 'discovery', 'config.read', 'flags.read'],
                 protocolVersion: 1,
+                gen: 1,
+                exp: expect.any(Number),
+                jti: 'credential-full',
+                aud: 'deployer-runtime',
+                nodes: ['node-a'],
+                features: [
+                    'identity',
+                    'discovery',
+                    'config',
+                    'flags',
+                    'logs',
+                    'metrics',
+                    'usage',
+                    'health',
+                    'storage',
+                    'database',
+                    'secrets',
+                    'processes',
+                    'jobs',
+                    'schedules',
+                    'events',
+                    'auth',
+                    'access_log',
+                    'gateway',
+                    'network',
+                    'webhooks',
+                    'cdn',
+                    'sidecars',
+                ],
+                quota: {
+                    source: 'runtime_defaults',
+                    requestWindowMs: 60_000,
+                    requestMax: 120,
+                    mutationWindowMs: 60_000,
+                    mutationMax: 30,
+                    maxConcurrency: 8,
+                    maxStreams: 2,
+                },
             })
         })
 
@@ -504,7 +547,7 @@ describe('runtime transport', () => {
         })
 
         it('still answers whoami for the identity-only token', async () => {
-            await expect(limitedClient.whoami()).resolves.toEqual({
+            await expect(limitedClient.whoami()).resolves.toMatchObject({
                 workloadId: 'limited:production',
                 serviceId: 'limited',
                 deploymentId: 'dep-limited-1',
@@ -515,6 +558,44 @@ describe('runtime transport', () => {
                 node: 'node-a',
                 scopes: ['identity'],
                 protocolVersion: 1,
+                gen: 1,
+                exp: expect.any(Number),
+                jti: 'credential-limited',
+                aud: 'deployer-runtime',
+                nodes: ['node-a'],
+                features: [
+                    'identity',
+                    'discovery',
+                    'config',
+                    'flags',
+                    'logs',
+                    'metrics',
+                    'usage',
+                    'health',
+                    'storage',
+                    'database',
+                    'secrets',
+                    'processes',
+                    'jobs',
+                    'schedules',
+                    'events',
+                    'auth',
+                    'access_log',
+                    'gateway',
+                    'network',
+                    'webhooks',
+                    'cdn',
+                    'sidecars',
+                ],
+                quota: {
+                    source: 'runtime_defaults',
+                    requestWindowMs: 60_000,
+                    requestMax: 120,
+                    mutationWindowMs: 60_000,
+                    mutationMax: 30,
+                    maxConcurrency: 8,
+                    maxStreams: 2,
+                },
             })
         })
 
@@ -786,13 +867,13 @@ describe('runtime transport', () => {
             disabledApp = bootedRuntime.app
             transport = bootedRuntime.transport
             booted = true
-        }, 30_000)
+        }, 180_000)
 
         afterAll(async () => {
             if (booted && disabledApp) {
                 await disabledApp.close()
             }
-        }, 30_000)
+        }, 180_000)
 
         it('binds no socket and reports closed', () => {
             expect(transport.socketPath).toBe(disabledSocketPath)

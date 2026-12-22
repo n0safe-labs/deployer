@@ -13,6 +13,7 @@ import type { WorkloadPrincipal } from '@deployer/effect-unix'
 import {
     RUNTIME_SUBJECT_HEADER,
     WORKLOAD_ASSERTION_HEADER,
+    domainAppConfigSchema,
     verifyWorkloadAssertion,
     type RuntimeConfigSnapshot,
     type RuntimeConfigWatchEvent,
@@ -1565,6 +1566,153 @@ describe('RuntimeDomainGateway', () => {
         }
     })
 
+    it('routes generic requestDomainJson calls with signed scopes, query, body and schema parsing', async () => {
+        const server = await startServer((request, response, body) => {
+            const path = new URL(request.url ?? '/', 'http://localhost')
+                .pathname
+            if (path === '/app/v1/runtime/custom') {
+                sendJson(response, 200, configSnapshot)
+                return
+            }
+            if (path === '/app/v1/runtime/custom/post') {
+                sendJson(response, 200, {
+                    ...configSnapshot,
+                    settings: JSON.parse(body) as Record<string, unknown>,
+                })
+                return
+            }
+            sendJson(response, 404, { code: 'NOT_FOUND' })
+        })
+        const gateway = gatewayFor(server)
+
+        const getResult = await run(
+            gateway.requestDomainJson(call(), 'runtime', {
+                path: '/app/v1/runtime/custom',
+                scopes: ['config.read'],
+                schema: domainAppConfigSchema,
+                query: {
+                    include: 'env',
+                    limit: 2,
+                    enabled: true,
+                    skip: undefined,
+                },
+            })
+        )
+        expect(getResult).toEqual(configSnapshot)
+
+        const postResult = await run(
+            gateway.requestDomainJson(
+                call({ requestId: 'req_post' }),
+                'runtime',
+                {
+                    path: '/app/v1/runtime/custom/post',
+                    method: 'POST',
+                    scopes: ['config.read', 'identity'],
+                    schema: domainAppConfigSchema,
+                    body: { logLevel: 'debug' },
+                }
+            )
+        )
+        expect(postResult.settings).toEqual({ logLevel: 'debug' })
+
+        expect(server.seen).toHaveLength(2)
+        const getSeen = server.seen[0]
+        expect(getSeen?.method).toBe('GET')
+        expect(getSeen?.path).toBe('/app/v1/runtime/custom')
+        const getSearch = new URL(getSeen?.url ?? '/', 'http://localhost')
+            .searchParams
+        expect(getSearch.get('include')).toBe('env')
+        expect(getSearch.get('limit')).toBe('2')
+        expect(getSearch.get('enabled')).toBe('true')
+        expect(getSearch.has('skip')).toBe(false)
+
+        const postSeen = server.seen[1]
+        expect(postSeen?.method).toBe('POST')
+        expect(postSeen?.path).toBe('/app/v1/runtime/custom/post')
+        expect(JSON.parse(postSeen?.body ?? '')).toEqual({
+            logLevel: 'debug',
+        })
+        expect(postSeen?.headers['x-request-id']).toBe('req_post')
+
+        for (const [index, scopes] of [
+            ['config.read'],
+            ['config.read', 'identity'],
+        ].entries()) {
+            const seen = server.seen[index]
+            const verified = verifyWorkloadAssertion(
+                String(seen?.headers[WORKLOAD_ASSERTION_HEADER]),
+                SECRET,
+                'runtime',
+                FIXED_NOW_SECONDS
+            )
+            expect(verified.ok).toBe(true)
+            if (verified.ok) {
+                expect(verified.claims.scopes).toEqual(scopes)
+            }
+        }
+    })
+
+    it('forwards idempotency-key for POST/DELETE mutations and omits it when null', async () => {
+        const server = await startServer((request, response) => {
+            const path = new URL(request.url ?? '/', 'http://localhost')
+                .pathname
+            if (path === '/app/v1/runtime/idempotent') {
+                sendJson(response, 200, configSnapshot)
+                return
+            }
+            sendJson(response, 404, { code: 'NOT_FOUND' })
+        })
+        const gateway = gatewayFor(server)
+        for (const method of ['POST', 'DELETE'] as const) {
+            await run(
+                gateway.requestDomainJson(
+                    call({
+                        requestId: `req_${method}`,
+                        idempotencyKey: 'idem-header-1',
+                    }),
+                    'runtime',
+                    {
+                        path: '/app/v1/runtime/idempotent',
+                        method,
+                        scopes: ['config.read'],
+                        schema: domainAppConfigSchema,
+                        ...(method === 'POST' ? { body: { ok: true } } : {}),
+                    }
+                )
+            )
+        }
+        expect(server.seen).toHaveLength(2)
+        expect(server.seen[0]?.headers['idempotency-key']).toBe('idem-header-1')
+        expect(server.seen[1]?.headers['idempotency-key']).toBe('idem-header-1')
+        await run(
+            gateway.requestDomainJson(
+                call({ requestId: 'req_no_key', idempotencyKey: null }),
+                'runtime',
+                {
+                    path: '/app/v1/runtime/idempotent',
+                    method: 'POST',
+                    scopes: ['config.read'],
+                    schema: domainAppConfigSchema,
+                    body: { ok: true },
+                }
+            )
+        )
+        await run(
+            gateway.requestDomainJson(
+                call({ requestId: 'req_no_key_field' }),
+                'runtime',
+                {
+                    path: '/app/v1/runtime/idempotent',
+                    method: 'DELETE',
+                    scopes: ['config.read'],
+                    schema: domainAppConfigSchema,
+                }
+            )
+        )
+        expect(server.seen[2]?.headers['idempotency-key']).toBeUndefined()
+        expect(server.seen[3]?.headers['idempotency-key']).toBeUndefined()
+    })
+
     it('exposes the gateway as a Context service', async () => {
         const server = await startServer(domainFixtureHandler)
         const gateway = gatewayFor(server)
@@ -2160,6 +2308,202 @@ describe('RuntimeDomainGateway', () => {
         }
     })
 
+    it('routes process policy, start and signal with scopes, bodies and typed error details', async () => {
+        const processId = '00000000-0000-4000-8000-000000000401'
+        const process = {
+            id: processId,
+            serviceId: workload.serviceId,
+            deploymentId: workload.deploymentId,
+            environment: workload.environment,
+            workloadId: workload.workloadId,
+            nodeId: workload.node,
+            name: 'job-runner',
+            image: `ghcr.io/deployer/tool@sha256:${'a'.repeat(64)}`,
+            imageDigest: `sha256:${'a'.repeat(64)}`,
+            command: ['true'],
+            status: 'running',
+            containerId: 'ctr-1',
+            exitCode: null,
+            restartCount: 0,
+            pidsLimit: 128,
+            memoryBytes: 268435456,
+            nanoCpus: 500000000,
+            diskBytes: 268435456,
+            logConfig: { driver: 'json-file', maxSize: '10m', maxFile: 3 },
+            ownershipLabels: { 'deployer.process': 'job-runner' },
+            createdAt: '2026-01-01T00:00:00.000Z',
+            updatedAt: '2026-01-01T00:00:00.000Z',
+            expiresAt: null,
+            stoppedAt: null,
+            lastError: null,
+        }
+        const policy = {
+            maxChildren: 8,
+            createRateLimitPerMinute: 10,
+            killSwitch: false,
+            execEnabled: true,
+            execRequiresApproval: false,
+            taskCommandAllowlist: null,
+            maxCpuNano: 1000000000,
+            maxMemoryBytes: 536870912,
+            runAsUid: 1000,
+            runAsGid: 1000,
+            privileged: false,
+            capabilitiesDrop: ['ALL'],
+            capabilitiesAdd: [],
+            readonlyRootfs: true,
+            noNewPrivileges: true,
+            seccompProfile: 'RuntimeDefault',
+            revision: 1,
+        }
+        const server = await startServer((request, response) => {
+            const url = new URL(request.url ?? '/', 'http://localhost')
+            const path = url.pathname
+            const method = request.method ?? 'GET'
+            if (path === '/app/v1/runtime/processes/policy') {
+                sendJson(
+                    response,
+                    200,
+                    method === 'POST' ? { ...policy, revision: 2 } : policy
+                )
+                return
+            }
+            if (
+                path === `/app/v1/runtime/processes/${processId}/start` ||
+                path === `/app/v1/runtime/processes/${processId}/signal`
+            ) {
+                sendJson(response, 200, process)
+                return
+            }
+            sendJson(response, 404, { code: 'NOT_FOUND' })
+        })
+        const gateway = gatewayFor(server)
+        const updateInput = { maxChildren: 4, revision: 1 }
+        const signalInput = { signal: 'SIGTERM' as const }
+        const expected: readonly {
+            readonly path: string
+            readonly method: string
+            readonly scopes: readonly string[]
+            readonly body?: unknown
+            readonly invoke: (
+                gw: RuntimeDomainGatewayImpl
+            ) => Effect.Effect<unknown, RuntimeDomainError, NodeState>
+        }[] = [
+            {
+                path: '/app/v1/runtime/processes/policy',
+                method: 'GET',
+                scopes: ['processes.read'],
+                invoke: (gw: RuntimeDomainGatewayImpl) =>
+                    gw.getProcessPolicy(call()),
+            },
+            {
+                path: '/app/v1/runtime/processes/policy',
+                method: 'POST',
+                scopes: ['processes.write'],
+                body: updateInput,
+                invoke: (gw: RuntimeDomainGatewayImpl) =>
+                    gw.updateProcessPolicy(call(), updateInput),
+            },
+            {
+                path: `/app/v1/runtime/processes/${processId}/start`,
+                method: 'POST',
+                scopes: ['processes.write'],
+                invoke: (gw: RuntimeDomainGatewayImpl) =>
+                    gw.startProcess(call(), processId),
+            },
+            {
+                path: `/app/v1/runtime/processes/${processId}/signal`,
+                method: 'POST',
+                scopes: ['processes.write'],
+                body: signalInput,
+                invoke: (gw: RuntimeDomainGatewayImpl) =>
+                    gw.signalProcess(call(), processId, signalInput),
+            },
+        ]
+        for (const expectedCall of expected) {
+            await run(expectedCall.invoke(gateway))
+        }
+        expect(server.seen).toHaveLength(expected.length)
+        for (const [index, expectedCall] of expected.entries()) {
+            const seen = server.seen[index]
+            expect(seen?.method).toBe(expectedCall.method)
+            expect(seen?.path).toBe(expectedCall.path)
+            if (expectedCall.method === 'POST' && 'body' in expectedCall) {
+                expect(JSON.parse(seen?.body ?? 'null')).toEqual(
+                    expectedCall.body
+                )
+            }
+            const verified = verifyWorkloadAssertion(
+                String(seen?.headers[WORKLOAD_ASSERTION_HEADER]),
+                SECRET,
+                'runtime',
+                FIXED_NOW_SECONDS
+            )
+            expect(verified.ok).toBe(true)
+            if (verified.ok) {
+                expect(verified.claims.scopes).toEqual(expectedCall.scopes)
+            }
+        }
+        await server.close()
+
+        const refusalServer = await startServer((_request, response) => {
+            sendJson(response, 412, {
+                code: 'FAILED_PRECONDITION',
+                message: 'weakening forbidden',
+                data: {
+                    details: {
+                        reason: 'hardening_policy_weakening_forbidden',
+                        field: 'privileged',
+                        dependency: 'process-policy',
+                        manualPath:
+                            'Operator → Runtime → workload process policy',
+                    },
+                },
+            })
+        })
+        const refusal = await runFailure(
+            gatewayFor(refusalServer).updateProcessPolicy(call(), {
+                privileged: true,
+            })
+        )
+        expect(refusal).toBeInstanceOf(RuntimeDomainPreconditionError)
+        expect((refusal as RuntimeDomainPreconditionError).reason).toBe(
+            'hardening_policy_weakening_forbidden'
+        )
+        expect(
+            (refusal as RuntimeDomainPreconditionError).details
+        ).toMatchObject({
+            field: 'privileged',
+            dependency: 'process-policy',
+        })
+        await refusalServer.close()
+
+        const unavailableServer = await startServer((_request, response) => {
+            sendJson(response, 503, {
+                code: 'UNAVAILABLE',
+                message: 'engine down',
+                reason: 'process_engine_unavailable',
+                details: {
+                    dependency: 'process-engine',
+                    manualPath: 'Operator → Runtime → process engine',
+                },
+            })
+        })
+        const unavailable = await runFailure(
+            gatewayFor(unavailableServer).startProcess(call(), processId)
+        )
+        expect(unavailable).toBeInstanceOf(RuntimeDomainUnavailableError)
+        expect((unavailable as RuntimeDomainUnavailableError).reason).toBe(
+            'process_engine_unavailable'
+        )
+        expect(
+            (unavailable as RuntimeDomainUnavailableError).details
+        ).toMatchObject({
+            dependency: 'process-engine',
+        })
+        await unavailableServer.close()
+    })
+
     it('streams process logs SSE with encoded path params, query and cursor frames', async () => {
         const processId = 'proc/with space'
         const line = {
@@ -2288,5 +2632,499 @@ describe('RuntimeDomainGateway', () => {
         expect((failure as RuntimeDomainDeadlineExceededError).reason).toBe(
             'await_timeout'
         )
+    })
+
+    it('routes H05 metrics emit/stream/scrape-config with scopes, query, idempotency and optional SSE ids', async () => {
+        const emitResult = {
+            accepted: 1,
+            duplicates: 0,
+            receivedAt: '2026-01-01T00:00:00.000Z',
+        }
+        const scrapeConfig = {
+            configured: true,
+            enabled: true,
+            path: '/metrics',
+            port: 9090,
+            scheme: 'http' as const,
+            intervalSeconds: 30,
+            timeoutMs: 5000,
+            labels: {},
+            authSecretConfigured: false,
+            authSecretRefMasked: null,
+            version: 1,
+            updatedAt: '2026-01-01T00:00:00.000Z',
+            source: 'runtime-app' as const,
+            applied: false,
+            provider: { available: true, status: 'available' as const },
+        }
+        const sampleEvent = {
+            type: 'sample' as const,
+            sample: {
+                metric: 'cpu',
+                kind: 'gauge' as const,
+                value: 0.5,
+                labels: {},
+                at: '2026-01-01T00:00:00.000Z',
+                cursor: 'msm_1',
+            },
+            cursor: 'msm_1',
+        }
+        const endEvent = {
+            type: 'end' as const,
+            cursor: 'msm_1',
+            reason: 'follow_disabled',
+            at: '2026-01-01T00:00:00.000Z',
+        }
+        const server = await startServer((request, response, body) => {
+            const path = new URL(request.url ?? '/', 'http://localhost')
+                .pathname
+            const method = request.method ?? 'GET'
+            if (path === '/app/v1/runtime/metrics/emit' && method === 'POST') {
+                sendJson(response, 200, emitResult)
+                return
+            }
+            if (path === '/app/v1/runtime/metrics/stream' && method === 'GET') {
+                response.writeHead(200, {
+                    'content-type': 'text/event-stream',
+                })
+                // Deliberately no SSE `id:` fields: stream events carry their
+                // own cursors and metrics stream does not require frame ids.
+                response.end(
+                    `data: ${JSON.stringify(sampleEvent)}\n\n` +
+                        `data: ${JSON.stringify(endEvent)}\n\n` +
+                        'event: close\n\n'
+                )
+                return
+            }
+            if (
+                path === '/app/v1/runtime/metrics/scrape-config' &&
+                method === 'GET'
+            ) {
+                sendJson(response, 200, scrapeConfig)
+                return
+            }
+            if (
+                path === '/app/v1/runtime/metrics/scrape-config' &&
+                method === 'POST'
+            ) {
+                sendJson(response, 200, {
+                    ...scrapeConfig,
+                    port: (JSON.parse(body) as { port: number }).port,
+                })
+                return
+            }
+            if (
+                path === '/app/v1/runtime/metrics/scrape-config' &&
+                method === 'DELETE'
+            ) {
+                sendJson(response, 200, { deleted: true })
+                return
+            }
+            sendJson(response, 404, { code: 'NOT_FOUND' })
+        })
+
+        const gateway = gatewayFor(server)
+        const emitInput = {
+            points: [{ name: 'cpu', kind: 'gauge' as const, value: 0.5 }],
+        }
+        const emitted = await run(
+            gateway.emitMetric(
+                call({ idempotencyKey: 'emit-idem-1' }),
+                emitInput
+            )
+        )
+        expect(emitted).toEqual(emitResult)
+
+        const query = {
+            metric: 'cpu',
+            labels: 'service=api',
+            after: 'msm_0',
+            tail: 5,
+            follow: false,
+            mode: 'raw' as const,
+            bucketSeconds: 30,
+            since: new Date('2026-01-01T00:00:00.000Z'),
+            until: new Date('2026-01-01T01:00:00.000Z'),
+        }
+        const events: unknown[] = []
+        for await (const event of await run(
+            gateway.streamMetrics(call({ requestId: 'req_stream' }), query)
+        )) {
+            events.push(event)
+        }
+        expect(events).toEqual([sampleEvent, endEvent])
+
+        expect(
+            await run(
+                gateway.getMetricScrapeConfig(call({ requestId: 'req_scrape' }))
+            )
+        ).toEqual(scrapeConfig)
+        const setInput = {
+            enabled: true,
+            path: '/metrics',
+            port: 9100,
+            scheme: 'http' as const,
+            intervalSeconds: 15,
+            timeoutMs: 2000,
+        }
+        expect(
+            await run(
+                gateway.setMetricScrapeConfig(
+                    call({ idempotencyKey: 'scrape-idem-1' }),
+                    setInput
+                )
+            )
+        ).toMatchObject({ port: 9100 })
+        expect(
+            await run(
+                gateway.deleteMetricScrapeConfig(
+                    call({ idempotencyKey: 'scrape-delete-1' })
+                )
+            )
+        ).toEqual({ deleted: true })
+
+        const seen = server.seen
+        expect(seen).toHaveLength(5)
+        const emitSeen = seen[0]
+        expect(emitSeen?.method).toBe('POST')
+        expect(emitSeen?.path).toBe('/app/v1/runtime/metrics/emit')
+        expect(JSON.parse(emitSeen?.body ?? '{}')).toEqual(emitInput)
+        expect(emitSeen?.headers['idempotency-key']).toBe('emit-idem-1')
+        const emitVerified = verifyWorkloadAssertion(
+            String(emitSeen?.headers[WORKLOAD_ASSERTION_HEADER]),
+            SECRET,
+            'runtime',
+            FIXED_NOW_SECONDS
+        )
+        expect(emitVerified.ok).toBe(true)
+        if (emitVerified.ok) {
+            expect(emitVerified.claims.scopes).toEqual(['metrics.write'])
+        }
+
+        const streamSeen = seen[1]
+        expect(streamSeen?.path).toBe('/app/v1/runtime/metrics/stream')
+        expect(streamSeen?.headers.accept).toBe('text/event-stream')
+        const streamSearch = new URL(streamSeen?.url ?? '/', 'http://localhost')
+            .searchParams
+        expect(streamSearch.get('metric')).toBe('cpu')
+        expect(streamSearch.get('labels')).toBe('service=api')
+        expect(streamSearch.get('after')).toBe('msm_0')
+        expect(streamSearch.get('tail')).toBe('5')
+        expect(streamSearch.get('follow')).toBe('false')
+        expect(streamSearch.get('mode')).toBe('raw')
+        expect(streamSearch.get('bucketSeconds')).toBe('30')
+        expect(streamSearch.get('since')).toBe('2026-01-01T00:00:00.000Z')
+        expect(streamSearch.get('until')).toBe('2026-01-01T01:00:00.000Z')
+        const streamVerified = verifyWorkloadAssertion(
+            String(streamSeen?.headers[WORKLOAD_ASSERTION_HEADER]),
+            SECRET,
+            'runtime',
+            FIXED_NOW_SECONDS
+        )
+        expect(streamVerified.ok).toBe(true)
+        if (streamVerified.ok) {
+            expect(streamVerified.claims.scopes).toEqual(['metrics.read'])
+        }
+
+        for (const index of [2, 3, 4]) {
+            const entry = seen[index]
+            const verified = verifyWorkloadAssertion(
+                String(entry?.headers[WORKLOAD_ASSERTION_HEADER]),
+                SECRET,
+                'runtime',
+                FIXED_NOW_SECONDS
+            )
+            expect(verified.ok).toBe(true)
+            if (verified.ok) {
+                expect(verified.claims.scopes).toEqual([
+                    index === 2 ? 'metrics.read' : 'metrics.write',
+                ])
+            }
+        }
+        expect(seen[3]?.headers['idempotency-key']).toBe('scrape-idem-1')
+        expect(seen[4]?.method).toBe('DELETE')
+        expect(seen[4]?.body).toBe('')
+    })
+
+    it('cancels a metrics stream iterator and aborts the underlying fetch', async () => {
+        const firstEvent = {
+            type: 'sample' as const,
+            sample: {
+                metric: 'cpu',
+                kind: 'gauge' as const,
+                value: 1,
+                labels: {},
+                at: '2026-01-01T00:00:00.000Z',
+                cursor: 'msm_1',
+            },
+            cursor: 'msm_1',
+        }
+        let resolveClosed: (() => void) | undefined
+        const closed = new Promise<void>((resolve) => {
+            resolveClosed = resolve
+        })
+        const server = await startServer((request, response) => {
+            response.writeHead(200, { 'content-type': 'text/event-stream' })
+            response.write(`data: ${JSON.stringify(firstEvent)}\n\n`)
+            request.on('close', () => resolveClosed?.())
+        })
+        const iterable = await run(
+            gatewayFor(server).streamMetrics(call(), {
+                tail: 1,
+                follow: true,
+                mode: 'raw',
+            })
+        )
+        const iterator = iterable[Symbol.asyncIterator]()
+        const first = await iterator.next()
+        expect(first.done).toBe(false)
+        if (first.done !== true) expect(first.value).toEqual(firstEvent)
+        await iterator.return?.()
+        await Promise.race([
+            closed,
+            new Promise<void>((resolve) => setTimeout(resolve, 1_000)),
+        ])
+        const outcome = await Promise.race([
+            closed.then(() => 'closed'),
+            new Promise<string>((resolve) =>
+                setTimeout(() => {
+                    resolve('timeout')
+                }, 1_000)
+            ),
+        ])
+        expect(outcome).toBe('closed')
+    })
+
+    it('routes H05 config/flags history, watch-poll and batch with typed 304, subject header and long-poll timeout', async () => {
+        const historyEvent = {
+            revision: 'rev_1',
+            etag: 'etag_1',
+            updatedAt: '2026-01-01T00:00:00.000Z',
+            changedKeys: ['NODE_ENV'],
+            env: { NODE_ENV: 'production' },
+            settings: { logLevel: 'info' },
+            redactedKeys: [],
+            sequence: 1,
+            cursor: 'cfg_cursor_1',
+            lastModified: '2026-01-01T00:00:00.000Z',
+        }
+        const configHistory = {
+            events: [historyEvent],
+            nextCursor: 'cfg_cursor_2',
+            hasMore: true,
+            retentionFrom: '2025-12-01T00:00:00.000Z',
+            generatedAt: '2026-01-01T00:00:00.000Z',
+        }
+        const configPoll = {
+            httpStatus: 304 as const,
+            notModified: true,
+            timedOut: false,
+            cursor: 'cfg_cursor_1',
+            revision: 'rev_1',
+            etag: 'etag_1',
+            lastModified: '2026-01-01T00:00:00.000Z',
+        }
+        const flagHistoryEvent = {
+            version: 'flags_1',
+            etag: 'flags_etag_1',
+            generatedAt: '2026-01-01T00:00:00.000Z',
+            subjectId: 'user-1',
+            changedKeys: ['checkout.new'],
+            flags: [flagEntry],
+            sequence: 1,
+            cursor: 'flags_cursor_1',
+            lastModified: '2026-01-01T00:00:00.000Z',
+        }
+        const flagsHistory = {
+            events: [flagHistoryEvent],
+            nextCursor: null,
+            hasMore: false,
+            retentionFrom: '2025-12-01T00:00:00.000Z',
+            generatedAt: '2026-01-01T00:00:00.000Z',
+        }
+        const flagsPoll = {
+            httpStatus: 304 as const,
+            notModified: true,
+            timedOut: false,
+            cursor: 'flags_cursor_1',
+            version: 'flags_1',
+            etag: 'flags_etag_1',
+            lastModified: '2026-01-01T00:00:00.000Z',
+        }
+        const batchOutput = {
+            etag: 'flags_etag_1',
+            version: 'flags_1',
+            generatedAt: '2026-01-01T00:00:00.000Z',
+            subjectId: 'user-1',
+            results: [
+                {
+                    index: 0,
+                    key: 'checkout.new',
+                    ok: true as const,
+                    evaluation: {
+                        key: 'checkout.new',
+                        value: true,
+                        kind: 'boolean' as const,
+                        source: 'flag' as const,
+                        reason: 'matched' as const,
+                        flagId: 'flag_1',
+                        scopeKind: 'platform' as const,
+                    },
+                },
+            ],
+        }
+        const server = await startServer((request, response) => {
+            const path = new URL(request.url ?? '/', 'http://localhost')
+                .pathname
+            const method = request.method ?? 'GET'
+            if (path === '/app/v1/runtime/config/history' && method === 'GET') {
+                sendJson(response, 200, configHistory)
+                return
+            }
+            if (
+                path === '/app/v1/runtime/config/watch/poll' &&
+                method === 'GET'
+            ) {
+                setTimeout(() => {
+                    sendJson(response, 200, configPoll)
+                }, 300)
+                return
+            }
+            if (path === '/app/v1/runtime/flags/history' && method === 'GET') {
+                sendJson(response, 200, flagsHistory)
+                return
+            }
+            if (
+                path === '/app/v1/runtime/flags/watch/poll' &&
+                method === 'GET'
+            ) {
+                sendJson(response, 200, flagsPoll)
+                return
+            }
+            if (
+                path === '/app/v1/runtime/flags/evaluate-batch' &&
+                method === 'POST'
+            ) {
+                sendJson(response, 200, batchOutput)
+                return
+            }
+            sendJson(response, 404, { code: 'NOT_FOUND' })
+        })
+
+        // Small default timeout: long-poll waitMs must still extend the
+        // per-call timeout beyond waitMs + 1s.
+        const gateway = gatewayFor(server, { timeoutMs: 100 })
+        expect(
+            await run(
+                gateway.configHistory(call(), { after: 'cfg_0', limit: 10 })
+            )
+        ).toEqual(configHistory)
+        const polledConfig = await run(
+            gateway.configWatchPoll(call(), {
+                after: 'cfg_0',
+                waitMs: 100,
+                ifNoneMatch: '"etag_1"',
+                ifModifiedSince: 'Wed, 01 Jan 2026 00:00:00 GMT',
+            })
+        )
+        expect(polledConfig.httpStatus).toBe(304)
+        expect(polledConfig.notModified).toBe(true)
+        expect(
+            await run(
+                gateway.flagsHistory(call({ subjectId: 'user-1' }), {
+                    after: 'flags_0',
+                    limit: 5,
+                    subjectId: 'user-1',
+                })
+            )
+        ).toEqual(flagsHistory)
+        const polledFlags = await run(
+            gateway.flagsWatchPoll(call({ subjectId: 'user-1' }), {
+                after: 'flags_0',
+                waitMs: 25,
+                subjectId: 'user-1',
+                ifNoneMatch: '"flags_etag_1"',
+                ifModifiedSince: 'Wed, 01 Jan 2026 00:00:00 GMT',
+            })
+        )
+        expect(polledFlags.httpStatus).toBe(304)
+        expect(polledFlags.notModified).toBe(true)
+        const batchInput = {
+            items: [{ key: 'checkout.new', fallback: false }],
+            subjectId: 'user-1',
+        }
+        expect(
+            await run(
+                gateway.flagsEvaluateBatch(
+                    call({ subjectId: 'user-1', idempotencyKey: 'flags-idem' }),
+                    batchInput
+                )
+            )
+        ).toEqual(batchOutput)
+
+        const seen = server.seen
+        expect(seen).toHaveLength(5)
+        expect(seen[0]?.path).toBe('/app/v1/runtime/config/history')
+        const configHistorySearch = new URL(
+            seen[0]?.url ?? '/',
+            'http://localhost'
+        ).searchParams
+        expect(configHistorySearch.get('after')).toBe('cfg_0')
+        expect(configHistorySearch.get('limit')).toBe('10')
+        expect(seen[1]?.path).toBe('/app/v1/runtime/config/watch/poll')
+        const configPollSearch = new URL(
+            seen[1]?.url ?? '/',
+            'http://localhost'
+        ).searchParams
+        expect(configPollSearch.get('after')).toBe('cfg_0')
+        expect(configPollSearch.get('waitMs')).toBe('100')
+        expect(configPollSearch.get('ifNoneMatch')).toBe('"etag_1"')
+        expect(configPollSearch.get('ifModifiedSince')).toBe(
+            'Wed, 01 Jan 2026 00:00:00 GMT'
+        )
+        expect(seen[2]?.path).toBe('/app/v1/runtime/flags/history')
+        const flagsHistorySearch = new URL(
+            seen[2]?.url ?? '/',
+            'http://localhost'
+        ).searchParams
+        expect(flagsHistorySearch.get('after')).toBe('flags_0')
+        expect(flagsHistorySearch.get('limit')).toBe('5')
+        expect(flagsHistorySearch.get('subjectId')).toBe('user-1')
+        expect(seen[2]?.headers[RUNTIME_SUBJECT_HEADER]).toBe('user-1')
+        expect(seen[3]?.path).toBe('/app/v1/runtime/flags/watch/poll')
+        const flagsPollSearch = new URL(seen[3]?.url ?? '/', 'http://localhost')
+            .searchParams
+        expect(flagsPollSearch.get('after')).toBe('flags_0')
+        expect(flagsPollSearch.get('waitMs')).toBe('25')
+        expect(flagsPollSearch.get('subjectId')).toBe('user-1')
+        expect(flagsPollSearch.get('ifNoneMatch')).toBe('"flags_etag_1"')
+        expect(flagsPollSearch.get('ifModifiedSince')).toBe(
+            'Wed, 01 Jan 2026 00:00:00 GMT'
+        )
+        expect(seen[3]?.headers[RUNTIME_SUBJECT_HEADER]).toBe('user-1')
+        expect(seen[4]?.path).toBe('/app/v1/runtime/flags/evaluate-batch')
+        expect(seen[4]?.method).toBe('POST')
+        expect(JSON.parse(seen[4]?.body ?? '{}')).toEqual(batchInput)
+        expect(seen[4]?.headers[RUNTIME_SUBJECT_HEADER]).toBe('user-1')
+        expect(seen[4]?.headers['idempotency-key']).toBe('flags-idem')
+        const scopes = [
+            ['config.read'],
+            ['config.read'],
+            ['flags.read'],
+            ['flags.read'],
+            ['flags.read'],
+        ]
+        for (const [index, expectedScopes] of scopes.entries()) {
+            const verified = verifyWorkloadAssertion(
+                String(seen[index]?.headers[WORKLOAD_ASSERTION_HEADER]),
+                SECRET,
+                'runtime',
+                FIXED_NOW_SECONDS
+            )
+            expect(verified.ok).toBe(true)
+            if (verified.ok) {
+                expect(verified.claims.scopes).toEqual(expectedScopes)
+            }
+        }
     })
 })

@@ -1,6 +1,13 @@
 import { SYSTEM_ROLES_TABLE } from '../authz'
 
-import type { Actor, CapabilitySet, MfaPolicy, Scope } from '../authz'
+import type {
+    Actor,
+    CapabilitySet,
+    Condition,
+    MfaPolicy,
+    PermissionViolation,
+    Scope,
+} from '../authz'
 
 /**
  * The authorization snapshot: what every role grants, and the epoch it was read at.
@@ -22,8 +29,9 @@ export interface CatalogueRole {
  * One live custom-role assignment, as the capability snapshot carries it (`FEAT-112`).
  *
  * The assignment is a GRANT: it names the role (expanded through `roles`), the scope it applies
- * at, and whether it allows or denies. Conditions are not carried — the loader skips a grant it
- * cannot evaluate, which is the fail-closed direction.
+ * at, and whether it allows or denies. A typed condition is carried and evaluated at decision
+ * time (missing facts fail closed); a `node_selector` is resolved by the loader into concrete
+ * node-scoped assignments against the persisted node inventory.
  */
 export interface CatalogueAssignment {
     readonly id: string
@@ -41,6 +49,10 @@ export interface CatalogueAssignment {
         readonly id?: string
     }
     readonly effect: 'allow' | 'deny'
+    /** Typed condition; absent means unconditional. */
+    readonly condition?: Condition
+    /** Original `scope_selector` match for a node-selector assignment, when known. */
+    readonly scopeSelector?: Readonly<Record<string, string>>
 }
 
 export interface PermissionCatalogue {
@@ -62,6 +74,13 @@ export interface PermissionCatalogue {
      * only when present.
      */
     readonly mfaPolicy?: MfaPolicy | null
+    /**
+     * Organisation MFA overrides keyed by organisation id (`AUTH-064`). Optional so a snapshot from a process that
+     * predates them keeps the previously installed map instead of clearing it.
+     */
+    readonly mfaOrganizationPolicies?: Readonly<Record<string, MfaPolicy>>
+    /** Fail-closed refusals seen while reading the snapshot (e.g. unresolved node selectors). */
+    readonly violations?: readonly PermissionViolation[]
 }
 
 /**

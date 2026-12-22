@@ -13,6 +13,11 @@ import type {
     OrganizationRoleBindingCreateBody,
     OrganizationRoleBindingListQuery,
     OrganizationRoleBindings,
+    OrganizationServiceAccount,
+    OrganizationServiceAccountCreateBody,
+    OrganizationServiceAccountMintTokenBody,
+    OrganizationServiceAccountRotateTokenBody,
+    OrganizationServiceAccounts,
     OrganizationSummary,
 } from '@deployer/bff-contracts/modules/organizations'
 
@@ -34,6 +39,13 @@ import {
     type OrganizationRoleBindingRow,
     type OrganizationRow,
 } from '../organizations.mapper'
+import {
+    toIssuedServiceAccountToken,
+    toRotatedServiceAccountToken,
+    toServiceAccount,
+    type OrganizationServiceAccountRow,
+    type OrganizationServiceAccountTokenRow,
+} from '../service-accounts.mapper'
 
 /** The identity list convention: the rows under `data`, as every identity list answers. */
 interface OrganizationRows<T> {
@@ -416,6 +428,150 @@ class OrganizationsServiceImpl {
                     },
                 })
             return toEffectiveAccess(answer)
+        })
+    }
+
+    // ── Service accounts ───────────────────────────────────────────────────
+
+    serviceAccounts(organizationId: string) {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            const answer: { data: readonly OrganizationServiceAccountRow[] } =
+                yield* identity.effect.organization.serviceAccounts.list({
+                    params: { organizationId },
+                })
+            const items: OrganizationServiceAccount[] =
+                answer.data.map(toServiceAccount)
+            return {
+                items,
+                total: items.length,
+            } satisfies OrganizationServiceAccounts
+        })
+    }
+
+    serviceAccountGet(organizationId: string, accountId: string) {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            const account: OrganizationServiceAccountRow =
+                yield* identity.effect.organization.serviceAccounts.get({
+                    params: { organizationId, accountId },
+                })
+            return toServiceAccount(account)
+        })
+    }
+
+    serviceAccountCreate(
+        organizationId: string,
+        body: OrganizationServiceAccountCreateBody
+    ) {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            const created: OrganizationServiceAccountRow =
+                yield* identity.effect.organization.serviceAccounts.create({
+                    params: { organizationId },
+                    body: {
+                        name: body.name,
+                        role: body.role,
+                        ...(body.description === undefined
+                            ? {}
+                            : { description: body.description }),
+                        ...(body.expiresInDays === undefined
+                            ? {}
+                            : { expiresInDays: body.expiresInDays }),
+                        ...(body.memberships === undefined
+                            ? {}
+                            : {
+                                  memberships: body.memberships.map(
+                                      (membership) => ({
+                                          scopeType: membership.scopeType,
+                                          scopeId: membership.scopeId,
+                                          role: membership.role,
+                                      })
+                                  ),
+                              }),
+                    },
+                })
+            return toServiceAccount(created)
+        })
+    }
+
+    serviceAccountRevoke(organizationId: string, accountId: string) {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            yield* identity.effect.organization.serviceAccounts.revoke({
+                params: { organizationId, accountId },
+            })
+            return { revoked: true as const }
+        })
+    }
+
+    serviceAccountMintToken(
+        organizationId: string,
+        accountId: string,
+        body: OrganizationServiceAccountMintTokenBody
+    ) {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            const issued: {
+                token: string
+                tokenId: string
+                tokenPrefix: string
+                tokenMetadata: OrganizationServiceAccountTokenRow
+            } = yield* identity.effect.organization.serviceAccounts.mintToken({
+                params: { organizationId, accountId },
+                body: {
+                    ...(body.name === undefined ? {} : { name: body.name }),
+                    ...(body.expiresInDays === undefined
+                        ? {}
+                        : { expiresInDays: body.expiresInDays }),
+                },
+            })
+            return toIssuedServiceAccountToken(issued)
+        })
+    }
+
+    serviceAccountRotateToken(
+        organizationId: string,
+        accountId: string,
+        tokenId: string,
+        body: OrganizationServiceAccountRotateTokenBody
+    ) {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            const rotated: {
+                token: string
+                tokenId: string
+                tokenPrefix: string
+                tokenMetadata: OrganizationServiceAccountTokenRow
+                rotated: OrganizationServiceAccountTokenRow
+            } = yield* identity.effect.organization.serviceAccounts.rotateToken(
+                {
+                    params: { organizationId, accountId, tokenId },
+                    body: {
+                        ...(body.expiresInDays === undefined
+                            ? {}
+                            : { expiresInDays: body.expiresInDays }),
+                        ...(body.overlapHours === undefined
+                            ? {}
+                            : { overlapHours: body.overlapHours }),
+                    },
+                }
+            )
+            return toRotatedServiceAccountToken(rotated)
+        })
+    }
+
+    serviceAccountRevokeToken(
+        organizationId: string,
+        accountId: string,
+        tokenId: string
+    ) {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            yield* identity.effect.organization.serviceAccounts.revokeToken({
+                params: { organizationId, accountId, tokenId },
+            })
+            return { revoked: true as const }
         })
     }
 }

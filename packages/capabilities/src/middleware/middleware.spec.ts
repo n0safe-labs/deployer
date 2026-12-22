@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { compileIngress } from '../ingress/ingress'
 import { isMiddlewareKind } from '../middleware-preview/middleware-preview'
+
 import {
     MIDDLEWARE_KINDS,
     isServiceMiddleware,

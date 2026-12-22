@@ -163,6 +163,14 @@ function makeRepository(
         ),
         insert,
         revoke,
+        listKeys: vi.fn(() => Effect.succeed([])),
+        rotateKey: vi.fn(() => Effect.succeed(null)),
+        retireKey: vi.fn(() =>
+            Effect.succeed({ status: 'not_found' as const, key: null })
+        ),
+        revokeKey: vi.fn(() =>
+            Effect.succeed({ status: 'not_found' as const, key: null })
+        ),
         recordAudit: vi.fn((event: RuntimeAppAuditEventInsert) => {
             audits.push(event)
             return Effect.succeed(undefined)

@@ -8,6 +8,7 @@ import type {
 
 import { recordConfigRevision } from '@/modules/config-history/record'
 
+import { refuse } from '../../project-effects'
 import {
     EnvironmentVariableStore,
     type EnvironmentVariableRecord,
@@ -16,12 +17,11 @@ import {
     environmentSlug,
     ProjectStore,
 } from '../../repositories/project.repository'
-import { refuse } from '../../project-effects'
-import { assertProjectAccess } from '../project-access'
 import { ProjectService } from '../project/project.service'
+import { assertProjectAccess } from '../project-access'
 
-import { EnvironmentCloneConflict } from './environment-clone.errors'
 import { EnvironmentCloneSecretReferenceRepository } from './environment-clone-secret-reference.repository'
+import { EnvironmentCloneConflict } from './environment-clone.errors'
 
 /**
  * Environment clone with include flags (E03-B) — the non-declarative path.

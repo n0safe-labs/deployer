@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "after": {
+      "maxLength": 512,
+      "minLength": 1,
+      "type": "string"
+    },
+    "bucketSeconds": {
+      "maximum": 3600,
+      "minimum": 5,
+      "type": "integer"
+    },
+    "follow": {
+      "default": true,
+      "type": "boolean"
+    },
+    "labels": {
+      "maxLength": 2048,
+      "type": "string"
+    },
+    "metric": {
+      "maxLength": 128,
+      "minLength": 1,
+      "type": "string"
+    },
+    "mode": {
+      "default": "raw",
+      "enum": [
+        "raw",
+        "histogram"
+      ],
+      "type": "string"
+    },
+    "since": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "tail": {
+      "default": 100,
+      "maximum": 500,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "until": {
+      "format": "date-time",
+      "type": "string"
+    }
+  },
+  "type": "object"
+}

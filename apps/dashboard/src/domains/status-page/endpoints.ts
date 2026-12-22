@@ -25,3 +25,20 @@ export const statusPageEndpoints = {
 } as const
 
 export type StatusPageEndpoints = typeof statusPageEndpoints
+
+/**
+ * The status-page subscriber administration namespace (H10 F3). The
+ * `statusPageAdmin` namespace is added to the composed bff contract by primary
+ * integration; until then this references the future surface.
+ */
+export const statusPageAdminEndpoints = {
+    subscribersList: orpc.statusPageAdmin.subscribersList,
+    subscriberGet: orpc.statusPageAdmin.subscriberGet,
+    subscriberVerify: orpc.statusPageAdmin.subscriberVerify,
+    subscriberRemove: orpc.statusPageAdmin.subscriberRemove,
+    subscriberResend: orpc.statusPageAdmin.subscriberResend,
+    subscriberSuppress: orpc.statusPageAdmin.subscriberSuppress,
+    subscriberUnsuppress: orpc.statusPageAdmin.subscriberUnsuppress,
+} as const
+
+export type StatusPageAdminEndpoints = typeof statusPageAdminEndpoints

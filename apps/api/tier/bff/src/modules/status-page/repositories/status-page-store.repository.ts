@@ -104,6 +104,7 @@ const toSubscriber = (
     confirmedAt: row.confirmedAt,
     unsubscribedAt: row.unsubscribedAt,
     createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
 })
 
 const toDelivery = (row: StatusPageDeliveryRow): StatusPageDeliveryRecord => ({

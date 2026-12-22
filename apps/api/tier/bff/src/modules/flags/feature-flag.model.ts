@@ -3,6 +3,12 @@ import type {
     FeatureFlagEvent,
     FeatureFlagEventAction,
     FeatureFlagKind,
+    FeatureFlagApprovalDelegation,
+    FeatureFlagDelegationScopeKind,
+    FeatureFlagSchedule,
+    FeatureFlagScheduleFailureCode,
+    FeatureFlagSchedulePatch,
+    FeatureFlagScheduleStatus,
     FeatureFlagScopeKind,
     FeatureFlagSnapshot,
     FeatureFlagValue,
@@ -380,4 +386,248 @@ export function eventActionFor(
         return after.enabled ? 'enabled' : 'disabled'
     }
     return 'updated'
+}
+
+// ── Scheduled changes, approvals and delegations ─────────────────────────────
+
+export type FeatureFlagScheduleRecord = {
+    readonly id: string
+    readonly organizationId: string
+    readonly flagId: string
+    readonly flagScopeKind: FeatureFlagScopeKind
+    readonly scopeRef: string
+    readonly patch: FeatureFlagSchedulePatch
+    readonly baseRowVersion: number
+    readonly scheduledFor: string
+    readonly status: FeatureFlagScheduleStatus
+    readonly requestedBy: string
+    readonly approvedBy: string | null
+    readonly approvedAt: string | null
+    readonly appliedAt: string | null
+    readonly appliedBy: string | null
+    readonly failureCode: FeatureFlagScheduleFailureCode | null
+    readonly failureReason: string | null
+    readonly cancelledBy: string | null
+    readonly cancelledAt: string | null
+    readonly cancelNote: string
+    readonly note: string
+    readonly createdAt: string
+    readonly updatedAt: string
+}
+
+export type FeatureFlagChangeApprovalRecord = {
+    readonly id: string
+    readonly organizationId: string
+    readonly scheduleId: string
+    readonly approverId: string
+    readonly decision: 'approved' | 'rejected'
+    readonly reason: string
+    readonly delegationId: string | null
+    readonly decidedAt: string
+}
+
+export type FeatureFlagApprovalDelegationRecord = {
+    readonly id: string
+    readonly organizationId: string
+    readonly delegatorId: string
+    readonly delegateId: string
+    readonly scopeKind: FeatureFlagDelegationScopeKind
+    readonly flagId: string | null
+    readonly startsAt: string
+    readonly expiresAt: string
+    readonly revokedAt: string | null
+    readonly revokedBy: string | null
+    readonly note: string
+    readonly createdBy: string
+    readonly createdAt: string
+    readonly updatedAt: string
+}
+
+export type FeatureFlagScheduleCreateRecordInput = {
+    readonly flagId: string
+    readonly flagScopeKind: FeatureFlagScopeKind
+    readonly scopeRef: string
+    readonly patch: FeatureFlagSchedulePatch
+    readonly baseRowVersion: number
+    readonly scheduledFor: string
+    readonly requestedBy: string
+    readonly note: string
+    readonly status: 'pending_approval'
+}
+
+export type FeatureFlagDelegationCreateRecordInput = {
+    readonly delegatorId: string
+    readonly delegateId: string
+    readonly scopeKind: FeatureFlagDelegationScopeKind
+    readonly flagId: string | null
+    readonly startsAt: string
+    readonly expiresAt: string
+    readonly note: string
+    readonly createdBy: string
+}
+
+export type FeatureFlagScheduleDecisionRecordInput = {
+    readonly approverId: string
+    readonly decision: 'approved' | 'rejected'
+    readonly reason: string
+    readonly delegationId: string | null
+    readonly decidedAt: string
+}
+
+export type FeatureFlagScheduleDecisionOutcome =
+    | { readonly kind: 'updated'; readonly schedule: FeatureFlagScheduleRecord }
+    | {
+          readonly kind: 'idempotent'
+          readonly schedule: FeatureFlagScheduleRecord
+      }
+    | {
+          readonly kind: 'conflict'
+          readonly schedule: FeatureFlagScheduleRecord
+      }
+    | { readonly kind: 'not_found' }
+
+export type FeatureFlagScheduleCancelOutcome =
+    | { readonly kind: 'updated'; readonly schedule: FeatureFlagScheduleRecord }
+    | {
+          readonly kind: 'conflict'
+          readonly schedule: FeatureFlagScheduleRecord
+      }
+    | { readonly kind: 'not_found' }
+
+export type FeatureFlagDueOutcome =
+    | {
+          readonly kind: 'applied'
+          readonly organizationId: string
+          readonly schedule: FeatureFlagScheduleRecord
+          readonly flag: FeatureFlagRecord
+      }
+    | {
+          readonly kind: 'refused'
+          readonly organizationId: string
+          readonly schedule: FeatureFlagScheduleRecord
+          readonly code: FeatureFlagScheduleFailureCode
+          readonly reason: string
+      }
+    | {
+          readonly kind: 'pending_approval'
+          readonly organizationId: string
+          readonly schedule: FeatureFlagScheduleRecord
+          readonly code: 'flag_change_pending_approval'
+      }
+    | { readonly kind: 'not_due' }
+    | { readonly kind: 'not_found' }
+
+export type FeatureFlagApprovalAuthority = {
+    readonly allowed: boolean
+    readonly direct: boolean
+    readonly delegationId: string | null
+}
+
+export function isApproverRole(role: string | null | undefined): boolean {
+    return role === 'superAdmin' || role === 'admin'
+}
+
+/** Direct platform authority requires the platform role and no active ban. */
+export function hasDirectApprovalAuthority(user: {
+    readonly role: string | null
+    readonly banned: boolean | null
+}): boolean {
+    return isApproverRole(user.role) && user.banned !== true
+}
+
+export function isDelegationActiveAt(
+    delegation: Pick<
+        FeatureFlagApprovalDelegationRecord,
+        'startsAt' | 'expiresAt' | 'revokedAt' | 'scopeKind' | 'flagId'
+    >,
+    flagId: string,
+    at: Date
+): boolean {
+    if (delegation.revokedAt !== null) return false
+    const atMs = at.getTime()
+    if (Date.parse(delegation.startsAt) > atMs) return false
+    if (Date.parse(delegation.expiresAt) <= atMs) return false
+    return (
+        delegation.scopeKind === 'organization' || delegation.flagId === flagId
+    )
+}
+
+export type MergeScheduledPatchResult =
+    | { readonly ok: true; readonly next: FeatureFlagRecord }
+    | { readonly ok: false; readonly reason: string }
+
+/** Merge a delayed patch onto a fresh row and run the same field rules as update. */
+export function mergeScheduledPatch(
+    current: FeatureFlagRecord,
+    patch: FeatureFlagSchedulePatch
+): MergeScheduledPatchResult {
+    const next: FeatureFlagRecord = {
+        ...current,
+        name: patch.name ?? current.name,
+        description: patch.description ?? current.description,
+        kind: patch.kind ?? current.kind,
+        value: patch.value ?? current.value,
+        enabled: patch.enabled ?? current.enabled,
+        priority: patch.priority ?? current.priority,
+        rolloutPercentage: patch.rolloutPercentage ?? current.rolloutPercentage,
+    }
+    const problems = validateFeatureFlagFields({
+        key: current.key,
+        name: next.name,
+        description: next.description,
+        kind: next.kind,
+        value: next.value,
+        priority: next.priority,
+        rolloutPercentage: next.rolloutPercentage,
+    })
+    if (problems.length > 0) return { ok: false, reason: problems.join(' ') }
+    return { ok: true, next }
+}
+
+export function toFeatureFlagSchedule(
+    record: FeatureFlagScheduleRecord
+): FeatureFlagSchedule {
+    return {
+        id: record.id,
+        flagId: record.flagId,
+        flagScopeKind: record.flagScopeKind,
+        scopeRef: record.scopeRef,
+        patch: record.patch,
+        baseRowVersion: record.baseRowVersion,
+        scheduledFor: record.scheduledFor,
+        status: record.status,
+        requestedBy: record.requestedBy,
+        approvedBy: record.approvedBy,
+        approvedAt: record.approvedAt,
+        appliedAt: record.appliedAt,
+        appliedBy: record.appliedBy,
+        failureCode: record.failureCode,
+        failureReason: record.failureReason,
+        cancelledBy: record.cancelledBy,
+        cancelledAt: record.cancelledAt,
+        cancelNote: record.cancelNote,
+        note: record.note,
+        createdAt: record.createdAt,
+        updatedAt: record.updatedAt,
+    }
+}
+
+export function toFeatureFlagDelegation(
+    record: FeatureFlagApprovalDelegationRecord
+): FeatureFlagApprovalDelegation {
+    return {
+        id: record.id,
+        delegatorId: record.delegatorId,
+        delegateId: record.delegateId,
+        scopeKind: record.scopeKind,
+        flagId: record.flagId,
+        startsAt: record.startsAt,
+        expiresAt: record.expiresAt,
+        revokedAt: record.revokedAt,
+        revokedBy: record.revokedBy,
+        note: record.note,
+        createdBy: record.createdBy,
+        createdAt: record.createdAt,
+        updatedAt: record.updatedAt,
+    }
 }

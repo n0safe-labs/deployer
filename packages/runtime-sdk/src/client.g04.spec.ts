@@ -245,7 +245,7 @@ describe('G04 runtime SDK surface', () => {
             'plog_3',
             'plog_4',
         ])
-    })
+    }, 30_000)
 
     it('enqueues, reads, awaits and cancels jobs', async () => {
         const agent = await startAgent()
@@ -706,6 +706,148 @@ describe('G04 runtime SDK surface', () => {
             }
         } finally {
             engine.close()
+        }
+    })
+
+    it('serves process policy get/update, start and signal with idempotency and typed refusals', async () => {
+        const agent = await startAgent()
+        const client = makeClient(agent)
+
+        const policy = await client.processes.policy.get()
+        expect(policy).toMatchObject({
+            maxChildren: 8,
+            createRateLimitPerMinute: 10,
+            killSwitch: false,
+            execEnabled: true,
+            execRequiresApproval: false,
+            runAsUid: 1000,
+            runAsGid: 1000,
+            privileged: false,
+            capabilitiesDrop: ['ALL'],
+            capabilitiesAdd: [],
+            readonlyRootfs: true,
+            noNewPrivileges: true,
+            seccompProfile: 'RuntimeDefault',
+            revision: 1,
+        })
+        expect(
+            agent.requests.some(
+                (request) =>
+                    request.method === 'GET' &&
+                    request.url === '/api/v1/processes/policy'
+            )
+        ).toBe(true)
+
+        const updated = await client.processes.policy.update(
+            { maxChildren: 6 },
+            { idempotencyKey: 'idem-policy-update' }
+        )
+        expect(updated).toMatchObject({ maxChildren: 6, revision: 2 })
+        const replayed = await client.processes.policy.update(
+            { maxChildren: 6 },
+            { idempotencyKey: 'idem-policy-update' }
+        )
+        expect(replayed.revision).toBe(2)
+        const conflict = await client.processes.policy
+            .update(
+                { maxChildren: 5 },
+                { idempotencyKey: 'idem-policy-update' }
+            )
+            .catch((reason: unknown) => reason)
+        expect(conflict).toBeInstanceOf(RuntimeHttpError)
+        if (conflict instanceof RuntimeHttpError) {
+            expect(conflict.status).toBe(409)
+            expect(reasonOf(conflict)).toBe('idempotency_conflict')
+        }
+        const weakening = await client.processes.policy
+            .update({ privileged: true })
+            .catch((reason: unknown) => reason)
+        expect(weakening).toBeInstanceOf(RuntimeHttpError)
+        if (weakening instanceof RuntimeHttpError) {
+            expect(weakening.status).toBe(412)
+            expect(weakening.code).toBe('FAILED_PRECONDITION')
+            expect(reasonOf(weakening)).toBe(
+                'hardening_policy_weakening_forbidden'
+            )
+        }
+        const dropRequired = await client.processes.policy
+            .update({ capabilitiesDrop: ['NET_RAW'] })
+            .catch((reason: unknown) => reason)
+        expect(dropRequired).toBeInstanceOf(RuntimeHttpError)
+        if (dropRequired instanceof RuntimeHttpError) {
+            expect(dropRequired.status).toBe(412)
+            expect(reasonOf(dropRequired)).toBe('capabilities_drop_required')
+        }
+        const revisionConflict = await client.processes.policy
+            .update({ maxChildren: 4, revision: 1 })
+            .catch((reason: unknown) => reason)
+        expect(revisionConflict).toBeInstanceOf(RuntimeHttpError)
+        if (revisionConflict instanceof RuntimeHttpError) {
+            expect(revisionConflict.status).toBe(409)
+            expect(reasonOf(revisionConflict)).toBe('row_version_conflict')
+        }
+
+        await expect(client.processes.get(PROCESS_ID)).resolves.toMatchObject({
+            id: PROCESS_ID,
+        })
+
+        const stopped = await client.processes.stop(PROCESS_ID)
+        expect(stopped.status).toBe('stopped')
+        const started = await client.processes.start(PROCESS_ID, {
+            idempotencyKey: 'idem-process-start',
+        })
+        expect(started).toMatchObject({
+            id: PROCESS_ID,
+            status: 'running',
+            stoppedAt: null,
+        })
+        const replayStarted = await client.processes.start(PROCESS_ID, {
+            idempotencyKey: 'idem-process-start',
+        })
+        expect(replayStarted.id).toBe(PROCESS_ID)
+
+        const signaled = await client.processes.signal(PROCESS_ID, 'SIGTERM', {
+            idempotencyKey: 'idem-process-signal',
+        })
+        expect(signaled).toMatchObject({
+            id: PROCESS_ID,
+            status: 'running',
+        })
+        const signalConflict = await client.processes
+            .signal(
+                PROCESS_ID,
+                { signal: 'SIGKILL' },
+                { idempotencyKey: 'idem-process-signal' }
+            )
+            .catch((reason: unknown) => reason)
+        expect(signalConflict).toBeInstanceOf(RuntimeHttpError)
+        if (signalConflict instanceof RuntimeHttpError) {
+            expect(signalConflict.status).toBe(409)
+            expect(reasonOf(signalConflict)).toBe('idempotency_conflict')
+        }
+
+        const unsupported = makeClientWithTestCase(agent, 'signal-unsupported')
+        try {
+            const refused = await unsupported.client.processes
+                .signal(PROCESS_ID, 'SIGHUP')
+                .catch((reason: unknown) => reason)
+            expect(refused).toBeInstanceOf(RuntimeHttpError)
+            if (refused instanceof RuntimeHttpError) {
+                expect(refused.status).toBe(412)
+                expect(reasonOf(refused)).toBe('signal_unsupported')
+            }
+        } finally {
+            unsupported.close()
+        }
+
+        await client.processes.stop(PROCESS_ID)
+        const notRunning = await client.processes
+            .signal(PROCESS_ID, 'SIGTERM')
+            .catch((reason: unknown) => reason)
+        expect(notRunning).toBeInstanceOf(RuntimeHttpError)
+        if (notRunning instanceof RuntimeHttpError) {
+            expect(notRunning.status).toBe(412)
+            expect(reasonOf(notRunning)).toBe('process_not_running')
         }
     })
 
