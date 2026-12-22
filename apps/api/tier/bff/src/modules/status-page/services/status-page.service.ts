@@ -1143,7 +1143,7 @@ class StatusPageServiceImpl implements StatusPageServiceShape {
             let incident: StatusPageIncidentRecord | null = null
             if (input.incidentId !== undefined) {
                 const byId = yield* store.findIncidentById(input.incidentId)
-                if (byId !== null && byId.statusPageId === page.id) {
+                if (byId?.statusPageId === page.id) {
                     incident = byId
                 }
             }

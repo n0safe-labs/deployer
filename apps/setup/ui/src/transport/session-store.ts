@@ -383,7 +383,7 @@ export async function readPersistedSession(
     }
 
     const pointer = readPointer()
-    if (pointer !== null && pointer.relayOrigin === relayOrigin) {
+    if (pointer?.relayOrigin === relayOrigin) {
         const pointed = await readSessionById(
             relayOrigin,
             pointer.sessionId,
@@ -440,7 +440,7 @@ export async function clearActivePersistedSession(
     relayOrigin: string
 ): Promise<void> {
     const pointer = readPointer()
-    if (pointer !== null && pointer.relayOrigin === relayOrigin) {
+    if (pointer?.relayOrigin === relayOrigin) {
         await clearPersistedSession(relayOrigin, pointer.sessionId)
     }
 }

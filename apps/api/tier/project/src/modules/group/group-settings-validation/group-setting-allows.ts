@@ -289,7 +289,7 @@ function fold(
         range,
         steps,
         empty:
-            (values !== null && values.length === 0) ||
+            values?.length === 0 ||
             (range?.min !== undefined &&
                 range.max !== undefined &&
                 range.min > range.max),

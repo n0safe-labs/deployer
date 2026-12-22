@@ -233,7 +233,7 @@ export class RosterCheckpoints extends Context.Service<
                 }
                 const store = yield* AgentStore
                 const latest = yield* readLatest(store)
-                if (latest !== null && latest.root === incoming.root) {
+                if (latest?.root === incoming.root) {
                     return 'duplicate' as const
                 }
                 if (!isNewerCheckpoint(incoming, latest)) {

@@ -106,7 +106,7 @@ export function resolvePostgresHaPlan(input: {
     readonly archive?: PostgresArchiveConfig | null
 }): PostgresHaPlan {
     const archive = input.archive ?? null
-    if (archive !== null && archive.archiveCommand.trim().length === 0) {
+    if (archive?.archiveCommand.trim().length === 0) {
         return {
             ok: false,
             reason: 'PITR requires an archive destination: set an archive command (a shared volume, an object store, …) before enabling continuous archiving.',

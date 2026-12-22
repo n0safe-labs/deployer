@@ -68,6 +68,11 @@ paths = [
     '''apps/api/tier/node-agent/src/modules/runtime/services/runtime-log-tail\.rules\.spec\.ts''',
     '''apps/dashboard/src/domains/certificates/models/acme-http01\.spec\.ts''',
     '''apps/dashboard/src/domains/status-domains/model\.spec\.ts''',
+    # H10/H04 fixtures: fake webhook/sidecar secrets the specs assert are masked,
+    # signed or refused; no credential.
+    '''apps/api/tier/bff/src/modules/inbound-webhooks/services/inbound-webhooks\.service\.spec\.ts''',
+    '''apps/api/tier/runtime/src/modules/runtime-app/runtime-app\.sidecars\.service\.spec\.ts''',
+    '''apps/dashboard/src/domains/inbound-webhooks/model\.spec\.ts''',
     # Audit prose quoting a redacted example shape, not a credential.
     '''docs/audit-2026-12-13/runtime-sdk/02-routing\.md''',
     # The build-server form only contains the literal placeholder shown to the user

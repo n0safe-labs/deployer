@@ -253,8 +253,7 @@ function parseGitlab(input: ParsePreviewEventInput): ProviderFacts | null {
     if (body === null) return null
     const headerEvent = headerValue(input.headers, 'x-gitlab-event')
     const isMergeRequest =
-        (headerEvent !== null &&
-            headerEvent.toLowerCase() === 'merge request hook') ||
+        headerEvent?.toLowerCase() === 'merge request hook' ||
         text(body.object_kind) === 'merge_request'
     if (!isMergeRequest) return null
 

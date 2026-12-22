@@ -482,8 +482,7 @@ export class NodeTelemetryServiceImpl implements NodeTelemetryServiceShape {
                         )
                     )
                 if (
-                    raced !== null &&
-                    raced.payloadHash === payloadHash &&
+                    raced?.payloadHash === payloadHash &&
                     raced.nodeId === authenticatedNodeId
                 ) {
                     yield* this.writeLedger({

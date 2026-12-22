@@ -143,9 +143,7 @@ const stateForLane = (store: StoreApi, lane: PublicLane) =>
     Effect.gen(function* () {
         const account = yield* accountOf(lane)
         const current = yield* readState(store)
-        return current !== null && current.accountId === account
-            ? current
-            : null
+        return current?.accountId === account ? current : null
     })
 
 /** Provider first: forgetting the id first would orphan a tunnel nobody can name. */
@@ -400,9 +398,8 @@ export class CloudflareTunnelEdge extends Context.Service<
         ): ReturnType<CloudflareTunnelEdgeShape['stackWildcard']> {
             return Effect.gen(function* () {
                 const current = yield* readState(yield* EdgeStateStore)
-                return current !== null &&
-                    current.accountId === accountId &&
-                    current.tunnelId === tunnelId
+                return current?.accountId === accountId &&
+                    current?.tunnelId === tunnelId
                     ? current.wildcard
                     : null
             })
@@ -416,9 +413,8 @@ export class CloudflareTunnelEdge extends Context.Service<
                 const store = yield* EdgeStateStore
                 const current = yield* readState(store)
                 const isStackTunnel =
-                    current !== null &&
-                    current.accountId === accountId &&
-                    current.tunnelId === tunnelId
+                    current?.accountId === accountId &&
+                    current?.tunnelId === tunnelId
                 if (!isStackTunnel) return false
                 yield* store.clear(CLOUDFLARE_TUNNEL_EDGE_ID)
                 yield* Effect.logInfo(

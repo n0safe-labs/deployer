@@ -47,9 +47,7 @@ function world(active: ConfigRepoConnectionRow | null) {
     const store = {
         findActiveByOrganization: vi.fn((organizationId: string) =>
             Effect.succeed(
-                active !== null && active.organizationId === organizationId
-                    ? active
-                    : null
+                active?.organizationId === organizationId ? active : null
             )
         ),
     }

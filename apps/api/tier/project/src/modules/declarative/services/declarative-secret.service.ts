@@ -126,8 +126,7 @@ export class DeclarativeSecretServiceImpl {
             // idempotent, a different pointer is a conflict the caller must see.
             const winner = yield* registry.findByName(projectId, input.name)
             if (
-                winner !== null &&
-                winner.environmentId === input.environmentId &&
+                winner?.environmentId === input.environmentId &&
                 winner.variableId === input.variableId
             ) {
                 return toBinding(winner, variable.key, environment.name)

@@ -275,8 +275,7 @@ class UpgradeServiceImpl {
             ) {
                 const candidate = yield* runs.latest()
                 if (
-                    candidate !== null &&
-                    candidate.operationId === null &&
+                    candidate?.operationId === null &&
                     candidate.planId.startsWith('observed:') &&
                     candidate.targetVersion === status.targetVersion
                 ) {

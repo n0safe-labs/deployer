@@ -136,9 +136,7 @@ class DoctorCommandServiceImpl implements DoctorCommandServiceShape {
             )
             const dockerUnavailable = dockerInfo === null
             const orchestratorUnavailable = orchestratorStatus === null
-            const orchestratorFailed =
-                orchestratorStatus !== null &&
-                orchestratorStatus.phase === 'failed'
+            const orchestratorFailed = orchestratorStatus?.phase === 'failed'
             const credentialInsecure =
                 credentialInspection.exists && !credentialInspection.secure
 

@@ -2121,7 +2121,7 @@ export class IngressService extends Context.Service<
                             activeByLane.get(lane.lane)?.hash === lane.hash
                     )
                 const active = yield* store.findActiveSnapshot(input.envKind)
-                if (lanesNoop && active !== null && active.hash === hash) {
+                if (lanesNoop && active?.hash === hash) {
                     return {
                         snapshotId: active.id,
                         hash,

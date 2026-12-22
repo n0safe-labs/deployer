@@ -516,8 +516,7 @@ export class PreviewLifecycleService extends Context.Service<
 
                 if (
                     !options.force &&
-                    existing !== null &&
-                    existing.lastDeliveryId === event.deliveryId
+                    existing?.lastDeliveryId === event.deliveryId
                 ) {
                     return {
                         id: existing.id,
@@ -528,8 +527,7 @@ export class PreviewLifecycleService extends Context.Service<
                 }
                 if (
                     !options.force &&
-                    existing !== null &&
-                    existing.headSha === event.headSha &&
+                    existing?.headSha === event.headSha &&
                     (existing.status === 'ready' ||
                         existing.status === 'provisioning')
                 ) {

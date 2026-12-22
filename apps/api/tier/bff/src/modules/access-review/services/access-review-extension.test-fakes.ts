@@ -186,9 +186,7 @@ export function makeExtensionStore(options: ExtensionStoreOptions) {
     const extensionRepository = {
         findReminderSettings: vi.fn((organizationId: string) =>
             Effect.sync(() =>
-                settings !== null && settings.organizationId === organizationId
-                    ? settings
-                    : null
+                settings?.organizationId === organizationId ? settings : null
             )
         ),
         upsertReminderSettings: vi.fn((input: ReminderSettingsUpsert) =>
