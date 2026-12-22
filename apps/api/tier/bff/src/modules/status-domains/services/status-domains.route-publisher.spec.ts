@@ -1,18 +1,20 @@
 import { Effect } from 'effect'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
 import {
     defaultIngressLanes,
     type IngressLanes,
 } from '@deployer/contracts-entities/entities/ingress/index'
 import { EdgeProviderRegistry } from '@deployer/shared/core/modules/edge/edge-provider.registry'
+import { ClusterSettings } from '@deployer/shared/core/modules/mesh-node/cluster-settings/cluster-settings'
 import { IngressLanesService } from '@deployer/shared/core/modules/platform-ingress/services/ingress-lanes/ingress-lanes.service'
 import { PlatformConfigService } from '@deployer/shared/core/modules/platform-ingress/services/platform-config.service'
 import { PlatformWebTargetService } from '@deployer/shared/core/modules/platform-ingress/services/platform-web-target/platform-web-target.service'
 
+import { StatusDomainRoutePublisher } from './status-domains.route-publisher'
+
 import type { StatusDomainRoutePublishServices } from '../status-domains.port'
 
-import { StatusDomainRoutePublisher } from './status-domains.route-publisher'
 
 const INPUT = {
     domainId: '11111111-1111-4111-8111-111111111111',
@@ -54,7 +56,10 @@ function run<A, E>(
     const effects = Effect.provideService(
         Effect.provideService(
             Effect.provideService(
-                Effect.provideService(effect, IngressLanesService, {
+                Effect.provideService(
+                    Effect.provideService(effect, ClusterSettings, {} as never),
+                    IngressLanesService,
+                    {
                     getLanes: () =>
                         lanes === null
                             ? Effect.fail({
@@ -128,7 +133,7 @@ describe('StatusDomainRoutePublisher', () => {
             null,
         ]) {
             const result = await run(publisher.publishRoute(INPUT), {
-                lanes: lanes as IngressLanes | null,
+                lanes: lanes,
             })
             expect(result).toMatchObject({
                 ok: false,

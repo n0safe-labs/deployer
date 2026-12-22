@@ -85,7 +85,7 @@ type World = {
     readonly auditStore: RuntimeGovernanceStoreShape
     readonly service: ExecSessionService['Service']
     readonly clock: { now: number }
-    readonly run: <A, E>(effect: Effect.Effect<A, E, never>) => Promise<A>
+    readonly run: <A, E>(effect: Effect.Effect<A, E, any>) => Promise<A>
     readonly runRaw: <A, E>(effect: Effect.Effect<A, E, any>) => Promise<A>
     readonly expectFailure: <A, E>(
         effect: Effect.Effect<A, E, any>
@@ -122,14 +122,14 @@ async function makeWorld(
     } as never
     const provide = <A, E>(
         effect: Effect.Effect<A, E, any>
-    ): Effect.Effect<A, E, never> =>
-        (effect as Effect.Effect<A, E, any>).pipe(
+    ): Effect.Effect<A, E> =>
+        effect.pipe(
             Effect.provideService(ExecSessionStore, store),
             Effect.provideService(NodeState, nodeState),
             Effect.provideService(NodeIdentity, { nodeId: 'agent-1' }),
             Effect.provideService(AgentStore, {} as never),
             Effect.provideService(RuntimeGovernanceStore, auditStore)
-        ) as Effect.Effect<A, E, never>
+        ) as Effect.Effect<A, E>
     const runRaw = <A, E>(effect: Effect.Effect<A, E, any>) =>
         Effect.runPromise(provide(effect))
     const expectFailure = async <A, E>(

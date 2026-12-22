@@ -5,17 +5,16 @@ import { Context, Effect, Option, Result, Schedule } from 'effect'
 
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 import {
-    backupDestinationAdapterContract,
-    type BackupDestinationAdapterInput,
-} from '@deployer/runtime-contracts/modules/backup-destinations'
-import {
     platformDbBackupContract,
     type PlatformDbBackup,
 } from '@deployer/runtime-contracts'
+import {
+    backupDestinationAdapterContract,
+    type BackupDestinationAdapterInput,
+} from '@deployer/runtime-contracts/modules/backup-destinations'
 import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { BackupDestinationRepository } from '../../backup-destinations.port'
-import type { BackupDestinationCredentialRecord } from '../../backup-destinations.port'
 import {
     sanitizeBackupDestinationReason,
     secretsOfCredentials,
@@ -27,6 +26,8 @@ import {
     isScheduleDue,
 } from '../../repositories/backup-schedule.repository'
 import { backgroundCredentialConfigured } from '../backup-schedule/backup-schedule.service'
+
+import type { BackupDestinationCredentialRecord } from '../../backup-destinations.port'
 
 /** The tick cadence override; the env is not in this workspace's schema to edit. */
 export const PLATFORM_BACKUP_SCHEDULER_TICK_ENV =
@@ -375,22 +376,15 @@ export class PlatformBackupScheduler extends Context.Service<
                 const bindingOption = yield* Effect.serviceOption(
                     BackupDestinationRepository
                 )
-                const bound =
-                    Option.isSome(bindingOption) &&
-                    bindingOption.value.readScheduleDestinationCredential !==
-                        undefined
-                        ? yield* bindingOption.value.readScheduleDestinationCredential()
-                        : null
-                const boundDestination =
-                    bound !== null &&
-                    bound.binding.destinationId !== null &&
-                    bound.destination !== null
-                        ? bound.destination
-                        : null
+                const bound = Option.isSome(bindingOption)
+                    ? yield* bindingOption.value.readScheduleDestinationCredential()
+                    : null
+                const boundDestination = bound?.binding.destinationId
+                    ? bound.destination
+                    : null
                 if (
-                    bound !== null &&
-                    bound.binding.destinationId !== null &&
-                    bound.destination === null
+                    bound?.binding.destinationId !== null &&
+                    bound?.destination === null
                 ) {
                     yield* this.failRun(
                         run.id,

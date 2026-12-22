@@ -37,7 +37,7 @@ function makeFakeStore(
     const grants = new Set(options.grants ?? [])
     const audit: EngineBrokerAuditEntry[] = []
     const auditCalls: AuditCall[] = []
-    const grantChecks: Array<{ callerId: string; capability: string }> = []
+    const grantChecks: { callerId: string; capability: string }[] = []
     const store: EngineBrokerStoreShape = {
         grant: () => Effect.void,
         revoke: () => Effect.succeed(false),
@@ -74,13 +74,13 @@ function makeFakeStore(
 
 function makeFakeEngine(overrides: Partial<DockerEngineShape> = {}) {
     const calls: string[] = []
-    const createInputs: Array<{ name: string; spec: Record<string, unknown> }> =
+    const createInputs: { name: string; spec: Record<string, unknown> }[] =
         []
-    const execInputs: Array<{
+    const execInputs: {
         idOrName: string
         command: string
         timeoutMs: number
-    }> = []
+    }[] = []
     const engine: DockerEngineShape = {
         inspectContainer: (name) => {
             calls.push(`inspectContainer:${name}`)
@@ -104,6 +104,7 @@ function makeFakeEngine(overrides: Partial<DockerEngineShape> = {}) {
             calls.push('containerLogs')
             return Effect.succeed(
                 (async function* () {
+                    await Promise.resolve()
                     yield { stream: 'stdout' as const, line: 'hello' }
                 })()
             )
@@ -170,7 +171,7 @@ const provide = <A, E>(
     effect: Effect.Effect<A, E, Tags>,
     store: EngineBrokerStoreShape,
     engine: DockerEngineShape
-): Effect.Effect<A, E, never> =>
+): Effect.Effect<A, E> =>
     effect.pipe(
         Effect.provideService(EngineBrokerStore, store),
         Effect.provideService(DockerEngine, engine)
@@ -315,11 +316,11 @@ describe('EngineBroker service', () => {
 
     it('runs only an allowlisted exec command and caps its output', async () => {
         const fakeStore = makeFakeStore({ grants: ['runtime:containers.exec'] })
-        const execInputs: Array<{
+        const execInputs: {
             idOrName: string
             command: string
             timeoutMs: number
-        }> = []
+        }[] = []
         const fakeEngine = makeFakeEngine({
             execInContainer: (idOrName, command, timeoutMs) => {
                 execInputs.push({ idOrName, command, timeoutMs })
@@ -382,6 +383,7 @@ describe('EngineBroker service', () => {
             containerLogs: () =>
                 Effect.succeed(
                     (async function* () {
+                        await Promise.resolve()
                         yield {
                             stream: 'stdout' as const,
                             line: 'the first line is long',
@@ -407,7 +409,7 @@ describe('EngineBroker service', () => {
             ok: true,
             result: { truncated: true },
         })
-        if (response.ok && response.verb === 'logs') {
+        if (response.verb === 'logs') {
             const result = response.result as {
                 readonly bytes: number
                 readonly output: string

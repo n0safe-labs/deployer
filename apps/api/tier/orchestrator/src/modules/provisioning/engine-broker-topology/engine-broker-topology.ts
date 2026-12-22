@@ -266,9 +266,7 @@ export function planEngineBrokerWiring(
                 })
             }
             const brokersIt = service.brokers === true
-            if (nodeAgent === null) {
-                nodeAgent = { service: service.name, brokers: brokersIt }
-            }
+            nodeAgent ??= { service: service.name, brokers: brokersIt }
             if (brokersIt) {
                 if (!hasBrokerSocketVolume(service)) {
                     violations.push({

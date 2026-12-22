@@ -11,6 +11,7 @@ import type {
     StorageFailure,
 } from '@deployer/shared/core/modules/database/storage'
 import type { EdgeProviderRegistry } from '@deployer/shared/core/modules/edge/edge-provider.registry'
+import type { ClusterSettings } from '@deployer/shared/core/modules/mesh-node/cluster-settings/cluster-settings'
 import type { IngressLanesService } from '@deployer/shared/core/modules/platform-ingress/services/ingress-lanes/ingress-lanes.service'
 import type { PlatformConfigService } from '@deployer/shared/core/modules/platform-ingress/services/platform-config.service'
 import type { PlatformWebTargetService } from '@deployer/shared/core/modules/platform-ingress/services/platform-web-target/platform-web-target.service'
@@ -473,6 +474,7 @@ export type StatusDomainRoutePublishServices =
     | EdgeProviderRegistry
     | PlatformWebTargetService
     | PlatformConfigService
+    | ClusterSettings
 
 export type StatusDomainRoutePortShape = {
     readonly publishRoute: (

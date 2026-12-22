@@ -1,8 +1,10 @@
 import { and, desc, eq, inArray, isNull, lte, or } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { accessElevations } from '@deployer/schema/global/identity/elevation'
+import { fromAbortable } from '@n0safe-labs/effect-core'
+
 import { authzGrants } from '@deployer/schema/global/identity/authz'
+import { accessElevations } from '@deployer/schema/global/identity/elevation'
 import { organizationMember } from '@deployer/schema/global/identity/organization'
 import {
     DatabasePort,
@@ -12,6 +14,7 @@ import {
 import { bumpAuthzEpoch } from '@identity/modules/role/role.repository'
 
 import { ElevationRepositoryFailure } from './elevation.errors'
+
 import type {
     ElevationActionType,
     ElevationScopeType,
@@ -203,10 +206,10 @@ const grantSelection = {
 function attempt<T>(
     operation: () => Promise<T>
 ): Effect.Effect<T, ElevationRepositoryFailure> {
-    return Effect.tryPromise({
-        try: operation,
-        catch: (cause) => new ElevationRepositoryFailure({ cause }),
-    })
+    return fromAbortable(
+        operation,
+        (cause) => new ElevationRepositoryFailure({ cause })
+    )
 }
 
 /** Durable elevation requests and their `source='elevation'` grants. */

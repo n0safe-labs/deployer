@@ -11,9 +11,9 @@ import {
 
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
-import { AuditService } from '@identity/modules/audit/audit.service'
 import { ApprovalRepository } from '@identity/modules/approval/approval.repository'
 import { ApprovalService } from '@identity/modules/approval/approval.service'
+import { AuditService } from '@identity/modules/audit/audit.service'
 import { PermissionResolverService } from '@identity/modules/authz/permission-resolver.service'
 import { StepUpService } from '@identity/modules/step-up/step-up.service'
 

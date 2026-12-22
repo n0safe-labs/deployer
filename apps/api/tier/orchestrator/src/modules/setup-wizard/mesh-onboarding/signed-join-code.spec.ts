@@ -110,7 +110,7 @@ describe('signed join code codec', () => {
             JSON.stringify(payload),
             'utf8'
         ).toString('base64url')
-        const tampered = `${version}.${tamperedPayload}.${signature}`
+        const tampered = `${version!}.${tamperedPayload}.${signature!}`
 
         expect(decodeSignedJoinCode(tampered, { now: NOW })).toEqual({
             ok: false,
@@ -122,12 +122,13 @@ describe('signed join code codec', () => {
         const { code } = makeToken()
         const [version, payloadSegment, signature] = code.split('.')
         const flipped =
-            (signature![0] === 'A' ? 'B' : 'A') + signature!.slice(1)
+            (signature!.startsWith('A') ? 'B' : 'A') + signature!.slice(1)
 
         expect(
-            decodeSignedJoinCode(`${version}.${payloadSegment}.${flipped}`, {
-                now: NOW,
-            })
+            decodeSignedJoinCode(
+                `${version!}.${payloadSegment!}.${flipped}`,
+                { now: NOW }
+            )
         ).toEqual({
             ok: false,
             reasonCode: 'join_code_signature_invalid',

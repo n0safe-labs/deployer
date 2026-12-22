@@ -1,10 +1,10 @@
-import type { Effect, Stream } from 'effect'
-
 import type {
     SseFanoutPublishFailed,
     SseFanoutReplayMissed,
     SseFanoutUnavailable,
 } from './sse-fanout.errors'
+import type { Effect, Stream } from 'effect'
+
 
 /** The shared SSE fan-out channel. */
 export const SSE_FANOUT_CHANNEL = 'deployer_replica_sse'

@@ -7,11 +7,12 @@ import type {
     NotificationRepository,
 } from '@deployer/shared/core/modules/notifications/index'
 
-import type { PlatformAuditRepository } from '../../platform-audit/repositories/platform-audit.repository'
-import type { PlatformAuditService } from '../../platform-audit/services/platform-audit.service'
-import type { HeartbeatNotificationLedgerRepository } from './repositories/heartbeat-notification.repository'
-
 import { HEARTBEAT_NOTIFICATION_DEPENDENCY } from './rules/heartbeat-notification.rules'
+
+import type { HeartbeatNotificationLedgerRepository } from './repositories/heartbeat-notification.repository'
+import type { PlatformAuditRepository } from '../platform-audit/repositories/platform-audit.repository'
+import type { PlatformAuditService } from '../platform-audit/services/platform-audit.service'
+
 
 export {
     HEARTBEAT_NOTIFICATION_DEPENDENCY,
@@ -68,18 +69,21 @@ export type HeartbeatNotificationOutcome = {
     readonly counts?: HeartbeatNotificationOutcomeCounts
 }
 
+export type HeartbeatNotificationPortRequirements =
+    | HeartbeatNotificationLedgerRepository
+    | NotificationRepository
+    | NotificationDispatcher
+    | PlatformAuditService
+    | PlatformAuditRepository
+    | DatabasePort
+
 export type HeartbeatNotificationPortShape = {
     readonly notify: (
         event: HeartbeatNotificationEvent
     ) => Effect.Effect<
         HeartbeatNotificationOutcome,
         never,
-        | HeartbeatNotificationLedgerRepository
-        | NotificationRepository
-        | NotificationDispatcher
-        | PlatformAuditService
-        | PlatformAuditRepository
-        | DatabasePort
+        HeartbeatNotificationPortRequirements
     >
 }
 

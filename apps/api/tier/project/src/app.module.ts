@@ -23,8 +23,8 @@ import {
 
 import { ActivityDomainModule } from './modules/activity/activity.module'
 import { CommentsDomainModule } from './modules/comments/comments.module'
-import { ComposeReviewModule } from './modules/config-repo/compose-review/compose-review.module'
 import { ProjectTimeMachineModule } from './modules/config-history/project-time-machine.module'
+import { ComposeReviewModule } from './modules/config-repo/compose-review/compose-review.module'
 import { ConfigRepoModule } from './modules/config-repo/config-repo.module'
 import { DeclarativeDomainModule } from './modules/declarative/declarative.module'
 import { DomainModule } from './modules/domain/domain.module'

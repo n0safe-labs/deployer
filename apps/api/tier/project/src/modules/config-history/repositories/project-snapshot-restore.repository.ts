@@ -2,24 +2,24 @@ import { and, eq, inArray, notInArray } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import {
-    projectDomains,
-    serviceDomainMappings,
-} from '@deployer/schema/global/project/domain'
-import {
     projects,
     serviceDependencies,
     services,
 } from '@deployer/schema/global/project/deployment'
+import {
+    projectDomains,
+    serviceDomainMappings,
+} from '@deployer/schema/global/project/domain'
 import {
     environmentVariables,
     environments,
     serviceEnvironments,
 } from '@deployer/schema/global/project/environment'
 import {
-    groupDependencies,
     groups,
     groupSettings,
 } from '@deployer/schema/global/project/group'
+import { groupDependencies } from '@deployer/schema/global/project/group-dependencies'
 import { serviceReleasePolicies } from '@deployer/schema/global/project/release-policy'
 import { serviceSettings } from '@deployer/schema/global/project/service-settings'
 import type { GlobalDatabase } from '@deployer/shared/core/modules/database/global/global-database/global-database.service'
@@ -59,6 +59,19 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function asRecord(value: unknown): Record<string, unknown> {
     return isRecord(value) ? value : {}
+}
+
+/** Coerce a snapshot leaf to text only when it is a primitive; never `[object Object]`. */
+function textOf(value: unknown, fallback = ''): string {
+    if (
+        typeof value === 'string' ||
+        typeof value === 'number' ||
+        typeof value === 'boolean' ||
+        typeof value === 'bigint'
+    ) {
+        return String(value)
+    }
+    return fallback
 }
 
 /**
@@ -173,7 +186,7 @@ function orderingByParent<T extends Record<string, unknown>>(
             return (
                 parentId === null ||
                 parentId === undefined ||
-                placed.has(String(parentId)) ||
+                placed.has(textOf(parentId)) ||
                 !pending.some((candidate) => candidate.id === parentId)
             )
         })
@@ -228,7 +241,10 @@ class ProjectSnapshotRestorePortImpl {
                     })
                     if (internal.conflict) {
                         return yield* Effect.fail(
-                            new ProjectRestoreConflict(internal.conflict)
+                            new ProjectRestoreConflict({
+                                code: 'restore_conflict',
+                                reason: internal.conflict.reason,
+                            })
                         )
                     }
                     return internal.outcome
@@ -236,15 +252,12 @@ class ProjectSnapshotRestorePortImpl {
             )
 
             return yield* run.pipe(
-                Effect.catchAll((error) => {
-                    if (
-                        error instanceof ProjectRestoreConflict ||
-                        error instanceof ProjectSnapshotInvalid
-                    ) {
-                        return Effect.fail(error)
-                    }
-                    return Effect.fail(new StorageFailure({ cause: error }))
-                })
+                Effect.mapError((error) =>
+                    error instanceof ProjectRestoreConflict ||
+                    error instanceof ProjectSnapshotInvalid
+                        ? error
+                        : new StorageFailure({ cause: error })
+                )
             )
         })
     }
@@ -264,9 +277,11 @@ async function applyRestore(
 ): Promise<RestoreTxResult> {
     const { organizationId, projectId, actorId } = input
     const target = input.target
-    if (target.version !== 1) {
+    const version: unknown = target.version
+    if (version !== 1) {
         throw new ProjectSnapshotInvalid({
-            reason: `Unsupported project snapshot version "${String((target as { version?: unknown }).version)}"`,
+            code: 'snapshot_invalid',
+            reason: `Unsupported project snapshot version "${String(version)}"`,
         })
     }
 
@@ -318,12 +333,12 @@ async function applyRestore(
             description:
                 typeof projectRestored.description === 'string' ||
                 projectRestored.description === null
-                    ? (projectRestored.description as string | null)
+                    ? (projectRestored.description)
                     : projectRow.description,
             baseDomain:
                 typeof projectRestored.baseDomain === 'string' ||
                 projectRestored.baseDomain === null
-                    ? (projectRestored.baseDomain as string | null)
+                    ? (projectRestored.baseDomain)
                     : projectRow.baseDomain,
             network: (projectRestored.network ?? null) as never,
             settings: (projectRestored.settings ?? null) as never,
@@ -403,29 +418,23 @@ async function applyRestore(
     const liveDomainIds = liveDomainRows.map((row) => row.id)
     const targetDomainIds = Object.keys(target.projectDomains)
 
-    const [
-        liveGroupSettingRows,
-        liveGroupDependencyRows,
-        liveServiceEnvRows,
-        liveDependencyRows,
-        liveReleaseRows,
-        liveSettingRows,
-        liveMappingRows,
-    ] = await Promise.all([
+    const liveGroupSettingRows =
         liveGroupIds.length > 0
-            ? tx
+            ? await tx
                   .select()
                   .from(groupSettings)
                   .where(inArray(groupSettings.groupId, liveGroupIds))
-            : Promise.resolve([]),
+            : []
+    const liveGroupDependencyRows =
         liveGroupIds.length > 0
-            ? tx
+            ? await tx
                   .select()
                   .from(groupDependencies)
                   .where(inArray(groupDependencies.groupId, liveGroupIds))
-            : Promise.resolve([]),
+            : []
+    const liveServiceEnvRows =
         liveEnvironmentIds.length > 0
-            ? tx
+            ? await tx
                   .select()
                   .from(serviceEnvironments)
                   .where(
@@ -434,29 +443,33 @@ async function applyRestore(
                           liveEnvironmentIds
                       )
                   )
-            : Promise.resolve([]),
+            : []
+    const liveDependencyRows =
         liveServiceIds.length > 0
-            ? tx
+            ? await tx
                   .select()
                   .from(serviceDependencies)
                   .where(inArray(serviceDependencies.serviceId, liveServiceIds))
-            : Promise.resolve([]),
+            : []
+    const liveReleaseRows =
         liveServiceIds.length > 0
-            ? tx
+            ? await tx
                   .select()
                   .from(serviceReleasePolicies)
                   .where(
                       inArray(serviceReleasePolicies.serviceId, liveServiceIds)
                   )
-            : Promise.resolve([]),
+            : []
+    const liveSettingRows =
         liveServiceIds.length > 0
-            ? tx
+            ? await tx
                   .select()
                   .from(serviceSettings)
                   .where(inArray(serviceSettings.serviceId, liveServiceIds))
-            : Promise.resolve([]),
+            : []
+    const liveMappingRows =
         liveDomainIds.length > 0
-            ? tx
+            ? await tx
                   .select()
                   .from(serviceDomainMappings)
                   .where(
@@ -465,25 +478,28 @@ async function applyRestore(
                           liveDomainIds
                       )
                   )
-            : Promise.resolve([]),
-    ])
+            : []
     const liveGroupSettingById = new Map(
-        liveGroupSettingRows.map((row) => [row.id, row])
+        liveGroupSettingRows.map((row) => [row.id, row] as const)
     )
     const liveGroupDependencyById = new Map(
-        liveGroupDependencyRows.map((row) => [row.id, row])
+        liveGroupDependencyRows.map((row) => [row.id, row] as const)
     )
     const liveServiceEnvById = new Map(
-        liveServiceEnvRows.map((row) => [row.id, row])
+        liveServiceEnvRows.map((row) => [row.id, row] as const)
     )
     const liveDependencyById = new Map(
-        liveDependencyRows.map((row) => [row.id, row])
+        liveDependencyRows.map((row) => [row.id, row] as const)
     )
     const liveReleaseByService = new Map(
-        liveReleaseRows.map((row) => [row.serviceId, row])
+        liveReleaseRows.map((row) => [row.serviceId, row] as const)
     )
-    const liveSettingById = new Map(liveSettingRows.map((row) => [row.id, row]))
-    const liveMappingById = new Map(liveMappingRows.map((row) => [row.id, row]))
+    const liveSettingById = new Map(
+        liveSettingRows.map((row) => [row.id, row] as const)
+    )
+    const liveMappingById = new Map(
+        liveMappingRows.map((row) => [row.id, row] as const)
+    )
 
     // ─── groups ─────────────────────────────────────────────────────────────
     const targetGroups = orderingByParent(
@@ -526,13 +542,13 @@ async function applyRestore(
                             : restored.projectId === null ||
                                 restored.projectId === undefined
                               ? null
-                              : String(restored.projectId),
-                    name: String(restored.name ?? currentRow.name),
-                    slug: String(restored.slug ?? currentRow.slug),
+                              : textOf(restored.projectId),
+                    name: textOf(restored.name, currentRow.name),
+                    slug: textOf(restored.slug, currentRow.slug),
                     description:
                         typeof restored.description === 'string' ||
                         restored.description === null
-                            ? (restored.description as string | null)
+                            ? (restored.description)
                             : currentRow.description,
                     reserved:
                         typeof restored.reserved === 'boolean'
@@ -552,8 +568,8 @@ async function applyRestore(
                 organizationId,
                 parentId,
                 ownerId: projectRow.ownerId,
-                name: String(restored.name ?? `group-${id}`),
-                slug: String(restored.slug ?? `group-${id}`),
+                name: textOf(restored.name, `group-${id}`),
+                slug: textOf(restored.slug, `group-${id}`),
                 description:
                     typeof restored.description === 'string'
                         ? restored.description
@@ -577,7 +593,7 @@ async function applyRestore(
             skippedRemovals.push(`service:${live.id}`)
         }
     }
-    const previewTemplates = target.previews.serviceTemplates ?? {}
+    const previewTemplates = target.previews.serviceTemplates
     for (const entry of targetServices) {
         const id = String(entry.id)
         const currentRow = liveServiceById.get(id)
@@ -608,7 +624,7 @@ async function applyRestore(
             set.updatedAt = now
             await tx
                 .update(services)
-                .set(set as never)
+                .set(set)
                 .where(
                     and(
                         eq(services.id, id),
@@ -621,7 +637,7 @@ async function applyRestore(
                 organizationId,
                 projectId,
                 groupId: restored.groupId ?? null,
-                name: String(restored.name ?? `service-${id}`),
+                name: textOf(restored.name, `service-${id}`),
                 type: restored.type ?? 'application',
                 providerId: restored.providerId ?? 'github',
                 builderId: restored.builderId ?? 'dockerfile',
@@ -669,7 +685,7 @@ async function applyRestore(
         await tx.insert(groupSettings).values({
             id,
             groupId: String(restored.groupId),
-            key: String(restored.key ?? ''),
+            key: textOf(restored.key),
             value: restored.value ?? null,
             enforced: restored.enforced === true,
             envKind:
@@ -721,7 +737,7 @@ async function applyRestore(
             skippedRemovals.push(`environment:${live.id}`)
         }
     }
-    const previewEnvSettings = target.previews.environmentSettings ?? {}
+    const previewEnvSettings = target.previews.environmentSettings
     for (const entry of targetEnvironments) {
         const id = String(entry.id)
         const currentRow = liveEnvironmentById.get(id)
@@ -747,7 +763,7 @@ async function applyRestore(
             set.updatedAt = now
             await tx
                 .update(environments)
-                .set(set as never)
+                .set(set)
                 .where(
                     and(
                         eq(environments.id, id),
@@ -760,8 +776,8 @@ async function applyRestore(
                 organizationId,
                 projectId,
                 createdBy: projectRow.ownerId,
-                name: String(restored.name ?? `env-${id}`),
-                slug: String(restored.slug ?? `env-${id}`),
+                name: textOf(restored.name, `env-${id}`),
+                slug: textOf(restored.slug, `env-${id}`),
                 type: restored.type ?? 'development',
                 kind: restored.kind ?? 'stable',
                 previewSettings: previewRestored,
@@ -819,7 +835,7 @@ async function applyRestore(
         })
         bump('serviceEnvironments')
     }
-    const previewVariables = target.previews.variables ?? {}
+    const previewVariables = target.previews.variables
     for (const raw of Object.values(target.environmentVariables)) {
         const entry = asRecord(raw)
         const id = String(entry.id)
@@ -848,7 +864,7 @@ async function applyRestore(
         const previewTarget = previewVariables[id]
         const previewRestored = previewTarget
             ? restoreRecord(
-                  previewTarget as Record<string, unknown>,
+                  previewTarget,
                   current
                       ? {
                             isPreview: current.isPreview,
@@ -865,7 +881,7 @@ async function applyRestore(
                 typeof restored.serviceId === 'string'
                     ? restored.serviceId
                     : null,
-            key: String(restored.key ?? ''),
+            key: textOf(restored.key),
             value: restored.value,
             isSecret: restored.isSecret === true,
             previewValue:
@@ -991,7 +1007,7 @@ async function applyRestore(
         await tx.insert(serviceSettings).values({
             id,
             serviceId: String(restored.serviceId),
-            key: String(restored.key ?? ''),
+            key: textOf(restored.key),
             envKind:
                 typeof restored.envKind === 'string' ? restored.envKind : null,
             value: restored.value ?? null,
@@ -1041,7 +1057,7 @@ async function applyRestore(
             await tx
                 .update(projectDomains)
                 .set({
-                    domain: String(restored.domain ?? currentRow.domain),
+                    domain: textOf(restored.domain, currentRow.domain),
                     verificationStatus: (restored.verificationStatus ??
                         currentRow.verificationStatus) as never,
                     verificationMethod: (restored.verificationMethod ??
@@ -1062,7 +1078,7 @@ async function applyRestore(
             await tx.insert(projectDomains).values({
                 id,
                 projectId,
-                domain: String(restored.domain ?? `restored-${id}`),
+                domain: textOf(restored.domain, `restored-${id}`),
                 verificationToken,
                 allowedSubdomains: Array.isArray(restored.allowedSubdomains)
                     ? (restored.allowedSubdomains as string[])

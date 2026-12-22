@@ -227,8 +227,7 @@ export class IngressLastGood extends Context.Service<
                     )
                 }
                 const clock = yield* MeshClock
-                const savedAt =
-                    doc.savedAt === undefined ? clock.now() : doc.savedAt
+                const savedAt = doc.savedAt ?? clock.now()
                 const store = yield* LastGoodIngressStore
                 const entry = yield* store
                     .save({

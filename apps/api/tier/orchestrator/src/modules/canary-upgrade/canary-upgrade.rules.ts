@@ -115,7 +115,7 @@ function canonicalize(value: unknown): unknown {
     if (value !== null && typeof value === 'object') {
         const sorted: Record<string, unknown> = {}
         for (const key of Object.keys(
-            value as Record<string, unknown>
+            value
         ).sort()) {
             const entry = (value as Record<string, unknown>)[key]
             if (entry !== undefined) sorted[key] = canonicalize(entry)
@@ -171,7 +171,7 @@ const verifyCanonical = (
 ): boolean => {
     try {
         const key = createPublicKey({
-            key: publicKeyJwk as never,
+            key: publicKeyJwk,
             format: 'jwk',
         })
         return verify(
@@ -193,9 +193,10 @@ export function createCanarySigningKey(kid: string): CanarySigningKeyMaterial {
         publicKeyJwk: pair.publicKey.export({
             format: 'jwk',
         }) as unknown as CanaryPublicKeyJwk,
-        privateKeyPem: pair.privateKey
-            .export({ type: 'pkcs8', format: 'pem' })
-            .toString(),
+        privateKeyPem: pair.privateKey.export({
+            type: 'pkcs8',
+            format: 'pem',
+        }),
     }
 }
 

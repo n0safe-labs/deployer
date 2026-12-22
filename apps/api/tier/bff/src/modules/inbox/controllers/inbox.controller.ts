@@ -152,7 +152,7 @@ export class InboxController {
                 const inbox = yield* InboxService
                 return yield* inbox.requestApprovalAction(
                     context.auth.requireAuth().user.id,
-                    input.body
+                    input
                 )
             })
     }
@@ -166,7 +166,7 @@ export class InboxController {
                 const inbox = yield* InboxService
                 return yield* inbox.requireApprovalAction(
                     context.auth.requireAuth().user.id,
-                    input.body
+                    input
                 )
             })
     }

@@ -1,44 +1,53 @@
-import { Cause, Context, Effect, Exit, Option } from 'effect'
+import { Cause, Effect, Exit, Option } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import type {
-    ProjectSnapshotDocument,
-    ProjectSnapshotSourceData,
-} from '../domain/project-snapshot'
-import { projectSnapshotRedactedPaths } from '../domain/project-snapshot'
-import { ProjectTimeMachineService } from './project-time-machine.service'
-import {
-    ProjectSnapshotNotFound,
-    ProjectRestoreConflict,
-    ProjectRestoreUnconfirmed,
-} from '../domain/project-time-machine.errors'
-import { ActivityRecorder } from '@/modules/activity/services/activity-recorder.service'
-import { ProjectStore } from '@/modules/project/repositories/project.repository'
-import {
-    currentOrganizationId,
-    runWithTenant,
-} from '@deployer/shared/core/modules/tenant/tenant-context'
 import {
     projectSnapshotDiffInputSchema,
     projectSnapshotListInputSchema,
     projectSnapshotRestoreInputSchema,
     projectTimeMachineContract,
 } from '@deployer/project-contracts/modules/config-history'
-
 import type {
-    ProjectSnapshotRestoreInput,
-    ProjectSnapshotRestoreOutcome,
-    ProjectSnapshotRestorePortShape,
-} from '../repositories/project-snapshot-restore.repository'
+    ProjectConfigRestorePointRow,
+    ProjectConfigSnapshotRow,
+} from '@deployer/schema/global/project/project-snapshot'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import {
+    currentOrganizationId,
+    runWithTenant,
+} from '@deployer/shared/core/modules/tenant/tenant-context'
+
+import { ActivityStore } from '@/modules/activity/repositories/activity.repository'
+import { ActivityRecorder } from '@/modules/activity/services/activity-recorder.service'
+import { ProjectStore } from '@/modules/project/repositories/project.repository'
+
+
+import { ProjectDb } from '@project/core/database/project-db'
+
+import { projectSnapshotRedactedPaths } from '../domain/project-snapshot'
+import {
+    ProjectSnapshotNotFound,
+    ProjectRestoreConflict,
+    ProjectRestoreUnconfirmed,
+} from '../domain/project-time-machine.errors'
 import { ProjectSnapshotRestorePort } from '../repositories/project-snapshot-restore.repository'
 import {
     ProjectSnapshotStore,
     type ProjectSnapshotStoreShape,
 } from '../repositories/project-snapshot.repository'
+
+import { ProjectTimeMachineService } from './project-time-machine.service'
+
 import type {
-    ProjectConfigRestorePointRow,
-    ProjectConfigSnapshotRow,
-} from '@deployer/schema/global/project/project-snapshot'
+    ProjectSnapshotDocument,
+    ProjectSnapshotSourceData,
+} from '../domain/project-snapshot'
+import type {
+    ProjectSnapshotRestoreInput,
+    ProjectSnapshotRestoreOutcome,
+    ProjectSnapshotRestorePortShape,
+} from '../repositories/project-snapshot-restore.repository'
+
 
 const ORG = 'org-a'
 const PROJECT_ID = '11111111-1111-4111-8111-111111111111'
@@ -283,7 +292,7 @@ function world(options: WorldOptions = {}) {
                 note: string | null
             }) => {
                 const row: ProjectConfigSnapshotRow = {
-                    id: `snap-${state.snapshots.length + 1}`,
+                    id: `snap-${String(state.snapshots.length + 1)}`,
                     organizationId: input.organizationId,
                     projectId: input.projectId,
                     capturedAt: input.capturedAt,
@@ -373,7 +382,7 @@ function world(options: WorldOptions = {}) {
             }) => {
                 const now = nextDate()
                 const row: ProjectConfigRestorePointRow = {
-                    id: `rp-${state.restorePoints.length + 1}`,
+                    id: `rp-${String(state.restorePoints.length + 1)}`,
                     organizationId: input.organizationId,
                     projectId: input.projectId,
                     snapshotId: input.snapshotId,
@@ -448,25 +457,27 @@ function world(options: WorldOptions = {}) {
         // Preserve live secrets at every redacted path (the key rule under test).
         const current = state.source
         ;(
-            next.services as Array<{
+            next.services as {
                 id: string
                 environmentVariables: Record<string, string>
-            }>
+            }[]
         ).forEach((service) => {
             const live = (
-                current.services as unknown as Array<{
+                current.services as unknown as {
                     id: string
                     environmentVariables: Record<string, string>
-                }>
+                }[]
             ).find((row) => row.id === service.id)
             if (!live) return
             for (const [key, value] of Object.entries(
-                service.environmentVariables ?? {}
+                service.environmentVariables
             )) {
                 const targetValue = (
-                    input.target.services[service.id] as {
-                        environmentVariables?: Record<string, unknown>
-                    }
+                    input.target.services[service.id] as
+                        | {
+                              environmentVariables?: Record<string, unknown>
+                          }
+                        | undefined
                 )?.environmentVariables?.[key]
                 if (
                     typeof targetValue === 'string' &&
@@ -477,19 +488,19 @@ function world(options: WorldOptions = {}) {
                 }
             }
         })
-        const currentVars = current.environmentVariables as unknown as Array<{
+        const currentVars = current.environmentVariables as unknown as {
             id: string
             value: string
             previewValue: string | null
             isSecret: boolean
-        }>
+        }[]
         ;(
-            next.environmentVariables as unknown as Array<{
+            next.environmentVariables as unknown as {
                 id: string
                 value: string
                 previewValue: string | null
                 isSecret: boolean
-            }>
+            }[]
         ).forEach((variable) => {
             const live = currentVars.find((row) => row.id === variable.id)
             if (!live) return
@@ -546,7 +557,10 @@ function world(options: WorldOptions = {}) {
             | ProjectSnapshotStore
             | ProjectSnapshotRestorePort
             | ActivityRecorder
+            | ActivityStore
             | ProjectStore
+            | ProjectDb
+            | DatabasePort
         >,
         org: string = ORG
     ) =>
@@ -559,8 +573,11 @@ function world(options: WorldOptions = {}) {
                         restorePort as never
                     ),
                     Effect.provideService(ActivityRecorder, recorder as never),
-                    Effect.provideService(ProjectStore, projectStore as never)
-                ) as Effect.Effect<A, E>
+                    Effect.provideService(ActivityStore, {} as never),
+                    Effect.provideService(ProjectStore, projectStore as never),
+                    Effect.provideService(ProjectDb, {} as never),
+                    Effect.provideService(DatabasePort, { db: {} } as never)
+                )
             )
         )
 
@@ -571,7 +588,10 @@ function world(options: WorldOptions = {}) {
             | ProjectSnapshotStore
             | ProjectSnapshotRestorePort
             | ActivityRecorder
+            | ActivityStore
             | ProjectStore
+            | ProjectDb
+            | DatabasePort
         >,
         org: string = ORG
     ) =>
@@ -584,8 +604,11 @@ function world(options: WorldOptions = {}) {
                         restorePort as never
                     ),
                     Effect.provideService(ActivityRecorder, recorder as never),
-                    Effect.provideService(ProjectStore, projectStore as never)
-                ) as Effect.Effect<A, E>
+                    Effect.provideService(ActivityStore, {} as never),
+                    Effect.provideService(ProjectStore, projectStore as never),
+                    Effect.provideService(ProjectDb, {} as never),
+                    Effect.provideService(DatabasePort, { db: {} } as never)
+                )
             )
         )
 
@@ -659,10 +682,10 @@ describe('ProjectTimeMachineService (I05-5)', () => {
         t.mutateLive((source) => {
             const raw = source as unknown as {
                 project: { description: string }
-                services: Array<{
+                services: {
                     description: string
                     environmentVariables: Record<string, string>
-                }>
+                }[]
             }
             raw.project.description = 'Live changed'
             raw.services[0]!.description = 'Live API'
@@ -710,10 +733,10 @@ describe('ProjectTimeMachineService (I05-5)', () => {
         await t.run(service.captureSnapshot(PROJECT_ID, OWNER_ID))
         t.mutateLive((source) => {
             const raw = source as unknown as {
-                services: Array<{
+                services: {
                     description: string
                     environmentVariables: Record<string, string>
-                }>
+                }[]
             }
             raw.services[0]!.description = 'Live API'
             raw.services[0]!.environmentVariables.PUBLIC = 'new-public'
@@ -766,11 +789,11 @@ describe('ProjectTimeMachineService (I05-5)', () => {
         t.mutateLive((source) => {
             const raw = source as unknown as {
                 project: { description: string }
-                services: Array<{
+                services: {
                     description: string
                     environmentVariables: Record<string, string>
-                }>
-                environmentVariables: Array<{ id: string; value: string }>
+                }[]
+                environmentVariables: { id: string; value: string }[]
             }
             raw.project.description = 'Live changed'
             raw.services[0]!.description = 'Live API'
@@ -811,11 +834,11 @@ describe('ProjectTimeMachineService (I05-5)', () => {
         // Non-secret restored; rotated secret stayed live.
         const live = t.state.source as unknown as {
             project: { description: string }
-            services: Array<{
+            services: {
                 description: string
                 environmentVariables: Record<string, string>
-            }>
-            environmentVariables: Array<{ id: string; value: string }>
+            }[]
+            environmentVariables: { id: string; value: string }[]
         }
         expect(live.project.description).toBe('Old project')
         expect(live.services[0]!.description).toBe('API')

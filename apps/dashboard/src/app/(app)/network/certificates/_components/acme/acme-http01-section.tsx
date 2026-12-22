@@ -63,7 +63,11 @@ export function AcmeHttp01Section() {
             actions.push({
                 label: copy.acmeHttp01.actions.resume,
                 onSelect: () => {
-                    resume.mutate({ params: { id: row.id } })
+                    // bffAcmeHttp01ResumeContract currently inherits create()'s
+                    // required order body; the handler uses params only.
+                    resume.mutate({
+                        params: { id: row.id },
+                    } as unknown as Parameters<typeof resume.mutate>[0])
                 },
             })
         }
@@ -71,7 +75,7 @@ export function AcmeHttp01Section() {
             actions.push({
                 label: copy.acmeHttp01.actions.retry,
                 onSelect: () => {
-                    retry.mutate({ params: { id: row.id }, body: {} })
+                    retry.mutate({ params: { id: row.id } })
                 },
             })
         }

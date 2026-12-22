@@ -1,8 +1,10 @@
 import { Cause, Context, Effect, Exit, Option } from 'effect'
 
+import type { ProjectSnapshotSource } from '@deployer/schema/global/project/project-snapshot'
+import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
+
 import { ActivityRecorder } from '@/modules/activity/services/activity-recorder.service'
 import { assertProjectAccess } from '@/modules/project/services/project-access'
-import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 
 import {
     PROJECT_DIFF_SECTIONS,
@@ -33,16 +35,18 @@ import {
     type ProjectRestorePointSummary,
     type ProjectSnapshotStoreShape,
     type ProjectSnapshotSummary,
-    type ProjectSnapshotView,
 } from '../repositories/project-snapshot.repository'
-import type { ProjectSnapshotSource } from '@deployer/schema/global/project/project-snapshot'
+
 
 /**
  * Fleet-owned preview lifecycle/binding tables are not project-owned, so the
  * time machine neither captures nor restores them. This list is surfaced in
  * previews/restores instead of pretending those surfaces rolled back.
  */
-export const PROJECT_TIME_MACHINE_DEGRADED = [
+export const PROJECT_TIME_MACHINE_DEGRADED: {
+    surface: string
+    reason: string
+}[] = [
     {
         surface: 'pull_request_previews',
         reason: 'owned by svc-fleet; preview lifecycle state is not captured or restored by the project time machine',
@@ -52,7 +56,7 @@ export const PROJECT_TIME_MACHINE_DEGRADED = [
             'preview_secret_bindings / preview_dependency_bindings / preview_protection_bindings',
         reason: 'owned by svc-fleet; project-owned preview config (service preview templates, environment preview settings, preview variable overrides) is captured instead',
     },
-] as const
+]
 
 export type ProjectSnapshotCaptureResult = {
     snapshot: ProjectSnapshotSummary
@@ -72,7 +76,7 @@ export type ProjectSnapshotDiffResult = {
 
 export type ProjectSnapshotPreviewResult = ProjectRestorePreview & {
     snapshot: ProjectSnapshotSummary
-    degraded: readonly { surface: string; reason: string }[]
+    degraded: { surface: string; reason: string }[]
 }
 
 export type ProjectSnapshotRestoreResult = {
@@ -361,7 +365,7 @@ export class ProjectTimeMachineServiceImpl {
     ) {
         return Effect.gen({ self: this }, function* () {
             yield* assertProjectAccess(projectId, actorId, 'admin')
-            if (input.confirm !== true) {
+            if (!input.confirm) {
                 return yield* Effect.fail(
                     new ProjectRestoreUnconfirmed({
                         code: 'restore_unconfirmed',
@@ -414,9 +418,7 @@ export class ProjectTimeMachineServiceImpl {
                 startedAt,
             })
 
-            const failRestorePoint = (
-                error: unknown
-            ): Effect.Effect<void, never, never> =>
+            const failRestorePoint = (error: unknown) =>
                 Effect.gen(function* () {
                     const info = extractFailureCode(error)
                     yield* store
@@ -609,9 +611,10 @@ export class ProjectTimeMachineServiceImpl {
         input: { snapshotId?: string; at?: string }
     ) {
         return Effect.gen(function* () {
-            if (input.snapshotId !== undefined) {
+            const snapshotId = input.snapshotId
+            if (snapshotId !== undefined) {
                 return yield* (yield* Effect.succeed(store))
-                    .findSnapshot(organizationId, projectId, input.snapshotId)
+                    .findSnapshot(organizationId, projectId, snapshotId)
                     .pipe(
                         Effect.flatMap((row) =>
                             row
@@ -619,8 +622,8 @@ export class ProjectTimeMachineServiceImpl {
                                 : Effect.fail(
                                       new ProjectSnapshotNotFound({
                                           code: 'snapshot_not_found',
-                                          snapshotId: input.snapshotId,
-                                          reason: `snapshot "${input.snapshotId}" does not exist in this project`,
+                                          snapshotId,
+                                          reason: `snapshot "${snapshotId}" does not exist in this project`,
                                       })
                                   )
                         )
@@ -693,7 +696,7 @@ export class ProjectTimeMachineServiceImpl {
                         verified: false,
                         reason: 'post-restore state could not be read back',
                         applied: outcome.applied,
-                    } as Record<string, unknown>,
+                    },
                     unexpectedPaths: [] as string[],
                 }
             }
@@ -717,7 +720,7 @@ export class ProjectTimeMachineServiceImpl {
                     skippedSecrets: outcome.skippedSecrets,
                     skippedRemovals: outcome.skippedRemovals,
                     sectionCounts: remaining.sectionCounts,
-                } as Record<string, unknown>,
+                },
                 unexpectedPaths,
             }
         })

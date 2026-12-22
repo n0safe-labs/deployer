@@ -2,6 +2,25 @@ import { and, desc, eq, inArray, lte } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import {
+    projects,
+    serviceDependencies,
+    services,
+} from '@deployer/schema/global/project/deployment'
+import {
+    projectDomains,
+    serviceDomainMappings,
+} from '@deployer/schema/global/project/domain'
+import {
+    environmentVariables,
+    environments,
+    serviceEnvironments,
+} from '@deployer/schema/global/project/environment'
+import {
+    groups,
+    groupSettings,
+} from '@deployer/schema/global/project/group'
+import { groupDependencies } from '@deployer/schema/global/project/group-dependencies'
+import {
     projectConfigRestorePoints,
     projectConfigSnapshots,
     type ProjectConfigRestorePointInsert,
@@ -10,25 +29,6 @@ import {
     type ProjectRestorePointStatus,
     type ProjectSnapshotSource,
 } from '@deployer/schema/global/project/project-snapshot'
-import {
-    projectDomains,
-    serviceDomainMappings,
-} from '@deployer/schema/global/project/domain'
-import {
-    projects,
-    serviceDependencies,
-    services,
-} from '@deployer/schema/global/project/deployment'
-import {
-    environmentVariables,
-    environments,
-    serviceEnvironments,
-} from '@deployer/schema/global/project/environment'
-import {
-    groupDependencies,
-    groups,
-    groupSettings,
-} from '@deployer/schema/global/project/group'
 import { serviceReleasePolicies } from '@deployer/schema/global/project/release-policy'
 import { serviceSettings } from '@deployer/schema/global/project/service-settings'
 import {
@@ -163,7 +163,7 @@ export function toSnapshotView(
 ): ProjectSnapshotView {
     return {
         ...toSummary(row),
-        snapshot: row.snapshot ?? {},
+        snapshot: row.snapshot,
     }
 }
 

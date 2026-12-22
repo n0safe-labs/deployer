@@ -540,16 +540,17 @@ function makeWorld(
             domains.set(input.domainId, domain)
             const versions = certificateVersions.get(input.domainId) ?? []
             const active = versions.find((entry) => entry.status === 'active')
-            if (
-                active !== undefined &&
-                active.fingerprintSha256 ===
-                    input.certificate.fingerprintSha256 &&
-                active.serial === input.certificate.serial &&
-                active.notAfter.getTime() ===
-                    input.certificate.notAfter.getTime()
-            ) {
-                certificateVersions.set(input.domainId, versions)
-                return Effect.succeed({ domain, version: active })
+            if (active !== undefined) {
+                if (
+                    active.fingerprintSha256 ===
+                        input.certificate.fingerprintSha256 &&
+                    active.serial === input.certificate.serial &&
+                    active.notAfter.getTime() ===
+                        input.certificate.notAfter.getTime()
+                ) {
+                    certificateVersions.set(input.domainId, versions)
+                    return Effect.succeed({ domain, version: active })
+                }
             }
             if (active !== undefined) {
                 const superseded: StatusDomainCertificateVersionRecord = {
@@ -614,11 +615,13 @@ function makeWorld(
             if (target.status !== 'active') {
                 for (let index = 0; index < versions.length; index += 1) {
                     const entry = versions[index]
-                    if (entry !== undefined && entry.status === 'active') {
-                        versions[index] = {
-                            ...entry,
-                            status: 'superseded',
-                            supersededAt: input.at,
+                    if (entry !== undefined) {
+                        if (entry.status === 'active') {
+                            versions[index] = {
+                                ...entry,
+                                status: 'superseded',
+                                supersededAt: input.at,
+                            }
                         }
                     }
                 }
@@ -1741,13 +1744,16 @@ describe('status domains service: route publication and TLS lane binding', () =>
             { withRoutePort: false }
         )
         expect(missingError).toBeInstanceOf(StatusDomainRoutePublishError)
-        expect(
-            (missingError as StatusDomainRoutePublishError).publicData()
-        ).toMatchObject({
+        const missingData = (
+            missingError as StatusDomainRoutePublishError
+        ).publicData()
+        expect(missingData).toMatchObject({
             code: 'route_publish_failed',
             dependency: 'status-domain-route-publisher',
-            manualPath: expect.stringContaining('Enable the public lane'),
         })
+        expect(missingData.manualPath).toEqual(
+            expect.stringContaining('Enable the public lane')
+        )
 
         const inactive = makeWorld({ routePort: 'ok' })
         const inactiveDomain = await addVerified(inactive)
@@ -1904,10 +1910,13 @@ describe('status domains service: renewal and rollback', () => {
             [1, 'superseded', 'OLD-SERIAL'],
             [2, 'active', 'NEW-SERIAL'],
         ])
-        expect(world.auditEvents.at(-1)).toMatchObject({
+        const renewAudit = world.auditEvents.at(-1)
+        expect(renewAudit).toMatchObject({
             action: 'status-domain.certificate.renew',
-            summary: expect.stringContaining('Renewed TLS certificate'),
         })
+        expect(renewAudit?.summary).toEqual(
+            expect.stringContaining('Renewed TLS certificate')
+        )
 
         const rolledBack = await world.run(
             ORG,
@@ -1928,10 +1937,13 @@ describe('status domains service: renewal and rollback', () => {
             [1, 'active'],
             [2, 'superseded'],
         ])
-        expect(world.auditEvents.at(-1)).toMatchObject({
+        const rollbackAudit = world.auditEvents.at(-1)
+        expect(rollbackAudit).toMatchObject({
             action: 'status-domain.certificate.rollback',
-            summary: expect.stringContaining('Rolled back TLS certificate'),
         })
+        expect(rollbackAudit?.summary).toEqual(
+            expect.stringContaining('Rolled back TLS certificate')
+        )
 
         // Explicit retry of the same rollback target is idempotent.
         const retried = await world.run(
@@ -2044,10 +2056,13 @@ describe('status domains service: renewal and rollback', () => {
             code: 'renewal_not_due',
             nextRenewalAt: '2027-11-01T00:00:00.000Z',
         })
-        expect(world.auditEvents.at(-1)).toMatchObject({
+        const refusedAudit = world.auditEvents.at(-1)
+        expect(refusedAudit).toMatchObject({
             action: 'status-domain.certificate.renew',
-            summary: expect.stringContaining('renewal_not_due'),
         })
+        expect(refusedAudit?.summary).toEqual(
+            expect.stringContaining('renewal_not_due')
+        )
     })
 
     it('persists pending renewal retry without duplicate certificate versions and maps missing solver honestly', async () => {
@@ -2121,10 +2136,11 @@ describe('status domains service: renewal and rollback', () => {
         expect(missingError).toBeInstanceOf(
             StatusDomainAcmeSolverUnavailableError
         )
-        expect(noSolverWorld.domains.get(noSolverDomain.id)).toMatchObject({
+        const noSolverRow = noSolverWorld.domains.get(noSolverDomain.id)
+        expect(noSolverRow).toMatchObject({
             tlsStatus: 'failed',
-            certificateSerial: expect.any(String),
         })
+        expect(noSolverRow?.certificateSerial).toEqual(expect.any(String))
     })
 
     it('refuses rollback when no previous metadata exists or it is expired, and hides foreign domains', async () => {

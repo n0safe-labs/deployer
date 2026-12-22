@@ -147,7 +147,7 @@ class SchemaCompatibilityServiceImpl implements SchemaCompatibilityServiceShape 
     > {
         return Effect.gen(function* () {
             const fleet = yield* fleetClient()
-            return yield* fleet.schemaCompatibilityStatus({})
+            return yield* fleet.schemaCompatibilityStatus()
         })
     }
 }

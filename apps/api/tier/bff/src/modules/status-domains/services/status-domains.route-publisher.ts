@@ -1,11 +1,11 @@
 import { Effect } from 'effect'
 
-import { EdgeProviderRegistry } from '@deployer/shared/core/modules/edge/edge-provider.registry'
 import { publicLaneServing } from '@deployer/contracts-entities/entities/ingress/index'
+import { EdgeProviderRegistry } from '@deployer/shared/core/modules/edge/edge-provider.registry'
 import { IngressLanesService } from '@deployer/shared/core/modules/platform-ingress/services/ingress-lanes/ingress-lanes.service'
 import { PLATFORM_WEB_INTERNAL_PORT } from '@deployer/shared/core/modules/platform-ingress/services/platform-names'
-import { PlatformWebTargetService } from '@deployer/shared/core/modules/platform-ingress/services/platform-web-target/platform-web-target.service'
 import { statusPageRouteName } from '@deployer/shared/core/modules/platform-ingress/services/platform-routes-source/platform-routes-source.service'
+import { PlatformWebTargetService } from '@deployer/shared/core/modules/platform-ingress/services/platform-web-target/platform-web-target.service'
 
 import {
     StatusDomainRoutePort,
@@ -53,7 +53,7 @@ export type StatusDomainRoutePublisherOptions = {
  * route binding the BFF persists and `PlatformRoutesSource` publishes. Every
  * missing dependency is a typed refusal — it never fabricates a published route.
  */
-export class StatusDomainRoutePublisher implements StatusDomainRoutePortShape {
+export class StatusDomainRoutePublisher {
     static readonly live = class StatusDomainRoutePublisherImpl implements StatusDomainRoutePortShape {
         constructor(
             private readonly options: StatusDomainRoutePublisherOptions = {}
@@ -96,14 +96,9 @@ export class StatusDomainRoutePublisher implements StatusDomainRoutePortShape {
                 const webTargets = yield* PlatformWebTargetService
                 const webTarget = yield* webTargets.resolveWebTarget().pipe(
                     Effect.match({
-                        onFailure: (error) => ({
+                        onFailure: () => ({
                             ok: false as const,
-                            message: bound(
-                                error instanceof Error
-                                    ? error.message
-                                    : 'platform web target lookup failed',
-                                900
-                            ),
+                            message: 'platform web target lookup failed',
                         }),
                         onSuccess: (value) => ({ ok: true as const, value }),
                     })

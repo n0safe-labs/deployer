@@ -1,5 +1,5 @@
-import type { BackupDestinationAdapterCredentials } from '@deployer/runtime-contracts/modules/backup-destinations'
 import type { BackupDestinationsKind } from '@deployer/bff-contracts/modules/backups/backup-destinations'
+import type { BackupDestinationAdapterCredentials } from '@deployer/runtime-contracts/modules/backup-destinations'
 
 import type { BackupDestinationSafeFields } from './backup-destinations.port'
 
@@ -143,7 +143,8 @@ function validHost(value: string): boolean {
     return (
         value.length > 0 &&
         value.length <= 255 &&
-        !/[\s\u0000-\u001f]/.test(value) &&
+        !/\s/.test(value) &&
+        !hasControlCharacter(value) &&
         !value.includes('@') &&
         !value.includes('://') &&
         !value.includes('/')
@@ -249,7 +250,9 @@ export function validateBackupDestinationConfig(
             },
             credentials: {
                 secretAccessKey,
-                ...(sessionToken === undefined ? {} : { sessionToken }),
+                ...(sessionToken === undefined || sessionToken === null
+                    ? {}
+                    : { sessionToken }),
             },
         }
     }

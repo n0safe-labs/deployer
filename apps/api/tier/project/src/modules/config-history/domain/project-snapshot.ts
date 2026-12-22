@@ -1,22 +1,22 @@
 import type {
-    projectDomains,
-    serviceDomainMappings,
-} from '@deployer/schema/global/project/domain'
-import type {
     projects,
     serviceDependencies,
     services,
 } from '@deployer/schema/global/project/deployment'
+import type {
+    projectDomains,
+    serviceDomainMappings,
+} from '@deployer/schema/global/project/domain'
 import type {
     environmentVariables,
     environments,
     serviceEnvironments,
 } from '@deployer/schema/global/project/environment'
 import type {
-    groupDependencies,
     groups,
     groupSettings,
 } from '@deployer/schema/global/project/group'
+import type { groupDependencies } from '@deployer/schema/global/project/group-dependencies'
 import type { serviceReleasePolicies } from '@deployer/schema/global/project/release-policy'
 import type { serviceSettings } from '@deployer/schema/global/project/service-settings'
 
@@ -324,7 +324,7 @@ export function buildProjectSnapshot(
                 serviceId: row.serviceId,
                 dependsOnServiceId: row.dependsOnServiceId,
                 isRequired: row.isRequired,
-                targetConfig: row.targetConfig ?? null,
+                targetConfig: row.targetConfig,
             }) as Record<string, unknown>
     )
 
@@ -413,8 +413,7 @@ export function buildProjectSnapshot(
                 {
                     isPreview: row.isPreview,
                     previewValue:
-                        row.previewValue === null ||
-                        row.previewValue === undefined
+                        row.previewValue === null
                             ? null
                             : redactedValue(row.previewValue),
                 },
@@ -545,8 +544,7 @@ export function projectSnapshotRedactedPaths(
             return
         }
         if (Array.isArray(value)) {
-            value.forEach((entry, index) =>
-                walk(entry, `${path}[${String(index)}]`)
+            value.forEach((entry, index) => { walk(entry, `${path}[${String(index)}]`); }
             )
             return
         }

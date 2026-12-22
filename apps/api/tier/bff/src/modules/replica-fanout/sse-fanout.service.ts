@@ -5,7 +5,6 @@ import { Cause, Context, Effect, Queue, Stream } from 'effect'
 import {
     SseFanoutPublishFailed,
     SseFanoutReplayMissed,
-    type SseFanoutTransportError,
 } from './sse-fanout.errors'
 import {
     SSE_FANOUT_CHANNEL,
@@ -14,6 +13,7 @@ import {
     type SseFanoutMessage,
     type SseFanoutServiceShape,
     type SseFanoutSubscriptionInput,
+    type SseFanoutTransportError,
 } from './sse-fanout.port'
 import { parseSseFanoutPayload } from './sse-fanout.rules'
 
@@ -65,23 +65,22 @@ export class SseFanoutService extends Context.Service<
         publish(
             input: Parameters<SseFanoutServiceShape['publish']>[0]
         ): ReturnType<SseFanoutServiceShape['publish']> {
-            const self = this
-            return Effect.gen(function* () {
+            return Effect.gen({ self: this }, function* () {
                 const channel = input.channel ?? SSE_FANOUT_CHANNEL
-                self.sequence += 1
+                this.sequence += 1
                 const emittedAt = (
-                    self.options.now ?? (() => new Date())
+                    this.options.now ?? (() => new Date())
                 )().toISOString()
                 const envelope: SseFanoutEnvelope = {
                     channel,
                     eventId: randomUUID(),
-                    sequence: self.sequence,
-                    originReplica: self.replicaId,
+                    sequence: this.sequence,
+                    originReplica: this.replicaId,
                     payload: { event: input.event, data: input.data },
                     emittedAt,
                 }
-                yield* self.bus.publish(channel, envelope)
-                const message = self.messageOf(channel, envelope)
+                yield* this.bus.publish(channel, envelope)
+                const message = this.messageOf(channel, envelope)
                 if (message === null) {
                     return yield* Effect.fail(
                         new SseFanoutPublishFailed({
@@ -90,10 +89,10 @@ export class SseFanoutService extends Context.Service<
                         })
                     )
                 }
-                const state = self.stateOf(channel)
-                self.remember(state, message.eventId)
-                self.appendRing(state, message)
-                self.fanout(state, message)
+                const state = this.stateOf(channel)
+                this.remember(state, message.eventId)
+                this.appendRing(state, message)
+                this.fanout(state, message)
                 return message
             })
         }
@@ -101,15 +100,14 @@ export class SseFanoutService extends Context.Service<
         subscribe(
             input: SseFanoutSubscriptionInput = {}
         ): ReturnType<SseFanoutServiceShape['subscribe']> {
-            const self = this
             const channel = input.channel ?? SSE_FANOUT_CHANNEL
             const lastEventId = input.lastEventId ?? null
             const local = Stream.callback<
                 SseFanoutMessage,
                 SseFanoutTransportError | SseFanoutReplayMissed
             >((queue) =>
-                Effect.gen(function* () {
-                    const state = self.stateOf(channel)
+                Effect.gen({ self: this }, function* () {
+                    const state = this.stateOf(channel)
                     let replay: SseFanoutMessage[] = []
                     if (lastEventId !== null) {
                         const index = state.ring.findIndex(
@@ -129,7 +127,7 @@ export class SseFanoutService extends Context.Service<
                     state.subscribers.add(queue)
                     yield* Effect.addFinalizer(() =>
                         Effect.sync(() => {
-                            const current = self.states.get(channel)
+                            const current = this.states.get(channel)
                             if (current === undefined) return
                             current.subscribers.delete(queue)
                         })
@@ -142,10 +140,10 @@ export class SseFanoutService extends Context.Service<
             const remote = this.bus.subscribe(channel).pipe(
                 Stream.tap((envelope) =>
                     Effect.sync(() => {
-                        self.ingestRemote(channel, envelope)
+                        this.ingestRemote(channel, envelope)
                     })
                 ),
-                Stream.filter(() => false)
+                Stream.drain
             )
             return Stream.merge(local, remote)
         }

@@ -39,6 +39,7 @@ import {
     type Registry,
     type RegistryProbe,
 } from '@/domains/registries/model'
+import type { RegistryBrowserTarget } from '@/domains/registries/models/browse-model'
 import { mutationsCopy } from '@/domains/registries/models/mutations-copy'
 import { param } from '@/lib/url-state/search-params/search-params'
 import { useUrlState } from '@/lib/url-state/use-search-param'
@@ -95,7 +96,7 @@ export default function RegistriesPage() {
     })
     const [details, setDetails] = useState<Registry | null>(null)
     const [browsing, setBrowsing] = useState<Registry | null>(null)
-    const [mutating, setMutating] = useState<Registry | null>(null)
+    const [mutating, setMutating] = useState<RegistryBrowserTarget | null>(null)
     const remove = useDeleteRegistry()
     // `undefined` is closed, `null` adds a registry, a registry edits it.
     const [sheet, setSheet] = useState<Registry | null | undefined>(undefined)

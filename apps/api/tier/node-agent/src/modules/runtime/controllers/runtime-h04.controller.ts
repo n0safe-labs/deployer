@@ -25,7 +25,6 @@ import {
     runtimeSidecarStartContract,
     runtimeSidecarStopContract,
     runtimeSidecarsListContract,
-    type RuntimeSidecarStartBody,
     runtimeWebhooksInboundCreateContract,
     runtimeWebhooksInboundDeleteContract,
     runtimeWebhooksInboundDeliveriesContract,
@@ -949,7 +948,7 @@ export class RuntimeH04Controller {
                     'POST'
                 )
                 const params = input.params as { readonly sidecarId: string }
-                const body = input.body as RuntimeSidecarStartBody | undefined
+                const body = input.body
                 const gateway = yield* RuntimeDomainGateway
                 const result = yield* mapH04(
                     runIdempotent(

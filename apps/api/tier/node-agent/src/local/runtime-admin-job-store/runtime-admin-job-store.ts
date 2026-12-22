@@ -481,8 +481,7 @@ export function runtimeAdminJobStoreOver(
                 try {
                     const row = readRow(handle, input.jobId)
                     if (
-                        row === null ||
-                        row.status !== 'running' ||
+                        row?.status !== 'running' ||
                         row.lease_owner !== input.leaseOwner ||
                         row.attempt !== input.attempt ||
                         row.lease_expires_at <= input.now
@@ -521,8 +520,7 @@ export function runtimeAdminJobStoreOver(
                 try {
                     const row = readRow(handle, input.jobId)
                     if (
-                        row === null ||
-                        row.status !== 'running' ||
+                        row?.status !== 'running' ||
                         row.lease_owner !== input.leaseOwner ||
                         row.attempt !== input.attempt ||
                         row.lease_expires_at <= input.now

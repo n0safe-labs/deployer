@@ -257,7 +257,7 @@ export class WizardController {
                     'pre-account setup wizard; the setup claim token gates the setup host'
                 )
             )
-            .handler(async ({ input }) => ({
+            .handler(({ input }) => ({
                 status: 201 as const,
                 headers: {},
                 body: this.mesh.previewJoinCode(input.code),

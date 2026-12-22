@@ -143,7 +143,7 @@ describe('ElevationService', () => {
                     organizationId: input.organizationId,
                     requesterId: input.requesterId,
                     actionType: input.actionType,
-                    permissions: input.permissions,
+                    permissions: [...input.permissions],
                     roleId: input.roleId,
                     scopeType: input.scopeType,
                     scopeId: input.scopeId,

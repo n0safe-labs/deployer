@@ -1,8 +1,8 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { AcmeCertificateSolverPort } from './status-domains.port'
 import { StatusDomainsModule } from './status-domains.module'
+import { AcmeCertificateSolverPort } from './status-domains.port'
 
 type ProviderEntry = {
     readonly provide?: unknown

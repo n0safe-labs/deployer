@@ -20,7 +20,6 @@ import {
     type HeartbeatNotificationDeliveryStatus,
 } from '@deployer/schema/global/platform/heartbeat-notification'
 import { notificationRoutes } from '@deployer/schema/global/platform/notification-route'
-import type { NotificationSeverity } from '@deployer/schema/global/platform/notifications'
 import {
     DatabasePort,
     storage,
@@ -685,7 +684,7 @@ export function toHeartbeatNotificationRoute(
         serviceId: row.serviceId,
         environmentId: row.environmentId,
         eventTypes: row.eventTypes,
-        severities: row.severities as readonly NotificationSeverity[],
+        severities: row.severities,
         channelIds: row.channelIds,
     }
 }

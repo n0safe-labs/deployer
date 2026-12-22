@@ -271,22 +271,20 @@ class InboxServiceImpl {
             const clients = yield* AttentionClientsPort
             const approval = clients.effectFor('identity', approvalContract)
             const requested = yield* approval.requestAction({
-                body: {
-                    actionType: input.actionType,
-                    actionId: input.actionId,
-                    resourceHash: input.resourceHash,
-                    ...(input.permission === undefined
-                        ? {}
-                        : { permission: input.permission }),
-                    scope: input.scope ?? {},
-                    reason: input.reason,
-                    ...(input.ttlSec === undefined
-                        ? {}
-                        : { ttlSec: input.ttlSec }),
-                    ...(input.requiredApprovals === undefined
-                        ? {}
-                        : { requiredApprovals: input.requiredApprovals }),
-                },
+                actionType: input.actionType,
+                actionId: input.actionId,
+                resourceHash: input.resourceHash,
+                ...(input.permission === undefined
+                    ? {}
+                    : { permission: input.permission }),
+                scope: input.scope ?? {},
+                reason: input.reason,
+                ...(input.ttlSec === undefined
+                    ? {}
+                    : { ttlSec: input.ttlSec }),
+                ...(input.requiredApprovals === undefined
+                    ? {}
+                    : { requiredApprovals: input.requiredApprovals }),
             })
             const result: InboxApprovalAction = {
                 id: requested.id,
@@ -389,7 +387,8 @@ class InboxServiceImpl {
                     }),
             })
             const response: InboxApprovalRequireAction = { allowed: true }
-            return result.allowed === true
+            const allowed: unknown = result.allowed
+            return allowed === true
                 ? response
                 : yield* Effect.fail(
                       new InboxApprovalRefusedError({

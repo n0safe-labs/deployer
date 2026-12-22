@@ -32,8 +32,8 @@ afterEach(() => {
 })
 
 const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect)
-const fail = <A, E>(effect: Effect.Effect<A, E>) =>
-    Effect.runPromise(Effect.flip(effect)) as Promise<E>
+const fail = <A, E>(effect: Effect.Effect<A, E>): Promise<E> =>
+    Effect.runPromise(Effect.flip(effect))
 
 const NOW = 1_700_000_000_000
 const CONTENT = { routes: [{ host: 'app.example.test', port: 8080 }] }

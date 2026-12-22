@@ -22,13 +22,12 @@ import type {
     NotificationRepository,
 } from '@deployer/shared/core/modules/notifications/index'
 
-import type { PlatformAuditRepository } from '../../platform-audit/repositories/platform-audit.repository'
-import type { PlatformAuditService } from '../../platform-audit/services/platform-audit.service'
 import {
     HeartbeatNotificationPort,
     normalizeHeartbeatNotificationOutcome,
     type HeartbeatNotificationEvent,
     type HeartbeatNotificationOutcome,
+    type HeartbeatNotificationPortRequirements,
     type HeartbeatNotificationPortShape,
 } from '../heartbeat-notification.port'
 import {
@@ -37,7 +36,6 @@ import {
     HeartbeatMonitorNotFoundError,
     HeartbeatMonitorStateConflictError,
 } from '../monitoring.errors'
-import type { HeartbeatNotificationLedgerRepository } from '../repositories/heartbeat-notification.repository'
 import {
     HeartbeatMonitorRepository,
     type HeartbeatMonitorEventRecord,
@@ -54,6 +52,10 @@ import {
     sanitizeHeartbeatPingUserAgent,
     validateHeartbeatMonitorValues,
 } from '../rules/heartbeat.rules'
+
+import type { PlatformAuditRepository } from '../../platform-audit/repositories/platform-audit.repository'
+import type { PlatformAuditService } from '../../platform-audit/services/platform-audit.service'
+import type { HeartbeatNotificationLedgerRepository } from '../repositories/heartbeat-notification.repository'
 
 export type HeartbeatMonitorRequirements =
     | HeartbeatMonitorRepository
@@ -277,7 +279,11 @@ function scopeOwnershipError(
 function notifySafely(
     port: HeartbeatNotificationPortShape,
     event: HeartbeatNotificationEvent
-): Effect.Effect<HeartbeatNotificationOutcome> {
+): Effect.Effect<
+    HeartbeatNotificationOutcome,
+    never,
+    HeartbeatNotificationPortRequirements
+> {
     return port.notify(event).pipe(
         Effect.catchCause((cause) =>
             Effect.succeed(
@@ -306,7 +312,11 @@ export class HeartbeatMonitorService extends Context.Service<
         private notify(
             port: HeartbeatNotificationPortShape,
             event: HeartbeatNotificationEvent
-        ): Effect.Effect<HeartbeatNotificationOutcome> {
+        ): Effect.Effect<
+            HeartbeatNotificationOutcome,
+            never,
+            HeartbeatNotificationPortRequirements
+        > {
             return notifySafely(port, event)
         }
 

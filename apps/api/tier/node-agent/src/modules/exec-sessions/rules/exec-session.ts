@@ -79,7 +79,7 @@ export type ExecElevationGrant = {
     readonly grantId: string
     readonly actorId: string
     readonly organizationId: string
-    readonly permissions: readonly string[]
+    readonly permissions: string[]
     readonly nodeId: string | null
     readonly issuedAt: number
     readonly expiresAt: number
@@ -270,13 +270,7 @@ export function redactExecString(value: string): string {
         .replace(AUTH_SCHEME_CREDENTIALS, '$1 [REDACTED]')
         .replace(
             SECRET_ASSIGNMENT,
-            (
-                _match: string,
-                prefix: string,
-                rawValue: string,
-                ...rest: unknown[]
-            ): string => {
-                void rest
+            (_match: string, prefix: string, rawValue: string): string => {
                 const quote = rawValue.startsWith('"')
                     ? '"'
                     : rawValue.startsWith("'")
@@ -323,7 +317,7 @@ function redactValue(
  * private key blocks, URL credentials) and capped at 16 KiB with a marker.
  */
 export function redactExecPayload(payload: unknown): unknown {
-    return redactValue(payload, new WeakSet<object>(), 0)
+    return redactValue(payload, new WeakSet(), 0)
 }
 
 const SENSITIVE_FLAG =
@@ -349,19 +343,20 @@ export function redactExecCommand(
 
 /** Returns a caller-safe validation reason, or null when the argv is acceptable. */
 export function validateExecCommand(command: readonly string[]): string | null {
-    if (!Array.isArray(command) || command.length === 0) {
+    const args: readonly unknown[] = Array.isArray(command) ? command : []
+    if (args.length === 0) {
         return 'command must contain at least one argument'
     }
-    if (command.length > EXEC_SESSION_MAX_COMMAND_ARGS) {
+    if (args.length > EXEC_SESSION_MAX_COMMAND_ARGS) {
         return `command exceeds ${String(EXEC_SESSION_MAX_COMMAND_ARGS)} arguments`
     }
-    for (const arg of command) {
+    for (const arg of args) {
         if (typeof arg !== 'string') return 'command arguments must be strings'
         if (arg.length > EXEC_SESSION_MAX_ARG_LENGTH) {
             return `a command argument exceeds ${String(EXEC_SESSION_MAX_ARG_LENGTH)} characters`
         }
     }
-    const first = command[0]
+    const first = args[0]
     if (typeof first !== 'string' || first.trim().length === 0) {
         return 'command[0] must be a non-empty program name'
     }

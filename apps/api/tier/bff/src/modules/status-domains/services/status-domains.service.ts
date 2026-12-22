@@ -3,6 +3,10 @@ import { randomBytes } from 'node:crypto'
 import { Context, Effect, Option } from 'effect'
 
 import type {
+    StatusDomainRouteBindingRead,
+    StatusDomainRouteBindingView,
+} from '@deployer/bff-contracts/modules/status-domains/routing'
+import type {
     StatusDomain,
     StatusDomainAddInput,
     StatusDomainHistory,
@@ -11,10 +15,6 @@ import type {
     StatusDomainVerificationAttempt,
     StatusDomainVerifyResult,
 } from '@deployer/bff-contracts/modules/status-domains/status-domains'
-import type {
-    StatusDomainRouteBindingRead,
-    StatusDomainRouteBindingView,
-} from '@deployer/bff-contracts/modules/status-domains/routing'
 import type { GroupTreeView } from '@deployer/project-contracts'
 import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { statusPageRouteName } from '@deployer/shared/core/modules/platform-ingress/services/platform-routes-source/platform-routes-source.service'
@@ -50,6 +50,7 @@ import {
     type DomainResolverLookup,
     type StatusDomainPageRecord,
     type StatusDomainPatch,
+    type StatusDomainCertificateVersionRecord,
     type StatusDomainRecord,
     type StatusDomainRepositoryShape,
     type StatusDomainRouteBindingRecord,
@@ -89,9 +90,6 @@ const ROUTE_PUBLISH_MANUAL_PATH =
     'Enable the public lane in Network → Ingress & edge, confirm the status page has a web target, then publish the custom domain route again.'
 
 const ROUTE_PORT_DEPENDENCY = 'status-domain-route-publisher'
-
-const RENEWAL_MANUAL_PATH =
-    'Wait until the certificate is inside its 30-day renewal window, or issue a new certificate through the ACME order / manual PEM install path.'
 
 const ROLLBACK_MANUAL_PATH =
     'Install a CA-issued certificate chain manually in Status page → Custom domains; only a previously stored, still-valid certificate metadata version can be restored.'
@@ -1151,7 +1149,7 @@ class StatusDomainsServiceImpl implements StatusDomainsServiceShape {
                         recorded.domain.statusPageId,
                         organizationId
                     )
-                    if (page !== null && page.isEnabled) {
+                    if (page?.isEnabled === true) {
                         yield* this.attemptRoutePublish(
                             recorded.domain,
                             organizationId,
@@ -1567,7 +1565,7 @@ class StatusDomainsServiceImpl implements StatusDomainsServiceShape {
                 domain.statusPageId,
                 organizationId
             )
-            if (page === null || !page.isEnabled) {
+            if (!page?.isEnabled) {
                 const manualPath =
                     'Publish the status page in Status page → Publishing, then publish the custom domain route again.'
                 yield* this.recordRouteRefusal(
@@ -1906,7 +1904,7 @@ class StatusDomainsServiceImpl implements StatusDomainsServiceShape {
                     })
                 })
 
-            let target: StatusDomainCertificateVersionRecord | null = null
+            let target: StatusDomainCertificateVersionRecord
             if (input.toVersionId !== undefined) {
                 const found =
                     versions.find(
@@ -1928,13 +1926,14 @@ class StatusDomainsServiceImpl implements StatusDomainsServiceShape {
                 }
                 target = found
             } else {
-                target =
+                const previous =
                     versions.find(
                         (candidate) => candidate.status === 'superseded'
                     ) ?? null
-                if (target === null) {
+                if (previous === null) {
                     return yield* refuse('no_previous_certificate')
                 }
+                target = previous
             }
 
             const validation = validateStatusDomainCertificateMetadata(

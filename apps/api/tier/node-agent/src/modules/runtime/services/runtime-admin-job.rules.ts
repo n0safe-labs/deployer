@@ -109,10 +109,23 @@ export function verifyRuntimeAdminJobSpecHardening(
         )
     }
     const host = spec.HostConfig
-    if (host.Privileged !== false) {
+    const specCheck = spec as unknown as {
+        readonly seccompProfile: unknown
+        readonly HostConfig: {
+            readonly Privileged: unknown
+            readonly ReadonlyRootfs: unknown
+            readonly PublishAllPorts: unknown
+            readonly LogConfig: {
+                readonly Type: unknown
+                readonly Config: Readonly<Record<string, unknown>>
+            }
+        }
+    }
+    const hostCheck = specCheck.HostConfig
+    if (hostCheck.Privileged !== false) {
         return fail('Privileged', 'Task container must not be privileged')
     }
-    if (host.ReadonlyRootfs !== true) {
+    if (hostCheck.ReadonlyRootfs !== true) {
         return fail(
             'ReadonlyRootfs',
             'Task container root filesystem must be read-only'
@@ -133,7 +146,7 @@ export function verifyRuntimeAdminJobSpecHardening(
             'Task container must set no-new-privileges without unconfined options'
         )
     }
-    if (spec.seccompProfile !== 'RuntimeDefault') {
+    if (specCheck.seccompProfile !== 'RuntimeDefault') {
         return fail(
             'seccompProfile',
             'Task container must use the RuntimeDefault seccomp profile'
@@ -178,7 +191,7 @@ export function verifyRuntimeAdminJobSpecHardening(
         return fail('Mounts', 'Task container must not mount host paths')
     }
     if (
-        host.PublishAllPorts !== false ||
+        hostCheck.PublishAllPorts !== false ||
         Object.keys(host.PortBindings).length > 0
     ) {
         return fail('PortBindings', 'Task container must not publish ports')
@@ -186,17 +199,17 @@ export function verifyRuntimeAdminJobSpecHardening(
     const tmpfs = host.Tmpfs['/tmp']
     if (
         typeof tmpfs !== 'string' ||
-        !/noexec/.test(tmpfs) ||
-        !/nosuid/.test(tmpfs) ||
-        !/nodev/.test(tmpfs) ||
+        !tmpfs.includes('noexec') ||
+        !tmpfs.includes('nosuid') ||
+        !tmpfs.includes('nodev') ||
         !/size=\d+m/.test(tmpfs)
     ) {
         return fail('Tmpfs', 'Task container /tmp tmpfs must be bounded')
     }
     if (
-        host.LogConfig.Type !== 'json-file' ||
-        typeof host.LogConfig.Config['max-size'] !== 'string' ||
-        typeof host.LogConfig.Config['max-file'] !== 'string'
+        hostCheck.LogConfig.Type !== 'json-file' ||
+        typeof hostCheck.LogConfig.Config['max-size'] !== 'string' ||
+        typeof hostCheck.LogConfig.Config['max-file'] !== 'string'
     ) {
         return fail(
             'LogConfig',
@@ -336,7 +349,8 @@ export function sanitizeRuntimeAdminJobMessage(
     maxLength = 200
 ): string {
     const redacted = value
-        .replace(/\u0000/g, '')
+        .split('\u0000')
+        .join('')
         .replace(
             /\b([A-Za-z0-9_.-]*(?:token|secret|password|passwd|api[_-]?key|authorization)[A-Za-z0-9_.-]*\s*[=:]\s*)\S+/gi,
             '$1[REDACTED]'

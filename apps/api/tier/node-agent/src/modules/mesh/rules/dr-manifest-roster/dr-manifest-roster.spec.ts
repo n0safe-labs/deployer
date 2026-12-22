@@ -19,14 +19,20 @@ import {
 function keyPair() {
     const pair = generateKeyPairSync('ed25519')
     return {
-        privateKey: pair.privateKey.export({
+        privateKey: pair.privateKey.export<{
+            type: 'pkcs8'
+            format: 'pem'
+        }>({
             type: 'pkcs8',
             format: 'pem',
-        }) as string,
-        publicKey: pair.publicKey.export({
+        }),
+        publicKey: pair.publicKey.export<{
+            type: 'spki'
+            format: 'pem'
+        }>({
             type: 'spki',
             format: 'pem',
-        }) as string,
+        }),
     }
 }
 

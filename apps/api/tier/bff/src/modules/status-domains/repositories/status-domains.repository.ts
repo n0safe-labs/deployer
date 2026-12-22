@@ -769,17 +769,18 @@ class StatusDomainRepositoryImpl implements StatusDomainRepositoryShape {
                         .limit(1)
                     // Idempotent retry: the same certificate is already the active
                     // version; keep history unchanged and return it.
-                    if (
-                        active !== undefined &&
-                        active.fingerprintSha256 ===
-                            input.certificate.fingerprintSha256 &&
-                        active.serial === input.certificate.serial &&
-                        active.notAfter.getTime() ===
-                            input.certificate.notAfter.getTime()
-                    ) {
-                        return {
-                            domain: toDomain(domainRow),
-                            version: toCertificateVersion(active),
+                    if (active !== undefined) {
+                        if (
+                            active.fingerprintSha256 ===
+                                input.certificate.fingerprintSha256 &&
+                            active.serial === input.certificate.serial &&
+                            active.notAfter.getTime() ===
+                                input.certificate.notAfter.getTime()
+                        ) {
+                            return {
+                                domain: toDomain(domainRow),
+                                version: toCertificateVersion(active),
+                            }
                         }
                     }
                     if (active !== undefined) {

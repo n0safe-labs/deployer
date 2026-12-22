@@ -26,7 +26,6 @@ function mapLastGoodFailure<A, E, R>(
                     error.publicMessage()
                 )
                 return new ORPCError('FAILED_DEPENDENCY', {
-                    status: options.status,
                     message: options.message,
                     data: {
                         ...options.data,
@@ -77,7 +76,7 @@ export class LastGoodIngressController extends MeshController {
                     yield* requireNodeDoor(context)
                     const service = yield* IngressLastGood
                     return yield* mapLastGoodFailure(
-                        service.status(input.query.lane)
+                        service.status(input.query?.lane)
                     )
                 })
             )
@@ -93,7 +92,7 @@ export class LastGoodIngressController extends MeshController {
                 Effect.gen(function* () {
                     yield* requireNodeDoor(context)
                     const service = yield* IngressLastGood
-                    const lane = input.query.lane
+                    const lane = input.query?.lane
                     const entry = yield* mapLastGoodFailure(
                         service.lastGood(lane)
                     )

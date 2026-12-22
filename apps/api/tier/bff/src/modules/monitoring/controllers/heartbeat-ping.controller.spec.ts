@@ -14,8 +14,8 @@ import {
 import { PlatformAuditRepository } from '../../platform-audit/repositories/platform-audit.repository'
 import { PlatformAuditService } from '../../platform-audit/services/platform-audit.service'
 import { HeartbeatNotificationPort } from '../heartbeat-notification.port'
-import { HeartbeatNotificationLedgerRepository } from '../repositories/heartbeat-notification.repository'
 import { HeartbeatMonitorRepository } from '../repositories/heartbeat-monitor.repository'
+import { HeartbeatNotificationLedgerRepository } from '../repositories/heartbeat-notification.repository'
 import { hashHeartbeatPingToken } from '../rules/heartbeat.rules'
 import {
     HEARTBEAT_PING_RATE_LIMITED_BODY,

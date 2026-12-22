@@ -8,7 +8,6 @@ import {
 } from '@deployer/shared/core/modules/database/storage'
 import { runWithTenant } from '@deployer/shared/core/modules/tenant/tenant-context'
 
-import { BackupsClientsPort } from '../../backups.clients.port'
 import { PlatformAuditRepository } from '../../../platform-audit/repositories/platform-audit.repository'
 import { PlatformAuditService } from '../../../platform-audit/services/platform-audit.service'
 import {
@@ -31,6 +30,7 @@ import {
     type BackupScheduleDestinationView,
     type NewBackupDestinationInput,
 } from '../../backup-destinations.port'
+import { BackupsClientsPort } from '../../backups.clients.port'
 
 import { BackupDestinationsService } from './backup-destinations.service'
 
@@ -177,10 +177,7 @@ function makeWorld() {
             patch: BackupDestinationPatch
         }) => {
             const current = find(input.id, input.organizationId)
-            if (
-                current === undefined ||
-                current.rowVersion !== input.expectedRowVersion
-            ) {
+            if (current?.rowVersion !== input.expectedRowVersion) {
                 return Effect.succeed(null)
             }
             const patch = input.patch
@@ -234,10 +231,7 @@ function makeWorld() {
         },
         setDestinationTestResult: (input) => {
             const current = find(input.id, input.organizationId)
-            if (
-                current === undefined ||
-                current.rowVersion !== input.expectedRowVersion
-            ) {
+            if (current?.rowVersion !== input.expectedRowVersion) {
                 return Effect.succeed(null)
             }
             const next: StoredDestination = {
@@ -272,7 +266,7 @@ function makeWorld() {
             StorageFailure,
             DatabasePort
         > => {
-            if (binding === null || binding.organizationId !== org) {
+            if (binding?.organizationId !== org) {
                 return Effect.succeed(null)
             }
             const destination =
@@ -322,10 +316,7 @@ function makeWorld() {
             })
         },
         clearScheduleBinding: (input) => {
-            if (
-                binding === null ||
-                binding.organizationId !== input.organizationId
-            ) {
+            if (binding?.organizationId !== input.organizationId) {
                 return Effect.succeed(null)
             }
             binding = {
@@ -626,7 +617,15 @@ describe('BackupDestinationsService', () => {
             items: [expect.objectContaining({ id: a.id })],
         })
 
-        for (const operation of [
+        const operations: readonly Effect.Effect<
+                unknown,
+                unknown,
+                | BackupDestinationRepository
+                | BackupsClientsPort
+                | PlatformAuditService
+                | PlatformAuditRepository
+                | DatabasePort
+            >[] = [
             world.service.get(a.id),
             world.service.update(ACTOR, a.id, {
                 name: 'hijack',
@@ -634,7 +633,8 @@ describe('BackupDestinationsService', () => {
             }),
             world.service.remove(ACTOR, a.id),
             world.service.test(ACTOR, a.id),
-        ]) {
+        ]
+        for (const operation of operations) {
             const error = await world.run(Effect.flip(operation), ORG_B)
             expect(error).toBeInstanceOf(BackupDestinationNotFoundError)
         }

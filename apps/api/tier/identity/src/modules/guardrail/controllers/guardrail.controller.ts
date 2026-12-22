@@ -39,7 +39,7 @@ export class GuardrailController {
             .effect(function* ({ input }) {
                 const guardrails = yield* GuardrailPolicyService
                 const data = yield* guardrails.listPolicies({
-                    includeDisabled: input.query?.includeDisabled ?? false,
+                    includeDisabled: input.query.includeDisabled,
                 })
                 return { data }
             })
@@ -98,7 +98,7 @@ export class GuardrailController {
                 const guardrails = yield* GuardrailPolicyService
                 return yield* guardrails.updatePolicy(
                     input.params.id,
-                    input.body
+                    input.body ?? {}
                 )
             })
     }
@@ -144,7 +144,7 @@ export class GuardrailController {
             .effect(function* ({ input }) {
                 const guardrails = yield* GuardrailPolicyService
                 return yield* guardrails.decisionLog({
-                    limit: input.query?.limit ?? 50,
+                    limit: input.query.limit,
                 })
             })
     }

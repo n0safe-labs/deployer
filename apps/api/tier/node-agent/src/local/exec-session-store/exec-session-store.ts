@@ -39,7 +39,7 @@ export type ExecSessionRecord = {
     readonly grantId: string
     readonly processId: string | null
     readonly commandDigest: string
-    readonly permissions: readonly string[]
+    readonly permissions: string[]
     readonly state: ExecSessionState
     readonly startedAt: number
     readonly expiresAt: number
@@ -276,7 +276,7 @@ const SESSION_COLUMNS =
 const EVENT_COLUMNS =
     'session_id, seq, at, kind, payload, payload_hash, prev_hash, hash'
 
-function parsePermissions(raw: string): readonly string[] {
+function parsePermissions(raw: string): string[] {
     try {
         const value: unknown = JSON.parse(raw)
         return Array.isArray(value)
@@ -384,8 +384,8 @@ function readKillSwitch(handle: SqliteHandle): ExecSessionKillSwitch {
 }
 
 function redactedPayloadText(payload: unknown): string {
-    const serialized = JSON.stringify(redactExecPayload(payload))
-    return serialized === undefined ? 'null' : serialized
+    const serialized: unknown = JSON.stringify(redactExecPayload(payload))
+    return typeof serialized === 'string' ? serialized : 'null'
 }
 
 /** Appends one event inside the caller's transaction and advances the session head. */

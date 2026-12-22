@@ -83,11 +83,11 @@ class CanaryUpgradeRepositoryImpl implements CanaryUpgradeRepositoryShape {
     ): ReturnType<CanaryUpgradeRepositoryShape['createRollout']> {
         return this.database
             .use('create canary_upgrade_rollout', (db) => {
-                const timestamp = row.updatedAt ?? now()
+                const timestamp = row.updatedAt
                 db.insert(canaryUpgradeRollout)
                     .values({
                         ...row,
-                        createdAt: row.createdAt ?? timestamp,
+                        createdAt: row.createdAt,
                         updatedAt: timestamp,
                     })
                     .run()
@@ -165,12 +165,12 @@ class CanaryUpgradeRepositoryImpl implements CanaryUpgradeRepositoryShape {
     ): ReturnType<CanaryUpgradeRepositoryShape['upsertStep']> {
         return this.database
             .use('upsert canary_upgrade_agent_step', (db) => {
-                const timestamp = row.updatedAt ?? now()
+                const timestamp = row.updatedAt
                 db.insert(canaryUpgradeAgentStep)
                     .values({
                         ...row,
                         status: row.status ?? 'pending',
-                        createdAt: row.createdAt ?? timestamp,
+                        createdAt: row.createdAt,
                         updatedAt: timestamp,
                     })
                     .onConflictDoUpdate({
@@ -285,7 +285,7 @@ class CanaryUpgradeRepositoryImpl implements CanaryUpgradeRepositoryShape {
                         ...row,
                         algorithm: row.algorithm ?? 'Ed25519',
                         active: row.active ?? 1,
-                        createdAt: row.createdAt ?? now(),
+                        createdAt: row.createdAt,
                     })
                     .run()
                 return (

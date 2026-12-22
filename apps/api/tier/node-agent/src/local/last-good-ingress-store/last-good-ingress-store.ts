@@ -122,7 +122,7 @@ function canonicalValue(value: unknown, depth = 0): unknown {
     if (value !== null && typeof value === 'object') {
         const output: Record<string, unknown> = {}
         for (const key of Object.keys(
-            value as Record<string, unknown>
+            value
         ).sort()) {
             const entry = (value as Record<string, unknown>)[key]
             if (entry !== undefined) {
@@ -136,8 +136,8 @@ function canonicalValue(value: unknown, depth = 0): unknown {
 
 /** Deterministic JSON (object keys recursively sorted) shared with the fleet content hash. */
 export function canonicalLastGoodIngressJson(content: unknown): string {
-    const json = JSON.stringify(canonicalValue(content))
-    return json === undefined ? 'null' : json
+    const json: unknown = JSON.stringify(canonicalValue(content))
+    return typeof json === 'string' ? json : 'null'
 }
 
 export function lastGoodIngressContentHash(content: unknown): string {
@@ -304,8 +304,7 @@ export class LastGoodIngressStore extends Context.Service<
                             reason: 'The schemaVersion must be an integer between 1 and 100.',
                         })
                     }
-                    const savedAtInput =
-                        input.savedAt === undefined ? Date.now() : input.savedAt
+                    const savedAtInput = input.savedAt ?? Date.now()
                     const savedAt = normalizeSavedAt(savedAtInput)
                     if (savedAt === null) {
                         throw new LastGoodIngressStoreError({

@@ -18,8 +18,8 @@ import {
     type HeartbeatNotificationOutcome,
     type HeartbeatNotificationPortShape,
 } from '../heartbeat-notification.port'
-import { HeartbeatNotificationLedgerRepository } from '../repositories/heartbeat-notification.repository'
 import { HeartbeatMonitorRepository } from '../repositories/heartbeat-monitor.repository'
+import { HeartbeatNotificationLedgerRepository } from '../repositories/heartbeat-notification.repository'
 
 import {
     HEARTBEAT_EVALUATOR_INTERVAL_MS,

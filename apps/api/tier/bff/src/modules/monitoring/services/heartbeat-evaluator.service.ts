@@ -9,18 +9,21 @@ import type {
     NotificationRepository,
 } from '@deployer/shared/core/modules/notifications/index'
 
-import type { PlatformAuditRepository } from '../../platform-audit/repositories/platform-audit.repository'
-import type { PlatformAuditService } from '../../platform-audit/services/platform-audit.service'
 import {
     HeartbeatNotificationPort,
     normalizeHeartbeatNotificationOutcome,
     type HeartbeatNotificationEvent,
     type HeartbeatNotificationOutcome,
+    type HeartbeatNotificationPortRequirements,
     type HeartbeatNotificationPortShape,
 } from '../heartbeat-notification.port'
-import type { HeartbeatNotificationLedgerRepository } from '../repositories/heartbeat-notification.repository'
 import { HeartbeatMonitorRepository } from '../repositories/heartbeat-monitor.repository'
 import { evaluateHeartbeatState } from '../rules/heartbeat.rules'
+
+import type { PlatformAuditRepository } from '../../platform-audit/repositories/platform-audit.repository'
+import type { PlatformAuditService } from '../../platform-audit/services/platform-audit.service'
+import type { HeartbeatNotificationLedgerRepository } from '../repositories/heartbeat-notification.repository'
+
 
 /** How often the BFF evaluator scans active heartbeat monitors. */
 export const HEARTBEAT_EVALUATOR_INTERVAL_MS = 30_000
@@ -75,7 +78,11 @@ function causeText(cause: unknown): string {
 function notifySafely(
     port: HeartbeatNotificationPortShape,
     event: HeartbeatNotificationEvent
-): Effect.Effect<HeartbeatNotificationOutcome> {
+): Effect.Effect<
+    HeartbeatNotificationOutcome,
+    never,
+    HeartbeatNotificationPortRequirements
+> {
     return port.notify(event).pipe(
         Effect.catchCause((cause) =>
             Effect.succeed(

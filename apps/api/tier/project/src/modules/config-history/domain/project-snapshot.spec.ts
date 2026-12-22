@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
+import { isRedacted, restoreWithRedaction } from './config-snapshot'
 import {
     buildProjectSnapshot,
     diffProjectSnapshots,
@@ -9,7 +10,6 @@ import {
     projectSnapshotRedactedPaths,
     type ProjectSnapshotSourceData,
 } from './project-snapshot'
-import { isRedacted, restoreWithRedaction } from './config-snapshot'
 
 const PROJECT_ID = '11111111-1111-4111-8111-111111111111'
 

@@ -70,14 +70,11 @@ export function decodeSignedJoinCode(
 
     const payload = setupSignedJoinCodePayloadSchema.safeParse(parsed)
     if (!payload.success) return malformed()
-    if (payload.data.v !== 1 || payload.data.kind !== 'deployer.join') {
-        return malformed()
-    }
 
-    let signatureValid = false
+    let signatureValid: boolean
     try {
         const publicKey = createPublicKey({
-            key: payload.data.publicKeyJwk as never,
+            key: payload.data.publicKeyJwk,
             format: 'jwk',
         })
         signatureValid = verify(

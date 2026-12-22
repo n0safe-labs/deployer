@@ -149,7 +149,7 @@ function blockedNotices(
         readonly reason: string
         readonly manualPath: string
     } | null
-): readonly BffIslandModeBlockedMutationNotice[] {
+): BffIslandModeBlockedMutationNotice[] {
     const dependency = summary?.dependency ?? dependencyFor(state)
     const manualPath =
         summary?.manualPath ??

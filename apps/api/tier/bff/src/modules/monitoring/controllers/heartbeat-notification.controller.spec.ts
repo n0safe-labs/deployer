@@ -8,8 +8,9 @@ import {
     type UserSession,
 } from '@deployer/shared/core/modules/auth/utils/auth-utils'
 
-import { HeartbeatNotificationController } from './heartbeat-notification.controller'
 import { HeartbeatNotificationService } from '../services/heartbeat-notification.service'
+
+import { HeartbeatNotificationController } from './heartbeat-notification.controller'
 
 const MONITOR_ID = '11111111-1111-4111-8111-111111111111'
 const CHANNEL_ID = '22222222-2222-4222-8222-222222222222'

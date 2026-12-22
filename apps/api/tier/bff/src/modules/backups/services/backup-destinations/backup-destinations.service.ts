@@ -16,7 +16,6 @@ import type { BackupDestinationAdapterInput } from '@deployer/runtime-contracts/
 import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 
-import { BackupsClientsPort } from '../../backups.clients.port'
 import { PlatformAuditRepository } from '../../../platform-audit/repositories/platform-audit.repository'
 import { requestAuditMetadata } from '../../../platform-audit/services/platform-audit.metadata'
 import { PlatformAuditService } from '../../../platform-audit/services/platform-audit.service'
@@ -40,9 +39,10 @@ import {
     secretsOfCredentials,
     validateBackupDestinationConfig,
 } from '../../backup-destinations.rules'
+import { BackupsClientsPort } from '../../backups.clients.port'
 
 export type BackupDestinationAuditActor = {
-    readonly userId: string
+    readonly userId: string | null
     readonly label: string
 }
 
@@ -403,10 +403,7 @@ class BackupDestinationsServiceImpl implements BackupDestinationsServiceShape {
                     input.bucket !== undefined ? input.bucket : current.bucket,
                 prefix:
                     input.prefix !== undefined ? input.prefix : current.prefix,
-                forcePathStyle:
-                    input.forcePathStyle !== undefined
-                        ? input.forcePathStyle
-                        : current.forcePathStyle,
+                forcePathStyle: input.forcePathStyle ?? current.forcePathStyle,
                 accessKeyId:
                     input.accessKeyId !== undefined
                         ? input.accessKeyId
@@ -425,10 +422,7 @@ class BackupDestinationsServiceImpl implements BackupDestinationsServiceShape {
                     input.remotePath !== undefined
                         ? input.remotePath
                         : current.remotePath,
-                options:
-                    input.options !== undefined
-                        ? input.options
-                        : current.options,
+                options: input.options ?? current.options,
                 secretAccessKey: input.secretAccessKey,
                 sessionToken: input.sessionToken,
                 password: input.password,

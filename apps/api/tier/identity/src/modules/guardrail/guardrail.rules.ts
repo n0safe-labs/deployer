@@ -5,7 +5,6 @@ import type { Actor as CurrentActor } from '@n0safe-labs/effect-core'
 import {
     isPermission,
     type EnvironmentKind,
-    type Facts,
     type Risk,
     type Scope,
 } from '@deployer/auth/authz'
@@ -248,8 +247,8 @@ export function guardrailPolicyView(
         mode: row.mode,
         effect: row.effect,
         priority: row.priority,
-        match: { ...row.match } as GuardrailPolicyView['match'],
-        condition: row.condition as GuardrailPolicyView['condition'],
+        match: { ...row.match },
+        condition: row.condition,
         requirements: requirements as GuardrailPolicyView['requirements'],
         limit: row.limit === null ? null : { ...row.limit },
         reason,
@@ -336,9 +335,12 @@ export function resolutionRequestOf(input: {
         input.scope.kind === 'platform'
             ? [input.scope]
             : [input.scope, { kind: 'platform' }]
-    const facts: Partial<
-        Pick<Facts, 'ownerId' | 'environmentKind' | 'ip' | 'now'>
-    > = {
+    const facts: {
+        ownerId?: string | null
+        environmentKind?: EnvironmentKind
+        ip?: string
+        now: number
+    } = {
         now: input.now,
     }
     const factsRecord = input.facts

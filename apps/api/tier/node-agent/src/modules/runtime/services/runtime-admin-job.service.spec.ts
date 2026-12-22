@@ -90,23 +90,27 @@ function makeFakeEngine(
         readonly imagePresent?: boolean
         readonly createError?: DockerEngineError
         readonly wait?: () => Effect.Effect<number | null, DockerEngineError>
+        readonly containerLogs?: DockerEngineShape['containerLogs']
     } = {}
 ) {
     const calls: string[] = []
-    const createInputs: Array<{ name: string; spec: Record<string, unknown> }> =
+    const createInputs: { name: string; spec: Record<string, unknown> }[] =
         []
     const engine: DockerEngineShape = {
         inspectContainer: () => Effect.succeed(null),
         listContainers: () => Effect.succeed([]),
-        containerLogs: () =>
-            Effect.succeed(
-                (async function* () {
-                    yield {
-                        stream: 'stdout' as const,
-                        line: 'token=supersecret task output',
-                    }
-                })()
-            ),
+        containerLogs:
+            options.containerLogs ??
+            (() =>
+                Effect.succeed(
+                    (async function* () {
+                        await Promise.resolve()
+                        yield {
+                            stream: 'stdout' as const,
+                            line: 'token=supersecret task output',
+                        }
+                    })()
+                )),
         execInContainer: () =>
             Effect.succeed({ exitCode: 0, output: '', timedOut: false }),
         swarmNodeId: () => Effect.succeed(null),
@@ -168,7 +172,7 @@ describe('RuntimeAdminJobService execution', () => {
     it('runs a hardened container, waits, removes it, and returns a summary without output', async () => {
         const store = await freshStore()
         const fake = makeFakeEngine()
-        let now = 1_000_000
+        const now = 1_000_000
         const service = new RuntimeAdminJobService.live({ now: () => now })
         const response = await runService(
             service.exec(execInput()),
@@ -276,17 +280,19 @@ describe('RuntimeAdminJobService execution', () => {
 
     it('bounds collected log bytes without returning raw output', async () => {
         const store = await freshStore()
-        const fake = makeFakeEngine()
-        fake.engine.containerLogs = () =>
-            Effect.succeed(
-                (async function* () {
-                    yield {
-                        stream: 'stdout' as const,
-                        line: `password=supersecret ${'x'.repeat(100)}`,
-                    }
-                    yield { stream: 'stderr' as const, line: 'tail' }
-                })()
-            )
+        const fake = makeFakeEngine({
+            containerLogs: () =>
+                Effect.succeed(
+                    (async function* () {
+                        await Promise.resolve()
+                        yield {
+                            stream: 'stdout' as const,
+                            line: `password=supersecret ${'x'.repeat(100)}`,
+                        }
+                        yield { stream: 'stderr' as const, line: 'tail' }
+                    })()
+                ),
+        })
         const service = new RuntimeAdminJobService.live({
             now: () => 1_000_000,
         })
@@ -304,6 +310,7 @@ describe('RuntimeAdminJobService execution', () => {
             result: { outputTruncated: true },
         })
         expect(JSON.stringify(response)).not.toContain('supersecret')
+        if (!response.ok) throw new Error('expected success')
         expect('output' in response.result).toBe(false)
     })
 
@@ -428,7 +435,7 @@ describe('RuntimeAdminJobService execution', () => {
                 ...built.spec,
                 HostConfig: {
                     ...built.spec.HostConfig,
-                    Privileged: true as never,
+                    Privileged: true as unknown as false,
                 },
             })
         ).toMatchObject({ ok: false, field: 'Privileged' })

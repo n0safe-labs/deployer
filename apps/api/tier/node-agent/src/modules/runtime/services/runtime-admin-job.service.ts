@@ -18,7 +18,6 @@ import {
     DockerEngine,
     type DockerEngineError,
 } from '../../../network/doors/docker-engine/docker-engine'
-import type { LogFrame } from '../../../network/doors/log-frames/log-frames'
 import { NodeIdentity } from '../../mesh/services/node-identity.service'
 
 import {
@@ -31,6 +30,8 @@ import {
     runtimeAdminJobRequestHash,
     sanitizeRuntimeAdminJobMessage,
 } from './runtime-admin-job.rules'
+
+import type { LogFrame } from '../../../network/doors/log-frames/log-frames'
 
 export type RuntimeAdminJobServiceOptions = {
     /** Injectable wall clock (epoch ms) for lease and duration math. */
@@ -60,13 +61,6 @@ type RuntimeAdminJobFailure = {
     readonly manualPath: string
     readonly message: string
     readonly retryable: boolean
-}
-
-type RuntimeAdminJobWorkResult = {
-    readonly timedOut: boolean
-    readonly exitCode: number
-    readonly outputTruncated: boolean
-    readonly durationMs: number
 }
 
 function refusal(
@@ -136,13 +130,16 @@ function imageUnavailableFailure(): RuntimeAdminJobFailure {
 
 async function collectBoundedLogOutput(
     frames: AsyncIterable<LogFrame>,
-    maxBytes: number
+    maxBytes: number,
+    signal: AbortSignal
 ): Promise<boolean> {
+    signal.throwIfAborted()
     const limit = Math.max(1, maxBytes)
     let kept = ''
     let bytes = 0
     let truncated = false
     for await (const frame of frames) {
+        signal.throwIfAborted()
         const chunk = kept.length > 0 ? `\n${frame.line}` : frame.line
         const chunkBytes = Buffer.byteLength(chunk, 'utf8')
         if (bytes + chunkBytes > limit) {
@@ -158,6 +155,7 @@ async function collectBoundedLogOutput(
         kept += chunk
         bytes += chunkBytes
     }
+    signal.throwIfAborted()
     // The output is never returned or persisted; redact before dropping it.
     if (kept.length > 0) sanitizeRuntimeAdminJobMessage(kept, limit + 1024)
     return truncated
@@ -321,7 +319,7 @@ class RuntimeAdminJobServiceImpl implements RuntimeAdminJobServiceShape {
                     )
                 )
                 let timedOut = false
-                let exitCode = 0
+                let exitCode: number
                 if (exit.timedOut) {
                     timedOut = true
                     exitCode = 124
@@ -357,11 +355,16 @@ class RuntimeAdminJobServiceImpl implements RuntimeAdminJobServiceShape {
                 if (logsOutcome._tag === 'Success') {
                     const collected = yield* Effect.result(
                         Effect.tryPromise({
-                            try: () =>
-                                collectBoundedLogOutput(
+                            try: async (signal) => {
+                                signal.throwIfAborted()
+                                const result = await collectBoundedLogOutput(
                                     logsOutcome.success,
-                                    request.payload.maxOutputBytes
-                                ),
+                                    request.payload.maxOutputBytes,
+                                    signal
+                                )
+                                signal.throwIfAborted()
+                                return result
+                            },
                             catch: () => new Error('log_read_failed'),
                         })
                     )

@@ -67,7 +67,11 @@ export function AcmeHttp01OrderDetailSheet({
                 <Button
                     loading={resume.pending}
                     onClick={() => {
-                        resume.mutate({ params: { id: orderId } })
+                        // bffAcmeHttp01ResumeContract currently inherits create()'s
+                        // required order body; the handler uses params only.
+                        resume.mutate({
+                            params: { id: orderId },
+                        } as unknown as Parameters<typeof resume.mutate>[0])
                     }}
                 >
                     {copy.acmeHttp01.detail.resume}
@@ -77,7 +81,7 @@ export function AcmeHttp01OrderDetailSheet({
                 <Button
                     loading={retry.pending}
                     onClick={() => {
-                        retry.mutate({ params: { id: orderId }, body: {} })
+                        retry.mutate({ params: { id: orderId } })
                     }}
                 >
                     {copy.acmeHttp01.detail.retry}

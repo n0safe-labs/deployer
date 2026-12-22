@@ -55,6 +55,10 @@ import {
     runtimeEnabled,
 } from '../config/node-agent.env'
 import {
+    EngineBrokerStore,
+    openEngineBrokerStore,
+} from '../local/engine-broker-store/engine-broker-store'
+import {
     ExecSessionStore,
     openExecSessionStore,
 } from '../local/exec-session-store/exec-session-store'
@@ -63,10 +67,6 @@ import {
     RuntimeAdminJobStore,
 } from '../local/runtime-admin-job-store/runtime-admin-job-store'
 import {
-    EngineBrokerStore,
-    openEngineBrokerStore,
-} from '../local/engine-broker-store/engine-broker-store'
-import {
     openRuntimeGovernanceStore,
     RuntimeGovernanceStore,
 } from '../local/runtime-audit-store/runtime-audit-store'
@@ -74,11 +74,11 @@ import {
     openRuntimeGatewayStore,
     RuntimeGatewayStore,
 } from '../local/runtime-audit-store/runtime-gateway-store'
-import { NodeState } from '../modules/node/services/node-state/node-state.service'
 import { EngineBrokerController } from '../modules/engine-broker/engine-broker.controller'
 import { EngineBroker } from '../modules/engine-broker/engine-broker.service'
 import { ExecSessionController } from '../modules/exec-sessions/controllers/exec-session.controller'
 import { ExecSessionService } from '../modules/exec-sessions/services/exec-session.service'
+import { NodeState } from '../modules/node/services/node-state/node-state.service'
 import { RuntimeAccessLogController } from '../modules/runtime/controllers/runtime-access-log.controller'
 import { RuntimeAdminJobController } from '../modules/runtime/controllers/runtime-admin-job.controller'
 import { RuntimeAuditAdminController } from '../modules/runtime/controllers/runtime-audit-admin.controller'
@@ -510,7 +510,7 @@ export const RUNTIME_ROUTER = Symbol('node-agent-runtime:router')
             inject: [ConfigService],
             useFactory: (
                 config: ConfigService<NodeAgentEnv, true>
-            ): Promise<ExecSessionStore> =>
+            ): Promise<ExecSessionStore['Service']> =>
                 openExecSessionStore(
                     resolveDataDir({
                         NODE_AGENT_DATA_DIR: config.get('NODE_AGENT_DATA_DIR', {

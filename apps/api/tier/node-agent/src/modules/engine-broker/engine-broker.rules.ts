@@ -163,7 +163,7 @@ function containsSocketReference(
 }
 
 export function containsEngineBrokerSocketReference(input: unknown): boolean {
-    return containsSocketReference(input, new WeakSet<object>(), 0)
+    return containsSocketReference(input, new WeakSet(), 0)
 }
 
 function zodIssueReason(error: {
@@ -280,7 +280,9 @@ function canonicalize(
         ) {
             return value
         }
-        return String(value)
+        if (typeof value === 'symbol') return value.toString()
+        if (typeof value === 'function') return '[function]'
+        return '[unknown]'
     }
     if (seen.has(value)) return '[cycle]'
     seen.add(value)
@@ -301,9 +303,11 @@ function canonicalize(
 }
 
 export function engineBrokerRequestHash(input: unknown): string {
-    const canonical = canonicalize(input, new WeakSet<object>(), 0)
-    const serialized = JSON.stringify(canonical) ?? 'null'
-    return createHash('sha256').update(serialized, 'utf8').digest('hex')
+    const canonical = canonicalize(input, new WeakSet(), 0)
+    const serialized: unknown = JSON.stringify(canonical)
+    return createHash('sha256')
+        .update(typeof serialized === 'string' ? serialized : 'null', 'utf8')
+        .digest('hex')
 }
 
 export type EngineBrokerContainerSpec = {
@@ -391,13 +395,22 @@ export function verifyEngineBrokerContainerSpec(
         )
     }
     const host = spec.HostConfig
-    if (host.Privileged !== false) {
+    const hostCheck = host as unknown as {
+        readonly Privileged: unknown
+        readonly ReadonlyRootfs: unknown
+        readonly PublishAllPorts: unknown
+        readonly LogConfig: {
+            readonly Type: unknown
+            readonly Config: Readonly<Record<string, unknown>>
+        }
+    }
+    if (hostCheck.Privileged !== false) {
         return hardeningFailure(
             'privileged',
             'Container must not be privileged'
         )
     }
-    if (host.ReadonlyRootfs !== true) {
+    if (hostCheck.ReadonlyRootfs !== true) {
         return hardeningFailure(
             'readonlyRootfs',
             'Container root filesystem must be read-only'
@@ -467,7 +480,7 @@ export function verifyEngineBrokerContainerSpec(
         )
     }
     if (
-        host.PublishAllPorts !== false ||
+        hostCheck.PublishAllPorts !== false ||
         Object.keys(host.PortBindings).length > 0
     ) {
         return hardeningFailure('ports', 'Container must not publish ports')
@@ -475,17 +488,17 @@ export function verifyEngineBrokerContainerSpec(
     const tmp = host.Tmpfs['/tmp']
     if (
         typeof tmp !== 'string' ||
-        !/noexec/.test(tmp) ||
-        !/nosuid/.test(tmp) ||
-        !/nodev/.test(tmp) ||
+        !tmp.includes('noexec') ||
+        !tmp.includes('nosuid') ||
+        !tmp.includes('nodev') ||
         !/size=\d+m/.test(tmp)
     ) {
         return hardeningFailure('tmpfs', 'Container /tmp tmpfs must be bounded')
     }
     if (
-        host.LogConfig.Type !== 'json-file' ||
-        typeof host.LogConfig.Config['max-size'] !== 'string' ||
-        typeof host.LogConfig.Config['max-file'] !== 'string'
+        hostCheck.LogConfig.Type !== 'json-file' ||
+        typeof hostCheck.LogConfig.Config['max-size'] !== 'string' ||
+        typeof hostCheck.LogConfig.Config['max-file'] !== 'string'
     ) {
         return hardeningFailure(
             'logConfig',
@@ -684,8 +697,8 @@ export function boundEngineBrokerLabels(
 
 function boundAddresses(
     addresses: Readonly<Record<string, readonly string[]>>
-): Record<string, readonly string[]> {
-    const bound: Record<string, readonly string[]> = {}
+): Record<string, string[]> {
+    const bound: Record<string, string[]> = {}
     for (const [network, list] of Object.entries(addresses).slice(0, 64)) {
         const key = clip(network, 256)
         if (key.length === 0) continue
@@ -836,14 +849,17 @@ export function boundEngineBrokerExecResult(
 
 export async function boundEngineBrokerLogOutput(
     frames: AsyncIterable<LogFrame>,
-    maxBytes: number
+    maxBytes: number,
+    signal?: AbortSignal
 ): Promise<EngineBrokerLogsResult> {
+    signal?.throwIfAborted()
     const limit = Math.max(1, Math.min(maxBytes, ENGINE_BROKER_MAX_LOGS_BYTES))
     let output = ''
     let bytes = 0
     let truncated = false
     let first = true
     for await (const frame of frames) {
+        signal?.throwIfAborted()
         const chunk = first ? frame.line : `\n${frame.line}`
         const chunkBytes = Buffer.byteLength(chunk, 'utf8')
         if (bytes + chunkBytes > limit) {
@@ -858,6 +874,7 @@ export async function boundEngineBrokerLogOutput(
         bytes += chunkBytes
         first = false
     }
+    signal?.throwIfAborted()
     const bounded = truncateEngineBrokerUtf8(output, limit)
     return {
         output: bounded.value,
@@ -871,8 +888,11 @@ export function sanitizeEngineBrokerMessage(
     value: string,
     maxLength = 200
 ): string {
-    const redacted = value
-        .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    const cleaned = Array.from(value, (char) => {
+        const code = char.charCodeAt(0)
+        return code <= 0x1f || code === 0x7f ? ' ' : char
+    }).join('')
+    const redacted = cleaned
         .replace(
             /\b([A-Za-z0-9_.-]*(?:token|secret|password|passwd|api[_-]?key|authorization)[A-Za-z0-9_.-]*\s*[=:]\s*)\S+/gi,
             '$1[REDACTED]'

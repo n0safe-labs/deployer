@@ -325,7 +325,7 @@ function validateEvaluationInput(input: GuardrailEvaluateInput): Effect.Effect<
     if (!SCOPE_KINDS.includes(rawScope.kind)) {
         return Effect.fail(
             new GuardrailInvalid({
-                reason: `scope kind "${String(rawScope.kind)}" is not valid`,
+                reason: `scope kind "${rawScope.kind}" is not valid`,
             })
         )
     }
@@ -350,7 +350,7 @@ function validateEvaluationInput(input: GuardrailEvaluateInput): Effect.Effect<
     if (input.risk !== undefined && !RISKS.includes(input.risk)) {
         return Effect.fail(
             new GuardrailInvalid({
-                reason: `risk "${String(input.risk)}" is not valid`,
+                reason: `risk "${input.risk}" is not valid`,
             })
         )
     }

@@ -644,18 +644,12 @@ class CanaryUpgradeServiceImpl implements CanaryUpgradeServiceShape {
                 targetVersion: input.targetVersion,
                 channel: input.channel,
                 previousVersion: validation.previousVersion,
-                signedTargetJson: signedTarget as unknown as Record<
-                    string,
-                    unknown
-                >,
+                signedTargetJson: signedTarget,
                 status: 'planned',
                 canaryNodeId: input.canaryNodeId,
                 soakStartedAt: null,
                 soakEndsAt: null,
-                preauthorizedRollbackJson: rollbackAuth as unknown as Record<
-                    string,
-                    unknown
-                >,
+                preauthorizedRollbackJson: rollbackAuth,
                 preflightJson: preflightSnapshot,
                 rolloutOrderJson: {
                     canary: [...waves.canary],

@@ -409,6 +409,7 @@ describe('engine broker output bounds and request hash', () => {
         })
 
         const frames = (async function* () {
+            await Promise.resolve()
             yield { stream: 'stdout' as const, line: 'first line' }
             yield { stream: 'stdout' as const, line: 'second line' }
             yield { stream: 'stdout' as const, line: 'third line' }

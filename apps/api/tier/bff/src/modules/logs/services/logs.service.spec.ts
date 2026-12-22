@@ -477,7 +477,9 @@ describe('the log stream visibility and delegation', () => {
             { type: 'line', line: STREAM_LINE },
             { type: 'end', emitted: 1, reason: 'caught-up' },
         ]
-        const stream = vi.fn(() => Effect.succeed(observableOf(events)))
+        const stream = vi.fn((_input: unknown) =>
+            Effect.succeed(observableOf(events))
+        )
         const world = streamWorld(stream, {
             services: [
                 { id: VISIBLE, name: 'api', projectId: 'p-1' },
@@ -516,7 +518,7 @@ describe('the log stream visibility and delegation', () => {
     })
 
     it('excludes a hidden service id from a mixed request before calling the runtime', async () => {
-        const stream = vi.fn(() =>
+        const stream = vi.fn((_input: unknown) =>
             Effect.succeed(observableOf<LogsStreamEvent>([]))
         )
         const world = streamWorld(stream)

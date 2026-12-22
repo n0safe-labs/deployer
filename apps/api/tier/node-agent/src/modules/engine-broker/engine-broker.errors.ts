@@ -1,4 +1,5 @@
 import { domainError } from '@n0safe-labs/effect-core'
+
 import type {
     EngineBrokerCapability,
     EngineBrokerRefusal,

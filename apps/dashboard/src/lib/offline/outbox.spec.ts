@@ -121,7 +121,7 @@ describe('the outbox allowlist and typed refusals', () => {
 
         const invalid = enqueueOutbox([], {
             kind: 'incident.ack',
-            payload: { incidentId: '', extraSecret: 'token' },
+            payload: { incidentId: '', extraSecret: 'token' } as never,
             now: NOW,
         })
         expect(invalid.ok).toBe(false)
@@ -252,7 +252,11 @@ describe('the outbox allowlist and typed refusals', () => {
         expect(next.items).toHaveLength(OUTBOX_MAX_ITEMS)
         expect(next.items.some((item) => item.id === first.id)).toBe(false)
         expect(
-            next.items.some((item) => item.payload.incidentId === 'overflow')
+            next.items.some(
+                (item) =>
+                    item.kind === 'incident.ack' &&
+                    item.payload.incidentId === 'overflow'
+            )
         ).toBe(true)
     })
 })

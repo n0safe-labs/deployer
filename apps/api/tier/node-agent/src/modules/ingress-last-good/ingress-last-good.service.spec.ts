@@ -40,11 +40,12 @@ function makeWorld() {
         effect.pipe(
             Effect.provideService(LastGoodIngressStore, store),
             Effect.provideService(MeshClock, { now: () => nowMs })
-        ) as Effect.Effect<A, E, never>
+        ) as Effect.Effect<A, E>
     const run = <A, E>(effect: Effect.Effect<A, E, any>) =>
         Effect.runPromise(provide(effect))
-    const fail = <A, E>(effect: Effect.Effect<A, E, any>) =>
-        Effect.runPromise(Effect.flip(provide(effect))) as Promise<E>
+    const fail = <A, E>(
+        effect: Effect.Effect<A, E, any>
+    ): Promise<E> => Effect.runPromise(Effect.flip(provide(effect)))
     return {
         dir,
         store,

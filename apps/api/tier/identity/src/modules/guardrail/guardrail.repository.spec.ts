@@ -139,7 +139,7 @@ describe('GuardrailRepository', () => {
         const db = {
             insert: vi.fn(() => ({
                 values: vi.fn((input: Record<string, unknown>) => {
-                    values(input)
+                    void values(input)
                     return {
                         returning: vi.fn(() =>
                             Promise.resolve([

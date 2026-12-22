@@ -83,7 +83,7 @@ describe('auth audit action classification', () => {
     })
 })
 
-const row = (id: number, overrides: Partial<AuditRow> = {}): AuditRow => ({
+const row = (id: number): AuditRow => ({
     id,
     action: 'role-change',
     organizationId: null,

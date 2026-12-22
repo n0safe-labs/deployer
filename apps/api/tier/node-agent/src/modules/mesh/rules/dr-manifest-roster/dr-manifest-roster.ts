@@ -377,7 +377,7 @@ export function verifyDrManifestRosterSetting(input: {
             detail: 'Roster manifest signer key id does not match the signer public key.',
         }
     }
-    let signatureOk = false
+    let signatureOk: boolean
     try {
         signatureOk = verify(
             null,

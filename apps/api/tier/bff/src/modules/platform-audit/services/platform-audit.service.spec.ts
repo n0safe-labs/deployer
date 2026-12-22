@@ -70,6 +70,7 @@ class MemoryPlatformAuditRepository implements PlatformAuditRepositoryShape {
                 action: next.action,
                 resourceType: next.resourceType,
                 resourceId: next.resourceId ?? null,
+                organizationId: next.organizationId ?? null,
                 projectId: next.projectId ?? null,
                 serviceId: next.serviceId ?? null,
                 summary: next.summary,

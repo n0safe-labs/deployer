@@ -1,10 +1,10 @@
-import { Context } from 'effect'
+import { Context, Effect } from 'effect'
 
-import type { BackupDestinationAdapterCredentials } from '@deployer/runtime-contracts/modules/backup-destinations'
 import type {
     BackupDestinationsKind,
     BackupDestinationsStatus,
 } from '@deployer/bff-contracts/modules/backups/backup-destinations'
+import type { BackupDestinationAdapterCredentials } from '@deployer/runtime-contracts/modules/backup-destinations'
 import type {
     DatabasePort,
     StorageFailure,
@@ -98,7 +98,7 @@ export type BackupDestinationPatch = {
     readonly remotePath?: string | null
     readonly options?: Record<string, unknown>
     readonly credentials?: BackupDestinationAdapterCredentials | null
-    readonly updatedBy: string
+    readonly updatedBy: string | null
     readonly resetTest: boolean
 }
 
@@ -109,7 +109,7 @@ export type BackupDestinationTestResultPatch = {
     readonly status: 'ok' | 'failed'
     readonly testedAt: Date
     readonly reason: string | null
-    readonly updatedBy: string
+    readonly updatedBy: string | null
 }
 
 export type BackupScheduleDestinationBindingRecord = {

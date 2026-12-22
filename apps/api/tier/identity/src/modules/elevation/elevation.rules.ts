@@ -1,5 +1,6 @@
+import { createHash } from 'node:crypto'
+
 import { isPermission } from '@deployer/auth/authz'
-import { sha256Hex } from '@deployer/shared-utils/hash-node'
 
 import { approvalActionHash } from '@identity/modules/approval/approval.action'
 
@@ -90,16 +91,18 @@ export function elevationResourceHash(input: {
     readonly permissions: readonly string[]
     readonly roleId: string | null
 }): string {
-    return sha256Hex(
-        JSON.stringify([
-            'deployer:access-elevation:v1',
-            input.organizationId,
-            input.scopeType,
-            input.scopeId,
-            input.roleId,
-            [...input.permissions].sort(),
-        ])
-    )
+    return createHash('sha256')
+        .update(
+            JSON.stringify([
+                'deployer:access-elevation:v1',
+                input.organizationId,
+                input.scopeType,
+                input.scopeId,
+                input.roleId,
+                [...input.permissions].sort(),
+            ])
+        )
+        .digest('hex')
 }
 
 /** Canonical hash binding the approval request to `(actionType, elevationId, resourceHash)`. */

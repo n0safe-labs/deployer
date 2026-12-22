@@ -192,7 +192,7 @@ export class ElevationService extends Context.Service<
                     elevationId,
                     value.resourceHash
                 )
-                const created = yield* repository.create({
+                yield* repository.create({
                     id: elevationId,
                     organizationId,
                     requesterId: actor.id,
@@ -333,7 +333,7 @@ export class ElevationService extends Context.Service<
                     actor.id
                 )
                 const row = yield* repository.findById(id, organizationId)
-                if (row === null || row.organizationId !== organizationId) {
+                if (row?.organizationId !== organizationId) {
                     return yield* Effect.fail(new ElevationNotFound({ id }))
                 }
                 const canReview = roleHasPermission(
@@ -376,7 +376,7 @@ export class ElevationService extends Context.Service<
                     actor.id
                 )
                 const row = yield* repository.findById(id, organizationId)
-                if (row === null || row.organizationId !== organizationId) {
+                if (row?.organizationId !== organizationId) {
                     return yield* Effect.fail(new ElevationNotFound({ id }))
                 }
                 if (row.requesterId !== actor.id) {
@@ -513,7 +513,7 @@ export class ElevationService extends Context.Service<
                     actor.id
                 )
                 const row = yield* repository.findById(id, organizationId)
-                if (row === null || row.organizationId !== organizationId) {
+                if (row?.organizationId !== organizationId) {
                     return yield* Effect.fail(new ElevationNotFound({ id }))
                 }
                 const canReview = roleHasPermission(

@@ -168,7 +168,7 @@ describe('BFF SchemaCompatibilityService forwarding', () => {
         })
 
         expect(await run(service.schemaCompatibilityStatus())).toEqual(STATUS)
-        expect(fleet.schemaCompatibilityStatus).toHaveBeenCalledWith({})
+        expect(fleet.schemaCompatibilityStatus).toHaveBeenCalledWith()
 
         expect(effectFor).toHaveBeenCalledWith(
             'fleet',

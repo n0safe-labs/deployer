@@ -2,14 +2,13 @@ import { randomUUID } from 'node:crypto'
 
 import { Context, Effect, Option } from 'effect'
 
-import type { AgentStore } from '../../../local/agent-store/agent-store'
-import { RuntimeGovernanceStore } from '../../../local/runtime-audit-store/runtime-audit-store'
 import {
     ExecSessionStore,
     type ExecSessionEvent,
     type ExecSessionRecord,
     type ExecSessionStoreError,
 } from '../../../local/exec-session-store/exec-session-store'
+import { RuntimeGovernanceStore } from '../../../local/runtime-audit-store/runtime-audit-store'
 import { NodeIdentity } from '../../mesh/services/node-identity.service'
 import { NodeState } from '../../node/services/node-state/node-state.service'
 import {
@@ -45,6 +44,8 @@ import {
     type ExecSessionState,
     type ExecSessionVerification,
 } from '../rules/exec-session'
+
+import type { AgentStore } from '../../../local/agent-store/agent-store'
 
 export type ExecActor = {
     readonly id: string
@@ -109,7 +110,7 @@ export type ExecSessionRecordResult = {
 export type ExecSessionReplayResult = {
     readonly session: ExecSessionView
     readonly verification: ExecSessionVerificationView
-    readonly events: readonly ExecSessionEventView[]
+    readonly events: ExecSessionEventView[]
 }
 
 export type ExecSessionVerifyResult = {
@@ -227,7 +228,7 @@ export type ExecSessionServiceShape = {
     readonly list: (
         input?: ExecSessionListInput
     ) => Effect.Effect<
-        { readonly sessions: readonly ExecSessionView[] },
+        { readonly sessions: ExecSessionView[] },
         ExecSessionServiceError,
         ExecSessionStore
     >
@@ -646,7 +647,7 @@ export class ExecSessionServiceImpl implements ExecSessionServiceShape {
                 )
             ) {
                 return yield* new ExecSessionEventInvalid({
-                    reason: `unknown event kind '${String(input.kind)}'`,
+                    reason: `unknown event kind '${input.kind}'`,
                 })
             }
             const event = yield* store.appendEvent({
@@ -903,7 +904,7 @@ export class ExecSessionServiceImpl implements ExecSessionServiceShape {
                 )
             ) {
                 return yield* new ExecSessionInputInvalid({
-                    reason: `unknown session state '${String(input.state)}'`,
+                    reason: `unknown session state '${input.state}'`,
                 })
             }
             const store = yield* ExecSessionStore
@@ -920,7 +921,7 @@ export class ExecSessionServiceImpl implements ExecSessionServiceShape {
                     : { organizationId: input.organizationId }),
                 ...(input.limit === undefined ? {} : { limit: input.limit }),
             })
-            return { sessions }
+            return { sessions: [...sessions] }
         })
     }
 

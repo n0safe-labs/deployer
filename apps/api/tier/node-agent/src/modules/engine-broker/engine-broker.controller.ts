@@ -3,7 +3,7 @@ import { Effect } from 'effect'
 
 import { declareProcedures, MeshController } from '@deployer/mesh-router'
 import { procedure } from '@deployer/nest-effect'
-import { engineBrokerExecuteContract } from '@deployer/node-agent-contracts/node/engine-broker'
+import { nodeEngineBrokerExecuteContract } from '@deployer/node-agent-contracts/node/engine-broker'
 
 import { requireNodeDoor } from '../../core/orpc/node-door.guard'
 import { serveMeshPeer } from '../../core/orpc/serve'
@@ -52,12 +52,12 @@ export class EngineBrokerController extends MeshController {
             door: 'node',
             group: 'engineBroker',
             key: 'execute',
-            contract: engineBrokerExecuteContract,
+            contract: nodeEngineBrokerExecuteContract,
         },
     })
 
     execute() {
-        return procedure(engineBrokerExecuteContract).effect(function* ({
+        return procedure(nodeEngineBrokerExecuteContract).effect(function* ({
             input,
             context,
         }) {

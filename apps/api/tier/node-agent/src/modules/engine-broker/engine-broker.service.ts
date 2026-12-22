@@ -345,8 +345,14 @@ export class EngineBroker extends Context.Service<
                         const maxBytes =
                             request.maxBytes ?? ENGINE_BROKER_DEFAULT_LOG_BYTES
                         return yield* Effect.tryPromise({
-                            try: () =>
-                                boundEngineBrokerLogOutput(frames, maxBytes),
+                            try: (signal) => {
+                                signal.throwIfAborted()
+                                return boundEngineBrokerLogOutput(
+                                    frames,
+                                    maxBytes,
+                                    signal
+                                )
+                            },
                             catch: (cause) =>
                                 new EngineBrokerEngineUnavailableError({
                                     reason: sanitizeEngineBrokerMessage(

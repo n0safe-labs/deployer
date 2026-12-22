@@ -21,22 +21,27 @@ import {
 
 import { PlatformAuditRepository } from '../../platform-audit/repositories/platform-audit.repository'
 import { PlatformAuditService } from '../../platform-audit/services/platform-audit.service'
-import type { PlatformAuditEventInput } from '../../platform-audit/services/platform-audit.service'
+import { HeartbeatNotificationChannelUnavailableError } from '../monitoring.errors'
+import { HeartbeatMonitorRepository } from '../repositories/heartbeat-monitor.repository'
+import { HeartbeatNotificationLedgerRepository } from '../repositories/heartbeat-notification.repository'
 import {
     HEARTBEAT_NOTIFICATION_MANUAL_PATH,
     heartbeatDeliveryEventId,
 } from '../rules/heartbeat-notification.rules'
-import { HeartbeatNotificationLedgerRepository } from '../repositories/heartbeat-notification.repository'
+
+import { HeartbeatNotificationService } from './heartbeat-notification.service'
+
+import type { PlatformAuditEventInput } from '../../platform-audit/services/platform-audit.service'
+import type { HeartbeatNotificationEvent } from '../heartbeat-notification.port'
+import type { HeartbeatNotificationServiceOptions } from './heartbeat-notification.service'
+import type { HeartbeatMonitorRecord } from '../repositories/heartbeat-monitor.repository'
 import type {
     HeartbeatNotificationDeliveryRecord,
+    HeartbeatNotificationLedgerRepositoryShape,
     HeartbeatNotificationRouteRecord,
 } from '../repositories/heartbeat-notification.repository'
-import { HeartbeatMonitorRepository } from '../repositories/heartbeat-monitor.repository'
-import type { HeartbeatMonitorRecord } from '../repositories/heartbeat-monitor.repository'
-import { HeartbeatNotificationService } from './heartbeat-notification.service'
-import type { HeartbeatNotificationServiceOptions } from './heartbeat-notification.service'
-import type { HeartbeatNotificationEvent } from '../heartbeat-notification.port'
-import { HeartbeatNotificationChannelUnavailableError } from '../monitoring.errors'
+
+
 
 const ORG = currentOrganizationId()
 const OTHER_ORG = 'foreign-org'
@@ -191,13 +196,15 @@ function makeWorld(
     ) => owner === undefined || row.claimOwner === owner
 
     const ledger = {
-        listEnabledRoutesForMonitor: vi.fn(() =>
-            Effect.succeed(routes.map((row) => ({ ...row })))
+        listEnabledRoutesForMonitor: vi.fn(
+            (): ReturnType<
+                HeartbeatNotificationLedgerRepositoryShape['listEnabledRoutesForMonitor']
+            > => Effect.succeed(routes.map((row) => ({ ...row })))
         ),
         ensureDelivery: vi.fn(
             (
                 input: Parameters<
-                    HeartbeatNotificationLedgerRepository['ensureDelivery']
+                    HeartbeatNotificationLedgerRepositoryShape['ensureDelivery']
                 >[0]
             ) => {
                 const existing = deliveries.find(
@@ -341,7 +348,7 @@ function makeWorld(
         ),
         releaseDeliveryClaim: vi.fn((id: string, owner: string) => {
             const row = findDeliveryRow(id)
-            if (row !== undefined && row.claimOwner === owner) {
+            if (row?.claimOwner === owner) {
                 row.claimOwner = null
                 row.claimExpiresAt = null
             }

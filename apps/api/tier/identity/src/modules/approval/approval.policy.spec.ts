@@ -1,5 +1,6 @@
-import { isPermission } from '@deployer/auth/authz'
 import { describe, expect, it } from 'vitest'
+
+import { isPermission } from '@deployer/auth/authz'
 
 import {
     APPROVAL_ACTION_POLICIES,

@@ -5,7 +5,6 @@ import {
     SseFanoutPublishFailed,
     SseFanoutReplayMissed,
     SseFanoutUnavailable,
-    type SseFanoutTransportError,
 } from './sse-fanout.errors'
 import {
     SSE_FANOUT_CHANNEL,
@@ -13,6 +12,7 @@ import {
     type SseFanoutEnvelope,
     type SseFanoutMessage,
     type SseFanoutServiceShape,
+    type SseFanoutTransportError,
 } from './sse-fanout.port'
 import { formatSseFanoutFrame } from './sse-fanout.rules'
 import { SseFanoutService } from './sse-fanout.service'
@@ -133,9 +133,12 @@ describe('SseFanoutService', () => {
             data: { deploymentId: 'dep-1' },
             originReplica: 'replica-b',
         })
-        expect(
-            formatSseFanoutFrame(subscription.messages[0] as SseFanoutMessage)
-        ).toContain(`id: ${published.eventId}\nevent: deployment.updated\n`)
+        const firstMessage = subscription.messages[0]
+        expect(firstMessage).toBeDefined()
+        if (firstMessage === undefined) return
+        expect(formatSseFanoutFrame(firstMessage)).toContain(
+            `id: ${published.eventId}\nevent: deployment.updated\n`
+        )
         await Effect.runPromise(Fiber.interrupt(subscription.fiber))
     })
 

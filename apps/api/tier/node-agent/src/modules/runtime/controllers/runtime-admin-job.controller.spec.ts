@@ -7,10 +7,11 @@ import { effectContext } from '@deployer/nest-effect/testing'
 import { callProcedure } from '@deployer/orpc-utils/testing'
 
 import { SERVICE_DOOR_PROCEDURES } from '../../../transport/service-door'
-import type { RuntimeAdminJobServiceShape } from '../services/runtime-admin-job.service'
 import { RuntimeAdminJobService } from '../services/runtime-admin-job.service'
 
 import { RuntimeAdminJobController } from './runtime-admin-job.controller'
+
+import type { RuntimeAdminJobServiceShape } from '../services/runtime-admin-job.service'
 
 const EXEC_INPUT = {
     jobId: 'job-1',

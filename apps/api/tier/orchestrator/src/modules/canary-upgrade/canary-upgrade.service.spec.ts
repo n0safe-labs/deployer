@@ -29,7 +29,6 @@ import {
     CanaryUpgradeService,
     type CanaryAgentStepView,
     type CanaryUpgradePrepareInput,
-    type CanaryUpgradeReport,
     type CanaryRolloutStatus,
 } from './canary-upgrade.service'
 
@@ -93,13 +92,13 @@ function makeRuntime() {
     const preflightCalls: CanaryMigrationPreflightInput[] = []
     const soakCalls: CanarySoakEvaluateInput[] = []
     const calls: string[] = []
-    const applyCalls: Array<{ version: string; rolloutId: string }> = []
-    const rollbackReleaseCalls: Array<{ version: string }> = []
-    const publishCalls: Array<{ nodeId: string; version: string }> = []
-    const rollbackAgentCalls: Array<{
+    const applyCalls: { version: string; rolloutId: string }[] = []
+    const rollbackReleaseCalls: { version: string }[] = []
+    const publishCalls: { nodeId: string; version: string }[] = []
+    const rollbackAgentCalls: {
         nodeId: string
         previousVersion: string
-    }> = []
+    }[] = []
 
     let preflightResult: CanaryMigrationPreflightResult = { ok: true }
     let soakResult: CanarySoakEvaluation = {
@@ -117,26 +116,23 @@ function makeRuntime() {
                 targetVersion: input.targetVersion,
                 channel: input.channel,
                 previousVersion: input.previousVersion ?? null,
-                signedTargetJson: input.signedTargetJson as Record<
-                    string,
-                    unknown
-                >,
+                signedTargetJson: input.signedTargetJson,
                 status: input.status ?? 'planned',
                 canaryNodeId: input.canaryNodeId,
                 soakStartedAt: input.soakStartedAt ?? null,
                 soakEndsAt: input.soakEndsAt ?? null,
                 preauthorizedRollbackJson: (input.preauthorizedRollbackJson ??
-                    null) as Record<string, unknown> | null,
-                preflightJson: input.preflightJson as Record<string, unknown>,
+                    null),
+                preflightJson: input.preflightJson,
                 rolloutOrderJson: {
-                    canary: [...(input.rolloutOrderJson.canary ?? [])],
-                    remaining: [...(input.rolloutOrderJson.remaining ?? [])],
+                    canary: [...input.rolloutOrderJson.canary],
+                    remaining: [...input.rolloutOrderJson.remaining],
                 },
                 failureCode: input.failureCode ?? null,
                 failureReason: input.failureReason ?? null,
                 soakMs: input.soakMs,
-                createdAt: input.createdAt ?? clockDate.toISOString(),
-                updatedAt: input.updatedAt ?? clockDate.toISOString(),
+                createdAt: input.createdAt,
+                updatedAt: input.updatedAt,
             }
             rollouts.set(row.id, row)
             return Effect.succeed(row)
@@ -157,7 +153,7 @@ function makeRuntime() {
                 ...existing,
                 ...patch,
                 updatedAt: patch.updatedAt ?? clockDate.toISOString(),
-            } as CanaryUpgradeRolloutRow
+            }
             rollouts.set(rolloutId, next)
             return Effect.succeed(next)
         },
@@ -173,10 +169,8 @@ function makeRuntime() {
                 toVersion: input.toVersion,
                 detail: input.detail ?? null,
                 createdAt:
-                    existing?.createdAt ??
-                    input.createdAt ??
-                    clockDate.toISOString(),
-                updatedAt: input.updatedAt ?? clockDate.toISOString(),
+                    existing?.createdAt ?? input.createdAt,
+                updatedAt: input.updatedAt,
             }
             steps.set(input.id, next)
             return Effect.succeed(next)
@@ -227,13 +221,10 @@ function makeRuntime() {
             const row: CanaryUpgradeSigningKeyRow = {
                 kid: input.kid,
                 algorithm: input.algorithm ?? 'Ed25519',
-                publicKeyJwkJson: input.publicKeyJwkJson as Record<
-                    string,
-                    unknown
-                >,
+                publicKeyJwkJson: input.publicKeyJwkJson,
                 privateKeyPem: input.privateKeyPem,
                 active: input.active ?? 1,
-                createdAt: input.createdAt ?? clockDate.toISOString(),
+                createdAt: input.createdAt,
             }
             signingKeys.set(row.kid, row)
             return Effect.succeed(row)
@@ -241,7 +232,7 @@ function makeRuntime() {
         updateSigningKey(kid: string, patch) {
             const existing = signingKeys.get(kid)
             if (existing === undefined) return Effect.succeed(null)
-            const next = { ...existing, ...patch } as CanaryUpgradeSigningKeyRow
+            const next = { ...existing, ...patch }
             signingKeys.set(kid, next)
             return Effect.succeed(next)
         },
@@ -317,7 +308,7 @@ function makeRuntime() {
 
     const run = <A, E>(effect: Effect.Effect<A, E, unknown>): Promise<A> =>
         Effect.runPromise(
-            (effect as Effect.Effect<A, E, never>).pipe(
+            (effect as Effect.Effect<A, E>).pipe(
                 Effect.provideService(CanaryUpgradeRepository, repository),
                 Effect.provideService(CanaryProvisionerPort, provisioner),
                 Effect.provideService(CanaryAgentPort, agent),
@@ -543,7 +534,7 @@ describe('CanaryUpgradeService', () => {
         const eventLog = await runtime.run(
             runtime.repository.listEvents(rolloutId)
         )
-        expect(() => assertAgentLastOrder(eventLog)).not.toThrow()
+        expect(() => { assertAgentLastOrder(eventLog); }).not.toThrow()
         expect(eventLog.map((event) => event.kind)).toEqual(
             expect.arrayContaining([
                 'control_plane_applied',
@@ -876,9 +867,9 @@ describe('CanaryUpgradeService', () => {
         const runtime = makeRuntime()
         const rolloutId = await prepareAndStart(runtime)
 
-        const report = (await runtime.run(
+        const report = await runtime.run(
             runtime.service.report({ rolloutId })
-        )) as CanaryUpgradeReport
+        )
 
         expect(report.rolloutId).toBe(rolloutId)
         expect(report.status).toBe('canary_published')

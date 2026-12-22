@@ -1,7 +1,7 @@
 import { createModuleContext } from '@deployer/nest-effect'
 import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
-import { CoreEdgeModule } from '@deployer/shared/core/modules/edge/edge.module'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { CoreEdgeModule } from '@deployer/shared/core/modules/edge/edge.module'
 import { CorePlatformIngressModule } from '@deployer/shared/core/modules/platform-ingress/platform-ingress.module'
 import { PLATFORM_WEB_INTERNAL_PORT } from '@deployer/shared/core/modules/platform-ingress/services/platform-names'
 
@@ -10,8 +10,8 @@ import { ServiceClientRegistry } from '@/clients/service-registry'
 import { createStatusPageCustomDomainAcmeAdapter } from '../acme-http01/status-page-custom-domain.adapter'
 import { PlatformAuditModule } from '../platform-audit/platform-audit.module'
 
-import { StatusDomainsController } from './controllers/status-domains.controller'
 import { StatusDomainsRoutingController } from './controllers/status-domains-routing.controller'
+import { StatusDomainsController } from './controllers/status-domains.controller'
 import { StatusDomainRepository } from './repositories/status-domains.repository'
 import { StatusDomainResolver } from './services/status-domains.resolver'
 import { StatusDomainRoutePublisher } from './services/status-domains.route-publisher'

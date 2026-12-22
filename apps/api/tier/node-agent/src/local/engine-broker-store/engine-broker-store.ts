@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path'
 import { Context, Effect } from 'effect'
 
 import { domainError } from '@n0safe-labs/effect-core'
+
 import type { EngineBrokerCapability } from '@deployer/node-agent-contracts/node/engine-broker'
 
 import { type SqliteHandle, openSqlite } from '../sqlite'
@@ -142,7 +143,7 @@ function assertText(name: string, value: string, max: number): void {
         value.length > max ||
         value.includes('\0')
     ) {
-        throw new Error(`${name} must be a non-empty string up to ${max}`)
+        throw new Error(`${name} must be a non-empty string up to ${String(max)}`)
     }
 }
 

@@ -251,7 +251,7 @@ describe('MeshOnboardingService', () => {
             const spy = vi.fn(() => Promise.reject(new Error('door called')))
             const door = new Proxy(silentDoor, {
                 get: () => spy,
-            }) as NodeDoorClient
+            })
             const service = makeService(door)
 
             const preview = service.previewJoinCode(signedCode())
@@ -276,7 +276,7 @@ describe('MeshOnboardingService', () => {
             const spy = vi.fn(() => Promise.reject(new Error('door called')))
             const door = new Proxy(silentDoor, {
                 get: () => spy,
-            }) as NodeDoorClient
+            })
 
             expect(makeService(door).previewJoinCode('garbage')).toEqual({
                 valid: false,

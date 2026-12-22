@@ -1,6 +1,8 @@
 import { asc, desc, eq, lte, max } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
+import { fromAbortable } from '@n0safe-labs/effect-core'
+
 import {
     authzDecisions,
     authzPolicies,
@@ -8,6 +10,7 @@ import {
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { DECISION_LOG_LIMIT, retentionCutoff } from '../role/role.repository'
+
 import { GuardrailRepositoryFailure } from './guardrail.errors'
 
 export type GuardrailPolicyRow = {
@@ -118,10 +121,7 @@ export type GuardrailRepositoryShape = {
 }
 
 const attempt = <T>(operation: () => Promise<T>) =>
-    Effect.tryPromise({
-        try: operation,
-        catch: (cause) => new GuardrailRepositoryFailure({ cause }),
-    })
+    fromAbortable(operation, (cause) => new GuardrailRepositoryFailure({ cause }))
 
 function toPolicyRow(
     row: typeof authzPolicies.$inferSelect
@@ -310,7 +310,7 @@ export class GuardrailRepository extends Context.Service<
                         const [row] = await tx
                             .select({ value: max(authzDecisions.id) })
                             .from(authzDecisions)
-                        const cutoff = retentionCutoff(Number(row?.value ?? 0))
+                        const cutoff = retentionCutoff(row?.value ?? 0)
                         if (cutoff !== null) {
                             await tx
                                 .delete(authzDecisions)

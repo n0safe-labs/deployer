@@ -11,6 +11,11 @@ import {
     storage,
 } from '@deployer/shared/core/modules/database/storage'
 
+import {
+    parseBackupDestinationCredentials,
+    serializeBackupDestinationCredentials,
+} from '../backup-destinations.rules'
+
 import type {
     BackupDestinationCredentialRecord,
     BackupDestinationListRecordInput,
@@ -23,10 +28,6 @@ import type {
     BackupScheduleDestinationView,
     NewBackupDestinationInput,
 } from '../backup-destinations.port'
-import {
-    parseBackupDestinationCredentials,
-    serializeBackupDestinationCredentials,
-} from '../backup-destinations.rules'
 
 const destinationViewColumns = {
     id: backupDestinations.id,
@@ -195,7 +196,7 @@ export class BackupDestinationRepositoryImpl implements BackupDestinationReposit
                 const row = rows[0]
                 return row === undefined
                     ? null
-                    : toRecord(row as DestinationViewRow)
+                    : toRecord(row)
             })
         })
     }
@@ -228,7 +229,7 @@ export class BackupDestinationRepositoryImpl implements BackupDestinationReposit
                 const row = rows[0]
                 if (row === undefined) return null
                 const record: BackupDestinationCredentialRecord = {
-                    ...toRecord(row as DestinationViewRow),
+                    ...toRecord(row),
                     credentials: parseBackupDestinationCredentials(
                         (row as { readonly credentialsSealed?: string | null })
                             .credentialsSealed ?? null
@@ -262,7 +263,7 @@ export class BackupDestinationRepositoryImpl implements BackupDestinationReposit
                 const row = rows[0]
                 return row === undefined
                     ? null
-                    : toRecord(row as DestinationViewRow)
+                    : toRecord(row)
             })
         })
     }
@@ -326,7 +327,7 @@ export class BackupDestinationRepositoryImpl implements BackupDestinationReposit
                         'backup destination insert projection returned no row'
                     )
                 }
-                return toRecord(row as DestinationViewRow)
+                return toRecord(row)
             })
         })
     }
@@ -376,7 +377,7 @@ export class BackupDestinationRepositoryImpl implements BackupDestinationReposit
                 const row = rows[0]
                 return row === undefined
                     ? null
-                    : toRecord(row as DestinationViewRow)
+                    : toRecord(row)
             })
         })
     }
@@ -431,7 +432,7 @@ export class BackupDestinationRepositoryImpl implements BackupDestinationReposit
                 const row = rows[0]
                 return row === undefined
                     ? null
-                    : toRecord(row as DestinationViewRow)
+                    : toRecord(row)
             })
         })
     }
@@ -551,7 +552,7 @@ export class BackupDestinationRepositoryImpl implements BackupDestinationReposit
                 const row = rows[0]
                 if (row === undefined) return null
                 return {
-                    ...toRecord(row as DestinationViewRow),
+                    ...toRecord(row),
                     credentials: parseBackupDestinationCredentials(
                         (row as { readonly credentialsSealed?: string | null })
                             .credentialsSealed ?? null

@@ -145,7 +145,7 @@ type Harness = {
     readonly destination?: typeof destination | null
 }
 
-async function harness(input: Harness) {
+function harness(input: Harness) {
     const create = vi.fn(() => Effect.succeed(backup()))
     const download = vi.fn(() =>
         Effect.succeed({
@@ -232,7 +232,13 @@ async function harness(input: Harness) {
             Effect.succeed({ success: true, message: 'deleted' })
         ),
     }
-    const finishRun = vi.fn(() => Effect.succeed(runRow()))
+    const finishRun = vi.fn(
+        (_input: {
+            readonly status: 'completed' | 'failed'
+            readonly backupId: string | null
+            readonly error: string | null
+        }) => Effect.succeed(runRow())
+    )
     const markSuccess = vi.fn(() => Effect.void)
     const markError = vi.fn(() => Effect.void)
     const schedules = {
@@ -293,7 +299,7 @@ async function harness(input: Harness) {
 
 describe('PlatformBackupScheduler bound destination', () => {
     it('refuses a bound destination with dependency_missing before creating an archive', async () => {
-        const world = await harness({
+        const world = harness({
             probe: {
                 status: 'dependency_missing',
                 dependency: 'ssh2 (SFTP transport)',
@@ -309,23 +315,20 @@ describe('PlatformBackupScheduler bound destination', () => {
             expect.objectContaining({
                 status: 'failed',
                 backupId: null,
-                error: expect.stringContaining(
-                    'backup_destination_dependency_missing'
-                ),
             })
         )
-        expect(world.finishRun).toHaveBeenCalledWith(
-            expect.objectContaining({
-                error: expect.stringContaining('sftp -P 22'),
-            })
+        const finishInput = world.finishRun.mock.calls.at(-1)?.[0]
+        expect(finishInput?.error).toEqual(
+            expect.stringContaining('backup_destination_dependency_missing')
         )
+        expect(finishInput?.error).toEqual(expect.stringContaining('sftp -P 22'))
         expect(world.markError).toHaveBeenCalledWith(
             expect.stringContaining('ssh2')
         )
     })
 
     it('refuses a bound destination whose probe fails before creating an archive', async () => {
-        const world = await harness({
+        const world = harness({
             probe: { status: 'failed', reason: 'connection refused' },
         })
 
@@ -335,15 +338,15 @@ describe('PlatformBackupScheduler bound destination', () => {
         expect(world.finishRun).toHaveBeenCalledWith(
             expect.objectContaining({
                 status: 'failed',
-                error: expect.stringContaining(
-                    'backup_destination_test_failed'
-                ),
             })
+        )
+        expect(world.finishRun.mock.calls.at(-1)?.[0].error).toEqual(
+            expect.stringContaining('backup_destination_test_failed')
         )
     })
 
     it('uploads the archive through the destination adapter and completes the run', async () => {
-        const world = await harness({
+        const world = harness({
             probe: { status: 'ok', latencyMs: 2 },
         })
 
@@ -378,7 +381,7 @@ describe('PlatformBackupScheduler bound destination', () => {
     })
 
     it('records a failed run with the archive id when the bound upload fails', async () => {
-        const world = await harness({
+        const world = harness({
             probe: { status: 'ok', latencyMs: 2 },
         })
         world.upload.mockReturnValueOnce(
@@ -394,14 +397,16 @@ describe('PlatformBackupScheduler bound destination', () => {
             expect.objectContaining({
                 status: 'failed',
                 backupId: BACKUP_ID,
-                error: expect.stringContaining('bucket denied'),
             })
+        )
+        expect(world.finishRun.mock.calls.at(-1)?.[0].error).toEqual(
+            expect.stringContaining('bucket denied')
         )
         expect(world.markSuccess).not.toHaveBeenCalled()
     })
 
     it('refuses a binding whose destination row is gone', async () => {
-        const world = await harness({
+        const world = harness({
             probe: { status: 'ok', latencyMs: 2 },
             destination: null,
         })
@@ -412,10 +417,10 @@ describe('PlatformBackupScheduler bound destination', () => {
         expect(world.finishRun).toHaveBeenCalledWith(
             expect.objectContaining({
                 status: 'failed',
-                error: expect.stringContaining(
-                    'backup_destination_dependency_missing'
-                ),
             })
+        )
+        expect(world.finishRun.mock.calls.at(-1)?.[0].error).toEqual(
+            expect.stringContaining('backup_destination_dependency_missing')
         )
     })
 })

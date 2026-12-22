@@ -21,6 +21,7 @@ import {
     resolveWireguardPort,
 } from '../../config/node-agent.env'
 import { AgentLocalModule } from '../../local/agent-local.module'
+import { LastGoodIngressStore } from '../../local/last-good-ingress-store/last-good-ingress-store'
 import { SwarmCredential } from '../../local/swarm-credential/swarm-credential'
 import {
     DockerEngine,
@@ -44,9 +45,8 @@ import {
 } from '../../network/wireguard-tick/wireguard-tick.service'
 import { NodeMetricsController } from '../../observability/metrics.controller'
 import { NodeAgentObservabilityModule } from '../../observability/observability.module'
-import { LastGoodIngressController } from '../ingress-last-good/last-good-ingress.controller'
-import { LastGoodIngressStore } from '../../local/last-good-ingress-store/last-good-ingress-store'
 import { IngressLastGood } from '../ingress-last-good/ingress-last-good.service'
+import { LastGoodIngressController } from '../ingress-last-good/last-good-ingress.controller'
 import { NodeDoorController } from '../node/node-door.controller'
 import { ProbeController } from '../node/probe.controller'
 import { ImageBlobStore } from '../node/services/image-blob-store.service'
