@@ -256,14 +256,18 @@ export type PlatformPitrStoreShape = {
     readonly upsertConfig: (
         input: PlatformPitrConfigInput
     ) => PlatformPitrStoreEffect<PlatformPitrConfig>
-    readonly listBaseBackups: () => PlatformPitrStoreEffect<PlatformPitrBaseBackup[]>
+    readonly listBaseBackups: () => PlatformPitrStoreEffect<
+        PlatformPitrBaseBackup[]
+    >
     readonly findBaseBackup: (
         id: string
     ) => PlatformPitrStoreEffect<PlatformPitrBaseBackup | null>
     readonly upsertBaseBackup: (
         input: PlatformPitrBaseBackup
     ) => PlatformPitrStoreEffect<PlatformPitrBaseBackup>
-    readonly listWalSegments: () => PlatformPitrStoreEffect<PlatformPitrWalSegment[]>
+    readonly listWalSegments: () => PlatformPitrStoreEffect<
+        PlatformPitrWalSegment[]
+    >
     readonly upsertWalSegments: (
         segments: readonly PlatformPitrWalSegmentInput[]
     ) => PlatformPitrStoreEffect<PlatformPitrWalSegment[]>

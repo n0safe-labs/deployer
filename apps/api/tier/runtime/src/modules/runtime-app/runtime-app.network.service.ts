@@ -168,7 +168,8 @@ function routeRefusalMessage(
     row: RuntimeAppHostnameRow,
     refusal: Pick<HostnameRouteRefusal, 'code' | 'dependency' | 'manualPath'>
 ): string {
-    const stored = (row.metadata as Record<string, unknown> | null)?.routeRefusalMessage
+    const stored = (row.metadata as Record<string, unknown> | null)
+        ?.routeRefusalMessage
     if (typeof stored === 'string' && stored.trim() !== '') {
         return stored
     }

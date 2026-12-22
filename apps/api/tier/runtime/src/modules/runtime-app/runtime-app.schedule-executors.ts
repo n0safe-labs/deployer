@@ -380,8 +380,7 @@ export class RuntimeAppScheduleExecutorPort extends Context.Service<
                 let namespace: string
                 try {
                     const allowed = config.namespace.trim()
-                    const requested =
-                        input.schedule.externalNamespace.trim()
+                    const requested = input.schedule.externalNamespace.trim()
                     namespace = boundKubernetesNamespace(
                         allowed,
                         requested === '' ? allowed : requested
@@ -474,8 +473,7 @@ export class RuntimeAppScheduleExecutorPort extends Context.Service<
             RuntimeAppG03ServiceError
         > {
             return Effect.gen({ self: this }, function* () {
-                const nomadClusterId =
-                    input.schedule.externalClusterId.trim()
+                const nomadClusterId = input.schedule.externalClusterId.trim()
                 if (nomadClusterId !== '') {
                     return yield* Effect.fail(
                         dependencyRefusal({

@@ -137,7 +137,11 @@ export function validateSftpInput(
         return 'host must be a bare hostname or IP address'
     }
     const username = input.username?.trim() ?? ''
-    if (username === '' || /\s/.test(username) || hasControlCharacters(username)) {
+    if (
+        username === '' ||
+        /\s/.test(username) ||
+        hasControlCharacters(username)
+    ) {
         return 'username is required for an SFTP destination'
     }
     const port = input.port ?? 22
@@ -220,9 +224,7 @@ export function joinNfsPath(
 ): string {
     const root = mountPath.replace(/\/+$/, '')
     const relative = [remotePath, objectKey]
-        .map((part) =>
-            part.trim().replace(/^\/+/, '').replace(/\/+$/, '')
-        )
+        .map((part) => part.trim().replace(/^\/+/, '').replace(/\/+$/, ''))
         .filter((part) => part !== '')
         .join('/')
     if (relative.split('/').some((s) => s === '..' || s === '.')) {
@@ -276,14 +278,13 @@ export async function withAdapterTimeout<T>(
         return await Promise.race([
             work,
             new Promise<never>((_, reject) => {
-                timer = setTimeout(
-                    () => { reject(
-                            new Error(
-                                `${label} timed out after ${String(timeoutMs)} ms`
-                            )
-                        ); },
-                    timeoutMs
-                )
+                timer = setTimeout(() => {
+                    reject(
+                        new Error(
+                            `${label} timed out after ${String(timeoutMs)} ms`
+                        )
+                    )
+                }, timeoutMs)
             }),
         ])
     } finally {

@@ -101,11 +101,7 @@ function matches(constraint: Constraint, value: unknown): boolean {
             Array.isArray(value) &&
             value.every((entry) => typeof entry === 'string')
         ) {
-            if (
-                !(value).every((entry) =>
-                    constraint.values?.includes(entry)
-                )
-            )
+            if (!value.every((entry) => constraint.values?.includes(entry)))
                 return false
         } else {
             return false

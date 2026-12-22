@@ -36,7 +36,6 @@ import {
 
 import type { RuntimeAppG04RepositoryShape } from './runtime-app.g04.repository'
 
-
 const ORG = '44444444-4444-4444-8444-444444444444'
 const SERVICE = '11111111-1111-4111-8111-111111111111'
 const DEPLOYMENT = '22222222-2222-4222-8222-222222222222'
@@ -735,8 +734,7 @@ export function makeMemoryG04Repository(): MemoryG04Repository {
                             row.deploymentId === scope.deploymentId &&
                             (options.category === undefined ||
                                 row.category === options.category) &&
-                            (row.publishedAt.getTime() >
-                                cursor.publishedAtMs ||
+                            (row.publishedAt.getTime() > cursor.publishedAtMs ||
                                 (row.publishedAt.getTime() ===
                                     cursor.publishedAtMs &&
                                     BigInt(row.sequence) >
@@ -748,8 +746,7 @@ export function makeMemoryG04Repository(): MemoryG04Repository {
                     )
                     .sort(
                         (a, b) =>
-                            a.publishedAt.getTime() -
-                                b.publishedAt.getTime() ||
+                            a.publishedAt.getTime() - b.publishedAt.getTime() ||
                             a.sequence - b.sequence
                     )
                     .slice(0, options.limit)
@@ -768,8 +765,7 @@ export function makeMemoryG04Repository(): MemoryG04Repository {
                     )
                     .sort(
                         (a, b) =>
-                            a.publishedAt.getTime() -
-                                b.publishedAt.getTime() ||
+                            a.publishedAt.getTime() - b.publishedAt.getTime() ||
                             a.sequence - b.sequence
                     )
                     .slice(-options.limit)

@@ -965,11 +965,11 @@ export class RuntimeAppSecretsService extends Context.Service<
                     let refusal = entry.refusal
                     if (!decision.allowRead) {
                         readable = false
-                        refusal ??= readForbiddenRefusal();
+                        refusal ??= readForbiddenRefusal()
                     }
                     if (!decision.allowRotate) {
                         rotatable = false
-                        refusal ??= rotateForbiddenRefusal();
+                        refusal ??= rotateForbiddenRefusal()
                     }
                     secrets.push({
                         ...entry,
@@ -1392,10 +1392,7 @@ export class RuntimeAppSecretsService extends Context.Service<
                         },
                         catch: () => null,
                     }).pipe(Effect.catch(() => Effect.succeed(null)))
-                    if (
-                        resolved === null ||
-                        resolved.trim().length === 0
-                    ) {
+                    if (resolved === null || resolved.trim().length === 0) {
                         return yield* fail(
                             'failed',
                             target.ref,

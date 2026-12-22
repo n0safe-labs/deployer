@@ -261,9 +261,12 @@ export class DrillClockPort extends Context.Service<
 
         wait(ms: number): ReturnType<DrillClockPortShape['wait']> {
             return Effect.callback((resume, signal) => {
-                const handle = setTimeout(() => {
-                    resume(Effect.void)
-                }, Math.max(0, ms))
+                const handle = setTimeout(
+                    () => {
+                        resume(Effect.void)
+                    },
+                    Math.max(0, ms)
+                )
                 signal.addEventListener(
                     'abort',
                     () => {

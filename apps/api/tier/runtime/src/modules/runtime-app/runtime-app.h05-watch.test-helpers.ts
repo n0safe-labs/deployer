@@ -2,9 +2,7 @@ import type { WorkloadAssertionClaims } from '@deployer/runtime-app-contracts'
 import type { FeatureFlagRow } from '@deployer/schema/global/platform/feature-flag'
 import type { RuntimeCapabilityPolicyRow } from '@deployer/schema/global/runtime/capability-policy'
 
-import {
-    normalizeChangedKeys,
-} from './runtime-app.h05-watch.rules'
+import { normalizeChangedKeys } from './runtime-app.h05-watch.rules'
 
 import type {
     RuntimeAppWatchCommitInput,
@@ -165,9 +163,7 @@ export function createMemoryWatchPersistence(
     const persistence: RuntimeAppWatchPersistence = {
         watchHead: (scopeKey) => {
             const head = state.heads.get(scopeKey)
-            return Promise.resolve(
-                head === undefined ? null : cloneHead(head)
-            )
+            return Promise.resolve(head === undefined ? null : cloneHead(head))
         },
         latestWatchEvent: (scopeKey) => {
             const events = eventsForScope(state, scopeKey)
@@ -406,7 +402,9 @@ export function createTestRuntimeAppRepository(options: {
         ...persistence,
         watchState,
         failFlags: false,
-        triggerChange: () => { notifyMemoryWatch(watchState); },
+        triggerChange: () => {
+            notifyMemoryWatch(watchState)
+        },
         deployment: () => Promise.resolve(record),
         nonSecretEnvironmentValues: () => Promise.resolve(environmentRows),
         flagsForWorkload: () => {
@@ -426,8 +424,7 @@ export function createTestRuntimeAppRepository(options: {
         },
         emitLogs: () => Promise.resolve([]),
         readLogRetentionPolicy: () => Promise.resolve(null),
-        logHistoryPage: () =>
-            Promise.resolve({ rows: [], truncated: false }),
+        logHistoryPage: () => Promise.resolve({ rows: [], truncated: false }),
         logHistoryTail: () => Promise.resolve([]),
         logHistoryAfter: () => Promise.resolve([]),
         listenLogChanges: () => Promise.resolve(() => Promise.resolve()),

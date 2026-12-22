@@ -879,7 +879,7 @@ export function redactWebhookPayloadSnapshot(
 ): Record<string, unknown> {
     if (!isRecord(payload)) return {}
     const redacted = redactLogFields(payload)
-    return isRecord(redacted) ? (redacted) : {}
+    return isRecord(redacted) ? redacted : {}
 }
 
 export function canonicalWebhookJson(value: unknown): string {

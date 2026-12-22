@@ -22,7 +22,6 @@ import {
 } from 'drizzle-orm'
 import { Cause, Effect, Exit } from 'effect'
 
-
 import { isRecord } from '@n0safe-labs/type-guards'
 
 import {

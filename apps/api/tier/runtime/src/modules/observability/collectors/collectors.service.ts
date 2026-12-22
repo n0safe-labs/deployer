@@ -10,7 +10,6 @@ import {
     type KubernetesClusterRegistryRequirements,
 } from '../../runners/kubernetes/registry/kubernetes-cluster-registry.service'
 
-
 import {
     KubernetesCollectorAdapter,
     NomadCollectorAdapter,
@@ -1054,7 +1053,7 @@ export class RuntimeCollectorsService extends Context.Service<
             collectorId: RuntimeCollectorId,
             input: { readonly at?: Date; readonly leaseOwner?: string } = {}
         ): ReturnType<RuntimeCollectorsServiceShape['tick']> {
-                return Effect.gen({ self: this }, function* () {
+            return Effect.gen({ self: this }, function* () {
                 const definition = collectorDefinition(collectorId)
                 const repo = yield* CollectorRepository
                 const at = input.at ?? this.now()

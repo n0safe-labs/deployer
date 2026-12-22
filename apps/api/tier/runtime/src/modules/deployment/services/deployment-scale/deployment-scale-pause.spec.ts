@@ -18,7 +18,6 @@ import {
     withDefaultReplicasFallback,
 } from './deployment-scale.service'
 
-
 /**
  * Same test-only mock as the sibling scale specs: the real DeploymentService
  * module cannot load here yet, so the mock registers the same Effect service

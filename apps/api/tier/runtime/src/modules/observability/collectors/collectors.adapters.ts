@@ -164,9 +164,7 @@ export class KubernetesCollectorAdapter extends Context.Service<
         ): ReturnType<KubernetesCollectorAdapterShape['listPods']> {
             return this.client(config)
                 .listResources('pods', namespace, labelSelector)
-                .pipe(
-                    Effect.mapError((error) => new Error(error.message))
-                )
+                .pipe(Effect.mapError((error) => new Error(error.message)))
         }
 
         getPodLogs(
@@ -177,9 +175,7 @@ export class KubernetesCollectorAdapter extends Context.Service<
         ): ReturnType<KubernetesCollectorAdapterShape['getPodLogs']> {
             return this.client(config)
                 .getPodLogs(namespace, pod, options)
-                .pipe(
-                    Effect.mapError((error) => new Error(error.message))
-                )
+                .pipe(Effect.mapError((error) => new Error(error.message)))
         }
 
         listPodMetrics(
@@ -192,9 +188,7 @@ export class KubernetesCollectorAdapter extends Context.Service<
         ): ReturnType<KubernetesCollectorAdapterShape['listPodMetrics']> {
             return this.client(config)
                 .listPodMetrics(namespace, options)
-                .pipe(
-                    Effect.mapError((error) => new Error(error.message))
-                )
+                .pipe(Effect.mapError((error) => new Error(error.message)))
         }
     }
 }
@@ -314,9 +308,7 @@ export class NomadCollectorAdapter extends Context.Service<
         ): ReturnType<NomadCollectorAdapterShape['getAllocationLogs']> {
             return this.client(config)
                 .getAllocationLogs(allocationId, options)
-                .pipe(
-                    Effect.mapError((error) => new Error(error.message))
-                )
+                .pipe(Effect.mapError((error) => new Error(error.message)))
         }
 
         getAllocationStats(
@@ -325,9 +317,7 @@ export class NomadCollectorAdapter extends Context.Service<
         ): ReturnType<NomadCollectorAdapterShape['getAllocationStats']> {
             return this.client(config)
                 .getAllocationStats(allocationId)
-                .pipe(
-                    Effect.mapError((error) => new Error(error.message))
-                )
+                .pipe(Effect.mapError((error) => new Error(error.message)))
         }
     }
 }

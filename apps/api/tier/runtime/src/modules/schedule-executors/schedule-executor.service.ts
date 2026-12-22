@@ -36,7 +36,6 @@ import {
     type ScheduleExecutorAdaptersRequirements,
 } from './schedule-executor.adapters'
 import {
-    
     executorRefused,
     idempotencyConflict,
     KUBERNETES_MANUAL_PATH,
@@ -850,9 +849,7 @@ export class ScheduleExecutorService extends Context.Service<
                     operation: 'create',
                     scheduleId: scope.schedule.id,
                     provider: body.provider,
-                    payload: payloadOfBody(
-                        body
-                    ),
+                    payload: payloadOfBody(body),
                 })
                 const dedupe = yield* this.checkIdempotency({
                     scope,
@@ -942,8 +939,7 @@ export class ScheduleExecutorService extends Context.Service<
                             {
                                 status: 'provisioned',
                                 externalUid: applied.uid,
-                                externalName:
-                                    applied.name,
+                                externalName: applied.name,
                                 lastSyncedAt: new Date().toISOString(),
                                 lastError: null,
                                 refusalCode: null,
@@ -964,8 +960,7 @@ export class ScheduleExecutorService extends Context.Service<
                             op,
                             {
                                 externalUid: applied.uid,
-                                externalName:
-                                    applied.name,
+                                externalName: applied.name,
                                 detail: {
                                     provider: 'kubernetes',
                                     operation: 'create',
@@ -1134,9 +1129,7 @@ export class ScheduleExecutorService extends Context.Service<
                     operation: 'update',
                     scheduleId: scope.schedule.id,
                     provider: body.provider,
-                    payload: payloadOfBody(
-                        body
-                    ),
+                    payload: payloadOfBody(body),
                 })
                 const dedupe = yield* this.checkIdempotency({
                     scope,
@@ -1209,8 +1202,7 @@ export class ScheduleExecutorService extends Context.Service<
                                 status: 'provisioned',
                                 specHash: resolved.specHash,
                                 externalUid: applied.uid,
-                                externalName:
-                                    applied.name,
+                                externalName: applied.name,
                                 lastSyncedAt: new Date().toISOString(),
                                 lastError: null,
                                 refusalCode: null,
@@ -1224,8 +1216,7 @@ export class ScheduleExecutorService extends Context.Service<
                             op,
                             {
                                 externalUid: applied.uid,
-                                externalName:
-                                    applied.name,
+                                externalName: applied.name,
                                 detail: {
                                     provider: 'kubernetes',
                                     operation: 'update',
@@ -1332,9 +1323,7 @@ export class ScheduleExecutorService extends Context.Service<
                     operation: action,
                     scheduleId: scope.schedule.id,
                     provider: body.provider,
-                    payload: payloadOfBody(
-                        body
-                    ),
+                    payload: payloadOfBody(body),
                 })
                 const dedupe = yield* this.checkIdempotency({
                     scope,
@@ -1516,8 +1505,7 @@ export class ScheduleExecutorService extends Context.Service<
                             op,
                             {
                                 externalUid: mapping.externalUid,
-                                externalName:
-                                    mapping.externalName,
+                                externalName: mapping.externalName,
                                 detail: {
                                     provider: 'kubernetes',
                                     operation: 'resume',

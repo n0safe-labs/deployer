@@ -3,9 +3,7 @@ import { Implement } from '@orpc/nest'
 import { Effect } from 'effect'
 
 import { accessDelegated, procedure } from '@deployer/nest-effect'
-import type {
-    RuntimeScope,
-} from '@deployer/runtime-app-contracts'
+import type { RuntimeScope } from '@deployer/runtime-app-contracts'
 import {
     domainAppNetworkHostnameAddContract,
     domainAppNetworkHostnameRemoveContract,
@@ -25,7 +23,6 @@ import {
     type G03ErrorBuilders,
 } from './runtime-app.g03.errors'
 import { RuntimeAppNetworkService } from './runtime-app.network.service'
-
 
 const NETWORK_READ_SCOPES = [
     'network.read',

@@ -475,17 +475,13 @@ export class SecretsProviders extends Context.Service<
         listPlatformSecrets(
             query: PlatformSecretListQuery
         ): ReturnType<SecretsProvidersShape['listPlatformSecrets']> {
-            return this.platform(
-                new PlatformSecretService.live().list(query)
-            )
+            return this.platform(new PlatformSecretService.live().list(query))
         }
 
         getPlatformSecret(
             id: string
         ): ReturnType<SecretsProvidersShape['getPlatformSecret']> {
-            return this.platform(
-                new PlatformSecretService.live().get(id)
-            )
+            return this.platform(new PlatformSecretService.live().get(id))
         }
 
         createPlatformSecret(
@@ -530,9 +526,7 @@ export class SecretsProviders extends Context.Service<
         historyPlatformSecret(
             id: string
         ): ReturnType<SecretsProvidersShape['historyPlatformSecret']> {
-            return this.platform(
-                new PlatformSecretService.live().history(id)
-            )
+            return this.platform(new PlatformSecretService.live().history(id))
         }
 
         removePlatformSecret(

@@ -121,8 +121,8 @@ function makeRuntime() {
                 canaryNodeId: input.canaryNodeId,
                 soakStartedAt: input.soakStartedAt ?? null,
                 soakEndsAt: input.soakEndsAt ?? null,
-                preauthorizedRollbackJson: (input.preauthorizedRollbackJson ??
-                    null),
+                preauthorizedRollbackJson:
+                    input.preauthorizedRollbackJson ?? null,
                 preflightJson: input.preflightJson,
                 rolloutOrderJson: {
                     canary: [...input.rolloutOrderJson.canary],
@@ -168,8 +168,7 @@ function makeRuntime() {
                 fromVersion: input.fromVersion ?? null,
                 toVersion: input.toVersion,
                 detail: input.detail ?? null,
-                createdAt:
-                    existing?.createdAt ?? input.createdAt,
+                createdAt: existing?.createdAt ?? input.createdAt,
                 updatedAt: input.updatedAt,
             }
             steps.set(input.id, next)
@@ -534,7 +533,9 @@ describe('CanaryUpgradeService', () => {
         const eventLog = await runtime.run(
             runtime.repository.listEvents(rolloutId)
         )
-        expect(() => { assertAgentLastOrder(eventLog); }).not.toThrow()
+        expect(() => {
+            assertAgentLastOrder(eventLog)
+        }).not.toThrow()
         expect(eventLog.map((event) => event.kind)).toEqual(
             expect.arrayContaining([
                 'control_plane_applied',
@@ -867,9 +868,7 @@ describe('CanaryUpgradeService', () => {
         const runtime = makeRuntime()
         const rolloutId = await prepareAndStart(runtime)
 
-        const report = await runtime.run(
-            runtime.service.report({ rolloutId })
-        )
+        const report = await runtime.run(runtime.service.report({ rolloutId }))
 
         expect(report.rolloutId).toBe(rolloutId)
         expect(report.status).toBe('canary_published')

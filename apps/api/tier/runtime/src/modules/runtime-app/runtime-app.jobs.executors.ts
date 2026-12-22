@@ -44,7 +44,6 @@ import {
 import type { RuntimeAppG04RepositoryShape } from './runtime-app.g04.repository'
 import type { JobNodeAdminTransportPortShape } from './runtime-app.jobs.node-transport'
 
-
 const DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/
 
 export type RuntimeAppJobExecutorContext = {

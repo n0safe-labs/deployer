@@ -368,8 +368,9 @@ export class RuntimeAppEventsService extends Context.Service<
                 const listenResult = yield* Effect.result(
                     Effect.tryPromise({
                         try: () =>
-                            repository.listenEventChanges(() => { signal.notify(); }
-                            ),
+                            repository.listenEventChanges(() => {
+                                signal.notify()
+                            }),
                         catch: () =>
                             new RuntimeAppG03UnavailableError(
                                 'runtime_store_unavailable'

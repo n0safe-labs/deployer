@@ -37,7 +37,6 @@ import { PlatformPitrService } from './platform-pitr.service'
 
 import type { PlatformDbConnection } from '../platform-db-backup.rules'
 
-
 const NOW = new Date('2026-12-07T12:00:00.000Z')
 const BASE_ID = '11111111-1111-4111-8111-111111111111'
 const OLD_BASE_ID = '22222222-2222-4222-8222-222222222222'
@@ -288,12 +287,9 @@ function memoryStore() {
                 const current = state.restorePoints[index]
                 if (current === undefined) throw new Error('missing point')
                 const defined = Object.fromEntries(
-                    (
-                        Object.entries(patch) as [
-                            string,
-                            unknown,
-                        ][]
-                    ).filter(([, value]) => value !== undefined)
+                    (Object.entries(patch) as [string, unknown][]).filter(
+                        ([, value]) => value !== undefined
+                    )
                 )
                 const updated = {
                     ...current,

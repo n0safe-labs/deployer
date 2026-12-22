@@ -405,9 +405,7 @@ export class RuntimeAppCdnRepository extends Context.Service<
                         gte(runtimeAppCdnPurgeRequests.createdAt, since)
                     )
                 )
-            return typeof row?.count === 'number'
-                ? row.count
-                : ( 0)
+            return typeof row?.count === 'number' ? row.count : 0
         }
 
         async recordAudit(

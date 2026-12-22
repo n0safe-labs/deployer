@@ -10,7 +10,6 @@ import {
 
 import type { ClientContext, ClientLink } from '@orpc/client'
 
-
 const DIGEST = `registry.example/app@sha256:${'a'.repeat(64)}`
 
 type Call = {
@@ -18,9 +17,7 @@ type Call = {
     readonly input: unknown
 }
 
-function makeLink(options: {
-    readonly respond: (input: unknown) => unknown
-}) {
+function makeLink(options: { readonly respond: (input: unknown) => unknown }) {
     const calls: Call[] = []
     let closes = 0
     const link = {

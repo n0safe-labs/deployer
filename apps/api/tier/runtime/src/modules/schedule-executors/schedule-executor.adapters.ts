@@ -23,7 +23,6 @@ import {
 
 import type { KubernetesClusterConfig } from '../runners/kubernetes/kubernetes-cluster-config'
 
-
 type KubernetesRequestInit = RequestInit & {
     readonly tls?: { readonly ca?: string }
 }

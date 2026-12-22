@@ -518,8 +518,7 @@ function secretsRepositoryForRead(
                     )
                     .sort(
                         (left, right) =>
-                            right.createdAt.getTime() -
-                            left.createdAt.getTime()
+                            right.createdAt.getTime() - left.createdAt.getTime()
                     )[0] ?? null
             ),
     }
@@ -686,7 +685,9 @@ describe('runtime app secret write service', () => {
 
         const full = state()
         for (let i = 0; i < 32; i += 1) {
-            full.secrets.push(secretRow({ id: randomUUID(), name: `S_${String(i)}` }))
+            full.secrets.push(
+                secretRow({ id: randomUUID(), name: `S_${String(i)}` })
+            )
         }
         await expect(
             runWrite(full, { name: 'OVER_QUOTA', value: 'x' })
@@ -1338,7 +1339,9 @@ describe('runtime app secret write service', () => {
 
         const full = state()
         for (let i = 0; i < 32; i += 1) {
-            full.secrets.push(secretRow({ id: randomUUID(), name: `S_${String(i)}` }))
+            full.secrets.push(
+                secretRow({ id: randomUUID(), name: `S_${String(i)}` })
+            )
         }
         await expect(
             runWrite(full, {

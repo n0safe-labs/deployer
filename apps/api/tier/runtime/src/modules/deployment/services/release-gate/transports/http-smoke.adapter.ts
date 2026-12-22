@@ -29,9 +29,7 @@ export class SmokeHttpTransport extends Context.Service<
     SmokeHttpTransportShape
 >()('runtime/SmokeHttpTransport') {
     static readonly live = class SmokeHttpTransportImpl implements SmokeHttpTransportShape {
-        constructor(
-            private readonly fetchImpl?: typeof fetch | undefined
-        ) {}
+        constructor(private readonly fetchImpl?: typeof fetch | undefined) {}
 
         request(
             input: SmokeHttpRequest

@@ -150,7 +150,6 @@ export function resolveNodeAdminSocketFromEnv(
     nodeId: string,
     env: Readonly<Record<string, string | undefined>> = process.env
 ): JobNodeAdminSocketResolution {
-     
     const rawMap = env.NODE_AGENT_ADMIN_SOCKETS
     if (typeof rawMap === 'string' && rawMap.trim().length > 0) {
         const parsed = parseSocketMap(rawMap)
@@ -166,7 +165,7 @@ export function resolveNodeAdminSocketFromEnv(
         }
         return { ok: true, socketPath: mapped }
     }
-     
+
     const legacy = env.NODE_AGENT_ADMIN_SOCKET
     if (!usableSocketPath(legacy)) {
         return refusal(

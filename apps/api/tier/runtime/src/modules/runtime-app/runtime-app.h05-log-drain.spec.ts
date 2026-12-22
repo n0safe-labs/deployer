@@ -83,7 +83,7 @@ class FakeRepository implements RuntimeAppLogDrainRepositoryShape {
         readonly now: Date
         readonly leaseMs: number
     }) {
-        await Promise.resolve();
+        await Promise.resolve()
         if (
             this.state.leaseOwner !== null &&
             this.state.leaseOwner !== input.owner &&
@@ -104,7 +104,7 @@ class FakeRepository implements RuntimeAppLogDrainRepositoryShape {
         readonly after: RuntimeAppLogDrainCursor | null
         readonly limit: number
     }) {
-        await Promise.resolve();
+        await Promise.resolve()
         if (this.failList) throw new Error('db down')
         const after = input.after
         return this.rows
@@ -134,7 +134,7 @@ class FakeRepository implements RuntimeAppLogDrainRepositoryShape {
         readonly lastError: string | null
         readonly run: RuntimeAppLogDrainRunInsert
     }) {
-        await Promise.resolve();
+        await Promise.resolve()
         if (this.state.leaseOwner !== input.owner) return false
         this.state.leaseOwner = null
         this.state.leaseExpiresAt = null
@@ -145,7 +145,7 @@ class FakeRepository implements RuntimeAppLogDrainRepositoryShape {
     }
 
     async releaseLease() {
-        await Promise.resolve();
+        await Promise.resolve()
         this.state.leaseOwner = null
         this.state.leaseExpiresAt = null
     }
@@ -157,14 +157,14 @@ function fakePort(overrides: Partial<RuntimeAppLogDrainPortShape> = {}) {
     const port: RuntimeAppLogDrainPortShape = {
         available: true,
         enabledDestinationCount: async () => {
-            await Promise.resolve();
+            await Promise.resolve()
             return 1
         },
         record: (record) => {
             recorded.push(record)
         },
         flushNow: async () => {
-            await Promise.resolve();
+            await Promise.resolve()
             flushCalls += 1
             return {
                 batches: 1,
@@ -391,7 +391,7 @@ describe('RuntimeAppLogDrainService', () => {
         const repo = new FakeRepository([row()])
         const { port, recorded } = fakePort({
             enabledDestinationCount: async () => {
-                await Promise.resolve();
+                await Promise.resolve()
                 return 0
             },
         })
@@ -556,9 +556,7 @@ describe('RuntimeAppLogDrainWorker', () => {
             Context.add(RuntimeAppLogDrainService, service)
         )
         const result = await Effect.runPromise(
-            worker
-                .tick({ now: NOW })
-                .pipe(Effect.provide(context))
+            worker.tick({ now: NOW }).pipe(Effect.provide(context))
         )
         expect(result.ran).toBe(true)
         expect(result.result?.status).toBe('succeeded')

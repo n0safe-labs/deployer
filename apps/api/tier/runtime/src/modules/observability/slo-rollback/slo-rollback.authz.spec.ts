@@ -35,7 +35,8 @@ function provide<A, E>(
         effect.pipe(
             Effect.provideService(DeploymentRepositoryPort, {
                 getServiceProjectId:
-                    deps.getServiceProjectId ?? (() => Promise.resolve(PROJECT)),
+                    deps.getServiceProjectId ??
+                    (() => Promise.resolve(PROJECT)),
             } as never),
             Effect.provideService(ProjectAccessService, {
                 assertProjectAccess:

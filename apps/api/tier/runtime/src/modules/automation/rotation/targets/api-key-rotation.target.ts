@@ -5,7 +5,6 @@ import { fromAbortable } from '@n0safe-labs/effect-core'
 import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 import { ServiceClient } from '@deployer/shared/server'
 
-
 import { peerRotationClient } from './rotation-peer-client'
 import { identityScheduledRotationContract } from './rotation-peer.contracts'
 import { rotationReason } from './rotation-target.types'

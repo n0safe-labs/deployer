@@ -11,7 +11,6 @@ import {
 import { MetricHistoryRepository } from './metric-history.repository'
 import { MetricHistoryService } from './metric-history.service'
 
-
 const NOW = new Date('2026-12-15T12:00:00.000Z')
 
 class FakeRepo {
@@ -56,8 +55,7 @@ class FakeRepo {
 
     releaseLease(input: { owner: string; now: Date }) {
         this.releaseCalls.push(input)
-        if (this.state.leaseOwner !== input.owner)
-            return Promise.resolve(false)
+        if (this.state.leaseOwner !== input.owner) return Promise.resolve(false)
         this.state.leaseOwner = null
         this.state.leaseExpiresAt = null
         return Promise.resolve(true)
@@ -99,8 +97,7 @@ class FakeRepo {
             this.state.lastError = null
         } else {
             this.state.lastError =
-                (input.error as string | null | undefined) ??
-                (input.status)
+                (input.error as string | null | undefined) ?? input.status
         }
         return Promise.resolve(run)
     }
@@ -314,9 +311,12 @@ describe('metric history worker', () => {
 
     it('no-ops when disabled and logs without ticking', async () => {
         const tick = vi.fn(() => Effect.succeed({}))
-        const run = runWorker({ tick }, {
-            env: { OBSERVABILITY_METRIC_HISTORY_ENABLED: 'false' },
-        })
+        const run = runWorker(
+            { tick },
+            {
+                env: { OBSERVABILITY_METRIC_HISTORY_ENABLED: 'false' },
+            }
+        )
         const result = await run(
             new MetricHistoryWorker.live({
                 env: { OBSERVABILITY_METRIC_HISTORY_ENABLED: 'false' },
@@ -365,9 +365,7 @@ describe('metric history worker', () => {
             failing as never
         )
         const failed = await Effect.runPromise(
-            worker
-                .tick({ now: NOW })
-                .pipe(Effect.provide(failingContext))
+            worker.tick({ now: NOW }).pipe(Effect.provide(failingContext))
         )
         expect(failed).toMatchObject({
             ran: false,

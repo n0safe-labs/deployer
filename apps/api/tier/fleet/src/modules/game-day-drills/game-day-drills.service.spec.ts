@@ -910,9 +910,7 @@ describe('safe-fault abort handling', () => {
         ])
         expect(aborted.rtoReport).toMatchObject({ outcome: 'aborted' })
         expect(
-            aborted.rtoReport?.recoveryChecks.every(
-                (check) => !check.recovered
-            )
+            aborted.rtoReport?.recoveryChecks.every((check) => !check.recovered)
         ).toBe(true)
         expect(env.ports.events).toEqual([])
         const startAfter = await catchError(

@@ -3,7 +3,15 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { Effect } from 'effect'
-import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
+import {
+    afterEach,
+    beforeEach,
+    describe,
+    expect,
+    it,
+    vi,
+    type Mock,
+} from 'vitest'
 
 import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 
@@ -166,32 +174,33 @@ describe('DeploymentExecutionWorkflow', () => {
                     },
                 })
             },
-            revokeCredential: () => Promise.resolve({
-                credential: {
-                    credentialId: 'workload-credential-1',
-                    tokenHash: 'a'.repeat(64),
-                    organizationId: 'org-1',
-                    projectId: 'project-1',
-                    workloadId: 'service-1:production',
-                    serviceId: 'service-1',
-                    deploymentId: 'deployment-1',
-                    environment: 'production',
-                    nodeId: 'node-a',
-                    scopes: ['identity', 'discovery', 'logs.read'],
-                    status: 'revoked' as const,
-                    generation: 1,
-                    issuedAt: 0,
-                    expiresAt: 0,
-                    rotatedFrom: null,
-                    overlapExpiresAt: null,
-                    revokedAt: Date.now(),
-                },
-                snapshot: {
-                    nodeId: 'node-a',
-                    syncedAt: Date.now(),
-                    credentials: [],
-                },
-            }),
+            revokeCredential: () =>
+                Promise.resolve({
+                    credential: {
+                        credentialId: 'workload-credential-1',
+                        tokenHash: 'a'.repeat(64),
+                        organizationId: 'org-1',
+                        projectId: 'project-1',
+                        workloadId: 'service-1:production',
+                        serviceId: 'service-1',
+                        deploymentId: 'deployment-1',
+                        environment: 'production',
+                        nodeId: 'node-a',
+                        scopes: ['identity', 'discovery', 'logs.read'],
+                        status: 'revoked' as const,
+                        generation: 1,
+                        issuedAt: 0,
+                        expiresAt: 0,
+                        rotatedFrom: null,
+                        overlapExpiresAt: null,
+                        revokedAt: Date.now(),
+                    },
+                    snapshot: {
+                        nodeId: 'node-a',
+                        syncedAt: Date.now(),
+                        credentials: [],
+                    },
+                }),
         }
         operatorNotifier = { notify: vi.fn().mockResolvedValue(undefined) }
         preDeploySnapshot = {
@@ -303,7 +312,9 @@ describe('DeploymentExecutionWorkflow', () => {
                 healthCheckUrl: null,
             }),
             findLatestSuccessfulDeployment: vi.fn().mockResolvedValue(null),
-            findDeploymentManifest: vi.fn<(deploymentId: string) => Promise<unknown>>().mockResolvedValue(null),
+            findDeploymentManifest: vi
+                .fn<(deploymentId: string) => Promise<unknown>>()
+                .mockResolvedValue(null),
             getServiceProjectId: vi.fn().mockResolvedValue('project-1'),
             getRuntimeConfigurationSeed: vi.fn().mockResolvedValue(null),
             getProjectStorageBytes: vi.fn().mockResolvedValue(null),
@@ -1431,7 +1442,9 @@ describe('DeploymentExecutionWorkflow', () => {
     })
 
     it('keeps explicit result target and placement ids over persisted placement', async () => {
-        const resolvePlacement = vi.fn(() => Promise.resolve(['node-persisted']))
+        const resolvePlacement = vi.fn(() =>
+            Promise.resolve(['node-persisted'])
+        )
         service = buildService({ resolveCredentialPlacement: resolvePlacement })
         deploymentRepository.findDeploymentManifest.mockResolvedValue({
             manifest: {
@@ -1469,7 +1482,9 @@ describe('DeploymentExecutionWorkflow', () => {
     })
 
     it('keeps explicit target ids over placement resolution', async () => {
-        const resolvePlacement = vi.fn(() => Promise.resolve(['node-persisted']))
+        const resolvePlacement = vi.fn(() =>
+            Promise.resolve(['node-persisted'])
+        )
         service = buildService({ resolveCredentialPlacement: resolvePlacement })
         const issueCalls: unknown[] = []
         const original = workloadTokenService.issueForDeployment

@@ -454,9 +454,7 @@ describe('sidecar service', () => {
             expect(logsFailed.error).toBeInstanceOf(
                 RuntimeAppG03UnavailableError
             )
-            expect(
-                (logsFailed.error).reason
-            ).toBe('process_engine_unavailable')
+            expect(logsFailed.error.reason).toBe('process_engine_unavailable')
         }
 
         const removed = await h.run(h.service.removeSidecar(claims, created.id))
@@ -494,9 +492,7 @@ describe('sidecar service', () => {
         expect(foreignGet.ok).toBe(false)
         if (!foreignGet.ok) {
             expect(foreignGet.error).toBeInstanceOf(RuntimeAppG03NotFoundError)
-            expect(
-                (foreignGet.error).reason
-            ).toBe('sidecar_not_found')
+            expect(foreignGet.error.reason).toBe('sidecar_not_found')
         }
         const foreignList = await h.run(h.service.listSidecars(foreignClaims))
         expect(foreignList.sidecars).toHaveLength(0)
@@ -515,9 +511,7 @@ describe('sidecar service', () => {
             expect(missingParent.error).toBeInstanceOf(
                 RuntimeAppG03NotFoundError
             )
-            expect(
-                (missingParent.error).reason
-            ).toBe('process_not_found')
+            expect(missingParent.error.reason).toBe('process_not_found')
         }
         const parentId = '00000000-0000-4000-8000-000000000010'
         h.repo.state.parents.push({
@@ -563,9 +557,7 @@ describe('sidecar service', () => {
         expect(quota.ok).toBe(false)
         if (!quota.ok) {
             expect(quota.error).toBeInstanceOf(RuntimeAppG03QuotaExceededError)
-            expect(
-                (quota.error).reason
-            ).toBe('quota_exceeded')
+            expect(quota.error.reason).toBe('quota_exceeded')
         }
 
         const rateHarness = makeHarness({
@@ -586,9 +578,7 @@ describe('sidecar service', () => {
         expect(rate.ok).toBe(false)
         if (!rate.ok) {
             expect(rate.error).toBeInstanceOf(RuntimeAppG03QuotaExceededError)
-            expect((rate.error).reason).toBe(
-                'rate_limit_exceeded'
-            )
+            expect(rate.error.reason).toBe('rate_limit_exceeded')
         }
 
         const conflictHarness = makeHarness()
@@ -607,9 +597,7 @@ describe('sidecar service', () => {
         expect(conflict.ok).toBe(false)
         if (!conflict.ok) {
             expect(conflict.error).toBeInstanceOf(RuntimeAppG03ConflictError)
-            expect((conflict.error).reason).toBe(
-                'sidecar_name_conflict'
-            )
+            expect(conflict.error.reason).toBe('sidecar_name_conflict')
         }
     })
 
@@ -622,9 +610,7 @@ describe('sidecar service', () => {
         expect(failed.ok).toBe(false)
         if (!failed.ok) {
             expect(failed.error).toBeInstanceOf(RuntimeAppG03UnavailableError)
-            expect((failed.error).reason).toBe(
-                'process_engine_unavailable'
-            )
+            expect(failed.error.reason).toBe('process_engine_unavailable')
         }
         expect(h.repo.state.rows[0]).toMatchObject({
             status: 'failed',
@@ -703,9 +689,7 @@ describe('sidecar service', () => {
             expect(startRemoved.error).toBeInstanceOf(
                 RuntimeAppG03PreconditionError
             )
-            expect(
-                (startRemoved.error).reason
-            ).toBe('sidecar_removed')
+            expect(startRemoved.error.reason).toBe('sidecar_removed')
         }
 
         const missingStopHarness = makeHarness()

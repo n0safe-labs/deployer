@@ -165,11 +165,7 @@ class NomadManagedDatabaseAdapterImpl implements ManagedDatabaseRuntimeAdapter {
         return Effect.gen({ self: this }, function* () {
             const options = this.options
             const env = this.env
-            const rawAddress = (
-                options.address ??
-                env.NOMAD_ADDR ??
-                ''
-            ).trim()
+            const rawAddress = (options.address ?? env.NOMAD_ADDR ?? '').trim()
             if (rawAddress === '') {
                 return yield* Effect.fail(
                     this.dependency(
@@ -239,11 +235,8 @@ class NomadManagedDatabaseAdapterImpl implements ManagedDatabaseRuntimeAdapter {
                           ),
             })
             const datacenter =
-                (
-                    options.datacenter ??
-                    env.NOMAD_DATACENTER ??
-                    'dc1'
-                ).trim() || 'dc1'
+                (options.datacenter ?? env.NOMAD_DATACENTER ?? 'dc1').trim() ||
+                'dc1'
             return {
                 address: rawAddress.replace(/\/+$/u, ''),
                 token,

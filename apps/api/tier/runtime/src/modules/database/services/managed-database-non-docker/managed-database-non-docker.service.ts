@@ -148,9 +148,7 @@ function safeErrorText(error: unknown, max = 300): string {
     } else {
         text = String(error)
     }
-    const clean = replaceControlCharacters(text)
-        .replace(/\s+/g, ' ')
-        .trim()
+    const clean = replaceControlCharacters(text).replace(/\s+/g, ' ').trim()
     return clean.length > max ? clean.slice(0, max) : clean
 }
 

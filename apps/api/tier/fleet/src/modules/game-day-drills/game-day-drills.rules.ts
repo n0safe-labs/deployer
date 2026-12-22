@@ -116,10 +116,7 @@ export function validateFaultPlan(
                 reason: `Unknown fault kind '${fault.kind}'.`,
             }
         }
-        if (
-            !isRecord(fault.target) ||
-            Object.keys(fault.target).length === 0
-        ) {
+        if (!isRecord(fault.target) || Object.keys(fault.target).length === 0) {
             return {
                 ok: false,
                 code: 'invalid_fault_plan',

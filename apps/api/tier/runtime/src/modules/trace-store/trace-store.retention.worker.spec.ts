@@ -175,7 +175,8 @@ describe('TraceRetentionWorker', () => {
                 Effect.provideService(TraceStoreRepository, {
                     insertSpans: () => Promise.resolve(0),
                     insertAudit: () => Promise.resolve(),
-                    pruneOlderThan: () => Promise.reject(new Error('prune failed')),
+                    pruneOlderThan: () =>
+                        Promise.reject(new Error('prune failed')),
                 }),
                 Effect.provideService(
                     ControlPlaneLeaderService,

@@ -1,6 +1,5 @@
 import { Effect } from 'effect'
 
-
 import type {
     FailoverOperation,
     FleetFailoverAuditEventRow,
@@ -36,7 +35,6 @@ import {
     type FailoverTrafficTransportShape,
     type NewFailoverTrafficRoute,
 } from './failover-execution.ports'
-
 
 import type {
     FailoverDrillListFilter,

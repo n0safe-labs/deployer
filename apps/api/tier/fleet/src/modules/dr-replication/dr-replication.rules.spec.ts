@@ -85,12 +85,9 @@ describe('Shamir secret sharing over GF(256)', () => {
             { index: 1, value: new Uint8Array([0x40]) },
         ])
         expect(combineShares(shares, 2)).toEqual(new Uint8Array([0x42]))
-        expect(
-            combineShares(
-                [shares[1]!, shares[0]!],
-                2
-            )
-        ).toEqual(new Uint8Array([0x42]))
+        expect(combineShares([shares[1]!, shares[0]!], 2)).toEqual(
+            new Uint8Array([0x42])
+        )
     })
 
     it('round-trips any threshold subset and rejects insufficient shares', () => {
@@ -115,12 +112,9 @@ describe('Shamir secret sharing over GF(256)', () => {
     it('rejects tampered shares, duplicate indexes and invalid parameters', () => {
         const secret = new Uint8Array([9, 8, 7, 6])
         const shares = splitSecret(secret, 2, 3)
-        expect(
-            verifyShareChecksum(
-                shares[0]!,
-                shareChecksum(shares[0]!)
-            )
-        ).toBe(true)
+        expect(verifyShareChecksum(shares[0]!, shareChecksum(shares[0]!))).toBe(
+            true
+        )
         const tampered: ShamirShare = {
             index: ((shares[0]?.index ?? 0) + 1) % 256,
             value: new Uint8Array([
@@ -128,12 +122,9 @@ describe('Shamir secret sharing over GF(256)', () => {
                 0,
             ]),
         }
-        expect(
-            verifyShareChecksum(
-                tampered,
-                shareChecksum(shares[0]!)
-            )
-        ).toBe(false)
+        expect(verifyShareChecksum(tampered, shareChecksum(shares[0]!))).toBe(
+            false
+        )
         expect(
             combineShares([shares[0], tampered] as ShamirShare[], 2)
         ).not.toEqual(secret)
@@ -515,7 +506,7 @@ describe('fresh-node restore plan', () => {
                 shards: [
                     fetched[0]!,
                     {
-                        ...(fetched[1]!),
+                        ...fetched[1]!,
                         checksum: 'c'.repeat(64),
                     },
                 ],
@@ -529,7 +520,7 @@ describe('fresh-node restore plan', () => {
                 shards: [
                     fetched[0]!,
                     {
-                        ...(fetched[1]!),
+                        ...fetched[1]!,
                         sizeBytes: 99,
                     },
                 ],

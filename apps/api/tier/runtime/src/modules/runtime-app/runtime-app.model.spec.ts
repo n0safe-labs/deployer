@@ -5,9 +5,7 @@ import {
     RUNTIME_SERVED_FEATURES,
     type WorkloadAssertionClaims,
 } from '@deployer/runtime-app-contracts'
-import {
-    evaluateFeatureFlag,
-} from '@deployer/schema/global/platform/feature-flag'
+import { evaluateFeatureFlag } from '@deployer/schema/global/platform/feature-flag'
 
 import {
     RuntimeAppInvalidSubjectError,

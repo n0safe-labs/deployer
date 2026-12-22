@@ -1,4 +1,3 @@
- 
 import { Context, Effect } from 'effect'
 
 import type {
@@ -7,7 +6,6 @@ import type {
     ServiceEnvironmentCapability,
 } from './dev-sessions.types'
 import type { DevSessionCapabilityProbeResult } from '../runners/dev-session-capability'
-
 
 /**
  * Persistence seam for sessions, ledger events and per-environment

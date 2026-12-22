@@ -309,13 +309,11 @@ export class ReleaseGateService extends Context.Service<
             readonly retries: number
             readonly run: () => Effect.Effect<Observation>
             readonly judge: (observation: Observation) => CheckJudgement
-        }): Effect.Effect<
-            {
-                readonly judgement: CheckJudgement
-                readonly observation: Observation
-                readonly attempts: number
-            }
-        > {
+        }): Effect.Effect<{
+            readonly judgement: CheckJudgement
+            readonly observation: Observation
+            readonly attempts: number
+        }> {
             return Effect.gen(function* () {
                 let attempt = 0
                 for (;;) {

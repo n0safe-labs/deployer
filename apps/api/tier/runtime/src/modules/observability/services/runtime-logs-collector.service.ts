@@ -165,8 +165,9 @@ export class RuntimeLogsCollector extends Context.Service<
                     repository.insertLogsNew(lines)
                 )
                 if (inserted.length > 0) {
-                    yield* Effect.sync(() => { drainSink.record(toLogDrainRecords(inserted)); }
-                    ).pipe(
+                    yield* Effect.sync(() => {
+                        drainSink.record(toLogDrainRecords(inserted))
+                    }).pipe(
                         Effect.catchCause((cause) =>
                             Effect.logWarning(
                                 `Runtime log drain sink failed: ${String(cause)}`

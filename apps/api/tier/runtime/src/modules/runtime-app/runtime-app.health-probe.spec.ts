@@ -2,7 +2,6 @@ import { Context, Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import {
-    
     AppHealthProbePort,
     HttpAppHealthReportPort,
     NodeAdminHealthProbePort,
@@ -673,12 +672,11 @@ describe('NodeAdminHealthProbePort', () => {
 
         const failing = new NodeAdminHealthProbePort({
             sockets: () => ({ 'node-a': '/tmp/a.sock' }),
-            link: () =>
-                ({
-                    call: vi.fn(() => {
-                        throw new Error('connection refused')
-                    }),
+            link: () => ({
+                call: vi.fn(() => {
+                    throw new Error('connection refused')
                 }),
+            }),
         })
         const errorResult = await failing.probe(makeTarget(), {
             now: HP_NOW,
@@ -729,10 +727,8 @@ describe('HttpAppHealthReportPort', () => {
         expect(refusedSecret.error).toContain('platform-secret')
 
         const fetchMock = vi.fn(
-            (
-                _url: string | URL | Request,
-                _init?: RequestInit
-            ): Response => new Response('{}', { status: 200 })
+            (_url: string | URL | Request, _init?: RequestInit): Response =>
+                new Response('{}', { status: 200 })
         )
         const configured = new HttpAppHealthReportPort({
             origin: () => 'http://health.local/',
@@ -772,10 +768,8 @@ describe('HttpAppHealthReportPort', () => {
 
     it('wires the live report port to PlatformSecret and refuses when the secret is unavailable', async () => {
         const fetchMock = vi.fn(
-            (
-                _url: string | URL | Request,
-                _init?: RequestInit
-            ): Response => new Response('{}', { status: 200 })
+            (_url: string | URL | Request, _init?: RequestInit): Response =>
+                new Response('{}', { status: 200 })
         )
         const port = liveHttpAppHealthReportPort(
             {

@@ -153,8 +153,7 @@ class KubernetesManagedDatabaseAdapterImpl implements ManagedDatabaseRuntimeAdap
                 null
             const clusterId = input.clusterId ?? options.clusterId
             const hasDirectConfig =
-                (options.apiUrl ?? env.KUBERNETES_API_URL ?? '').trim() !==
-                ''
+                (options.apiUrl ?? env.KUBERNETES_API_URL ?? '').trim() !== ''
             if (clusterId !== undefined && clusterId.trim() !== '') {
                 const registry = options.clusterRegistry
                 if (registry === undefined) {
@@ -530,8 +529,7 @@ class KubernetesManagedDatabaseAdapterImpl implements ManagedDatabaseRuntimeAdap
                 manifest: manifests.statefulSet,
                 expectedLabels: labels,
             })
-            const parsed =
-                parseKubernetesManagedDatabaseStatus(statefulSetBody)
+            const parsed = parseKubernetesManagedDatabaseStatus(statefulSetBody)
             const metadata = asRecord(statefulSetBody.metadata)
             const uid =
                 parsed.externalUid ??

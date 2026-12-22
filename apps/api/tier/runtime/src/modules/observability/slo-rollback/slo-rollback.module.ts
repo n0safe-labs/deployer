@@ -6,7 +6,6 @@ import {
 } from '@deployer/shared/core/modules/database/services/global-database.service'
 import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project-core.module'
 
-
 import { DeploymentDomainModule } from '../../deployment/deployment.module'
 import { DeploymentRepositoryPort } from '../../deployment/ports/deployment.ports'
 import { DeploymentRepository } from '../../deployment/repositories/deployment.repository'

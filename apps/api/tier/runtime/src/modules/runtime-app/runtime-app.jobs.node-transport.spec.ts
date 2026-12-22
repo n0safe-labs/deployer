@@ -7,7 +7,6 @@ import {
 
 import type { ClientContext, ClientLink } from '@orpc/client'
 
-
 const DIGEST = 'a'.repeat(64)
 
 const PAYLOAD = {

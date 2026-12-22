@@ -568,7 +568,7 @@ export class RuntimeAppHealthProbeService extends Context.Service<
                     },
                     catch: (cause) =>
                         cause instanceof RuntimeAppG03Error
-                            ? (cause)
+                            ? cause
                             : storeFailure(),
                 })
             })

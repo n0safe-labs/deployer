@@ -11,7 +11,6 @@ import { RuntimeInvalid } from '../../../../core/runtime.errors'
 
 import { ImageSupplyChain } from './image-supply-chain'
 
-
 const policy: SupplyChainPolicy = {
     enabled: true,
     sbom: 'optional',

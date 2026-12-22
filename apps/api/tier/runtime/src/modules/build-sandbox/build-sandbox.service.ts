@@ -53,7 +53,9 @@ const MAX_RESULT_BYTES = 256 * 1024
 const NODE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/
 const LABEL_KEY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_./-]{0,127}$/
 function hasForbiddenLabelValue(value: string): boolean {
-    return value.includes('\r') || value.includes('\n') || value.includes('\u0000')
+    return (
+        value.includes('\r') || value.includes('\n') || value.includes('\u0000')
+    )
 }
 const DEFAULT_REQUIRED_CAPABILITIES = ['buildkit-rootless'] as const
 
@@ -281,11 +283,7 @@ function normalizeLabels(
 ): Record<string, string> {
     if (labels === undefined) return {}
     const raw: unknown = labels
-    if (
-        raw === null ||
-        typeof raw !== 'object' ||
-        Array.isArray(raw)
-    ) {
+    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
         throw isolationError('labels', 'Builder labels must be an object')
     }
     const entries = Object.entries(labels)

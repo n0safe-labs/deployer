@@ -1149,15 +1149,16 @@ export class RuntimeDoorProvisioningService extends Context.Service<
                         name: input.planned.resourceName,
                     })
                     if (existingBody !== null) {
-                        yield* pureRule(() => { assertOwnershipLabels({
+                        yield* pureRule(() => {
+                            assertOwnershipLabels({
                                 existingLabels:
                                     labelsOfKubernetesBody(existingBody),
                                 scope: input.scope,
                                 provider: 'kubernetes',
                                 resourceKind: input.planned.resourceKind,
                                 resourceName: input.planned.resourceName,
-                            }); }
-                        )
+                            })
+                        })
                     }
                     // Kubernetes batch/v1 Job specs are immutable. Server-side
                     // apply over a changed Job fails upstream, so delete the old
@@ -1248,14 +1249,15 @@ export class RuntimeDoorProvisioningService extends Context.Service<
                 })
                 let enforceIndex: number | null = null
                 if (existingJob !== null) {
-                    yield* pureRule(() => { assertOwnershipLabels({
+                    yield* pureRule(() => {
+                        assertOwnershipLabels({
                             existingLabels: nomadJobMeta(existingJob),
                             scope: input.scope,
                             provider: 'nomad',
                             resourceKind: 'nomad_job',
                             resourceName: input.planned.resourceName,
-                        }); }
-                    )
+                        })
+                    })
                     enforceIndex =
                         numberField(existingJob, 'JobModifyIndex') ??
                         numberField(existingJob, 'ModifyIndex')
@@ -1485,8 +1487,7 @@ export class RuntimeDoorProvisioningService extends Context.Service<
                             provider: input.provider,
                             clusterId,
                             namespace,
-                            resourceKind:
-                                item.resourceKind,
+                            resourceKind: item.resourceKind,
                             resourceName: item.resourceName,
                         })
                     if (
@@ -1619,15 +1620,16 @@ export class RuntimeDoorProvisioningService extends Context.Service<
                             name: stale.resourceName,
                         })
                         if (existing !== null) {
-                            yield* pureRule(() => { assertOwnershipLabels({
+                            yield* pureRule(() => {
+                                assertOwnershipLabels({
                                     existingLabels:
                                         labelsOfKubernetesBody(existing),
                                     scope: actor.scope,
                                     provider: 'kubernetes',
                                     resourceKind: stale.resourceKind,
                                     resourceName: stale.resourceName,
-                                }); }
-                            )
+                                })
+                            })
                             yield* k8s.deleteResource({
                                 config: k8sConfig,
                                 namespace,
@@ -1650,14 +1652,15 @@ export class RuntimeDoorProvisioningService extends Context.Service<
                             jobId: stale.resourceName,
                         })
                         if (job !== null) {
-                            yield* pureRule(() => { assertOwnershipLabels({
+                            yield* pureRule(() => {
+                                assertOwnershipLabels({
                                     existingLabels: nomadJobMeta(job),
                                     scope: actor.scope,
                                     provider: 'nomad',
                                     resourceKind: 'nomad_job',
                                     resourceName: stale.resourceName,
-                                }); }
-                            )
+                                })
+                            })
                             yield* nomad.deleteJob({
                                 config: nomadConfig,
                                 jobId: stale.resourceName,
@@ -1731,8 +1734,7 @@ export class RuntimeDoorProvisioningService extends Context.Service<
                 Effect.catch((error) =>
                     Effect.gen({ self: this }, function* () {
                         const activeScope = scope
-                        const operation =
-                            currentOperation
+                        const operation = currentOperation
                         if (activeScope === null || operation === null) {
                             return syntheticRefusal(error)
                         }
@@ -2111,8 +2113,7 @@ export class RuntimeDoorProvisioningService extends Context.Service<
                 Effect.catch((error) =>
                     Effect.gen({ self: this }, function* () {
                         const activeScope = scope
-                        const operation =
-                            currentOperation
+                        const operation = currentOperation
                         if (activeScope === null || operation === null) {
                             return syntheticRefusal(error)
                         }
@@ -2463,8 +2464,7 @@ export class RuntimeDoorProvisioningService extends Context.Service<
                 Effect.catch((error) =>
                     Effect.gen({ self: this }, function* () {
                         const activeScope = scope
-                        const operation =
-                            currentOperation
+                        const operation = currentOperation
                         if (activeScope === null || operation === null) {
                             return syntheticRefusal(error)
                         }
@@ -3230,8 +3230,7 @@ export class RuntimeDoorProvisioningService extends Context.Service<
                     Effect.gen({ self: this }, function* () {
                         const fields = failureFieldsOf(error)
                         if (pendingRow !== null) {
-                            const row =
-                                pendingRow
+                            const row = pendingRow
                             if (
                                 row.provider === 'kubernetes' &&
                                 boundClusterId !== null &&

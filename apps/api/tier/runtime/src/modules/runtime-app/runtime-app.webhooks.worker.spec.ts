@@ -176,7 +176,7 @@ function makeWorkerRepo(initial: Partial<WorkerState> = {}): {
     }
     const repo = {
         async listActiveSubscriptions(limit = 100) {
-            await Promise.resolve();
+            await Promise.resolve()
             return state.subscriptions
                 .filter((row) => row.enabled)
                 .slice(0, limit)
@@ -192,7 +192,7 @@ function makeWorkerRepo(initial: Partial<WorkerState> = {}): {
             afterSequence: number,
             limit: number
         ) {
-            await Promise.resolve();
+            await Promise.resolve()
             return state.events
                 .filter(
                     (row) =>
@@ -213,7 +213,7 @@ function makeWorkerRepo(initial: Partial<WorkerState> = {}): {
                 }))
         },
         async updateSubscriptionCursor(id: string, seq: number) {
-            await Promise.resolve();
+            await Promise.resolve()
             const row = state.subscriptions.find((s) => s.id === id)
             if (row !== undefined && seq > row.lastEventSequence) {
                 const index = state.subscriptions.indexOf(row)
@@ -227,7 +227,7 @@ function makeWorkerRepo(initial: Partial<WorkerState> = {}): {
         async enqueueDeliveries(
             rows: readonly RuntimeAppWebhookDeliveryRecord[]
         ) {
-            await Promise.resolve();
+            await Promise.resolve()
             const inserted: RuntimeAppWebhookDeliveryRecord[] = []
             for (const row of rows) {
                 if (
@@ -250,7 +250,7 @@ function makeWorkerRepo(initial: Partial<WorkerState> = {}): {
             readonly limit: number
             readonly workerId: string
         }) {
-            await Promise.resolve();
+            await Promise.resolve()
             const due = state.deliveries
                 .filter(
                     (row) =>
@@ -285,7 +285,7 @@ function makeWorkerRepo(initial: Partial<WorkerState> = {}): {
             })
         },
         async recoverExpiredLeases(now: Date, limit = 100) {
-            await Promise.resolve();
+            await Promise.resolve()
             const expired = state.deliveries
                 .filter(
                     (row) =>
@@ -324,7 +324,7 @@ function makeWorkerRepo(initial: Partial<WorkerState> = {}): {
             leaseOwner: string,
             patch: Partial<RuntimeAppWebhookDeliveryRecord>
         ) {
-            await Promise.resolve();
+            await Promise.resolve()
             const row = state.deliveries.find(
                 (entry) =>
                     entry.id === id &&
@@ -347,95 +347,95 @@ function makeWorkerRepo(initial: Partial<WorkerState> = {}): {
             return next
         },
         async findSubscriptionForDelivery(id: string) {
-            await Promise.resolve();
+            await Promise.resolve()
             return state.subscriptions.find((row) => row.id === id) ?? null
         },
         async recordAudit(event: RuntimeAppWebhookAuditEvent) {
-            await Promise.resolve();
+            await Promise.resolve()
             state.audits.push(event)
         },
         async listEndpoints() {
-            await Promise.resolve();
+            await Promise.resolve()
             return []
         },
         async findEndpoint() {
-            await Promise.resolve();
+            await Promise.resolve()
             return null
         },
         async findEndpointByTokenHash() {
-            await Promise.resolve();
+            await Promise.resolve()
             return null
         },
         async insertEndpoint() {
-            await Promise.resolve();
+            await Promise.resolve()
             throw new Error('not used')
         },
         async updateEndpoint() {
-            await Promise.resolve();
+            await Promise.resolve()
             return null
         },
         async deleteEndpoint() {
-            await Promise.resolve();
+            await Promise.resolve()
             return null
         },
         async countActiveEndpoints() {
-            await Promise.resolve();
+            await Promise.resolve()
             return 0
         },
         async countCreatesSince() {
-            await Promise.resolve();
+            await Promise.resolve()
             return 0
         },
         async insertInboundDelivery() {
-            await Promise.resolve();
+            await Promise.resolve()
             throw new Error('not used')
         },
         async findInboundByIdempotency() {
-            await Promise.resolve();
+            await Promise.resolve()
             return null
         },
         async updateInboundDelivery() {
-            await Promise.resolve();
+            await Promise.resolve()
             return null
         },
         async listInboundDeliveries() {
-            await Promise.resolve();
+            await Promise.resolve()
             return []
         },
         async countReceivedSince() {
-            await Promise.resolve();
+            await Promise.resolve()
             return 0
         },
         async listSubscriptions() {
-            await Promise.resolve();
+            await Promise.resolve()
             return []
         },
         async findSubscription() {
-            await Promise.resolve();
+            await Promise.resolve()
             return null
         },
         async insertSubscription() {
-            await Promise.resolve();
+            await Promise.resolve()
             throw new Error('not used')
         },
         async deleteSubscription() {
-            await Promise.resolve();
+            await Promise.resolve()
             return null
         },
         async countSubscriptions() {
-            await Promise.resolve();
+            await Promise.resolve()
             return 0
         },
         async countSubscriptionCreatesSince() {
-            await Promise.resolve();
+            await Promise.resolve()
             return 0
         },
         async listOutboundDeliveries() {
-            await Promise.resolve();
+            await Promise.resolve()
             return []
         },
         async findOutboundDelivery() {
-            await Promise.resolve();
+            await Promise.resolve()
             return null
         },
     } as unknown as RuntimeAppWebhooksRepositoryShape
@@ -452,12 +452,12 @@ function makeTransport(
     handler: (
         input: WebhookOutboundTransportInput
     ) => Promise<WebhookOutboundTransportResult> = async () => {
-        await Promise.resolve();
+        await Promise.resolve()
         return {
-        ok: true,
-        statusCode: 200,
-        durationMs: 12,
-    }
+            ok: true,
+            statusCode: 200,
+            durationMs: 12,
+        }
     }
 ): FakeTransport {
     const inputs: WebhookOutboundTransportInput[] = []
@@ -520,12 +520,12 @@ describe('runtime-app webhook worker: enqueue + delivery', () => {
             ],
         })
         const transport = makeTransport(async () => {
-            await Promise.resolve();
+            await Promise.resolve()
             return {
-            ok: true,
-            statusCode: 204,
-            durationMs: 9,
-        }
+                ok: true,
+                statusCode: 204,
+                durationMs: 9,
+            }
         })
         const result = await runTick(repo, transport.transport)
         expect(result).toMatchObject({
@@ -658,12 +658,12 @@ describe('runtime-app webhook worker: enqueue + delivery', () => {
             ],
         })
         const transport = makeTransport(async () => {
-            await Promise.resolve();
+            await Promise.resolve()
             return {
-            ok: true,
-            statusCode: 200,
-            durationMs: 3,
-        }
+                ok: true,
+                statusCode: 200,
+                durationMs: 3,
+            }
         })
         const result = await runTick(repo, transport.transport)
         expect(result.recovered).toBe(2)
@@ -700,12 +700,12 @@ describe('runtime-app webhook worker: retry/dead-letter/refusals', () => {
             events: [event(1)],
         })
         const transport = makeTransport(async () => {
-            await Promise.resolve();
+            await Promise.resolve()
             return {
-            ok: true,
-            statusCode: 500,
-            durationMs: 4,
-        }
+                ok: true,
+                statusCode: 500,
+                durationMs: 4,
+            }
         })
         const first = await runTick(repo, transport.transport, NOW)
         expect(first).toMatchObject({
@@ -766,18 +766,18 @@ describe('runtime-app webhook worker: retry/dead-letter/refusals', () => {
             events: [event(1)],
         })
         const transport = makeTransport(async () => {
-            await Promise.resolve();
+            await Promise.resolve()
             return {
-            ok: false,
-            refusal: {
-                code: 'ssrf_blocked',
-                dependency: RUNTIME_APP_WEBHOOK_SSRF_DEPENDENCY,
-                manualPath:
-                    'Use a public http(s) webhook URL that resolves only to public addresses.',
-                message: 'blocked private target',
-            },
-            durationMs: 1,
-        }
+                ok: false,
+                refusal: {
+                    code: 'ssrf_blocked',
+                    dependency: RUNTIME_APP_WEBHOOK_SSRF_DEPENDENCY,
+                    manualPath:
+                        'Use a public http(s) webhook URL that resolves only to public addresses.',
+                    message: 'blocked private target',
+                },
+                durationMs: 1,
+            }
         })
         const result = await runTick(repo, transport.transport)
         expect(result).toMatchObject({ refused: 1, delivered: 0 })
@@ -808,19 +808,19 @@ describe('runtime-app webhook worker: retry/dead-letter/refusals', () => {
             events: [event(1)],
         })
         const refusing = makeTransport(async () => {
-            await Promise.resolve();
+            await Promise.resolve()
             return {
-            ok: false,
-            refusal: {
-                code: RUNTIME_APP_WEBHOOK_DELIVERY_UNAVAILABLE_CODE,
-                dependency: RUNTIME_APP_WEBHOOK_DELIVERY_DEPENDENCY,
-                manualPath: 'Ensure outbound egress is available.',
-                message:
-                    'failed https://user:pass@example.com/hook?token=abc123 using ' +
-                    SECRET,
-            },
-            durationMs: 2,
-        }
+                ok: false,
+                refusal: {
+                    code: RUNTIME_APP_WEBHOOK_DELIVERY_UNAVAILABLE_CODE,
+                    dependency: RUNTIME_APP_WEBHOOK_DELIVERY_DEPENDENCY,
+                    manualPath: 'Ensure outbound egress is available.',
+                    message:
+                        'failed https://user:pass@example.com/hook?token=abc123 using ' +
+                        SECRET,
+                },
+                durationMs: 2,
+            }
         })
         await runTick(repo, refusing.transport)
         const refused = state.deliveries[0]!
@@ -841,7 +841,7 @@ describe('runtime-app webhook worker: retry/dead-letter/refusals', () => {
             events: [event(1)],
         })
         const throwing = makeTransport(async () => {
-            await Promise.resolve();
+            await Promise.resolve()
             throw new Error(`connect ECONNREFUSED ${SECRET}`)
         })
         const thrownResult = await runTick(
@@ -886,13 +886,13 @@ describe('runtime-app webhook worker: config + live transport/forward', () => {
 
     it('live outbound transport applies SSRF guard, signs nothing extra and refuses network failures', async () => {
         const fetchImpl = vi.fn(async () => {
-            await Promise.resolve();
+            await Promise.resolve()
             return new Response(null, { status: 202 })
         })
         const transport = liveWebhookOutboundTransport({
             fetchImpl: fetchImpl as unknown as typeof fetch,
             resolve: async () => {
-                await Promise.resolve();
+                await Promise.resolve()
                 return [{ address: '93.184.216.34', family: 4 }]
             },
             now: () => 1000,
@@ -920,7 +920,7 @@ describe('runtime-app webhook worker: config + live transport/forward', () => {
         const blocked = liveWebhookOutboundTransport({
             fetchImpl: fetchNotCalled as unknown as typeof fetch,
             resolve: async () => {
-                await Promise.resolve();
+                await Promise.resolve()
                 return [{ address: '10.0.0.2', family: 4 }]
             },
         })
@@ -941,11 +941,11 @@ describe('runtime-app webhook worker: config + live transport/forward', () => {
 
         const failing = liveWebhookOutboundTransport({
             fetchImpl: (async () => {
-                await Promise.resolve();
+                await Promise.resolve()
                 throw new Error(`ECONNREFUSED ${SECRET}`)
             }) as unknown as typeof fetch,
             resolve: async () => {
-                await Promise.resolve();
+                await Promise.resolve()
                 return [{ address: '93.184.216.34', family: 4 }]
             },
         })
@@ -967,17 +967,17 @@ describe('runtime-app webhook worker: config + live transport/forward', () => {
 
     it('live forward port posts raw bytes with forwarded headers and typed refusals', async () => {
         const fetchImpl = vi.fn(async () => {
-            await Promise.resolve();
+            await Promise.resolve()
             return new Response(null, { status: 200 })
         })
         let tick = 0
         const port = liveRuntimeAppWebhookForwardPort({
             resolveTarget: async () => {
-                await Promise.resolve();
+                await Promise.resolve()
                 return {
-                ok: true,
-                url: 'http://10.0.0.5:8080/',
-            }
+                    ok: true,
+                    url: 'http://10.0.0.5:8080/',
+                }
             },
             fetchImpl: fetchImpl as unknown as typeof fetch,
             now: () => {
@@ -1028,12 +1028,12 @@ describe('runtime-app webhook worker: config + live transport/forward', () => {
 
         const unavailablePort = liveRuntimeAppWebhookForwardPort({
             resolveTarget: async () => {
-                await Promise.resolve();
+                await Promise.resolve()
                 return {
-                ok: false,
-                message:
-                    'No running workload container matches this deployment',
-            }
+                    ok: false,
+                    message:
+                        'No running workload container matches this deployment',
+                }
             },
             fetchImpl: fetchImpl as unknown as typeof fetch,
             env: {},
@@ -1061,4 +1061,3 @@ describe('runtime-app webhook worker: config + live transport/forward', () => {
         })
     })
 })
-

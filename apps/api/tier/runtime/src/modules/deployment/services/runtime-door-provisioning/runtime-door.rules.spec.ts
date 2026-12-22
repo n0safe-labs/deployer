@@ -166,14 +166,15 @@ describe('runtime labels, names, namespace and ownership', () => {
             resourceKind: 'deployment',
             resourceName: 'app',
         })
-        expect(() => { assertOwnershipLabels({
+        expect(() => {
+            assertOwnershipLabels({
                 existingLabels: own,
                 scope,
                 provider: 'kubernetes',
                 resourceKind: 'deployment',
                 resourceName: 'app',
-            }); }
-        ).not.toThrow()
+            })
+        }).not.toThrow()
         for (const labels of [
             null,
             {},
@@ -182,14 +183,15 @@ describe('runtime labels, names, namespace and ownership', () => {
             { ...own, 'deployer.deployment_id': 'other-deployment' },
             { ...own, 'deployer.managed_by': 'someone-else' },
         ]) {
-            const error = catchError(() => { assertOwnershipLabels({
+            const error = catchError(() => {
+                assertOwnershipLabels({
                     existingLabels: labels,
                     scope,
                     provider: 'kubernetes',
                     resourceKind: 'deployment',
                     resourceName: 'app',
-                }); }
-            )
+                })
+            })
             expect(error).toBeInstanceOf(RuntimeDoorProvisioningRefused)
             expect(error).toMatchObject({
                 code: 'ownership_conflict',

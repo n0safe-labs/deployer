@@ -91,8 +91,7 @@ function makeWorld(options: {
                 )
                 .sort(
                     (left, right) =>
-                        left.expiresAt.getTime() -
-                            right.expiresAt.getTime() ||
+                        left.expiresAt.getTime() - right.expiresAt.getTime() ||
                         left.id.localeCompare(right.id)
                 )
                 .slice(0, limit)
@@ -107,20 +106,18 @@ function makeWorld(options: {
                 }
             }
             return Promise.resolve(
-                due.map(
-                    (entry): RuntimePlatformSecretBindingExpiredRecord => ({
-                        id: entry.id,
-                        organizationId: entry.organizationId,
-                        projectId: entry.projectId,
-                        environmentId: entry.environmentId,
-                        environment: entry.environment,
-                        serviceId: entry.serviceId,
-                        deploymentId: entry.deploymentId,
-                        workloadId: entry.workloadId,
-                        platformSecretKey: entry.platformSecretKey,
-                        expiresAt: entry.expiresAt,
-                    })
-                )
+                due.map((entry): RuntimePlatformSecretBindingExpiredRecord => ({
+                    id: entry.id,
+                    organizationId: entry.organizationId,
+                    projectId: entry.projectId,
+                    environmentId: entry.environmentId,
+                    environment: entry.environment,
+                    serviceId: entry.serviceId,
+                    deploymentId: entry.deploymentId,
+                    workloadId: entry.workloadId,
+                    platformSecretKey: entry.platformSecretKey,
+                    expiresAt: entry.expiresAt,
+                }))
             )
         },
         findGrantById: unsupported,

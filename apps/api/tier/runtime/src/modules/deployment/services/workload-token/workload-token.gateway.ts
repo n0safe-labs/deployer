@@ -151,7 +151,7 @@ export class AdminNodeAgentWorkloadCredentialGateway implements WorkloadCredenti
         if (configured !== undefined && configured.length > 0) {
             return configured
         }
-         
+
         const fromEnv = process.env.NODE_AGENT_ADMIN_SOCKET
         if (typeof fromEnv === 'string' && fromEnv.length > 0) {
             return fromEnv

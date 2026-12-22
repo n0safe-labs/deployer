@@ -15,7 +15,6 @@ import {
     workloadTokenMountSource,
 } from './workload-runtime.guard'
 
-
 function envOf(values: Record<string, string | undefined>): EnvService {
     return {
         get: (key: string) => values[key],

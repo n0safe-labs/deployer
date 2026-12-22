@@ -1,4 +1,3 @@
- 
 import { describe, expect, it, vi } from 'vitest'
 
 import { WorkloadCredentialTargetError } from './workload-credential-lifecycle.errors'
@@ -46,7 +45,9 @@ describe('MultiNodeWorkloadCredentialGateway target resolution', () => {
 
     it('resolves placement node ids and injectable deployment placement', async () => {
         const gateway = new MultiNodeWorkloadCredentialGateway({
-            resolvePlacement: vi.fn(() => Promise.resolve(['node-c', 'node-b'])),
+            resolvePlacement: vi.fn(() =>
+                Promise.resolve(['node-c', 'node-b'])
+            ),
         })
         await expect(
             gateway.resolveTargetNodeIds({ placementNodeIds: ['node-z'] })
@@ -93,7 +94,7 @@ describe('MultiNodeWorkloadCredentialGateway target resolution', () => {
         const gateway = new MultiNodeWorkloadCredentialGateway({
             resolvePlacement: () => Promise.resolve(null),
             defaultSocketPath: () => '/run/local-admin.sock',
-            link: ((socketPath: string) => {
+            link: (socketPath: string) => {
                 paths.push(socketPath)
                 return {
                     call: (path: readonly string[]) => {
@@ -104,7 +105,7 @@ describe('MultiNodeWorkloadCredentialGateway target resolution', () => {
                     },
                     closeAll: () => Promise.resolve(),
                 } as unknown as ClientLink<ClientContext>
-            }),
+            },
         })
         await expect(
             gateway.resolveTargetNodeIds({ deploymentId: 'dep-1' })
@@ -135,7 +136,7 @@ describe('MultiNodeWorkloadCredentialGateway target resolution', () => {
         const paths: string[] = []
         const gateway = new MultiNodeWorkloadCredentialGateway({
             defaultSocketPath: () => '/run/local-admin.sock',
-            link: ((socketPath: string) => {
+            link: (socketPath: string) => {
                 paths.push(socketPath)
                 return {
                     call: (path: readonly string[]) => {
@@ -146,7 +147,7 @@ describe('MultiNodeWorkloadCredentialGateway target resolution', () => {
                     },
                     closeAll: () => Promise.resolve(),
                 } as unknown as ClientLink<ClientContext>
-            }),
+            },
         })
         await expect(gateway.resolveTargetNodeIds({})).resolves.toEqual([
             'node-local',
@@ -163,7 +164,7 @@ describe('MultiNodeWorkloadCredentialGateway syncNode', () => {
                 'node-a': '/run/a.sock',
                 'node-b': '/run/b.sock',
             }),
-            link: ((socketPath: string) => ({
+            link: (socketPath: string) => ({
                 call: (path: readonly string[], input: unknown) => {
                     calls.push({ socket: socketPath, path: [...path], input })
                     if (path[0] === 'workload' && path[1] === 'credentials') {
@@ -179,7 +180,7 @@ describe('MultiNodeWorkloadCredentialGateway syncNode', () => {
                     throw new Error(`unexpected ${path.join('.')}`)
                 },
                 closeAll: () => Promise.resolve(),
-            })),
+            }),
         })
         await gateway.syncNode('node-a', snapshot('node-a'))
         await gateway.syncNode('node-b', snapshot('node-b'))
@@ -197,9 +198,9 @@ describe('MultiNodeWorkloadCredentialGateway syncNode', () => {
     it('fails typed naming node and admin socket when a mapped socket is missing', async () => {
         const gateway = new MultiNodeWorkloadCredentialGateway({
             sockets: () => ({ 'node-a': '/run/a.sock' }),
-            link: (() => {
+            link: () => {
                 throw new Error('should not dial')
-            }),
+            },
         })
         const error = await gateway
             .syncNode('node-b', snapshot('node-b'))
@@ -213,10 +214,10 @@ describe('MultiNodeWorkloadCredentialGateway syncNode', () => {
     it('fails typed naming node and socket when the agent refuses or acks another node', async () => {
         const refusing = new MultiNodeWorkloadCredentialGateway({
             socketForNode: () => '/run/a.sock',
-            link: (() => ({
+            link: () => ({
                 call: () => Promise.reject(new Error('connection refused')),
                 closeAll: () => Promise.resolve(),
-            })),
+            }),
         })
         const refused = await refusing
             .syncNode('node-a', snapshot('node-a'))
@@ -228,7 +229,7 @@ describe('MultiNodeWorkloadCredentialGateway syncNode', () => {
 
         const wrongAck = new MultiNodeWorkloadCredentialGateway({
             socketForNode: () => '/run/a.sock',
-            link: (() => ({
+            link: () => ({
                 call: () =>
                     Promise.resolve({
                         nodeId: 'node-other',
@@ -236,7 +237,7 @@ describe('MultiNodeWorkloadCredentialGateway syncNode', () => {
                         synced: 0,
                     }),
                 closeAll: () => Promise.resolve(),
-            })),
+            }),
         })
         const mismatch = await wrongAck
             .syncNode('node-a', snapshot('node-a'))

@@ -1,4 +1,3 @@
-
 import {
     and,
     asc,
@@ -360,7 +359,6 @@ export type RuntimeAppG04RepositoryShape = {
     ) => Promise<() => Promise<void>>
     readonly recordAudit: (event: RuntimeAppG04AuditEvent) => Promise<void>
 }
-
 
 function requireReturnedRow<T>(rows: readonly T[]): T {
     const row = rows[0]
@@ -738,7 +736,7 @@ export class RuntimeAppG04Repository extends Context.Service<
                         sql`${runtimeAppProcesses.status} IN ('starting', 'running')`
                     )
                 )
-            return (rows[0]?.count ?? 0)
+            return rows[0]?.count ?? 0
         }
 
         async countRecentProcessCreates(
@@ -763,7 +761,7 @@ export class RuntimeAppG04Repository extends Context.Service<
                         sql`${runtimeAppProcesses.createdAt} >= ${since.toISOString()}`
                     )
                 )
-            return (rows[0]?.count ?? 0)
+            return rows[0]?.count ?? 0
         }
 
         async listProcesses(
@@ -885,7 +883,8 @@ export class RuntimeAppG04Repository extends Context.Service<
                 updatedAt: patch.updatedAt ?? new Date(),
             }
             for (const key of Object.keys(values)) {
-                if (values[key] === undefined) Reflect.deleteProperty(values, key)
+                if (values[key] === undefined)
+                    Reflect.deleteProperty(values, key)
             }
             const rows = await this.db
                 .update(runtimeAppProcesses)
@@ -1007,7 +1006,8 @@ export class RuntimeAppG04Repository extends Context.Service<
             delete values.deploymentId
             delete values.workloadId
             for (const key of Object.keys(values)) {
-                if (values[key] === undefined) Reflect.deleteProperty(values, key)
+                if (values[key] === undefined)
+                    Reflect.deleteProperty(values, key)
             }
             const rows = await this.db
                 .update(runtimeAppTasks)
@@ -1268,7 +1268,8 @@ export class RuntimeAppG04Repository extends Context.Service<
             delete values.deploymentId
             delete values.workloadId
             for (const key of Object.keys(values)) {
-                if (values[key] === undefined) Reflect.deleteProperty(values, key)
+                if (values[key] === undefined)
+                    Reflect.deleteProperty(values, key)
             }
             const filters = [eq(runtimeJobs.id, jobId)]
             if (claims !== null) {
@@ -1300,7 +1301,8 @@ export class RuntimeAppG04Repository extends Context.Service<
             delete values.deploymentId
             delete values.workloadId
             for (const key of Object.keys(values)) {
-                if (values[key] === undefined) Reflect.deleteProperty(values, key)
+                if (values[key] === undefined)
+                    Reflect.deleteProperty(values, key)
             }
             return values
         }

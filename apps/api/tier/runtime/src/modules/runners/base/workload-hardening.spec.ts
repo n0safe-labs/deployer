@@ -112,12 +112,14 @@ describe('workload hardening spec', () => {
                 'bounded-log-config',
             ])
         )
-        expect(() => { assertHardeningExpressible('swarm', buildWorkloadHardening(), {
+        expect(() => {
+            assertHardeningExpressible('swarm', buildWorkloadHardening(), {
                 requireAll: true,
-            }); }
-        ).toThrow(/FAILED_PRECONDITION/)
-        expect(() => { assertHardeningExpressible('swarm', buildWorkloadHardening()); }
-        ).not.toThrow()
+            })
+        }).toThrow(/FAILED_PRECONDITION/)
+        expect(() => {
+            assertHardeningExpressible('swarm', buildWorkloadHardening())
+        }).not.toThrow()
     })
 
     it('maps Kubernetes securityContext, resources, tmpfs and network templates', () => {

@@ -11,7 +11,6 @@ import {
 import type { ProjectAccessRepositoryShape } from '@deployer/shared/core/modules/project/repositories/project-access.repository'
 import type { ProjectAccessShape } from '@deployer/shared/core/modules/project/services/project-access.service'
 
-
 import { hashDevSessionToken } from './dev-session-token'
 import {
     DEV_SESSION_WRITE_ROLES,

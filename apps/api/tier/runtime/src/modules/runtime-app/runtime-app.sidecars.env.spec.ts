@@ -230,9 +230,7 @@ function makeWorld(
     const repository: RuntimeAppPlatformSecretBindingsRepositoryShape = {
         listBindings: (scopeClaims) =>
             Promise.resolve(
-                bindings.filter((row) =>
-                    bindingMatchesClaims(row, scopeClaims)
-                )
+                bindings.filter((row) => bindingMatchesClaims(row, scopeClaims))
             ),
         findBindingById: (scopeClaims, id) =>
             Promise.resolve(
@@ -684,9 +682,7 @@ function makeSidecarRepo() {
     } = {
         state,
         listSidecars(c) {
-            return Promise.resolve(
-                state.rows.filter((row) => inScope(row, c))
-            )
+            return Promise.resolve(state.rows.filter((row) => inScope(row, c)))
         },
         findSidecar(c, sidecarId) {
             return Promise.resolve(
@@ -887,9 +883,7 @@ describe('sidecar env resolution integration', () => {
         expect(stale.ok).toBe(false)
         if (!stale.ok) {
             expect(stale.error).toBeInstanceOf(RuntimeAppG03PreconditionError)
-            expect((stale.error).reason).toBe(
-                'secret_binding_unavailable'
-            )
+            expect(stale.error.reason).toBe('secret_binding_unavailable')
         }
         expect(h.engine.createInputs).toHaveLength(1)
 

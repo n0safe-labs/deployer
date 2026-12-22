@@ -143,7 +143,9 @@ function assertText(name: string, value: string, max: number): void {
         value.length > max ||
         value.includes('\0')
     ) {
-        throw new Error(`${name} must be a non-empty string up to ${String(max)}`)
+        throw new Error(
+            `${name} must be a non-empty string up to ${String(max)}`
+        )
     }
 }
 

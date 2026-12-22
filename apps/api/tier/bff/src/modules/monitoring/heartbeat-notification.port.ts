@@ -13,7 +13,6 @@ import type { HeartbeatNotificationLedgerRepository } from './repositories/heart
 import type { PlatformAuditRepository } from '../platform-audit/repositories/platform-audit.repository'
 import type { PlatformAuditService } from '../platform-audit/services/platform-audit.service'
 
-
 export {
     HEARTBEAT_NOTIFICATION_DEPENDENCY,
     HEARTBEAT_NOTIFICATION_MANUAL_PATH,

@@ -20,7 +20,6 @@ import {
     walSegmentName,
 } from '../../pitr/pitr.rules'
 
-
 /**
  * Pure rules for platform/global Postgres PITR (I05-4, design 44).
  *

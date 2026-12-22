@@ -59,7 +59,6 @@ import {
     recordRuntimeAppVolumeBackupAudit,
 } from './runtime-app.volume-backups.repository'
 import {
-    
     NATIVE_SNAPSHOT_MANUAL_PATH,
     RUNTIME_VOLUME_BACKUP_QUOTA_PER_VOLUME,
     VOLUME_BACKUP_PROVIDERS,
@@ -1433,9 +1432,7 @@ export class RuntimeAppVolumeBackupsService extends Context.Service<
                     )
                 }
                 let targetVolumeName: string | null = null
-                if (
-                    input.targetVolumeName !== undefined
-                ) {
+                if (input.targetVolumeName !== undefined) {
                     const targetResult = validateVolumeBackupName(
                         input.targetVolumeName
                     )
@@ -1695,9 +1692,7 @@ export class RuntimeAppVolumeBackupsService extends Context.Service<
                             auditOutcome: 'denied',
                         })
                     }
-                    const snapshotRef = nativeSnapshotRefOf(
-                        artifact.manifest
-                    )
+                    const snapshotRef = nativeSnapshotRefOf(artifact.manifest)
                     const outcomeResult = yield* Effect.result(
                         nativeOption.value
                             .restore({
@@ -2336,9 +2331,7 @@ export class RuntimeAppVolumeBackupsService extends Context.Service<
                             auditOutcome: 'denied',
                         })
                     }
-                    const snapshotRef = nativeSnapshotRefOf(
-                        artifact.manifest
-                    )
+                    const snapshotRef = nativeSnapshotRefOf(artifact.manifest)
                     const outcomeResult = yield* Effect.result(
                         nativeOption.value
                             .delete({

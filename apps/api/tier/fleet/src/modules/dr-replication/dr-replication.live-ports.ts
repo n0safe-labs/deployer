@@ -47,16 +47,19 @@ function loadSignerPair(): Ed25519Pair {
         const publicKey =
             configuredPublic !== undefined && configuredPublic.trim().length > 0
                 ? configuredPublic.replace(/\\n/g, '\n').trim()
-                : createPublicKey(privateKey)
-                      .export({ type: 'spki', format: 'pem' })
+                : createPublicKey(privateKey).export({
+                      type: 'spki',
+                      format: 'pem',
+                  })
         return { privateKey, publicKey }
     }
     const generated = generateKeyPairSync('ed25519')
     return {
-        privateKey: generated.privateKey
-            .export({ type: 'pkcs8', format: 'pem' }),
-        publicKey: generated.publicKey
-            .export({ type: 'spki', format: 'pem' }),
+        privateKey: generated.privateKey.export({
+            type: 'pkcs8',
+            format: 'pem',
+        }),
+        publicKey: generated.publicKey.export({ type: 'spki', format: 'pem' }),
     }
 }
 

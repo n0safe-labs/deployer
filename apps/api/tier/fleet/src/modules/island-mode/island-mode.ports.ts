@@ -40,11 +40,7 @@ export class IslandReachabilityPort extends Context.Service<
 export type IslandTransitionRepositoryShape = {
     readonly record: (
         values: IslandModeTransitionInsert
-    ) => Effect.Effect<
-        IslandModeTransitionRow,
-        unknown,
-        FleetDatabasePort
-    >
+    ) => Effect.Effect<IslandModeTransitionRow, unknown, FleetDatabasePort>
     readonly latestForNode: (
         organizationId: string,
         nodeId: string

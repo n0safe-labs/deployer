@@ -22,7 +22,6 @@ import {
 } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 
-
 import { BuildSandboxPool } from './build-sandbox.service'
 
 const BUILD_SANDBOX_ROLES = ['superAdmin', 'admin', 'operator'] as const
@@ -215,8 +214,7 @@ export class BuildSandboxController {
                     ...(input.expectedSignerKeyId === undefined
                         ? {}
                         : {
-                              expectedSignerKeyId:
-                                  input.expectedSignerKeyId,
+                              expectedSignerKeyId: input.expectedSignerKeyId,
                           }),
                     ...(input.result === undefined
                         ? {}

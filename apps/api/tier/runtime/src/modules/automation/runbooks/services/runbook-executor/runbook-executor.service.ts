@@ -818,29 +818,29 @@ export class RunbookExecutor extends Context.Service<
         private handlerRuntime(runbook: RunbookRow): RunbookHandlerRuntime {
             return {
                 restart: () =>
-                    this.runRestart(runbook) as Effect.Effect<
-                        ActionExecution
-                    >,
+                    this.runRestart(runbook) as Effect.Effect<ActionExecution>,
                 redeploy: (config) =>
-                    this.runRedeploy(runbook, config) as Effect.Effect<
-                        ActionExecution
-                    >,
+                    this.runRedeploy(
+                        runbook,
+                        config
+                    ) as Effect.Effect<ActionExecution>,
                 scale: (config) =>
-                    this.runScale(runbook, config) as Effect.Effect<
-                        ActionExecution
-                    >,
+                    this.runScale(
+                        runbook,
+                        config
+                    ) as Effect.Effect<ActionExecution>,
                 rollback: (config) =>
-                    this.runRollback(runbook, config) as Effect.Effect<
-                        ActionExecution
-                    >,
+                    this.runRollback(
+                        runbook,
+                        config
+                    ) as Effect.Effect<ActionExecution>,
                 runCommand: (config) =>
-                    this.runCommand(runbook, config) as Effect.Effect<
-                        ActionExecution
-                    >,
+                    this.runCommand(
+                        runbook,
+                        config
+                    ) as Effect.Effect<ActionExecution>,
                 webhook: (config) =>
-                    this.runWebhook(config) as Effect.Effect<
-                        ActionExecution
-                    >,
+                    this.runWebhook(config) as Effect.Effect<ActionExecution>,
             }
         }
 

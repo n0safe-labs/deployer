@@ -94,8 +94,7 @@ export function generateSigningKeyPair(): {
     const jwk = publicKey.export({ format: 'jwk' })
     return {
         publicKeyJwk: { ...jwk },
-        privateKeyPem: privateKey
-            .export({ type: 'pkcs8', format: 'pem' }),
+        privateKeyPem: privateKey.export({ type: 'pkcs8', format: 'pem' }),
     }
 }
 

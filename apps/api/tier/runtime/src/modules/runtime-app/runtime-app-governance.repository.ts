@@ -319,10 +319,8 @@ export class RuntimeAppGovernanceRepository extends Context.Service<
                     | 'workload',
                 condition: SQL
             ): SQL =>
-                and(
-                    eq(runtimeQuotaPolicies.scopeKind, scopeKind),
-                    condition
-                ) ?? sql`false`
+                and(eq(runtimeQuotaPolicies.scopeKind, scopeKind), condition) ??
+                sql`false`
             const conditions: SQL[] = [
                 scoped(
                     'organization',

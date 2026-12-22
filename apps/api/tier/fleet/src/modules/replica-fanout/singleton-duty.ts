@@ -139,18 +139,20 @@ export class SingletonDuty extends Context.Service<
                 }
                 return yield* run(grant.epoch).pipe(
                     Effect.ensuring(
-                        repository.release({
-                            duty,
-                            holderId: this.holderId,
-                            epoch: grant.epoch,
-                            now: this.now(),
-                        }).pipe(
-                            Effect.catch((cause) =>
-                                Effect.logWarning(
-                                    `Could not release singleton duty ${duty}: ${String(cause)}`
+                        repository
+                            .release({
+                                duty,
+                                holderId: this.holderId,
+                                epoch: grant.epoch,
+                                now: this.now(),
+                            })
+                            .pipe(
+                                Effect.catch((cause) =>
+                                    Effect.logWarning(
+                                        `Could not release singleton duty ${duty}: ${String(cause)}`
+                                    )
                                 )
                             )
-                        )
                     )
                 )
             })

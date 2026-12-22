@@ -667,7 +667,8 @@ export class BuildSandboxRepository extends Context.Service<
                         } catch (cause) {
                             if (isUniqueViolation(cause)) {
                                 throw new Error(
-                                    'Build attestation already exists for this job', { cause: cause }
+                                    'Build attestation already exists for this job',
+                                    { cause: cause }
                                 )
                             }
                             throw cause
@@ -699,7 +700,7 @@ export class BuildSandboxRepository extends Context.Service<
                                 )
                             )
                             .limit(1)
-                        return (row) ?? null
+                        return row ?? null
                     })
                 )
             })

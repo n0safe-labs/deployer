@@ -176,22 +176,20 @@ export class TraceStoreServiceImpl implements TraceStoreServiceShape {
                 input.message,
                 input.detail
             )
-            const audited = yield* this
-                .persistAudit(
-                    repository,
-                    {
-                        organizationId: input.claims?.organizationId ?? null,
-                        projectId: input.claims?.projectId ?? null,
-                        serviceId: input.claims?.serviceId ?? null,
-                        deploymentId: input.claims?.deploymentId ?? null,
-                        outcome: input.outcome,
-                        reason: input.reason,
-                        spanCount: 0,
-                        rejectedSpanCount: 0,
-                    },
-                    now
-                )
-                .pipe(Effect.result)
+            const audited = yield* this.persistAudit(
+                repository,
+                {
+                    organizationId: input.claims?.organizationId ?? null,
+                    projectId: input.claims?.projectId ?? null,
+                    serviceId: input.claims?.serviceId ?? null,
+                    deploymentId: input.claims?.deploymentId ?? null,
+                    outcome: input.outcome,
+                    reason: input.reason,
+                    spanCount: 0,
+                    rejectedSpanCount: 0,
+                },
+                now
+            ).pipe(Effect.result)
             if (audited._tag === 'Failure') {
                 if (
                     input.outcome === 'auth_refused' ||
@@ -349,22 +347,20 @@ export class TraceStoreServiceImpl implements TraceStoreServiceShape {
 
             const partial = parsed.rejectedSpans > 0
             const outcome = partial ? 'partial' : 'accepted'
-            const audited = yield* this
-                .persistAudit(
-                    repository,
-                    {
-                        organizationId: claims.organizationId,
-                        projectId: claims.projectId,
-                        serviceId: claims.serviceId,
-                        deploymentId: claims.deploymentId,
-                        outcome,
-                        reason: partial ? 'otlp_partial_spans_rejected' : null,
-                        spanCount: parsed.spans.length,
-                        rejectedSpanCount: parsed.rejectedSpans,
-                    },
-                    now
-                )
-                .pipe(Effect.result)
+            const audited = yield* this.persistAudit(
+                repository,
+                {
+                    organizationId: claims.organizationId,
+                    projectId: claims.projectId,
+                    serviceId: claims.serviceId,
+                    deploymentId: claims.deploymentId,
+                    outcome,
+                    reason: partial ? 'otlp_partial_spans_rejected' : null,
+                    spanCount: parsed.spans.length,
+                    rejectedSpanCount: parsed.rejectedSpans,
+                },
+                now
+            ).pipe(Effect.result)
             if (audited._tag === 'Failure') {
                 yield* this.auditWarning(
                     outcome,

@@ -706,13 +706,11 @@ export class RuntimeAppStorageService extends Context.Service<
 
                 const revokeCredential = (
                     accessKeyForRevoke: string
-                ): Effect.Effect<
-                    {
-                        readonly ok: boolean
-                        readonly unsupported: boolean
-                        readonly reason: string
-                    }
-                > =>
+                ): Effect.Effect<{
+                    readonly ok: boolean
+                    readonly unsupported: boolean
+                    readonly reason: string
+                }> =>
                     Effect.tryPromise({
                         try: async (signal) => {
                             signal.throwIfAborted()

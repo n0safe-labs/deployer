@@ -29,10 +29,18 @@ describe('service draft guard', () => {
     })
 
     it('asserts non-draft and throws the typed refusal for draft', () => {
-        expect(() => { assertServiceNotDraft('active'); }).not.toThrow()
-        expect(() => { assertServiceNotDraft(null); }).not.toThrow()
-        expect(() => { assertServiceNotDraft(undefined); }).not.toThrow()
-        expect(() => { assertServiceNotDraft('draft'); }).toThrow(DeploymentRefused)
+        expect(() => {
+            assertServiceNotDraft('active')
+        }).not.toThrow()
+        expect(() => {
+            assertServiceNotDraft(null)
+        }).not.toThrow()
+        expect(() => {
+            assertServiceNotDraft(undefined)
+        }).not.toThrow()
+        expect(() => {
+            assertServiceNotDraft('draft')
+        }).toThrow(DeploymentRefused)
         try {
             assertServiceNotDraft('draft')
         } catch (error) {

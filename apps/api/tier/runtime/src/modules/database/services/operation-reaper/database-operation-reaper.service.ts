@@ -15,7 +15,6 @@ import {
 import { DatabaseImportStore } from '../../repositories/database-import.repository'
 import { DatabaseOperationStore } from '../../repositories/database-operation.repository'
 
-
 const DEFAULT_STALE_MS = 15 * 60 * 1_000
 
 export type DatabaseOperationReaperResult = {

@@ -165,7 +165,8 @@ function parseEnvSockets(): Record<string, string> {
             throw cause
         }
         throw new Error(
-            'admin_sockets_invalid: NODE_AGENT_ADMIN_SOCKETS is not valid JSON', { cause: cause }
+            'admin_sockets_invalid: NODE_AGENT_ADMIN_SOCKETS is not valid JSON',
+            { cause: cause }
         )
     }
 }
@@ -232,7 +233,7 @@ function probePayload(
         return { ...common, mode: 'command', command }
     }
     const explicitUrl =
-        (target.healthCheckUrl?.trim() ?? target.domainUrl?.trim()) ?? ''
+        target.healthCheckUrl?.trim() ?? target.domainUrl?.trim() ?? ''
     const port = target.healthCheckPort ?? target.port
     let url = explicitUrl
     if (url === '' && port !== null) {
@@ -280,7 +281,7 @@ export class NodeAdminHealthProbePort implements AppHealthProbePortShape {
         if (configured !== undefined && configured.length > 0) {
             return configured
         }
-         
+
         const fromEnv = process.env.NODE_AGENT_ADMIN_SOCKET
         if (typeof fromEnv === 'string' && fromEnv.length > 0) return fromEnv
         return DEFAULT_AGENT_ADMIN_SOCKET
@@ -585,7 +586,9 @@ export class HttpAppHealthReportPort implements AppHealthReportPortShape {
         const fetchImpl = this.options.fetch ?? fetch
         const controller = new AbortController()
         const timer = setTimeout(
-            () => { controller.abort(); },
+            () => {
+                controller.abort()
+            },
             Math.max(1, this.options.timeoutMs ?? 5_000)
         )
         try {

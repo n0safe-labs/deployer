@@ -121,7 +121,10 @@ export type GuardrailRepositoryShape = {
 }
 
 const attempt = <T>(operation: () => Promise<T>) =>
-    fromAbortable(operation, (cause) => new GuardrailRepositoryFailure({ cause }))
+    fromAbortable(
+        operation,
+        (cause) => new GuardrailRepositoryFailure({ cause })
+    )
 
 function toPolicyRow(
     row: typeof authzPolicies.$inferSelect

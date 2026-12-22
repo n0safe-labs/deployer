@@ -745,18 +745,19 @@ export class DrReplication extends Context.Service<
                             ) {
                                 status = 'corrupt'
                                 firstFailure ??= new DrShardChecksumMismatch({
-                                        manifestId: manifestRecord.id,
-                                        shardIndex: placement.shardIndex,
-                                        peerNodeId,
-                                        expectedChecksum: shard.checksum,
-                                        actualChecksum: result.checksum,
-                                        reason: 'Peer acknowledged a different shard checksum or size.',
-                                    });
+                                    manifestId: manifestRecord.id,
+                                    shardIndex: placement.shardIndex,
+                                    peerNodeId,
+                                    expectedChecksum: shard.checksum,
+                                    actualChecksum: result.checksum,
+                                    reason: 'Peer acknowledged a different shard checksum or size.',
+                                })
                             } else {
                                 status = 'stored'
                                 lastVerifiedAt = now
                             }
-                        } else firstFailure ??= new DrPeerTransferRefused({
+                        } else
+                            firstFailure ??= new DrPeerTransferRefused({
                                 code: result.code,
                                 peerNodeId,
                                 dependency:
@@ -766,7 +767,7 @@ export class DrReplication extends Context.Service<
                                     result.manualPath ??
                                     DR_REPLICATION_MANUAL_PATH,
                                 reason: result.reason,
-                            });
+                            })
                         const replica = yield* repo.upsertShardReplica({
                             organizationId,
                             manifestId: manifestRecord.id,

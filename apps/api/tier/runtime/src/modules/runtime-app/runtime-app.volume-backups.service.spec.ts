@@ -256,7 +256,7 @@ function harness(options: HarnessOptions = {}) {
 
     const repository: RuntimeAppVolumeBackupsRepositoryShape = {
         countActiveBackups: async (_claims, volumeName) => {
-            await Promise.resolve();
+            await Promise.resolve()
             if (
                 options.countActive !== null &&
                 options.countActive !== undefined
@@ -271,13 +271,13 @@ function harness(options: HarnessOptions = {}) {
             ).length
         },
         insertBackup: async (input) => {
-            await Promise.resolve();
+            await Promise.resolve()
             const row = backupRow({ ...input })
             backups.set(row.id, row)
             return row
         },
         updateBackupReady: async (input) => {
-            await Promise.resolve();
+            await Promise.resolve()
             const row = backups.get(input.backupId)
             if (row === undefined || !matchesScope(row)) return null
             const updated: RuntimeAppVolumeBackupRow = {
@@ -295,7 +295,7 @@ function harness(options: HarnessOptions = {}) {
             return updated
         },
         markBackupFailed: async (input) => {
-            await Promise.resolve();
+            await Promise.resolve()
             const row = backups.get(input.backupId)
             if (row === undefined) return
             backups.set(row.id, {
@@ -306,7 +306,7 @@ function harness(options: HarnessOptions = {}) {
             })
         },
         markBackupDeleted: async (input) => {
-            await Promise.resolve();
+            await Promise.resolve()
             const row = backups.get(input.backupId)
             if (row === undefined) return
             backups.set(row.id, {
@@ -316,10 +316,8 @@ function harness(options: HarnessOptions = {}) {
             })
         },
         findBackup: async (input) => {
-            await Promise.resolve();
-            if (
-                input.backupId === options.leakForeignRow?.id
-            ) {
+            await Promise.resolve()
+            if (input.backupId === options.leakForeignRow?.id) {
                 return options.leakForeignRow
             }
             const row = backups.get(input.backupId) ?? null
@@ -331,7 +329,7 @@ function harness(options: HarnessOptions = {}) {
             return row
         },
         listBackups: async (_claims, filters) => {
-            await Promise.resolve();
+            await Promise.resolve()
             const sorted = [...backups.values()]
                 .filter(
                     (row) =>
@@ -362,13 +360,13 @@ function harness(options: HarnessOptions = {}) {
             return sorted.slice(0, filters.limit)
         },
         insertRun: async (input) => {
-            await Promise.resolve();
+            await Promise.resolve()
             const row = runRow({ ...input })
             runs.set(row.id, row)
             return row
         },
         findRunByIdempotency: async (input) => {
-            await Promise.resolve();
+            await Promise.resolve()
             for (const row of runs.values()) {
                 if (
                     row.organizationId === claims.organizationId &&
@@ -383,7 +381,7 @@ function harness(options: HarnessOptions = {}) {
             return null
         },
         updateRun: async (input) => {
-            await Promise.resolve();
+            await Promise.resolve()
             const row = runs.get(input.runId)
             if (row === undefined) return null
             if (
@@ -415,16 +413,17 @@ function harness(options: HarnessOptions = {}) {
             return updated
         },
         recordAudit: async (event) => {
-            await Promise.resolve();
+            await Promise.resolve()
             audits.push(event)
         },
     }
 
     const g03Repository: Partial<RuntimeAppG03RepositoryShape> = {
-        workloadStorageSource: async () =>
-            {
-            await Promise.resolve();
-            return options.source === undefined ? storageSource() : options.source
+        workloadStorageSource: async () => {
+            await Promise.resolve()
+            return options.source === undefined
+                ? storageSource()
+                : options.source
         },
     }
 

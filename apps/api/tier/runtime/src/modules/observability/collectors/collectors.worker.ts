@@ -144,11 +144,7 @@ export class RuntimeMetricCollectorsWorker extends Context.Service<
                 )
                 const allSkipped =
                     results.length > 0 &&
-                    results.every(
-                        (entry) =>
-                            entry.ok &&
-                            entry.outcome?.skipped
-                    )
+                    results.every((entry) => entry.ok && entry.outcome?.skipped)
                 return {
                     ran: anyRan,
                     skipped: allSkipped,

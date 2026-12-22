@@ -307,7 +307,7 @@ export class RuntimeAppSchedulesService extends Context.Service<
                     : Number.isSafeInteger(envParsed) && envParsed > 0
                       ? envParsed
                       : 10_000
-             
+
             const reconcileEnvRaw =
                 // eslint-disable-next-line turbo/no-undeclared-env-vars -- runtime service env fallback for reconcile batch size
                 process.env.RUNTIME_APP_SCHEDULE_RECONCILE_LIMIT
@@ -1420,10 +1420,7 @@ export class RuntimeAppSchedulesService extends Context.Service<
                                 new Error('releaseScheduleLease unavailable')
                             )
                         }
-                        return repository.releaseScheduleLease(
-                            row.id,
-                            workerId
-                        )
+                        return repository.releaseScheduleLease(row.id, workerId)
                     }).pipe(Effect.ignore)
                     return
                 }
@@ -1687,8 +1684,7 @@ export class RuntimeAppSchedulesService extends Context.Service<
                             status: result.status,
                             provider,
                             externalName:
-                                run.externalName ??
-                                schedule.externalJobName,
+                                run.externalName ?? schedule.externalJobName,
                             externalStatus: result.externalStatus,
                             error,
                         }
@@ -1703,8 +1699,7 @@ export class RuntimeAppSchedulesService extends Context.Service<
                             trigger: run.trigger,
                             provider,
                             externalName:
-                                run.externalName ??
-                                schedule.externalJobName,
+                                run.externalName ?? schedule.externalJobName,
                             externalStatus: result.externalStatus,
                             ...(failed ? { reason: error, error } : {}),
                         },
@@ -1984,10 +1979,8 @@ export class RuntimeAppSchedulesService extends Context.Service<
                                 scheduleRow.placement === 'docker'
                                     ? null
                                     : scheduleRow.placement,
-                            externalClusterId:
-                                scheduleRow.externalClusterId,
-                            externalNamespace:
-                                scheduleRow.externalNamespace,
+                            externalClusterId: scheduleRow.externalClusterId,
+                            externalNamespace: scheduleRow.externalNamespace,
                         }
                     )
                 }
@@ -2153,10 +2146,8 @@ export class RuntimeAppSchedulesService extends Context.Service<
                                 manualPath: refusal.manualPath,
                             },
                             externalProvider: scheduleRow.placement,
-                            externalClusterId:
-                                scheduleRow.externalClusterId,
-                            externalNamespace:
-                                scheduleRow.externalNamespace,
+                            externalClusterId: scheduleRow.externalClusterId,
+                            externalNamespace: scheduleRow.externalNamespace,
                         }
                     )
                 }
@@ -2172,10 +2163,8 @@ export class RuntimeAppSchedulesService extends Context.Service<
                             failure: fields,
                             startedAt: now,
                             externalProvider: scheduleRow.placement,
-                            externalClusterId:
-                                scheduleRow.externalClusterId,
-                            externalNamespace:
-                                scheduleRow.externalNamespace,
+                            externalClusterId: scheduleRow.externalClusterId,
+                            externalNamespace: scheduleRow.externalNamespace,
                         }
                     )
                 }

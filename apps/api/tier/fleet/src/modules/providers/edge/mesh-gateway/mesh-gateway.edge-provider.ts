@@ -56,7 +56,6 @@ import {
     type MeshGatewayRoutePlan,
 } from './mesh-gateway.ports'
 
-
 export const MESH_GATEWAY_EDGE_ID = 'mesh-gateway'
 /** The label an operator sets on a member to make it the public gateway. */
 export const MESH_GATEWAY_EDGE_LABEL = 'deployer.edge'
@@ -282,43 +281,23 @@ export type MeshGatewayEdgeShape = {
     /** Live health of the selected gateways, overlay, DNS records and route source. */
     readonly health: (
         ctx: EdgeContext
-    ) => Effect.Effect<
-        MeshGatewayHealth,
-        unknown,
-        MeshGatewayEdgeNeeds
-    >
+    ) => Effect.Effect<MeshGatewayHealth, unknown, MeshGatewayEdgeNeeds>
     /** Remove the published DNS records and re-converge the ingress, then forget state. Idempotent. */
-    readonly teardown: () => Effect.Effect<
-        void,
-        unknown,
-        MeshGatewayEdgeNeeds
-    >
+    readonly teardown: () => Effect.Effect<void, unknown, MeshGatewayEdgeNeeds>
     /** No connector process: the gateway members are existing cluster nodes. */
     readonly connector: (ctx: EdgeContext) => Effect.Effect<null>
     /** The A records the public lane needs: declared IPv4 addresses of gateway members only. */
     readonly dnsRecords: (
         ctx: EdgeContext
-    ) => Effect.Effect<
-        EdgeDnsRecord[],
-        unknown,
-        MeshGatewayEdgeNeeds
-    >
+    ) => Effect.Effect<EdgeDnsRecord[], unknown, MeshGatewayEdgeNeeds>
     readonly status: (
         ctx: EdgeContext
-    ) => Effect.Effect<
-        EdgeStatus,
-        unknown,
-        MeshGatewayEdgeNeeds
-    >
+    ) => Effect.Effect<EdgeStatus, unknown, MeshGatewayEdgeNeeds>
 }
 
 const healthOf = (
     ctx: EdgeContext
-): Effect.Effect<
-    MeshGatewayHealth,
-    unknown,
-    MeshGatewayEdgeNeeds
-> =>
+): Effect.Effect<MeshGatewayHealth, unknown, MeshGatewayEdgeNeeds> =>
     Effect.gen(function* () {
         const membersPort = yield* MeshGatewayMembersPort
         const members = yield* readMembers(membersPort)

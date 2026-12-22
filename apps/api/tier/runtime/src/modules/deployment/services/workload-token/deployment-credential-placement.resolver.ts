@@ -47,9 +47,7 @@ type NormalizedClusterNode = {
 }
 
 export type DeploymentManifestPlacementRepository = {
-    readonly findDeploymentManifest?: (
-        deploymentId: string
-    ) => Promise<unknown>
+    readonly findDeploymentManifest?: (deploymentId: string) => Promise<unknown>
     readonly findById?: (
         deploymentId: string
     ) => Promise<{ readonly releaseManifest?: unknown } | null>

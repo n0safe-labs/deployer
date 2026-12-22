@@ -15,10 +15,7 @@ import {
     environments,
     serviceEnvironments,
 } from '@deployer/schema/global/project/environment'
-import {
-    groups,
-    groupSettings,
-} from '@deployer/schema/global/project/group'
+import { groups, groupSettings } from '@deployer/schema/global/project/group'
 import { groupDependencies } from '@deployer/schema/global/project/group-dependencies'
 import { serviceReleasePolicies } from '@deployer/schema/global/project/release-policy'
 import { serviceSettings } from '@deployer/schema/global/project/service-settings'
@@ -333,12 +330,12 @@ async function applyRestore(
             description:
                 typeof projectRestored.description === 'string' ||
                 projectRestored.description === null
-                    ? (projectRestored.description)
+                    ? projectRestored.description
                     : projectRow.description,
             baseDomain:
                 typeof projectRestored.baseDomain === 'string' ||
                 projectRestored.baseDomain === null
-                    ? (projectRestored.baseDomain)
+                    ? projectRestored.baseDomain
                     : projectRow.baseDomain,
             network: (projectRestored.network ?? null) as never,
             settings: (projectRestored.settings ?? null) as never,
@@ -548,7 +545,7 @@ async function applyRestore(
                     description:
                         typeof restored.description === 'string' ||
                         restored.description === null
-                            ? (restored.description)
+                            ? restored.description
                             : currentRow.description,
                     reserved:
                         typeof restored.reserved === 'boolean'

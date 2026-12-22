@@ -155,10 +155,7 @@ export class RuntimeAppAccessLogController {
                 const claims = yield* authorizeRequest(context, errors)
                 const service = yield* RuntimeAppAccessLogService
                 return yield* service
-                    .query(
-                        claims,
-                        input.query
-                    )
+                    .query(claims, input.query)
                     .pipe(
                         Effect.mapError((error) =>
                             mapAccessLogError(error, claims, errors)

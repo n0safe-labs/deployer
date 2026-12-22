@@ -21,7 +21,6 @@ import { ActivityStore } from '@/modules/activity/repositories/activity.reposito
 import { ActivityRecorder } from '@/modules/activity/services/activity-recorder.service'
 import { ProjectStore } from '@/modules/project/repositories/project.repository'
 
-
 import { ProjectDb } from '@project/core/database/project-db'
 
 import { projectSnapshotRedactedPaths } from '../domain/project-snapshot'
@@ -47,7 +46,6 @@ import type {
     ProjectSnapshotRestoreOutcome,
     ProjectSnapshotRestorePortShape,
 } from '../repositories/project-snapshot-restore.repository'
-
 
 const ORG = 'org-a'
 const PROJECT_ID = '11111111-1111-4111-8111-111111111111'

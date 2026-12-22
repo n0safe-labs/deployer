@@ -225,10 +225,9 @@ class KubernetesRuntimeDoorAdapterImpl implements KubernetesRuntimeDoorAdapterSh
             // KUBERNETES_RUNTIME_DOOR_HOST_PATH, so the injected env port can
             // filter the key out. Read process.env directly until the shared env
             // schema adds it; keep the injectable port as the primary source.
-            const fromProcess = (
+            const fromProcess =
                 // eslint-disable-next-line turbo/no-undeclared-env-vars -- runtime host path fallback, not a build input
-                process.env.KUBERNETES_RUNTIME_DOOR_HOST_PATH ?? ''
-            ).trim()
+                (process.env.KUBERNETES_RUNTIME_DOOR_HOST_PATH ?? '').trim()
             const hostPath = fromPort !== '' ? fromPort : fromProcess
             if (hostPath === '') {
                 return yield* Effect.fail(

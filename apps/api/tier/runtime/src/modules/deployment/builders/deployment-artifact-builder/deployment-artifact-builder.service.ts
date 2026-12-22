@@ -79,7 +79,6 @@ import type {
 import type { BuildArtifactEvidence } from '../base/builder-strategy.interface'
 import type { StaticSiteBuildInput } from '../base/builder-strategy.interface'
 
-
 /** Nothing in the checkout names a builder; the reason names the signal families it looked for. */
 const NO_BUILDABLE_SIGNAL =
     'No builder could be detected: the repository root has no Dockerfile, compose file, ' +

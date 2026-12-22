@@ -14,7 +14,6 @@ import {
 } from '../repositories/bucket-credentials.repository'
 import { StorageProductTransport } from '../storage-product.ports'
 
-
 function toView(
     row: BucketCredentialRecord,
     currentAccessKeyId: string

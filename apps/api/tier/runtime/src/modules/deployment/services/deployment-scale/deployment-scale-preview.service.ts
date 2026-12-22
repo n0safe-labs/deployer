@@ -33,7 +33,6 @@ import {
 } from './deployment-scale.guardrails'
 import { gatherScaleGuardrailFacts } from './deployment-scale.service'
 
-
 export type DeploymentScalePreviewInput = {
     serviceId: string
     /** The replica count the operator is considering; judged exactly as `scale` would judge it. */

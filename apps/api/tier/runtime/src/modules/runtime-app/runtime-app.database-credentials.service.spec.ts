@@ -6,10 +6,7 @@ import { join } from 'node:path'
 import { Context, Effect, Result } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import type {
-    
-    WorkloadAssertionClaims,
-} from '@deployer/runtime-app-contracts'
+import type { WorkloadAssertionClaims } from '@deployer/runtime-app-contracts'
 
 import {
     RuntimeDatabaseCredentialRepository,
@@ -114,7 +111,7 @@ class FakeLeaseRepository implements RuntimeDatabaseCredentialRepositoryShape {
         databaseId: string,
         now: Date
     ): Promise<number> {
-        await Promise.resolve();
+        await Promise.resolve()
         return this.rows.filter(
             (row) =>
                 this.inScope(c, row) &&
@@ -131,7 +128,7 @@ class FakeLeaseRepository implements RuntimeDatabaseCredentialRepositoryShape {
         c: WorkloadAssertionClaims,
         databaseId: string
     ): Promise<number> {
-        await Promise.resolve();
+        await Promise.resolve()
         const matching = this.rows.filter(
             (row) =>
                 this.inScope(c, row) && row.managedDatabaseId === databaseId
@@ -144,7 +141,7 @@ class FakeLeaseRepository implements RuntimeDatabaseCredentialRepositoryShape {
             RuntimeDatabaseCredentialRepositoryShape['issueLease']
         >[0]
     ): Promise<RuntimeDatabaseCredentialLeaseRecord> {
-        await Promise.resolve();
+        await Promise.resolve()
         for (const row of this.rows) {
             if (
                 this.inScope(input.claims, row) &&
@@ -197,7 +194,7 @@ class FakeLeaseRepository implements RuntimeDatabaseCredentialRepositoryShape {
         c: WorkloadAssertionClaims,
         leaseId: string
     ): Promise<RuntimeDatabaseCredentialLeaseRecord | null> {
-        await Promise.resolve();
+        await Promise.resolve()
         const row = this.rows.find(
             (candidate) =>
                 this.inScope(c, candidate) && candidate.id === leaseId
@@ -209,7 +206,7 @@ class FakeLeaseRepository implements RuntimeDatabaseCredentialRepositoryShape {
         c: WorkloadAssertionClaims,
         idempotencyKey: string
     ): Promise<RuntimeDatabaseCredentialLeaseRecord | null> {
-        await Promise.resolve();
+        await Promise.resolve()
         const row = this.rows.find(
             (candidate) =>
                 this.inScope(c, candidate) &&
@@ -223,7 +220,7 @@ class FakeLeaseRepository implements RuntimeDatabaseCredentialRepositoryShape {
         readonly leaseId: string
         readonly now: Date
     }): Promise<RuntimeDatabaseCredentialLeaseRecord | null> {
-        await Promise.resolve();
+        await Promise.resolve()
         const row = this.rows.find(
             (candidate) =>
                 this.inScope(input.claims, candidate) &&
@@ -252,7 +249,7 @@ class FakeLeaseRepository implements RuntimeDatabaseCredentialRepositoryShape {
         readonly reason: string | null
         readonly now: Date
     }): Promise<RuntimeDatabaseCredentialLeaseRecord | null> {
-        await Promise.resolve();
+        await Promise.resolve()
         const row = this.rows.find(
             (candidate) =>
                 this.inScope(input.claims, candidate) &&
@@ -280,7 +277,7 @@ class FakeLeaseRepository implements RuntimeDatabaseCredentialRepositoryShape {
             RuntimeDatabaseCredentialRepositoryShape['listLeases']
         >[0]
     ): Promise<RuntimeDatabaseCredentialLeaseRecord[]> {
-        await Promise.resolve();
+        await Promise.resolve()
         let rows = this.rows.filter((row) => this.inScope(input.claims, row))
         if (input.status !== undefined) {
             if (input.status === 'expired') {
@@ -320,7 +317,7 @@ class FakeLeaseRepository implements RuntimeDatabaseCredentialRepositoryShape {
         readonly managedDatabaseId: string
         readonly now: Date
     }): Promise<RuntimeDatabaseCredentialLeaseRecord | null> {
-        await Promise.resolve();
+        await Promise.resolve()
         const rows = this.rows
             .filter(
                 (row) =>
@@ -367,36 +364,35 @@ function harness(
     const leaseRepository = new FakeLeaseRepository()
     const g03Repository: RuntimeAppG03RepositoryShape = {
         workloadStorageSource: async () => {
-            await Promise.resolve();
+            await Promise.resolve()
             return null
         },
         findProjectBucket: async () => {
-            await Promise.resolve();
+            await Promise.resolve()
             return null
         },
         countAllowedPresigns: async () => {
-            await Promise.resolve();
+            await Promise.resolve()
             return 0
         },
         recordAudit: async (event) => {
-            await Promise.resolve();
+            await Promise.resolve()
             audits.push(event)
         },
         activeLeasesForWorkloadBucket: async () => {
-            await Promise.resolve();
+            await Promise.resolve()
             return []
         },
         markLeaseStatus: async () => {
-            await Promise.resolve();
+            await Promise.resolve()
             return undefined
         },
         insertLease: async () => {
-            await Promise.resolve();
+            await Promise.resolve()
             return { id: DB_ID }
         },
-        managedDatabasesForWorkload: async (c) =>
-            {
-            await Promise.resolve();
+        managedDatabasesForWorkload: async (c) => {
+            await Promise.resolve()
             return rows.filter(
                 (row) =>
                     row.projectId === c.projectId &&
@@ -424,9 +420,8 @@ function harness(
                 ? base
                 : base.pipe(
                       Context.add(RuntimeDatabaseCredentialSourcePort, {
-                          resolve: async () =>
-                              {
-                              await Promise.resolve();
+                          resolve: async () => {
+                              await Promise.resolve()
                               return options.source === undefined
                                   ? source()
                                   : options.source
@@ -479,9 +474,8 @@ function harness(
                                   leaseRepository
                               ),
                               Context.add(RuntimeDatabaseCredentialSourcePort, {
-                                  resolve: async () =>
-                                      {
-                                      await Promise.resolve();
+                                  resolve: async () => {
+                                      await Promise.resolve()
                                       return options.source === undefined
                                           ? source()
                                           : options.source
@@ -1004,7 +998,7 @@ describe('RuntimeAppDatabaseCredentialsService', () => {
             racedHarness.service.lease(claims, {})
         )
         racedHarness.leaseRepository.revokeLease = async () => {
-            await Promise.resolve();
+            await Promise.resolve()
             return null
         }
         const failedRace = await racedHarness.either(
@@ -1032,7 +1026,7 @@ describe('RuntimeAppDatabaseCredentialsService', () => {
         )
         const concurrentRevokedAt = new Date(NOW.getTime() + 5_000)
         concurrentHarness.leaseRepository.revokeLease = async (input) => {
-            await Promise.resolve();
+            await Promise.resolve()
             const row = concurrentHarness.leaseRepository.rows[0]!
             row.status = 'revoked'
             row.revokedAt = concurrentRevokedAt

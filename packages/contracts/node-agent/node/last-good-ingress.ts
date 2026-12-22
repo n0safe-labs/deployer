@@ -40,9 +40,7 @@ function serializedBytes(value: unknown): number | null {
     try {
         const text: unknown =
             typeof value === 'string' ? value : JSON.stringify(value)
-        return typeof text === 'string'
-            ? Buffer.byteLength(text, 'utf8')
-            : null
+        return typeof text === 'string' ? Buffer.byteLength(text, 'utf8') : null
     } catch {
         return null
     }

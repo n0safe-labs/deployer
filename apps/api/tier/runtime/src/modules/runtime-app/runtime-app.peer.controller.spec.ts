@@ -134,7 +134,7 @@ function fakeRepository(fake: FakeState): RuntimeAppPeerRepositoryShape {
 
     return {
         findGrant: async (input) => {
-            await Promise.resolve();
+            await Promise.resolve()
             const candidates = fake.grants
                 .filter((grant) => matches(grant, input))
                 .sort((left, right) => {
@@ -153,39 +153,40 @@ function fakeRepository(fake: FakeState): RuntimeAppPeerRepositoryShape {
                 })
             return candidates[0] ?? null
         },
-        findGrantById: async (organizationId, grantId) =>
-            {
-            await Promise.resolve();
-            return fake.grants.find(
-                (grant) =>
-                    grant.id === grantId &&
-                    grant.organizationId === organizationId
-            ) ?? null
+        findGrantById: async (organizationId, grantId) => {
+            await Promise.resolve()
+            return (
+                fake.grants.find(
+                    (grant) =>
+                        grant.id === grantId &&
+                        grant.organizationId === organizationId
+                ) ?? null
+            )
         },
-        grantAudiences: async (grantId) =>
-            {
-            await Promise.resolve();
+        grantAudiences: async (grantId) => {
+            await Promise.resolve()
             return fake.audiences
                 .filter((row) => row.grantId === grantId)
                 .map((row) => row.audience)
         },
-        keysForGrant: async (grantId) =>
-            {
-            await Promise.resolve();
+        keysForGrant: async (grantId) => {
+            await Promise.resolve()
             return fake.keys
                 .filter((key) => key.grantId === grantId)
                 .sort((left, right) => right.generation - left.generation)
         },
-        findKeyByKeyId: async (organizationId, keyId) =>
-            {
-            await Promise.resolve();
-            return fake.keys.find(
-                (key) =>
-                    key.keyId === keyId && key.organizationId === organizationId
-            ) ?? null
+        findKeyByKeyId: async (organizationId, keyId) => {
+            await Promise.resolve()
+            return (
+                fake.keys.find(
+                    (key) =>
+                        key.keyId === keyId &&
+                        key.organizationId === organizationId
+                ) ?? null
+            )
         },
         insertKey: async (input: RuntimeAppPeerKeyInsert) => {
-            await Promise.resolve();
+            await Promise.resolve()
             const row: RuntimeAppPeerKeyRow = {
                 id: input.id ?? randomUUID(),
                 organizationId: input.organizationId,
@@ -210,16 +211,15 @@ function fakeRepository(fake: FakeState): RuntimeAppPeerRepositoryShape {
             keyId: string,
             status: RuntimeAppPeerKeyStatus
         ) => {
-            await Promise.resolve();
+            await Promise.resolve()
             const index = fake.keys.findIndex((key) => key.keyId === keyId)
             const current = fake.keys[index]
             if (current !== undefined) {
                 fake.keys[index] = { ...current, status }
             }
         },
-        isRevoked: async (input: RuntimeAppPeerRevocationLookup) =>
-            {
-            await Promise.resolve();
+        isRevoked: async (input: RuntimeAppPeerRevocationLookup) => {
+            await Promise.resolve()
             return fake.revocations.some((row) => {
                 if (row.organizationId !== input.organizationId) return false
                 if (
@@ -252,7 +252,7 @@ function fakeRepository(fake: FakeState): RuntimeAppPeerRepositoryShape {
             })
         },
         recordAudit: async (event) => {
-            await Promise.resolve();
+            await Promise.resolve()
             fake.audits.push(event)
         },
     }

@@ -252,9 +252,10 @@ type AdapterScript = {
     provision?: () => Effect.Effect<ManagedDatabaseRuntimeApplyResult>
     update?: () => Effect.Effect<ManagedDatabaseRuntimeApplyResult>
     observe?: () => Effect.Effect<ManagedDatabaseRuntimeApplyResult>
-    remove?: () => Effect.Effect<
-        { readonly deleted: true; readonly externalUid: string | null }
-    >
+    remove?: () => Effect.Effect<{
+        readonly deleted: true
+        readonly externalUid: string | null
+    }>
     failWith?: Error
 }
 

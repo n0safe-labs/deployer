@@ -279,9 +279,7 @@ class InboxServiceImpl {
                     : { permission: input.permission }),
                 scope: input.scope ?? {},
                 reason: input.reason,
-                ...(input.ttlSec === undefined
-                    ? {}
-                    : { ttlSec: input.ttlSec }),
+                ...(input.ttlSec === undefined ? {} : { ttlSec: input.ttlSec }),
                 ...(input.requiredApprovals === undefined
                     ? {}
                     : { requiredApprovals: input.requiredApprovals }),

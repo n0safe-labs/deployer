@@ -7,7 +7,6 @@ import { ReleaseGateController } from './release-gate.controller'
 import { ReleaseGateRefused } from './release-gate.errors'
 import { ReleaseGateService } from './release-gate.service'
 
-
 function procedureHandler(procedure: unknown): (...args: unknown[]) => unknown {
     const p = procedure as {
         handler?: unknown

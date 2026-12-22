@@ -5,7 +5,6 @@ import { ScheduleDeploymentTriggerSource } from './schedule-deployment-trigger.s
 
 import type { DeploymentTriggerEvent } from '../deployment/triggers/base/deployment-trigger-source.interface'
 
-
 const event = (payload: unknown): DeploymentTriggerEvent => ({
     provider: 'schedule',
     eventName: 'tick',

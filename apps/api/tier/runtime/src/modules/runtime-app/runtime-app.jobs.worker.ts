@@ -92,7 +92,6 @@ const boundedPositiveInt = (
 
 /** Resolve worker env config; invalid values fall back safely. */
 export function resolveRuntimeAppJobsWorkerConfig(
-     
     env: Readonly<Record<string, string | undefined>> = process.env
 ): RuntimeAppJobsWorkerConfig {
     const enabledRaw = trimmed(env.RUNTIME_APP_JOBS_WORKER_ENABLED)

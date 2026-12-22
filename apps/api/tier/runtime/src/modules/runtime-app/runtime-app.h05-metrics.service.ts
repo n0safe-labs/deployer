@@ -22,9 +22,7 @@ import {
     RuntimeAppG03QuotaExceededError,
     RuntimeAppG03UnavailableError,
 } from './runtime-app.g03.errors'
-import {
-    RuntimeH05MetricsRepository,
-} from './runtime-app.h05-metrics.repository'
+import { RuntimeH05MetricsRepository } from './runtime-app.h05-metrics.repository'
 import {
     RUNTIME_H05_METRICS_SCRAPE_DEPENDENCY,
     RUNTIME_H05_METRICS_SCRAPE_MANUAL_PATH,
@@ -762,7 +760,10 @@ export class RuntimeH05MetricsService extends Context.Service<
                         if (queryState.follow) {
                             try {
                                 closeListener =
-                                    await repo.listenMetricSamplesChanges(() => { signalRef.notify(); }
+                                    await repo.listenMetricSamplesChanges(
+                                        () => {
+                                            signalRef.notify()
+                                        }
                                     )
                             } catch {
                                 yield streamErrorEvent(

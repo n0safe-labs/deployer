@@ -11,7 +11,6 @@ import { startDockerRuntimeActivityRetentionScheduler } from './docker-runtime-a
 
 import type { DockerActivityRetentionPolicy } from '../../repositories/runtime/docker-runtime-activities.store'
 
-
 async function runSchedulerTick(
     policy: DockerActivityRetentionPolicy,
     pruneResult = 0

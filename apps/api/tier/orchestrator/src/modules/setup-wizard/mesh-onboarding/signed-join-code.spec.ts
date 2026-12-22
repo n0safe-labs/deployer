@@ -125,10 +125,9 @@ describe('signed join code codec', () => {
             (signature!.startsWith('A') ? 'B' : 'A') + signature!.slice(1)
 
         expect(
-            decodeSignedJoinCode(
-                `${version!}.${payloadSegment!}.${flipped}`,
-                { now: NOW }
-            )
+            decodeSignedJoinCode(`${version!}.${payloadSegment!}.${flipped}`, {
+                now: NOW,
+            })
         ).toEqual({
             ok: false,
             reasonCode: 'join_code_signature_invalid',

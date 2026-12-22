@@ -140,9 +140,7 @@ type HarnessOptions = {
     branchCreateImpl?: (
         input: Record<string, unknown>
     ) => Effect.Effect<unknown, unknown>
-    branchRemoveImpl?: (
-        branchId: string
-    ) => Effect.Effect<unknown, unknown>
+    branchRemoveImpl?: (branchId: string) => Effect.Effect<unknown, unknown>
     findByIdFails?: boolean
 }
 
@@ -383,10 +381,7 @@ function run<A, E>(
 ): Promise<A> {
     const service = new RuntimeAppDatabasesService.live(h.serviceOptions)
     return Effect.runPromise(
-        effect(service).pipe(Effect.provide(h.context)) as Effect.Effect<
-            A,
-            E
-        >
+        effect(service).pipe(Effect.provide(h.context)) as Effect.Effect<A, E>
     )
 }
 

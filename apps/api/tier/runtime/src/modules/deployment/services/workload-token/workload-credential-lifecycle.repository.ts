@@ -20,7 +20,6 @@ import {
 } from '../../../../core/database/runtime-db'
 import { effectivePolicy } from '../../../runtime-app/runtime-app.model'
 
-
 import {
     WorkloadCredentialLifecycleConflictError,
     WorkloadCredentialLifecycleNotFoundError,

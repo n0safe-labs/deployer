@@ -31,16 +31,14 @@ function setup(
     options: { sinkThrows?: boolean; nodeId?: () => string | null } = {}
 ) {
     const insertedFingerprints = new Set<string>()
-    const insertLogsNew = vi.fn(
-        (lines: readonly ParsedRuntimeLog[]) => {
-            const fresh = lines.filter((line) => {
-                if (insertedFingerprints.has(line.fingerprint)) return false
-                insertedFingerprints.add(line.fingerprint)
-                return true
-            })
-            return Promise.resolve(fresh)
-        }
-    )
+    const insertLogsNew = vi.fn((lines: readonly ParsedRuntimeLog[]) => {
+        const fresh = lines.filter((line) => {
+            if (insertedFingerprints.has(line.fingerprint)) return false
+            insertedFingerprints.add(line.fingerprint)
+            return true
+        })
+        return Promise.resolve(fresh)
+    })
     const repository: RuntimeLogsRepositoryShape = {
         page: vi.fn(),
         explore: vi.fn(),

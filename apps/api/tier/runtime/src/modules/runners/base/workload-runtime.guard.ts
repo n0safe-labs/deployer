@@ -15,7 +15,6 @@ import {
     failedPrecondition,
 } from './workload-hardening'
 
-
 /**
  * Dedicated directory for the per-deployment runtime token files. Kept apart
  * from `/run/deployer-runtime` (the node-agent socket volume) so Docker,

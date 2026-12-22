@@ -1,7 +1,6 @@
 import type { ParsedRuntimeLog } from './logs.parse'
 import type { LogDrainRecord } from '../deployment/log-drains/log-drain/log-drain.types'
 
-
 /**
  * Map a persisted service/container log line to the outbound drain shape.
  *

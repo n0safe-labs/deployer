@@ -115,8 +115,7 @@ function fakeRepository(
                 .sort(
                     (left, right) =>
                         left.observedAt.getTime() -
-                            right.observedAt.getTime() ||
-                        left.id - right.id
+                            right.observedAt.getTime() || left.id - right.id
                 )
             return Promise.resolve(
                 params.order === 'tail'

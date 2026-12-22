@@ -40,8 +40,7 @@ export const builderMemberLabelsSchema = z
             .string()
             .max(512)
             .refine(
-                (value) =>
-                    !/[\r\n]/.test(value) && !value.includes('\u0000')
+                (value) => !/[\r\n]/.test(value) && !value.includes('\u0000')
             )
     )
     .refine(

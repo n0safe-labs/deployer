@@ -867,8 +867,8 @@ export class RunbookService extends Context.Service<
                     .findApprovalForRun(run.id)
                     .pipe(Effect.orDie)
                 approval ??= yield* repository
-                        .findPendingActionApprovalForRun(run.id)
-                        .pipe(Effect.orElseSucceed(() => null));
+                    .findPendingActionApprovalForRun(run.id)
+                    .pipe(Effect.orElseSucceed(() => null))
                 if (approval === null) return run
                 if (!isApprovalExpired(approval.expiresAt, now)) return run
                 const expired = yield* repository
@@ -965,8 +965,8 @@ export class RunbookService extends Context.Service<
                     .findApprovalForRun(run.id)
                     .pipe(Effect.orDie)
                 approval ??= yield* repository
-                        .findPendingActionApprovalForRun(run.id)
-                        .pipe(Effect.orElseSucceed(() => null));
+                    .findPendingActionApprovalForRun(run.id)
+                    .pipe(Effect.orElseSucceed(() => null))
                 if (approval === null) {
                     return yield* new RuntimeConflict({
                         reason: `Run '${run.id}' has no approval row`,
@@ -1776,8 +1776,8 @@ export class RunbookService extends Context.Service<
                     .pipe(Effect.orDie)
                 let approval = runLevelApproval
                 approval ??= yield* repository
-                        .findLatestApprovalForRun(run.id)
-                        .pipe(Effect.orElseSucceed(() => null));
+                    .findLatestApprovalForRun(run.id)
+                    .pipe(Effect.orElseSucceed(() => null))
                 const events = yield* repository
                     .listRunEvents(run.id)
                     .pipe(Effect.orDie)
@@ -1814,8 +1814,8 @@ export class RunbookService extends Context.Service<
                         .findApprovalForRun(run.id)
                         .pipe(Effect.orDie)
                     approval ??= yield* repository
-                            .findPendingActionApprovalForRun(run.id)
-                            .pipe(Effect.orElseSucceed(() => null));
+                        .findPendingActionApprovalForRun(run.id)
+                        .pipe(Effect.orElseSucceed(() => null))
                     if (approval !== null && approval.status === 'pending') {
                         yield* repository
                             .decideApproval(approval.id, {

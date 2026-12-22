@@ -66,13 +66,13 @@ export class WatchWaitHub {
         }
         const active = channel
         active.attaching ??= (async () => {
-                const close = await listen(() => {
-                    for (const waiter of [...active.waiters]) {
-                        waiter.notify()
-                    }
-                })
-                active.listenerClose = close
-            })();
+            const close = await listen(() => {
+                for (const waiter of [...active.waiters]) {
+                    waiter.notify()
+                }
+            })
+            active.listenerClose = close
+        })()
         try {
             await active.attaching
         } catch (error) {

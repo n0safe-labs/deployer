@@ -131,7 +131,12 @@ export function deepRedact(value: unknown, prefix = ''): DeepRedactResult {
     const walk = (entry: unknown, path: string): unknown => {
         if (Array.isArray(entry)) {
             return entry.map((item, index) =>
-                walk(item, path === '' ? `[${String(index)}]` : `${path}[${String(index)}]`)
+                walk(
+                    item,
+                    path === ''
+                        ? `[${String(index)}]`
+                        : `${path}[${String(index)}]`
+                )
             )
         }
         if (!isRecord(entry)) return entry

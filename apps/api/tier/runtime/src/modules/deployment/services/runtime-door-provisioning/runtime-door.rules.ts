@@ -1519,8 +1519,7 @@ export function buildKubernetesPlacementJobManifest(input: {
         ...(input.job.env === undefined ? {} : { env: input.job.env }),
         includePorts: false,
     })
-    const backoffLimit =
-        input.job.backoffLimit ?? 0
+    const backoffLimit = input.job.backoffLimit ?? 0
     if (
         !Number.isInteger(backoffLimit) ||
         backoffLimit < 0 ||
@@ -2046,9 +2045,10 @@ export function buildNomadRuntimeJob(
     const meta = mergedLabels(input.labels, ownership)
     const tags = Object.entries(meta).map(([key, value]) => `${key}=${value}`)
     const rawGroups =
-        input.groups ?? (input.deployment !== undefined && input.deployment !== null
-              ? [derivedNomadGroup(input.deployment)]
-              : [])
+        input.groups ??
+        (input.deployment !== undefined && input.deployment !== null
+            ? [derivedNomadGroup(input.deployment)]
+            : [])
     if (rawGroups.length === 0) {
         throw provisioningRefused(
             'invalid_config',

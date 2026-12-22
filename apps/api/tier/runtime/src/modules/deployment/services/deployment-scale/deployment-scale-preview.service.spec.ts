@@ -16,7 +16,6 @@ import {
     resolveScaleToZeroDeclaration,
 } from './deployment-scale.guardrails'
 
-
 /**
  * Same test-only mock as deployment-scale.service.spec.ts: the real
  * DeploymentService module's relative imports are stale after the services/

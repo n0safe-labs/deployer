@@ -307,9 +307,8 @@ export class RuntimeAppStorageStatService extends Context.Service<
             query: RuntimeStorageFreeSpaceQueryInput
         ): ReturnType<RuntimeAppStorageStatServiceShape['freeSpace']> {
             return Effect.gen({ self: this }, function* () {
-                const parsed = runtimeStorageFreeSpaceQuerySchema.safeParse(
-                    query
-                )
+                const parsed =
+                    runtimeStorageFreeSpaceQuerySchema.safeParse(query)
                 if (!parsed.success) {
                     return yield* Effect.fail(
                         statError(

@@ -156,9 +156,7 @@ const metadataOf = (
 const labelsOf = (
     node: FleetAdmissionClusterNode
 ): Readonly<Record<string, string>> =>
-    isRecord(node.labels)
-        ? (node.labels)
-        : {}
+    isRecord(node.labels) ? node.labels : {}
 
 const availabilityOf = (node: FleetAdmissionClusterNode): string | null => {
     const candidates: unknown[] = [
@@ -221,9 +219,7 @@ function blockedNodeRefusal(
     }
     const unavailableReason: string[] = []
     if (node.status !== 'active') {
-        unavailableReason.push(
-            `status is '${(node.status ?? 'unknown')}'`
-        )
+        unavailableReason.push(`status is '${node.status ?? 'unknown'}'`)
     }
     if (node.healthy !== true) unavailableReason.push('health is not healthy')
     if (

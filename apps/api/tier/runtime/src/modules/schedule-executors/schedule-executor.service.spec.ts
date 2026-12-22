@@ -1,4 +1,3 @@
-
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
@@ -312,9 +311,7 @@ class MemoryRepository implements ScheduleExecutorRepositoryShape {
 
     updateOperation(organizationId: string, id: string, patch: OperationPatch) {
         const current = this.operations.get(id)
-        if (
-            current?.organizationId !== organizationId
-        ) {
+        if (current?.organizationId !== organizationId) {
             return Effect.succeed(null)
         }
         const next: ScheduleExecutorOperation = {

@@ -70,7 +70,6 @@ const optionalOwner = (value: string | undefined): number | null => {
 
 /** Resolve scheduler env config; invalid values fall back safely. */
 export function resolveWorkloadCredentialRenewalConfig(
-     
     env: Readonly<Record<string, string | undefined>> = process.env
 ): WorkloadCredentialRenewalConfig {
     const configuredTokenDir = trimmed(env.DEPLOYER_RUNTIME_TOKEN_DIR)

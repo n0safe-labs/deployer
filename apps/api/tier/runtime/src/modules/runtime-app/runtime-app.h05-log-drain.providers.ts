@@ -46,7 +46,9 @@ export const RUNTIME_APP_H05_LOG_DRAIN_PROVIDERS = [
                       available: true,
                       enabledDestinationCount: () =>
                           dispatcher.enabledDestinationCount(),
-                      record: (record) => { dispatcher.record(record); },
+                      record: (record) => {
+                          dispatcher.record(record)
+                      },
                       flushNow: () => dispatcher.flushNow(),
                   },
         inject: logDrainDispatcherInject,

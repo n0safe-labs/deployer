@@ -530,7 +530,6 @@ export class EngineBrokerClient extends Context.Service<
                 this.options.env !== undefined
                     ? this.options.env[ENGINE_BROKER_CLIENT_SOCKET_ENV]
                     : (() => {
-                           
                           return process.env[ENGINE_BROKER_CLIENT_SOCKET_ENV]
                       })()
             const raw =

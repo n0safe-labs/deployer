@@ -90,128 +90,136 @@ class TraefikMemory {
         )
     }
 
-    repository = (): TraefikRepositoryShape => ({
-        getServiceConfigByServiceId: (serviceId: string) => {
-            const failure = this.failIf('getServiceConfigByServiceId')
-            if (failure) return failure
-            return Effect.succeed(
-                [...this.configs.values()].find(
-                    (config) => config.serviceId === serviceId
+    repository = (): TraefikRepositoryShape =>
+        ({
+            getServiceConfigByServiceId: (serviceId: string) => {
+                const failure = this.failIf('getServiceConfigByServiceId')
+                if (failure) return failure
+                return Effect.succeed(
+                    [...this.configs.values()].find(
+                        (config) => config.serviceId === serviceId
+                    )
                 )
-            )
-        },
-        getDomainRoutesByConfigId: (
-            configId: string,
-            isActive?: boolean
-        ) => {
-            const failure = this.failIf('getDomainRoutesByConfigId')
-            if (failure) return failure
-            return Effect.succeed(
-                (this.routes.get(configId) ?? []).filter(
-                    (route) =>
-                        isActive === undefined || route.isActive === isActive
+            },
+            getDomainRoutesByConfigId: (
+                configId: string,
+                isActive?: boolean
+            ) => {
+                const failure = this.failIf('getDomainRoutesByConfigId')
+                if (failure) return failure
+                return Effect.succeed(
+                    (this.routes.get(configId) ?? []).filter(
+                        (route) =>
+                            isActive === undefined ||
+                            route.isActive === isActive
+                    )
                 )
-            )
-        },
-        getServiceTargetsByConfigId: (
-            configId: string,
-            isActive?: boolean
-        ) => {
-            const failure = this.failIf('getServiceTargetsByConfigId')
-            if (failure) return failure
-            return Effect.succeed(
-                (this.targets.get(configId) ?? []).filter(
-                    (target) =>
-                        isActive === undefined || target.isActive === isActive
+            },
+            getServiceTargetsByConfigId: (
+                configId: string,
+                isActive?: boolean
+            ) => {
+                const failure = this.failIf('getServiceTargetsByConfigId')
+                if (failure) return failure
+                return Effect.succeed(
+                    (this.targets.get(configId) ?? []).filter(
+                        (target) =>
+                            isActive === undefined ||
+                            target.isActive === isActive
+                    )
                 )
-            )
-        },
-        createDomainRoute: (input: Record<string, unknown>) => {
-            const failure = this.failIf('createDomainRoute')
-            if (failure) return failure
-            this.createdRoutes.push(input)
-            const id = `port-route-${String(++this.nextRouteId)}`
-            const route: RouteRow = {
-                id,
-                configId: String(input.configId),
-                hostRule: String(input.hostRule),
-                pathRule:
-                    typeof input.pathRule === 'string'
-                        ? input.pathRule
-                        : null,
-                entryPoint:
-                    typeof input.entryPoint === 'string'
-                        ? input.entryPoint
-                        : null,
-                priority:
-                    typeof input.priority === 'number' ? input.priority : 1,
-                isActive: input.isActive !== false,
-            }
-            this.routes.set(route.configId, [
-                ...(this.routes.get(route.configId) ?? []),
-                route,
-            ])
-            return Effect.succeed(route)
-        },
-        updateDomainRoute: (id: string, patch: Record<string, unknown>) => {
-            const failure = this.failIf('updateDomainRoute')
-            if (failure) return failure
-            this.updatedRoutes.push({ id, patch })
-            for (const [configId, routes] of this.routes) {
-                const index = routes.findIndex((route) => route.id === id)
-                if (index < 0) continue
-                const current = routes[index]
-                if (current === undefined) continue
-                const next = {
-                    ...current,
-                    ...patch,
+            },
+            createDomainRoute: (input: Record<string, unknown>) => {
+                const failure = this.failIf('createDomainRoute')
+                if (failure) return failure
+                this.createdRoutes.push(input)
+                const id = `port-route-${String(++this.nextRouteId)}`
+                const route: RouteRow = {
+                    id,
+                    configId: String(input.configId),
+                    hostRule: String(input.hostRule),
+                    pathRule:
+                        typeof input.pathRule === 'string'
+                            ? input.pathRule
+                            : null,
+                    entryPoint:
+                        typeof input.entryPoint === 'string'
+                            ? input.entryPoint
+                            : null,
+                    priority:
+                        typeof input.priority === 'number' ? input.priority : 1,
+                    isActive: input.isActive !== false,
                 }
-                const copied = [...routes]
-                copied[index] = next
-                this.routes.set(configId, copied)
-                return Effect.succeed(next)
-            }
-            return Effect.succeed(undefined)
-        },
-        createServiceTarget: (input: Record<string, unknown>) => {
-            const failure = this.failIf('createServiceTarget')
-            if (failure) return failure
-            this.createdTargets.push(input)
-            const id = `target-${String(++this.nextTargetId)}`
-            const target: TargetRow = {
-                id,
-                configId: String(input.configId),
-                url: String(input.url),
-                weight: typeof input.weight === 'number' ? input.weight : 1,
-                isActive: input.isActive !== false,
-            }
-            this.targets.set(target.configId, [
-                ...(this.targets.get(target.configId) ?? []),
-                target,
-            ])
-            return Effect.succeed(target)
-        },
-        updateServiceTarget: (id: string, patch: Record<string, unknown>) => {
-            const failure = this.failIf('updateServiceTarget')
-            if (failure) return failure
-            this.updatedTargets.push({ id, patch })
-            for (const [configId, targets] of this.targets) {
-                const index = targets.findIndex((target) => target.id === id)
-                if (index < 0) continue
-                const current = targets[index]
-                if (current === undefined) continue
-                const next = {
-                    ...current,
-                    ...patch,
+                this.routes.set(route.configId, [
+                    ...(this.routes.get(route.configId) ?? []),
+                    route,
+                ])
+                return Effect.succeed(route)
+            },
+            updateDomainRoute: (id: string, patch: Record<string, unknown>) => {
+                const failure = this.failIf('updateDomainRoute')
+                if (failure) return failure
+                this.updatedRoutes.push({ id, patch })
+                for (const [configId, routes] of this.routes) {
+                    const index = routes.findIndex((route) => route.id === id)
+                    if (index < 0) continue
+                    const current = routes[index]
+                    if (current === undefined) continue
+                    const next = {
+                        ...current,
+                        ...patch,
+                    }
+                    const copied = [...routes]
+                    copied[index] = next
+                    this.routes.set(configId, copied)
+                    return Effect.succeed(next)
                 }
-                const copied = [...targets]
-                copied[index] = next
-                this.targets.set(configId, copied)
-                return Effect.succeed(next)
-            }
-            return Effect.succeed(undefined)
-        },
-    }) as unknown as TraefikRepositoryShape
+                return Effect.succeed(undefined)
+            },
+            createServiceTarget: (input: Record<string, unknown>) => {
+                const failure = this.failIf('createServiceTarget')
+                if (failure) return failure
+                this.createdTargets.push(input)
+                const id = `target-${String(++this.nextTargetId)}`
+                const target: TargetRow = {
+                    id,
+                    configId: String(input.configId),
+                    url: String(input.url),
+                    weight: typeof input.weight === 'number' ? input.weight : 1,
+                    isActive: input.isActive !== false,
+                }
+                this.targets.set(target.configId, [
+                    ...(this.targets.get(target.configId) ?? []),
+                    target,
+                ])
+                return Effect.succeed(target)
+            },
+            updateServiceTarget: (
+                id: string,
+                patch: Record<string, unknown>
+            ) => {
+                const failure = this.failIf('updateServiceTarget')
+                if (failure) return failure
+                this.updatedTargets.push({ id, patch })
+                for (const [configId, targets] of this.targets) {
+                    const index = targets.findIndex(
+                        (target) => target.id === id
+                    )
+                    if (index < 0) continue
+                    const current = targets[index]
+                    if (current === undefined) continue
+                    const next = {
+                        ...current,
+                        ...patch,
+                    }
+                    const copied = [...targets]
+                    copied[index] = next
+                    this.targets.set(configId, copied)
+                    return Effect.succeed(next)
+                }
+                return Effect.succeed(undefined)
+            },
+        }) as unknown as TraefikRepositoryShape
 }
 
 function publication(

@@ -163,9 +163,7 @@ function createHarness(
                 Promise.resolve(state.environmentRows),
             flagsForWorkload: () => Promise.resolve(state.flags),
             flagsForKey: (_claims, key) =>
-                Promise.resolve(
-                    state.flags.filter((row) => row.key === key)
-                ),
+                Promise.resolve(state.flags.filter((row) => row.key === key)),
             listenRuntimeAppChanges: (onChange) => {
                 const listeners =
                     watchState.listeners.get('global') ?? new Set()

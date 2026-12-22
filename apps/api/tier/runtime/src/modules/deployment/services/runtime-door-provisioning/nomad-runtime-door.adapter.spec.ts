@@ -191,9 +191,7 @@ describe('NomadRuntimeDoorAdapter HTTP operations', () => {
                 return Promise.resolve(json({ message: 'not found' }, 404))
             }
             if (mode === '500') {
-                return Promise.resolve(
-                    json({ message: 'nomad exploded' }, 500)
-                )
+                return Promise.resolve(json({ message: 'nomad exploded' }, 500))
             }
             if (url.includes('/allocations')) {
                 return Promise.resolve(

@@ -142,8 +142,7 @@ class LiveDriftActualStatePort implements DriftActualStatePortShape {
             for (const service of servicesResult.success) {
                 const labels = {
                     ...service.Spec.Labels,
-                    ...(service.Spec.TaskTemplate?.ContainerSpec?.Labels ??
-                        {}),
+                    ...(service.Spec.TaskTemplate?.ContainerSpec?.Labels ?? {}),
                 }
                 const observation = observationFromLabels({
                     labels,

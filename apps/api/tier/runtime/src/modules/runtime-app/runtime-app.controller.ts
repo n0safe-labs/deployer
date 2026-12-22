@@ -725,7 +725,7 @@ export class RuntimeAppController {
                                   readonly body: RuntimeFlagEvaluateBatchInput
                               }
                           ).body
-                        : (input)
+                        : input
                 return yield* service
                     .flagsEvaluateBatch(
                         claims,
@@ -825,7 +825,7 @@ export class RuntimeAppController {
                     undefined
                 const items = yield* service
                     .logsHistoryStream(claims, {
-                        ...(input.query),
+                        ...input.query,
                         after,
                     })
                     .pipe(

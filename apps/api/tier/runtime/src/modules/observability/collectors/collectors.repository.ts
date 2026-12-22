@@ -154,9 +154,7 @@ function mapStateRow(row: RuntimeCollectorStateRow): CollectorStateRecord {
 
 function mapRunRow(row: RuntimeCollectorRunRow): CollectorRunRecord {
     const counts =
-        typeof row.counts === 'object'
-            ? (row.counts as CollectorRunCounts)
-            : {}
+        typeof row.counts === 'object' ? (row.counts as CollectorRunCounts) : {}
     return {
         id: row.id,
         collectorId: row.collectorId,

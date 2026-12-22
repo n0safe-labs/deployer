@@ -121,9 +121,7 @@ class InMemoryBuildSandboxRepository implements BuildSandboxRepositoryShape {
     findWorkerById(organizationId: string, workerId: string) {
         const row = this.workers.get(workerId)
         return Effect.succeed(
-            row?.organizationId === organizationId
-                ? cloneWorker(row)
-                : null
+            row?.organizationId === organizationId ? cloneWorker(row) : null
         )
     }
 
@@ -251,9 +249,7 @@ class InMemoryBuildSandboxRepository implements BuildSandboxRepositoryShape {
     findJobById(organizationId: string, jobId: string) {
         const row = this.jobs.get(jobId)
         return Effect.succeed(
-            row?.organizationId === organizationId
-                ? cloneJob(row)
-                : null
+            row?.organizationId === organizationId ? cloneJob(row) : null
         )
     }
 
@@ -278,9 +274,9 @@ class InMemoryBuildSandboxRepository implements BuildSandboxRepositoryShape {
             workerId: values.workerId ?? null,
             status: values.status ?? 'queued',
             priority: values.priority ?? 0,
-            payload: { ...(values.payload) },
+            payload: { ...values.payload },
             egressPolicy: {
-                ...(values.egressPolicy),
+                ...values.egressPolicy,
             },
             leaseOwner: values.leaseOwner ?? null,
             leaseExpiresAt: values.leaseExpiresAt ?? null,
@@ -354,7 +350,7 @@ class InMemoryBuildSandboxRepository implements BuildSandboxRepositoryShape {
             organizationId: values.organizationId,
             jobId: values.jobId,
             buildAttemptId: values.buildAttemptId,
-            statement: { ...(values.statement) },
+            statement: { ...values.statement },
             statementHash: values.statementHash,
             signerKeyId: values.signerKeyId,
             signerPublicKey: values.signerPublicKey,
@@ -481,10 +477,14 @@ class InMemoryBuildSandboxRepository implements BuildSandboxRepositoryShape {
 }
 
 const KEY_PAIR = generateKeyPairSync('ed25519')
-const PRIVATE_KEY_PEM = KEY_PAIR.privateKey
-    .export({ type: 'pkcs8', format: 'pem' })
-const PUBLIC_KEY_PEM = KEY_PAIR.publicKey
-    .export({ type: 'spki', format: 'pem' })
+const PRIVATE_KEY_PEM = KEY_PAIR.privateKey.export({
+    type: 'pkcs8',
+    format: 'pem',
+})
+const PUBLIC_KEY_PEM = KEY_PAIR.publicKey.export({
+    type: 'spki',
+    format: 'pem',
+})
 
 function makeHarness() {
     const repo = new InMemoryBuildSandboxRepository()

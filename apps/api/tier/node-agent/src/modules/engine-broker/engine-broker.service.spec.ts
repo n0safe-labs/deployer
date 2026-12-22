@@ -74,8 +74,7 @@ function makeFakeStore(
 
 function makeFakeEngine(overrides: Partial<DockerEngineShape> = {}) {
     const calls: string[] = []
-    const createInputs: { name: string; spec: Record<string, unknown> }[] =
-        []
+    const createInputs: { name: string; spec: Record<string, unknown> }[] = []
     const execInputs: {
         idOrName: string
         command: string

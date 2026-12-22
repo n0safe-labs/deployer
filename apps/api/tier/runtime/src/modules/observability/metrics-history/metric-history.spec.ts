@@ -157,12 +157,8 @@ describe('MetricHistoryService', () => {
             collectSamples: vi.fn((): number => 0),
             recomputeRollups: vi.fn((): number => 0),
             prune: vi.fn(() => ({ raw: 0, rollups: 0 })),
-            readRollupBuckets: vi.fn(
-                (): readonly (typeof bucket)[] => []
-            ),
-            readRawBuckets: vi.fn(
-                (): readonly (typeof bucket)[] => [bucket]
-            ),
+            readRollupBuckets: vi.fn((): readonly (typeof bucket)[] => []),
+            readRawBuckets: vi.fn((): readonly (typeof bucket)[] => [bucket]),
         }
         const service = new MetricHistoryService.live(repository as never, {
             now: () => NOW,
@@ -253,7 +249,8 @@ describe('metric history scoping/authz', () => {
             effect.pipe(
                 Effect.provideService(DeploymentRepositoryPort, {
                     getServiceProjectId:
-                        deps.getServiceProjectId ?? (() => Promise.resolve(PROJECT)),
+                        deps.getServiceProjectId ??
+                        (() => Promise.resolve(PROJECT)),
                 } as never),
                 Effect.provideService(ProjectAccessService, {
                     assertProjectAccess:

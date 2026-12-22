@@ -15,7 +15,6 @@ import {
 } from '@deployer/runtime-app-contracts/modules/platform-secret-bindings/index'
 
 import {
-    
     authorizeG03Request,
     bodyOf,
     queryOf,
@@ -28,7 +27,6 @@ import {
     RuntimeAppStepUpError,
     RuntimeAppStepUpService,
 } from './runtime-app.step-up.service'
-
 
 const LIST_SCOPES = [
     'secrets.metadata',
@@ -197,11 +195,7 @@ export class RuntimeAppPlatformSecretBindingsController {
         return procedure(domainAppStepUpIssueContract)
             .use(accessDelegated(DELEGATED_REASON))
             .effect(function* ({ input, context, errors }) {
-                const claims = yield* authorizeG03Request(
-                    context,
-                    errors,
-                    []
-                )
+                const claims = yield* authorizeG03Request(context, errors, [])
                 const builders = errors as unknown as ErrorBuilders
                 const parsed = runtimeStepUpIssueInputSchema.safeParse(
                     bodyOf(input)

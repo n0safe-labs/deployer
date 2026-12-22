@@ -658,23 +658,22 @@ describe('RuntimeAppStorageStatController', () => {
                     ),
                     Context.add(
                         VolumeFreeSpaceStatPort,
-                        options.port ??
-                            ({
-                                stat: () =>
-                                    Effect.succeed({
-                                        status: 'ok' as const,
-                                        totalBytes: 4096,
-                                        freeBytes: 2048,
-                                        inodesTotal: 10,
-                                        inodesFree: 10,
-                                        collectedAt: new Date(
-                                            NOW.getTime() - 1_000
-                                        ).toISOString(),
-                                        reason: null,
-                                        dependency: null,
-                                        manualPath: null,
-                                    }),
-                            })
+                        options.port ?? {
+                            stat: () =>
+                                Effect.succeed({
+                                    status: 'ok' as const,
+                                    totalBytes: 4096,
+                                    freeBytes: 2048,
+                                    inodesTotal: 10,
+                                    inodesFree: 10,
+                                    collectedAt: new Date(
+                                        NOW.getTime() - 1_000
+                                    ).toISOString(),
+                                    reason: null,
+                                    dependency: null,
+                                    manualPath: null,
+                                }),
+                        }
                     )
                 )
             ),

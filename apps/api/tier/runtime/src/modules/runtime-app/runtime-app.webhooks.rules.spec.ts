@@ -217,7 +217,7 @@ describe('runtime-app webhooks rules: event filters', () => {
 
 describe('runtime-app webhooks rules: URL + SSRF validation', () => {
     const publicResolve = async () => {
-        await Promise.resolve();
+        await Promise.resolve()
         return [{ address: '93.184.216.34', family: 4 }]
     }
 
@@ -267,7 +267,7 @@ describe('runtime-app webhooks rules: URL + SSRF validation', () => {
         expect(
             await validateWebhookUrl('https://internal.example.com/hook', {
                 resolve: async () => {
-                    await Promise.resolve();
+                    await Promise.resolve()
                     return [{ address: '10.0.0.5', family: 4 }]
                 },
             })
@@ -279,17 +279,15 @@ describe('runtime-app webhooks rules: URL + SSRF validation', () => {
         expect(
             await validateWebhookUrl('https://metadata.example.com/hook', {
                 resolve: async () => {
-                    await Promise.resolve();
-                    return [
-                    { address: '169.254.169.254', family: 4 },
-                ]
+                    await Promise.resolve()
+                    return [{ address: '169.254.169.254', family: 4 }]
                 },
             })
         ).toMatchObject({ ok: false, reason: 'ssrf_blocked' })
         expect(
             await validateWebhookUrl('https://v6.example.com/hook', {
                 resolve: async () => {
-                    await Promise.resolve();
+                    await Promise.resolve()
                     return [{ address: '::1', family: 6 }]
                 },
             })
@@ -298,7 +296,7 @@ describe('runtime-app webhooks rules: URL + SSRF validation', () => {
             'https://hooks.example.com/app',
             {
                 resolve: async () => {
-                    await Promise.resolve();
+                    await Promise.resolve()
                     throw new Error('dns down')
                 },
             }

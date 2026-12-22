@@ -119,42 +119,43 @@ function fakeRepository(
 ) {
     let notify: (() => void) | null = null
     const closeListener = vi.fn(async () => {
-        await Promise.resolve();
+        await Promise.resolve()
         return undefined
     })
     const watch = createMemoryWatchPersistence()
     const repository: RuntimeAppRepositoryShape = {
         ...watch.persistence,
-        deployment: async () =>
-            {
-            await Promise.resolve();
-            return options.record === undefined ? deploymentRecord() : options.record
+        deployment: async () => {
+            await Promise.resolve()
+            return options.record === undefined
+                ? deploymentRecord()
+                : options.record
         },
         nonSecretEnvironmentValues: async () => {
-            await Promise.resolve();
+            await Promise.resolve()
             return [
-            {
-                key: 'PUBLIC_URL',
-                value: 'https://example.test',
-                serviceId: null,
-                updatedAt: new Date('2026-01-01T00:00:00.000Z'),
-            },
-        ]
+                {
+                    key: 'PUBLIC_URL',
+                    value: 'https://example.test',
+                    serviceId: null,
+                    updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+                },
+            ]
         },
         flagsForWorkload: async () => {
-            await Promise.resolve();
+            await Promise.resolve()
             return [flagRow()]
         },
         flagsForKey: async () => {
-            await Promise.resolve();
+            await Promise.resolve()
             return [flagRow()]
         },
         policiesForWorkload: async () => {
-            await Promise.resolve();
+            await Promise.resolve()
             return []
         },
         listenRuntimeAppChanges: async (onChange) => {
-            await Promise.resolve();
+            await Promise.resolve()
             if (options.listener === false) {
                 throw new Error('listener unavailable')
             }
@@ -162,54 +163,54 @@ function fakeRepository(
             return closeListener
         },
         emitLogs: async () => {
-            await Promise.resolve();
+            await Promise.resolve()
             return []
         },
         readLogRetentionPolicy: async () => {
-            await Promise.resolve();
+            await Promise.resolve()
             return null
         },
         logHistoryPage: async () => {
-            await Promise.resolve();
+            await Promise.resolve()
             return { rows: [], truncated: false }
         },
         logHistoryTail: async () => {
-            await Promise.resolve();
+            await Promise.resolve()
             return []
         },
         logHistoryAfter: async () => {
-            await Promise.resolve();
+            await Promise.resolve()
             return []
         },
         listenLogChanges: async () => {
-            await Promise.resolve();
+            await Promise.resolve()
             return async () => {
-                await Promise.resolve();
+                await Promise.resolve()
                 return undefined
             }
         },
         scrapeSettings: async () => {
-            await Promise.resolve();
+            await Promise.resolve()
             return null
         },
         metricCatalog: async () => {
-            await Promise.resolve();
+            await Promise.resolve()
             return []
         },
         metricSeriesData: async () => {
-            await Promise.resolve();
+            await Promise.resolve()
             return {
-            source: 'none' as const,
-            points: [],
-            retentionFrom: null,
-        }
+                source: 'none' as const,
+                points: [],
+                retentionFrom: null,
+            }
         },
         recordUsageSamples: async () => {
-            await Promise.resolve();
+            await Promise.resolve()
             return 0
         },
         usageSeries: async () => {
-            await Promise.resolve();
+            await Promise.resolve()
             return []
         },
     }
@@ -247,8 +248,7 @@ function contextWith(options: {
     if (options.subject !== undefined) {
         headers.set(RUNTIME_SUBJECT_HEADER, options.subject)
     }
-    const repository =
-        options.repository ?? fakeRepository().repository
+    const repository = options.repository ?? fakeRepository().repository
     const secrets = options.secrets ?? [SECRET]
     return {
         request: new Request('http://svc-runtime.test/app/v1/context', {

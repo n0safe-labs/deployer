@@ -681,15 +681,16 @@ class KubernetesVolumeSnapshotAdapterImpl implements KubernetesVolumeSnapshotAda
                     'Kubernetes API POST volumesnapshots returned invalid JSON'
                 )
             }
-            yield* attempt(() => { validateSnapshotObject({
+            yield* attempt(() => {
+                validateSnapshotObject({
                     body,
                     claims: input.claims,
                     namespace: config.namespace,
                     resourceName: snapshotName,
                     requireLabels:
                         response.text.trim() !== '' && response.status !== 201,
-                }); }
-            )
+                })
+            })
             return snapshotOutcomeOf(body, config, snapshotName)
         })
     }
@@ -761,14 +762,15 @@ class KubernetesVolumeSnapshotAdapterImpl implements KubernetesVolumeSnapshotAda
                     'Kubernetes API GET volumesnapshot returned invalid JSON'
                 )
             }
-            yield* attempt(() => { validateSnapshotObject({
+            yield* attempt(() => {
+                validateSnapshotObject({
                     body: snapshotBody,
                     claims: input.claims,
                     namespace: config.namespace,
                     resourceName: snapshotRef,
                     requireLabels: true,
-                }); }
-            )
+                })
+            })
             const snapshotStatus = asRecord(snapshotBody.status)
             if (snapshotStatus?.readyToUse !== true) {
                 return yield* Effect.fail(
@@ -927,14 +929,15 @@ class KubernetesVolumeSnapshotAdapterImpl implements KubernetesVolumeSnapshotAda
                     'Kubernetes API POST persistentvolumeclaims returned invalid JSON'
                 )
             }
-            yield* attempt(() => { validateSnapshotObject({
+            yield* attempt(() => {
+                validateSnapshotObject({
                     body: pvcBody,
                     claims: input.claims,
                     namespace: config.namespace,
                     resourceName: targetVolumeName,
                     requireLabels: false,
-                }); }
-            )
+                })
+            })
             return pvcOutcomeOf(pvcBody, config, targetVolumeName)
         })
     }
@@ -1001,14 +1004,15 @@ class KubernetesVolumeSnapshotAdapterImpl implements KubernetesVolumeSnapshotAda
                     'Kubernetes API GET volumesnapshot returned invalid JSON'
                 )
             }
-            yield* attempt(() => { validateSnapshotObject({
+            yield* attempt(() => {
+                validateSnapshotObject({
                     body,
                     claims: input.claims,
                     namespace: config.namespace,
                     resourceName: snapshotRef,
                     requireLabels: true,
-                }); }
-            )
+                })
+            })
             const metadata = asRecord(body.metadata)
             const uid = stringField(metadata, 'uid')
             if (uid === null) {

@@ -293,7 +293,7 @@ export class RuntimeAppG03Repository extends Context.Service<
                     )
                 )
             const count = rows[0]?.count
-            return typeof count === 'number' ? count : ( 0)
+            return typeof count === 'number' ? count : 0
         }
 
         async recordAudit(event: RuntimeAppG03AuditEvent): Promise<void> {

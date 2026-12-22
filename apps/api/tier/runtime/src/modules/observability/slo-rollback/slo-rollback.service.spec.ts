@@ -123,9 +123,7 @@ class FakeRepository {
         )
     }
 
-    createPolicy(
-        input: SloRollbackNewPolicyRecord
-    ): SloRollbackPolicy | null {
+    createPolicy(input: SloRollbackNewPolicyRecord): SloRollbackPolicy | null {
         const duplicate = this.listPolicies({
             organizationId: input.organizationId,
             serviceId: input.serviceId,
@@ -181,10 +179,7 @@ class FakeRepository {
         return updated
     }
 
-    deletePolicy(input: {
-        organizationId: string
-        policyId: string
-    }): boolean {
+    deletePolicy(input: { organizationId: string; policyId: string }): boolean {
         return this.policies.delete(`${input.organizationId}:${input.policyId}`)
     }
 
@@ -198,9 +193,7 @@ class FakeRepository {
         return this.deployments.slice(0, input.limit ?? 2)
     }
 
-    insertAction(
-        input: SloRollbackNewActionRecord
-    ): SloRollbackAction {
+    insertAction(input: SloRollbackNewActionRecord): SloRollbackAction {
         const action = actionRecord(input)
         this.actions.push(action)
         return action
@@ -342,9 +335,7 @@ async function seedPolicy(
     service: InstanceType<typeof SloRollbackService.live>,
     overrides: Record<string, unknown> = {}
 ) {
-    return Effect.runPromise(
-        service.createPolicy(createInput(overrides))
-    )
+    return Effect.runPromise(service.createPolicy(createInput(overrides)))
 }
 
 describe('SloRollbackService policy CRUD and tenant scoping', () => {

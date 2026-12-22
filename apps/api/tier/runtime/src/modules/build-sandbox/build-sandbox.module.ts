@@ -38,10 +38,11 @@ function loadBuildSigner(): Ed25519BuildAttestationSigner {
         })
     }
     const pair = generateKeyPairSync('ed25519')
-    const publicKeyPem = pair.publicKey
-        .export({ type: 'spki', format: 'pem' })
-    const privateKeyPem = pair.privateKey
-        .export({ type: 'pkcs8', format: 'pem' })
+    const publicKeyPem = pair.publicKey.export({ type: 'spki', format: 'pem' })
+    const privateKeyPem = pair.privateKey.export({
+        type: 'pkcs8',
+        format: 'pem',
+    })
     const signerKeyId = createHash('sha256')
         .update(pair.publicKey.export({ type: 'spki', format: 'der' }))
         .digest('hex')

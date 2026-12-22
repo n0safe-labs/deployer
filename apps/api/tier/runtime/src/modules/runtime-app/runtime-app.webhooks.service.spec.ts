@@ -144,11 +144,7 @@ function makeFakeRepository(): {
             state.endpoints[index] = next
             return omitSecret(next)
         },
-        deleteEndpoint(
-            c: WorkloadAssertionClaims,
-            id: string,
-            _now: Date
-        ) {
+        deleteEndpoint(c: WorkloadAssertionClaims, id: string, _now: Date) {
             const index = state.endpoints.findIndex(
                 (row) => row.id === id && inScope(row, c)
             )
@@ -167,9 +163,7 @@ function makeFakeRepository(): {
                     row.createdAt.getTime() >= since.getTime()
             ).length
         },
-        insertInboundDelivery(
-            row: RuntimeAppWebhookInboundDeliveryRecord
-        ) {
+        insertInboundDelivery(row: RuntimeAppWebhookInboundDeliveryRecord) {
             if (
                 row.idempotencyKey !== null &&
                 state.inbound.some(
@@ -186,10 +180,7 @@ function makeFakeRepository(): {
             state.inbound.push(row)
             return row
         },
-        findInboundByIdempotency(
-            endpointId: string,
-            idempotencyKey: string
-        ) {
+        findInboundByIdempotency(endpointId: string, idempotencyKey: string) {
             return (
                 state.inbound.find(
                     (row) =>
@@ -298,10 +289,7 @@ function makeFakeRepository(): {
         countSubscriptions(c: WorkloadAssertionClaims) {
             return state.subscriptions.filter((row) => inScope(row, c)).length
         },
-        countSubscriptionCreatesSince(
-            c: WorkloadAssertionClaims,
-            since: Date
-        ) {
+        countSubscriptionCreatesSince(c: WorkloadAssertionClaims, since: Date) {
             return state.subscriptions.filter(
                 (row) =>
                     inScope(row, c) &&
@@ -316,7 +304,9 @@ function makeFakeRepository(): {
         listEventsAfterCursor() {
             return []
         },
-        async updateSubscriptionCursor() { /* empty */ },
+        async updateSubscriptionCursor() {
+            /* empty */
+        },
         enqueueDeliveries() {
             return []
         },

@@ -913,7 +913,7 @@ export function liveNomadAccessLogRuntime(
                     `Nomad job list failed: HTTP ${String(jobsResponse.status)}`
                 )
             }
-            const jobs = (await jobsResponse.json())
+            const jobs = await jobsResponse.json()
             if (!Array.isArray(jobs)) return []
             const allocations: NomadAccessLogAllocation[] = []
             for (const job of jobs.slice(0, 100)) {
@@ -931,7 +931,7 @@ export function liveNomadAccessLogRuntime(
                     { headers: nomadHeaders(config) }
                 )
                 if (!allocResponse.ok) continue
-                const list = (await allocResponse.json())
+                const list = await allocResponse.json()
                 if (!Array.isArray(list)) continue
                 for (const item of list.slice(0, 50)) {
                     if (typeof item !== 'object' || item === null) continue
@@ -947,9 +947,7 @@ export function liveNomadAccessLogRuntime(
                     const taskStates =
                         typeof alloc.TaskStates === 'object' &&
                         alloc.TaskStates !== null
-                            ? Object.keys(
-                                  alloc.TaskStates
-                              )
+                            ? Object.keys(alloc.TaskStates)
                             : []
                     const task =
                         taskStates[0] ??

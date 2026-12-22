@@ -311,9 +311,7 @@ export class RuntimeAppPortsService extends Context.Service<
                     )
                 }
                 if (Effect.isEffect(outcome)) {
-                    return (
-                        outcome
-                    ).pipe(
+                    return outcome.pipe(
                         Effect.catch(() =>
                             Effect.succeed(
                                 failed(
@@ -368,9 +366,7 @@ export class RuntimeAppPortsService extends Context.Service<
                     )
                 }
                 if (Effect.isEffect(outcome)) {
-                    return (
-                        outcome
-                    ).pipe(
+                    return outcome.pipe(
                         Effect.catch(() =>
                             Effect.succeed(
                                 failed(

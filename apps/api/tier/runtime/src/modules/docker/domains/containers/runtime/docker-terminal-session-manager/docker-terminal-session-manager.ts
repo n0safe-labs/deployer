@@ -55,7 +55,6 @@ import type {
     PersistedTerminalSession,
 } from '../terminal-history/terminal-history.repository'
 
-
 /** Promise-facing persistence port injected into the manager (live or test). */
 export type TerminalHistoryPersistencePort = {
     readonly createSession: (session: PersistedTerminalSession) => Promise<void>

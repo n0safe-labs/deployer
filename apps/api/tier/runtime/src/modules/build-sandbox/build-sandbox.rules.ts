@@ -1181,8 +1181,7 @@ export function signBuildAttestation(
         const privateKey = createPrivateKey(options.privateKeyPem)
         const publicKeyPem =
             options.publicKeyPem ??
-            createPublicKey(privateKey)
-                .export({ type: 'spki', format: 'pem' })
+            createPublicKey(privateKey).export({ type: 'spki', format: 'pem' })
         const payload = Buffer.from(canonicalJson(statement), 'utf8')
         const signature = sign(null, payload, privateKey).toString('base64')
         return {

@@ -219,7 +219,8 @@ function makeStore(input: {
                 storageKey: null,
                 checksum: null,
                 destination:
-                    (startedInput.destination as 'local' | 's3' | undefined) ?? 'local',
+                    (startedInput.destination as 'local' | 's3' | undefined) ??
+                    'local',
                 remote: notConfiguredRemote(),
                 secondary: notConfiguredRemote(),
                 encryption: 'aes-256-gcm',
@@ -555,8 +556,7 @@ describe('database backup schedule controls', () => {
         expect(resumed.pausedAt).toBeNull()
         expect(resumed.pausedBy).toBeNull()
         expect(resumed.nextRunAt).toBeInstanceOf(Date)
-        const resumeEvent = store.insertScheduleEvent.mock
-            .calls[1]?.[0]
+        const resumeEvent = store.insertScheduleEvent.mock.calls[1]?.[0]
         expect(resumeEvent).toMatchObject({ kind: 'resumed', actor: 'user-3' })
 
         const doubleResume = await failureOf(
@@ -575,8 +575,7 @@ describe('database backup schedule controls', () => {
             service.deleteSchedule(SCHEDULE_ID, 'user-2')
         )
         expect(deleted).toEqual({ deleted: true, id: SCHEDULE_ID })
-        const deleteEvent = store.insertScheduleEvent.mock
-            .calls[1]?.[0]
+        const deleteEvent = store.insertScheduleEvent.mock.calls[1]?.[0]
         expect(deleteEvent).toMatchObject({ kind: 'deleted', actor: 'user-2' })
         // The delete event is recorded BEFORE the row disappears.
         expect(

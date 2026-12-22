@@ -369,7 +369,9 @@ export class WebhookForwardLive implements RuntimeAppWebhookForwardPortShape {
             Math.min(60_000, Math.floor(input.timeoutMs || 1))
         )
         const controller = new AbortController()
-        const timer = setTimeout(() => { controller.abort(); }, timeoutMs)
+        const timer = setTimeout(() => {
+            controller.abort()
+        }, timeoutMs)
         const headers: Record<string, string> = {}
         for (const [key, value] of Object.entries(input.headers)) {
             const lower = key.toLowerCase()

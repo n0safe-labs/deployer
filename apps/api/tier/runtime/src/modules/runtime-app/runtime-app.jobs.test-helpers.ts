@@ -102,7 +102,7 @@ export function makeStrictJobsRepository(): StrictJobsRepository {
         ...base,
         attempts,
         async markOpenAttempts(jobId, patch) {
-            await Promise.resolve();
+            await Promise.resolve()
             markAttemptsForJob(jobId, null, {
                 status: patch.status,
                 finishedAt: patch.finishedAt,
@@ -110,7 +110,7 @@ export function makeStrictJobsRepository(): StrictJobsRepository {
             })
         },
         async claimNextJob(input) {
-            await Promise.resolve();
+            await Promise.resolve()
             const candidates = base.state.jobs
                 .filter(
                     (row) =>
@@ -158,7 +158,7 @@ export function makeStrictJobsRepository(): StrictJobsRepository {
             return next
         },
         async heartbeatJob(input) {
-            await Promise.resolve();
+            await Promise.resolve()
             const index = base.state.jobs.findIndex(
                 (row) =>
                     row.id === input.jobId &&
@@ -186,7 +186,7 @@ export function makeStrictJobsRepository(): StrictJobsRepository {
             return next
         },
         async completeJob(input) {
-            await Promise.resolve();
+            await Promise.resolve()
             const index = base.state.jobs.findIndex(
                 (row) =>
                     row.id === input.jobId &&
@@ -217,7 +217,7 @@ export function makeStrictJobsRepository(): StrictJobsRepository {
             return next
         },
         async failJob(input) {
-            await Promise.resolve();
+            await Promise.resolve()
             const index = base.state.jobs.findIndex(
                 (row) =>
                     row.id === input.jobId &&
@@ -264,7 +264,7 @@ export function makeStrictJobsRepository(): StrictJobsRepository {
             return next
         },
         async recoverExpiredLeases(now, options = {}) {
-            await Promise.resolve();
+            await Promise.resolve()
             const limit = clampJobBatchLimit(
                 options.limit,
                 RUNTIME_APP_JOBS_RECOVER_LIMIT_DEFAULT
@@ -322,7 +322,7 @@ export function makeStrictJobsRepository(): StrictJobsRepository {
             return recovered
         },
         async expireJobs(now, limitInput) {
-            await Promise.resolve();
+            await Promise.resolve()
             const limit = clampJobBatchLimit(
                 limitInput,
                 RUNTIME_APP_JOBS_RECOVER_LIMIT_DEFAULT
@@ -359,7 +359,7 @@ export function makeStrictJobsRepository(): StrictJobsRepository {
             return expired
         },
         async updateJobIfStatus(input) {
-            await Promise.resolve();
+            await Promise.resolve()
             if (input.allowedStatuses.length === 0) return null
             const index = base.state.jobs.findIndex(
                 (row) =>
@@ -382,7 +382,7 @@ export function makeStrictJobsRepository(): StrictJobsRepository {
             return next
         },
         async cancelJobIfActive(input) {
-            await Promise.resolve();
+            await Promise.resolve()
             const index = base.state.jobs.findIndex(
                 (row) =>
                     row.id === input.jobId &&
@@ -410,7 +410,7 @@ export function makeStrictJobsRepository(): StrictJobsRepository {
             return next
         },
         async expireJobIfDue(input) {
-            await Promise.resolve();
+            await Promise.resolve()
             const index = base.state.jobs.findIndex(
                 (row) =>
                     row.id === input.jobId &&

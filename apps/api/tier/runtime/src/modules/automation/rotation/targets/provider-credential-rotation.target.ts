@@ -89,9 +89,7 @@ export class ProviderCredentialRotationTarget extends Context.Service<
         constructor(
             private readonly options: ProviderCredentialRotationTargetOptions = {}
         ) {
-            this.store =
-                options.store ??
-                (new SecretsProviderStore.live())
+            this.store = options.store ?? new SecretsProviderStore.live()
         }
 
         rotate(

@@ -75,7 +75,6 @@ import type {
     ComposeStackStoreShape,
 } from './compose-stack.store'
 
-
 const READ_ROLES: readonly ProjectRole[] = [
     'owner',
     'maintainer',

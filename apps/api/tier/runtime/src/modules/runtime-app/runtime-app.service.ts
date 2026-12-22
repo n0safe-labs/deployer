@@ -106,9 +106,6 @@ import type {
     RuntimeAppWatchHead,
 } from './runtime-app.h05-watch.repository'
 
-
-
-
 export {
     RuntimeAppNotFoundError,
     RuntimeAppInvalidSubjectError,
@@ -1674,7 +1671,9 @@ export class RuntimeAppService extends Context.Service<
 
                 const signal = new LogChangeSignal()
                 const close = yield* attemptStore(() =>
-                    repository.listenLogChanges(() => { signal.notify(); })
+                    repository.listenLogChanges(() => {
+                        signal.notify()
+                    })
                 )
                 const initial = initialRows
                 const queryLimit = 100

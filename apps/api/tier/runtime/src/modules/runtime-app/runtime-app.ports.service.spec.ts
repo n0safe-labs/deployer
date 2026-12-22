@@ -524,9 +524,7 @@ describe('public ports service', () => {
             expect(invalid.error).toBeInstanceOf(
                 RuntimeAppG03InvalidArgumentError
             )
-            expect(
-                (invalid.error).reason
-            ).toBe('invalid_target_port')
+            expect(invalid.error.reason).toBe('invalid_target_port')
         }
 
         const poolH = makePortsHarness({
@@ -576,9 +574,7 @@ describe('public ports service', () => {
         expect(quota.ok).toBe(false)
         if (!quota.ok) {
             expect(quota.error).toBeInstanceOf(RuntimeAppG03QuotaExceededError)
-            expect(
-                (quota.error).reason
-            ).toBe('quota_exceeded')
+            expect(quota.error.reason).toBe('quota_exceeded')
         }
 
         const rateH = makePortsHarness({
@@ -596,9 +592,7 @@ describe('public ports service', () => {
         expect(rate.ok).toBe(false)
         if (!rate.ok) {
             expect(rate.error).toBeInstanceOf(RuntimeAppG03QuotaExceededError)
-            expect((rate.error).reason).toBe(
-                'rate_limit_exceeded'
-            )
+            expect(rate.error.reason).toBe('rate_limit_exceeded')
         }
     })
 
@@ -622,9 +616,7 @@ describe('public ports service', () => {
         expect(result.ok).toBe(false)
         if (!result.ok) {
             expect(result.error).toBeInstanceOf(RuntimeAppG03ConflictError)
-            expect((result.error).reason).toBe(
-                'port_pool_exhausted'
-            )
+            expect(result.error.reason).toBe('port_pool_exhausted')
         }
     })
 
@@ -648,9 +640,7 @@ describe('public ports service', () => {
         expect(conflict.ok).toBe(false)
         if (!conflict.ok) {
             expect(conflict.error).toBeInstanceOf(RuntimeAppG03ConflictError)
-            expect((conflict.error).reason).toBe(
-                'idempotency_conflict'
-            )
+            expect(conflict.error.reason).toBe('idempotency_conflict')
         }
     })
 
@@ -678,9 +668,7 @@ describe('public ports service', () => {
         expect(removed.ok).toBe(false)
         if (!removed.ok) {
             expect(removed.error).toBeInstanceOf(RuntimeAppG03PreconditionError)
-            expect(
-                (removed.error).reason
-            ).toBe('sidecar_removed')
+            expect(removed.error.reason).toBe('sidecar_removed')
         }
 
         const foreignId = randomUUID()
@@ -699,9 +687,7 @@ describe('public ports service', () => {
             expect(foreignSidecar.error).toBeInstanceOf(
                 RuntimeAppG03NotFoundError
             )
-            expect(
-                (foreignSidecar.error).reason
-            ).toBe('sidecar_not_found')
+            expect(foreignSidecar.error.reason).toBe('sidecar_not_found')
         }
 
         const processId = randomUUID()
@@ -713,9 +699,7 @@ describe('public ports service', () => {
             expect(unknownProcess.error).toBeInstanceOf(
                 RuntimeAppG03NotFoundError
             )
-            expect(
-                (unknownProcess.error).reason
-            ).toBe('process_not_found')
+            expect(unknownProcess.error.reason).toBe('process_not_found')
         }
         h.state.processes.set(processId, {
             ...ownerOf(claims),
@@ -788,9 +772,9 @@ describe('public ports service', () => {
             expect(foreignExpose.error).toBeInstanceOf(
                 RuntimeAppG03NotFoundError
             )
-            expect(
-                (foreignExpose.error).reason
-            ).toBe('port_publication_not_found')
+            expect(foreignExpose.error.reason).toBe(
+                'port_publication_not_found'
+            )
         }
     })
 
@@ -952,8 +936,7 @@ describe('H04 GC service and worker', () => {
             countActiveSidecars() {
                 return Promise.resolve(
                     rows.filter(
-                        (r) =>
-                            r.status === 'starting' || r.status === 'running'
+                        (r) => r.status === 'starting' || r.status === 'running'
                     ).length
                 )
             },
@@ -1010,13 +993,12 @@ describe('H04 GC service and worker', () => {
             status: 'running',
             health: 'unknown',
         })
-        const expireDue = vi.fn(
-            (): Promise<RuntimeAppPortsExpiryResult> =>
-                Promise.resolve({
-                    expired: 1,
-                    revoked: 1,
-                    revokeRefused: 0,
-                })
+        const expireDue = vi.fn((): Promise<RuntimeAppPortsExpiryResult> =>
+            Promise.resolve({
+                expired: 1,
+                revoked: 1,
+                revokeRefused: 0,
+            })
         )
         const portsService = {
             expireDue: vi.fn((_now?: Date) =>
@@ -1153,11 +1135,9 @@ describe('H04 GC service and worker', () => {
             })
         )
         const broken = await Effect.runPromise(
-            (
-                worker.tick({ now: NOW }) as Effect.Effect<
-                    unknown
-                >
-            ).pipe(Effect.provide(brokenContext as never))
+            (worker.tick({ now: NOW }) as Effect.Effect<unknown>).pipe(
+                Effect.provide(brokenContext as never)
+            )
         )
         expect(broken).toMatchObject({
             ran: false,

@@ -275,9 +275,7 @@ describe('KubernetesRuntimeDoorAdapter HTTP operations', () => {
                 return Promise.resolve(json({ message: 'not found' }, 404))
             }
             if (mode === '500') {
-                return Promise.resolve(
-                    json({ message: 'internal boom' }, 500)
-                )
+                return Promise.resolve(json({ message: 'internal boom' }, 500))
             }
             return Promise.resolve(
                 json({

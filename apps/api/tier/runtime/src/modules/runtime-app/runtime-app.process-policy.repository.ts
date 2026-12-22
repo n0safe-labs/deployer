@@ -128,7 +128,8 @@ export function makeMemoryProcessPolicyRepository(
         getPolicy(claims) {
             const key = policyKey(claims)
             const existing = state.policies.get(key)
-            if (existing !== undefined) return Promise.resolve(clonePolicy(existing))
+            if (existing !== undefined)
+                return Promise.resolve(clonePolicy(existing))
             const defaults = defaultProcessPolicyRecord()
             state.policies.set(key, defaults)
             return Promise.resolve(clonePolicy(defaults))
@@ -171,7 +172,10 @@ export function makeMemoryProcessPolicyRepository(
                 revision: current.revision + 1,
             }
             state.policies.set(key, next)
-            return Promise.resolve({ ok: true as const, policy: clonePolicy(next) })
+            return Promise.resolve({
+                ok: true as const,
+                policy: clonePolicy(next),
+            })
         },
         recordAudit(event) {
             state.audits.push({
@@ -316,8 +320,8 @@ export class RuntimeAppProcessPolicyRepository extends Context.Service<
                 taskCommandAllowlist: Array.isArray(base?.taskCommandAllowlist)
                     ? stringArray(base.taskCommandAllowlist, [])
                     : null,
-                maxCpuNano: (base?.maxCpuNano ?? defaults.maxCpuNano),
-                maxMemoryBytes: (base?.maxMemoryBytes ?? defaults.maxMemoryBytes),
+                maxCpuNano: base?.maxCpuNano ?? defaults.maxCpuNano,
+                maxMemoryBytes: base?.maxMemoryBytes ?? defaults.maxMemoryBytes,
                 runAsUid: hardening?.runAsUid ?? defaults.runAsUid,
                 runAsGid: hardening?.runAsGid ?? defaults.runAsGid,
                 privileged: hardening?.privileged ?? defaults.privileged,

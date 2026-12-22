@@ -1673,10 +1673,7 @@ describe('RuntimeDoorProvisioningService runtime door', () => {
         )
         expect(provisioned.ok).toBe(true)
         const originalUpdate = h.repository.updateRuntimeDoorProvisioning
-        h.repository.updateRuntimeDoorProvisioning = (() =>
-            Effect.succeed(
-                null
-            ))
+        h.repository.updateRuntimeDoorProvisioning = () => Effect.succeed(null)
         try {
             const reconciled = await h.execute(
                 h.service.reconcileRuntimeDoor({

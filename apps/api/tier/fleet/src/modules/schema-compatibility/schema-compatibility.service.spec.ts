@@ -2,7 +2,6 @@ import { Effect } from 'effect'
 import { TestClock } from 'effect/testing'
 import { describe, expect, it } from 'vitest'
 
-
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { FleetDb } from '../../core/database/fleet-db'
@@ -106,9 +105,7 @@ class InMemorySchemaCompatibilityRepository implements SchemaCompatibilityReposi
             this.state = row
             return Effect.succeed(row)
         }
-        if (
-            this.state?.recordVersion !== input.expectedRecordVersion
-        ) {
+        if (this.state?.recordVersion !== input.expectedRecordVersion) {
             return Effect.succeed(null)
         }
         const row: ClusterMigrationStateRow = {

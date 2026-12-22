@@ -11,7 +11,6 @@ import {
 } from './drift-reconcile.scheduler'
 import { DriftReconcileService } from './drift-reconcile.service'
 
-
 function fakeHost() {
     const forks: { label: string; effect: unknown }[] = []
     const stop = vi.fn(() => Promise.resolve())

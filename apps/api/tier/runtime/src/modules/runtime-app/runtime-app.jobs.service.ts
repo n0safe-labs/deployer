@@ -276,9 +276,7 @@ export class RuntimeAppJobsService extends Context.Service<
                 const updated =
                     repository.expireJobIfDue !== undefined
                         ? yield* storeCall(() => {
-                              if (
-                                  repository.expireJobIfDue === undefined
-                              ) {
+                              if (repository.expireJobIfDue === undefined) {
                                   return Promise.reject(
                                       new Error('expireJobIfDue unavailable')
                                   )
@@ -840,18 +838,14 @@ export class RuntimeAppJobsService extends Context.Service<
                     jobId
                 )
                 yield* Effect.promise(() =>
-                    emitInternalEvent(
-                        repository,
-                        eventScopeFromJob(finalRow),
-                        {
-                            eventId: `job:${jobId}:cancelled`,
-                            type: 'app.job.cancelled',
-                            category: 'job',
-                            source: 'job',
-                            payload: { jobId, name: finalRow.name },
-                            publishedAt: now,
-                        }
-                    )
+                    emitInternalEvent(repository, eventScopeFromJob(finalRow), {
+                        eventId: `job:${jobId}:cancelled`,
+                        type: 'app.job.cancelled',
+                        category: 'job',
+                        source: 'job',
+                        payload: { jobId, name: finalRow.name },
+                        publishedAt: now,
+                    })
                 )
                 return toRuntimeJob(finalRow)
             })
@@ -925,7 +919,10 @@ export class RuntimeAppJobsService extends Context.Service<
                         const startedAt = Date.now()
                         try {
                             try {
-                                close = await repository.listenJobChanges(() => { signal.notify(); }
+                                close = await repository.listenJobChanges(
+                                    () => {
+                                        signal.notify()
+                                    }
                                 )
                             } catch {
                                 throw new RuntimeAppG03UnavailableError(
@@ -971,10 +968,9 @@ export class RuntimeAppJobsService extends Context.Service<
                                             active ? 'notify' : 'disposed'
                                         ),
                                     new Promise<'timeout'>((resolve) =>
-                                        setTimeout(
-                                            () => { resolve('timeout'); },
-                                            remaining
-                                        )
+                                        setTimeout(() => {
+                                            resolve('timeout')
+                                        }, remaining)
                                     ),
                                 ])
                                 if (outcome !== 'notify') {

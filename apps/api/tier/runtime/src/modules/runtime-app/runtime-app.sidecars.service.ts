@@ -1103,9 +1103,10 @@ export class RuntimeAppSidecarsService extends Context.Service<
                         Effect.tryPromise({
                             try: async (signal) => {
                                 signal.throwIfAborted()
-                                const result = await engine.inspectProcess(
-                                    runningContainerId
-                                )
+                                const result =
+                                    await engine.inspectProcess(
+                                        runningContainerId
+                                    )
                                 signal.throwIfAborted()
                                 return result
                             },
@@ -1302,9 +1303,10 @@ export class RuntimeAppSidecarsService extends Context.Service<
                         Effect.tryPromise({
                             try: async (signal) => {
                                 signal.throwIfAborted()
-                                const result = await engine.inspectProcess(
-                                    existingContainerId
-                                )
+                                const result =
+                                    await engine.inspectProcess(
+                                        existingContainerId
+                                    )
                                 signal.throwIfAborted()
                                 return result
                             },
@@ -1556,10 +1558,7 @@ export class RuntimeAppSidecarsService extends Context.Service<
                     const activeContainerId = row.containerId
                     const signaled = yield* Effect.result(
                         engineCall(() =>
-                            engine.signalProcess(
-                                activeContainerId,
-                                'SIGTERM'
-                            )
+                            engine.signalProcess(activeContainerId, 'SIGTERM')
                         )
                     )
                     if (Result.isFailure(signaled)) {

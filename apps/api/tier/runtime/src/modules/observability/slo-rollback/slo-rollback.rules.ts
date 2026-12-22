@@ -111,10 +111,7 @@ export function validateSloRollbackPolicyConfig(
         return 'windows must be an array'
     }
     const windows = input.windows
-    if (
-        windows.length < 1 ||
-        windows.length > SLO_ROLLBACK_MAX_WINDOWS
-    ) {
+    if (windows.length < 1 || windows.length > SLO_ROLLBACK_MAX_WINDOWS) {
         return `windows must contain between 1 and ${String(SLO_ROLLBACK_MAX_WINDOWS)} entries`
     }
     const seen = new Set<number>()

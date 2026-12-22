@@ -601,17 +601,16 @@ export class WorkloadCredentialLifecycleService implements WorkloadCredentialLif
                     auditRequestId: context.auditRequestId,
                     occurredAt: context.nowMs,
                 })
-                firstFailure ??= error instanceof WorkloadCredentialSyncError
-                            ? new WorkloadCredentialSyncError({
-                                  reason: error.reason.includes(
-                                      `node ${nodeId}`
-                                  )
-                                      ? error.reason
-                                      : `node ${nodeId}: ${error.reason}`,
-                              })
-                            : new WorkloadCredentialSyncError({
-                                  reason: `node ${nodeId}: ${reason}`,
-                              });
+                firstFailure ??=
+                    error instanceof WorkloadCredentialSyncError
+                        ? new WorkloadCredentialSyncError({
+                              reason: error.reason.includes(`node ${nodeId}`)
+                                  ? error.reason
+                                  : `node ${nodeId}: ${error.reason}`,
+                          })
+                        : new WorkloadCredentialSyncError({
+                              reason: `node ${nodeId}: ${reason}`,
+                          })
             }
         }
         if (firstFailure !== null) throw firstFailure

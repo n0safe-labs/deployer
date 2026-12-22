@@ -2794,10 +2794,7 @@ export class RuntimeAppProcessesService extends Context.Service<
                     body.maxOutputBytes
                 )
                 const output = redactProcessOutput(limited.text)
-                const durationMs = Math.max(
-                    0,
-                    Math.floor(result.durationMs)
-                )
+                const durationMs = Math.max(0, Math.floor(result.durationMs))
                 const execId = randomId()
                 yield* Effect.promise(() =>
                     recordG04Audit(repository, {

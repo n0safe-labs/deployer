@@ -19,7 +19,6 @@ import {
     type RuntimeAppG04ConfigShape,
 } from './runtime-app.g04.rules'
 import {
-    
     G04_TEST_IMAGE_DIGEST,
     makeFakeEngine,
     makeMemoryG04Repository,
@@ -356,9 +355,7 @@ describe('G04 schedules service', () => {
             expect(invalid.error).toBeInstanceOf(
                 RuntimeAppG03InvalidArgumentError
             )
-            expect(
-                (invalid.error).reason
-            ).toBe('invalid_schedule_expression')
+            expect(invalid.error.reason).toBe('invalid_schedule_expression')
         }
         const badTz = await h.runExit(
             h.schedules.create(
@@ -368,18 +365,14 @@ describe('G04 schedules service', () => {
         )
         expect(badTz.ok).toBe(false)
         if (!badTz.ok) {
-            expect(
-                (badTz.error).reason
-            ).toBe('invalid_timezone')
+            expect(badTz.error.reason).toBe('invalid_timezone')
         }
         const duplicate = await h.runExit(
             h.schedules.create(claims, scheduleInput())
         )
         expect(duplicate.ok).toBe(false)
         if (!duplicate.ok) {
-            expect((duplicate.error).reason).toBe(
-                'name_conflict'
-            )
+            expect(duplicate.error.reason).toBe('name_conflict')
         }
 
         const listed = await h.run(h.schedules.list(claims))
@@ -402,9 +395,7 @@ describe('G04 schedules service', () => {
         )
         expect(conflict.ok).toBe(false)
         if (!conflict.ok) {
-            expect((conflict.error).reason).toBe(
-                'row_version_conflict'
-            )
+            expect(conflict.error.reason).toBe('row_version_conflict')
         }
         const updated = await h.run(
             h.schedules.update(claims, created.id, {
@@ -729,9 +720,7 @@ describe('G04 events service', () => {
         )
         expect(invalid.ok).toBe(false)
         if (!invalid.ok) {
-            expect(
-                (invalid.error).reason
-            ).toBe('invalid_cursor')
+            expect(invalid.error.reason).toBe('invalid_cursor')
         }
         const oldCursor = encodeRuntimeEventCursor({
             sequence: '1',
@@ -742,9 +731,7 @@ describe('G04 events service', () => {
         )
         expect(expired.ok).toBe(false)
         if (!expired.ok) {
-            expect(
-                (expired.error).reason
-            ).toBe('cursor_expired')
+            expect(expired.error.reason).toBe('cursor_expired')
         }
 
         const other = testClaims({

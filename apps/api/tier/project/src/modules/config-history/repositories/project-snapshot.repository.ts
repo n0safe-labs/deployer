@@ -15,10 +15,7 @@ import {
     environments,
     serviceEnvironments,
 } from '@deployer/schema/global/project/environment'
-import {
-    groups,
-    groupSettings,
-} from '@deployer/schema/global/project/group'
+import { groups, groupSettings } from '@deployer/schema/global/project/group'
 import { groupDependencies } from '@deployer/schema/global/project/group-dependencies'
 import {
     projectConfigRestorePoints,

@@ -11,7 +11,6 @@ import {
     RuntimeDb,
 } from '../../../../core/database/runtime-db'
 
-
 import {
     ProviderCredentialRotationTarget,
     type ProviderCredentialRotationTargetShape,

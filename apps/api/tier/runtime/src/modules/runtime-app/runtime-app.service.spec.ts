@@ -166,9 +166,7 @@ function createRepo(state: RepoState) {
             if (state.failFlags) {
                 return Promise.reject(new Error('database unavailable'))
             }
-            return Promise.resolve(
-                state.flags.filter((row) => row.key === key)
-            )
+            return Promise.resolve(state.flags.filter((row) => row.key === key))
         },
         policiesForWorkload: () => Promise.resolve(state.policies),
         listenRuntimeAppChanges: (onChange) => {
@@ -182,8 +180,7 @@ function createRepo(state: RepoState) {
         },
         emitLogs: () => Promise.resolve([]),
         readLogRetentionPolicy: () => Promise.resolve(null),
-        logHistoryPage: () =>
-            Promise.resolve({ rows: [], truncated: false }),
+        logHistoryPage: () => Promise.resolve({ rows: [], truncated: false }),
         logHistoryTail: () => Promise.resolve([]),
         logHistoryAfter: () => Promise.resolve([]),
         listenLogChanges: () => Promise.resolve(() => Promise.resolve()),

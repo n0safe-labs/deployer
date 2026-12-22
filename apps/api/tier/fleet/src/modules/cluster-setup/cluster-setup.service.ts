@@ -313,9 +313,7 @@ class ClusterSetupServiceImpl implements ClusterSetupServiceShape {
             const requestedClusterId = input.clusterId ?? 'default'
             const latest = yield* repo.latestSpecRevision(requestedClusterId)
             if (input.expectedRevision !== undefined) {
-                if (
-                    latest?.revision !== input.expectedRevision
-                ) {
+                if (latest?.revision !== input.expectedRevision) {
                     return yield* Effect.fail(
                         new ClusterSetupConflictError({
                             code: 'cluster_spec_conflict',

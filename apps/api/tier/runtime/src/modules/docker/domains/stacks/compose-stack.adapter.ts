@@ -615,10 +615,7 @@ export class ComposeStackRuntimeAdapter extends ComposeStackRuntimePort {
                     const removed = yield* removal
                     const failed = Result.isFailure(removed)
                     const existing = services[serviceName]
-                    if (
-                        existing?.status === 'failed' &&
-                        failed
-                    ) {
+                    if (existing?.status === 'failed' && failed) {
                         continue
                     }
                     services[serviceName] = {

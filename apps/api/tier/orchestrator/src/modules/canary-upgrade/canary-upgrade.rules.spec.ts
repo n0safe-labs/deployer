@@ -188,30 +188,36 @@ describe('canary upgrade rules', () => {
             'remaining_targets_published',
             'succeeded',
         ]
-        expect(() => { assertAgentLastOrder(valid); }).not.toThrow()
-        expect(() => { assertAgentLastOrder(valid.map((kind) => ({ kind }))); }
-        ).not.toThrow()
+        expect(() => {
+            assertAgentLastOrder(valid)
+        }).not.toThrow()
+        expect(() => {
+            assertAgentLastOrder(valid.map((kind) => ({ kind })))
+        }).not.toThrow()
 
-        expect(() => { assertAgentLastOrder([
+        expect(() => {
+            assertAgentLastOrder([
                 'rollout_prepared',
                 'canary_target_published',
                 'control_plane_applied',
-            ]); }
-        ).toThrow(/control_plane_applied must precede/)
+            ])
+        }).toThrow(/control_plane_applied must precede/)
 
-        expect(() => { assertAgentLastOrder([
+        expect(() => {
+            assertAgentLastOrder([
                 'control_plane_applied',
                 'canary_target_published',
                 'remaining_targets_published',
                 'soak_passed',
-            ]); }
-        ).toThrow(/soak_passed must precede/)
+            ])
+        }).toThrow(/soak_passed must precede/)
 
-        expect(() => { assertAgentLastOrder([
+        expect(() => {
+            assertAgentLastOrder([
                 'control_plane_applied',
                 'soak_passed',
                 'remaining_targets_published',
-            ]); }
-        ).toThrow(/canary_target_published must precede/)
+            ])
+        }).toThrow(/canary_target_published must precede/)
     })
 })

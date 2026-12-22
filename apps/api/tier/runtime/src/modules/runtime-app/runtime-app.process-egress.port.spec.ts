@@ -9,7 +9,6 @@ import {
     RuntimeAppEgressDefaultDenyPort,
 } from './runtime-app.process-egress.port'
 
-
 import type { ClientContext, ClientLink } from '@orpc/client'
 
 const claims = testClaims()
@@ -45,7 +44,7 @@ function fakeLink(options: {
             _input: unknown,
             _callOptions: unknown
         ) => {
-            await Promise.resolve();
+            await Promise.resolve()
             options.onCall?.(path)
             if (path.join('.') === 'node.egress.apply') {
                 return options.apply ?? enforcement()

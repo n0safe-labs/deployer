@@ -115,9 +115,7 @@ class InMemoryDrReplicationRepository implements DrReplicationRepositoryShape {
     getManifest(organizationId: string, manifestId: string) {
         const record = this.manifests.get(manifestId)
         return Effect.succeed(
-            record?.organizationId === organizationId
-                ? record
-                : null
+            record?.organizationId === organizationId ? record : null
         )
     }
 
@@ -151,9 +149,7 @@ class InMemoryDrReplicationRepository implements DrReplicationRepositoryShape {
         readonly updatedAt: Date
     }) {
         const existing = this.manifests.get(input.id)
-        if (
-            existing?.organizationId !== input.organizationId
-        ) {
+        if (existing?.organizationId !== input.organizationId) {
             return Effect.succeed(null)
         }
         const updated: DrManifestRecord = {
@@ -240,9 +236,7 @@ class InMemoryDrReplicationRepository implements DrReplicationRepositoryShape {
         >[0]['patch']
     }) {
         const existing = this.jobs.get(input.id)
-        if (
-            existing?.organizationId !== input.organizationId
-        ) {
+        if (existing?.organizationId !== input.organizationId) {
             return Effect.succeed(null)
         }
         const updated: DrRepairJobRecord = {
@@ -327,9 +321,7 @@ class InMemoryDrReplicationRepository implements DrReplicationRepositoryShape {
         readonly updatedAt: Date
     }) {
         const existing = this.kits.get(input.id)
-        if (
-            existing?.organizationId !== input.organizationId
-        ) {
+        if (existing?.organizationId !== input.organizationId) {
             return Effect.succeed(null)
         }
         const updated: DrRecoveryKitRecord = {
@@ -372,9 +364,7 @@ class InMemoryDrReplicationRepository implements DrReplicationRepositoryShape {
         readonly collectedAt?: Date | null
     }) {
         const existing = this.shares.get(input.id)
-        if (
-            existing?.organizationId !== input.organizationId
-        ) {
+        if (existing?.organizationId !== input.organizationId) {
             return Effect.succeed(null)
         }
         const updated: DrRecoveryShareRecord = {

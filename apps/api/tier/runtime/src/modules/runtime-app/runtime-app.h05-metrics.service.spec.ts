@@ -272,8 +272,7 @@ function createRepository(overrides: Partial<FakeState> = {}) {
                 .sort(
                     (left, right) =>
                         left.observedAt.getTime() -
-                            right.observedAt.getTime() ||
-                        left.id - right.id
+                            right.observedAt.getTime() || left.id - right.id
                 )
             const limit = Math.min(Math.max(params.limit, 1), 500)
             if (params.order === 'tail')
@@ -296,9 +295,7 @@ function createRepository(overrides: Partial<FakeState> = {}) {
             })
         },
         getScrapeConfig: (claims) =>
-            Promise.resolve(
-                state.scrapeRows.get(scrapeKey(claims)) ?? null
-            ),
+            Promise.resolve(state.scrapeRows.get(scrapeKey(claims)) ?? null),
         insertScrapeConfig: (claims, config, authSecretRef, now) => {
             const row: ScrapeRow = {
                 id: `00000000-0000-4000-8000-${String(state.nextScrapeId++).padStart(12, '0')}`,

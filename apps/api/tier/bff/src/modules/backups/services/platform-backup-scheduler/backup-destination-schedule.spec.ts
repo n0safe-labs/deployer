@@ -321,7 +321,9 @@ describe('PlatformBackupScheduler bound destination', () => {
         expect(finishInput?.error).toEqual(
             expect.stringContaining('backup_destination_dependency_missing')
         )
-        expect(finishInput?.error).toEqual(expect.stringContaining('sftp -P 22'))
+        expect(finishInput?.error).toEqual(
+            expect.stringContaining('sftp -P 22')
+        )
         expect(world.markError).toHaveBeenCalledWith(
             expect.stringContaining('ssh2')
         )

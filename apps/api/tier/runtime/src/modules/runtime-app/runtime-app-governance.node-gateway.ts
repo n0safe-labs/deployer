@@ -336,7 +336,7 @@ export class NodeAgentGovernancePort extends Context.Service<
             const configured = this.options.socketPath?.()
             if (configured !== undefined && configured.length > 0)
                 return configured
-             
+
             const fromEnv = process.env.NODE_AGENT_ADMIN_SOCKET
             if (typeof fromEnv === 'string' && fromEnv.length > 0)
                 return fromEnv

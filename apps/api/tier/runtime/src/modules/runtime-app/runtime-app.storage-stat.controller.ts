@@ -20,7 +20,6 @@ import {
 } from './runtime-app.g03.errors'
 import { RuntimeAppStorageStatService } from './runtime-app.storage-stat.service'
 
-
 const STORAGE_READ_SCOPES = [
     'storage.read',
 ] as const satisfies readonly RuntimeScope[]

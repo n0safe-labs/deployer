@@ -72,9 +72,7 @@ import {
     summarizeDeploymentRuntimeDoorOutcome,
     type DeploymentRuntimeDoorApplyOutcome,
 } from '../runtime-door-provisioning/deployment-runtime-door.lifecycle'
-import {
-    createDeploymentCredentialPlacementResolver,
-} from '../workload-token/deployment-credential-placement.resolver'
+import { createDeploymentCredentialPlacementResolver } from '../workload-token/deployment-credential-placement.resolver'
 import {
     WorkloadCredentialTargetError,
     WorkloadTokenFileError,
@@ -98,7 +96,6 @@ import type {
     DeploymentRepositoryPort,
 } from '../../ports/deployment.ports'
 import type { WorkloadTokenServiceShape } from '../workload-token/workload-token.service'
-
 
 type RuntimeConvergenceSource = 'runtimeRunnerOptions' | 'default'
 
@@ -136,7 +133,7 @@ function defaultWorkloadTokenBaseDir(): string {
     // eslint-disable-next-line turbo/no-undeclared-env-vars -- runtime token host mount, not a build input
     const configured = process.env.DEPLOYER_RUNTIME_TOKEN_DIR?.trim()
     if (configured !== undefined && configured.length > 0) return configured
-     
+
     const workspace = process.env.WORKSPACE_DIR?.trim()
     return workspace !== undefined && workspace.length > 0
         ? join(workspace, 'runtime-tokens')
@@ -158,7 +155,7 @@ function parseTokenFileOwner(
         }
         return value
     }
-     
+
     const raw = process.env[envName]?.trim()
     if (raw === undefined || raw.length === 0) return fallback
     if (!/^\d+$/.test(raw)) {
@@ -253,8 +250,7 @@ export class DeploymentExecutionWorkflowImpl {
         const resolveCredentialPlacement =
             workloadCredentialOptions.resolveCredentialPlacement ??
             createDeploymentCredentialPlacementResolver({
-                deploymentRepository: this
-                    .deploymentRepository,
+                deploymentRepository: this.deploymentRepository,
                 host: this.host,
             })
         this.resolveCredentialPlacement = resolveCredentialPlacement

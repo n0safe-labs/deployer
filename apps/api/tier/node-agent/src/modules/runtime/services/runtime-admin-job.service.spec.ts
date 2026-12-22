@@ -94,8 +94,7 @@ function makeFakeEngine(
     } = {}
 ) {
     const calls: string[] = []
-    const createInputs: { name: string; spec: Record<string, unknown> }[] =
-        []
+    const createInputs: { name: string; spec: Record<string, unknown> }[] = []
     const engine: DockerEngineShape = {
         inspectContainer: () => Effect.succeed(null),
         listContainers: () => Effect.succeed([]),

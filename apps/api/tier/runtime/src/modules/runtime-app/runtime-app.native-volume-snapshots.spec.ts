@@ -274,8 +274,7 @@ class MemoryLedger implements RuntimeAppNativeVolumeSnapshotsRepositoryShape {
                 )
                 .sort((left, right) =>
                     right.createdAt.getTime() !== left.createdAt.getTime()
-                        ? right.createdAt.getTime() -
-                          left.createdAt.getTime()
+                        ? right.createdAt.getTime() - left.createdAt.getTime()
                         : right.id.localeCompare(left.id)
                 )
                 .slice(0, filters.limit)
@@ -502,7 +501,8 @@ describe('KubernetesVolumeSnapshotAdapter', () => {
         const body = post?.body as Record<string, unknown>
         expect(body.apiVersion).toBe('snapshot.storage.k8s.io/v1')
         expect(body.kind).toBe('VolumeSnapshot')
-        const labels = (body.metadata as Record<string, unknown>).labels as Record<string, string>
+        const labels = (body.metadata as Record<string, unknown>)
+            .labels as Record<string, string>
         expect(labels['deployer.organization_id']).toBe(claims.organizationId)
         expect(labels['deployer.service_id']).toBe(claims.serviceId)
         expect(labels['deployer.deployment_id']).toBe(claims.deploymentId)
@@ -580,7 +580,8 @@ describe('KubernetesVolumeSnapshotAdapter', () => {
         })
         const noCrd = new KubernetesVolumeSnapshotAdapter.live({
             env: fakeEnv(K8S_ENV),
-            fetchImpl: () => Promise.resolve(jsonResponse({ message: 'not found' }, 404)),
+            fetchImpl: () =>
+                Promise.resolve(jsonResponse({ message: 'not found' }, 404)),
         })
         const refusedCrd = await Effect.runPromise(
             noCrd.backup({ claims, volumeName: 'data' })
@@ -707,9 +708,7 @@ describe('KubernetesVolumeSnapshotAdapter', () => {
                 entry.url.endsWith('/persistentvolumeclaims')
         )
         const pvcBody = pvcPost?.body as Record<string, unknown>
-        expect(
-            (pvcBody.spec as Record<string, unknown>).dataSource
-        ).toEqual({
+        expect((pvcBody.spec as Record<string, unknown>).dataSource).toEqual({
             apiGroup: 'snapshot.storage.k8s.io',
             kind: 'VolumeSnapshot',
             name: 'snap-1',
@@ -752,11 +751,9 @@ describe('KubernetesVolumeSnapshotAdapter', () => {
         )
         expect(outcome.status).toBe('ready')
         const del = api.seen.find((entry) => entry.method === 'DELETE')
-        expect((del?.body as Record<string, unknown>).preconditions).toEqual(
-            {
-                uid: 'uid-1',
-            }
-        )
+        expect((del?.body as Record<string, unknown>).preconditions).toEqual({
+            uid: 'uid-1',
+        })
 
         const foreignApi = fetchRecorder((seen) => {
             if (
@@ -840,7 +837,10 @@ describe('NomadVolumeSnapshotAdapter', () => {
         })
         const post = api.seen.find((entry) => entry.method === 'POST')
         expect(post?.nomadToken).toBe('nomad-token')
-        const labels = (post?.body as Record<string, unknown>).Labels as Record<string, string>
+        const labels = (post?.body as Record<string, unknown>).Labels as Record<
+            string,
+            string
+        >
         expect(labels['deployer.service_id']).toBe(claims.serviceId)
 
         const unsupported = new NomadVolumeSnapshotAdapter.live({

@@ -37,7 +37,6 @@ import {
     type ProjectSnapshotSummary,
 } from '../repositories/project-snapshot.repository'
 
-
 /**
  * Fleet-owned preview lifecycle/binding tables are not project-owned, so the
  * time machine neither captures nor restores them. This list is surfaced in

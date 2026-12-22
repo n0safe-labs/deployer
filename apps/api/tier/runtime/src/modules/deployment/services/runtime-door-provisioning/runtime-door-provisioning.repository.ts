@@ -1226,9 +1226,7 @@ export class InMemoryRuntimeDoorRepository implements RuntimeDoorProvisioningRep
     ): ReturnType<RuntimeDoorProvisioningRepositoryShape['findResourceById']> {
         const record = this.resources.get(id)
         return Effect.succeed(
-            record?.organizationId === organizationId
-                ? { ...record }
-                : null
+            record?.organizationId === organizationId ? { ...record } : null
         )
     }
 
@@ -1348,9 +1346,7 @@ export class InMemoryRuntimeDoorRepository implements RuntimeDoorProvisioningRep
         patch: DeploymentRuntimeOperationPatch
     ): ReturnType<RuntimeDoorProvisioningRepositoryShape['updateOperation']> {
         const current = this.operations.get(id)
-        if (
-            current?.organizationId !== organizationId
-        ) {
+        if (current?.organizationId !== organizationId) {
             return Effect.succeed(null)
         }
         const updated: DeploymentRuntimeOperationRecord = {

@@ -33,9 +33,7 @@ import type {
 import { deployments } from '@deployer/schema/global/runtime/deployment'
 import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/database/services/global-database.service'
 
-import {
-    BackupDestination,
-} from '../../core/backup/backup-destination/backup-destination.service'
+import { BackupDestination } from '../../core/backup/backup-destination/backup-destination.service'
 
 import { RuntimeAppG03Error } from './runtime-app.g03.errors'
 import {
@@ -677,7 +675,7 @@ export class RuntimeVolumeBackupStoreLive implements RuntimeVolumeBackupStoreSha
                 catch: (cause) => mapUnknownBackupError(cause),
             })
             const key = s3Key(input.backupId, input.compression)
-            yield* (destination.value)
+            yield* destination.value
                 .upload({
                     key,
                     body: packaged.bytes,
@@ -741,20 +739,18 @@ export class RuntimeVolumeBackupStoreLive implements RuntimeVolumeBackupStoreSha
                 )
             }
             const key = s3Key(artifact.backupId, artifact.compression)
-            const bytes = yield* (destination.value)
-                .download(key)
-                .pipe(
-                    Effect.mapError(() =>
-                        backupUnavailable(
-                            'volume_backup_store_unavailable',
-                            'The S3-compatible backup destination is unavailable',
-                            {
-                                dependency: 'volume-backup-store',
-                                manualPath: VOLUME_BACKUP_S3_MANUAL_PATH,
-                            }
-                        )
+            const bytes = yield* destination.value.download(key).pipe(
+                Effect.mapError(() =>
+                    backupUnavailable(
+                        'volume_backup_store_unavailable',
+                        'The S3-compatible backup destination is unavailable',
+                        {
+                            dependency: 'volume-backup-store',
+                            manualPath: VOLUME_BACKUP_S3_MANUAL_PATH,
+                        }
                     )
                 )
+            )
             if (bytes === null) {
                 return yield* Effect.fail(
                     backupPrecondition(
@@ -1057,21 +1053,19 @@ export class RuntimeVolumeBackupStoreLive implements RuntimeVolumeBackupStoreSha
                     )
                 }
                 const key = s3Key(input.backupId, input.compression)
-                yield* (destination.value)
-                    .delete(key)
-                    .pipe(
-                        Effect.mapError(() =>
-                            backupUnavailable(
-                                'volume_backup_store_unavailable',
-                                'The S3-compatible backup destination is unavailable',
-                                {
-                                    dependency: 'volume-backup-store',
-                                    manualPath: VOLUME_BACKUP_S3_MANUAL_PATH,
-                                }
-                            )
-                        ),
-                        Effect.asVoid
-                    )
+                yield* destination.value.delete(key).pipe(
+                    Effect.mapError(() =>
+                        backupUnavailable(
+                            'volume_backup_store_unavailable',
+                            'The S3-compatible backup destination is unavailable',
+                            {
+                                dependency: 'volume-backup-store',
+                                manualPath: VOLUME_BACKUP_S3_MANUAL_PATH,
+                            }
+                        )
+                    ),
+                    Effect.asVoid
+                )
             })
         }
         return Effect.tryPromise({
@@ -1129,20 +1123,18 @@ function readS3Effect(
             )
         }
         const key = s3Key(input.backupId, input.compression)
-        const bytes = yield* (destination.value)
-            .download(key)
-            .pipe(
-                Effect.mapError(() =>
-                    backupUnavailable(
-                        'volume_backup_store_unavailable',
-                        'The S3-compatible backup destination is unavailable',
-                        {
-                            dependency: 'volume-backup-store',
-                            manualPath: VOLUME_BACKUP_S3_MANUAL_PATH,
-                        }
-                    )
+        const bytes = yield* destination.value.download(key).pipe(
+            Effect.mapError(() =>
+                backupUnavailable(
+                    'volume_backup_store_unavailable',
+                    'The S3-compatible backup destination is unavailable',
+                    {
+                        dependency: 'volume-backup-store',
+                        manualPath: VOLUME_BACKUP_S3_MANUAL_PATH,
+                    }
                 )
             )
+        )
         if (bytes === null) {
             return yield* Effect.fail(
                 backupPrecondition(

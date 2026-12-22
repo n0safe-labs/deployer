@@ -233,11 +233,7 @@ export type MeshGatewayDnsInspectResult = {
 export type MeshGatewayDnsShape = {
     readonly publish: (
         input: MeshGatewayDnsPublishInput
-    ) => Effect.Effect<
-        void,
-        unknown,
-        DnsProviderRegistryServices
-    >
+    ) => Effect.Effect<void, unknown, DnsProviderRegistryServices>
     readonly inspect: (
         input: MeshGatewayDnsPublishInput
     ) => Effect.Effect<
@@ -248,11 +244,7 @@ export type MeshGatewayDnsShape = {
     readonly remove: (input: {
         readonly name: string
         readonly domain: string
-    }) => Effect.Effect<
-        void,
-        unknown,
-        DnsProviderRegistryServices
-    >
+    }) => Effect.Effect<void, unknown, DnsProviderRegistryServices>
 }
 
 const DNS_OWNED_TYPES = new Set(['A', 'AAAA', 'CNAME', 'ALIAS'])

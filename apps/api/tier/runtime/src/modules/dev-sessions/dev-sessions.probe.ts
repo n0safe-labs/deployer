@@ -13,7 +13,6 @@ import type {
 } from './dev-sessions.ports'
 import type { DeploymentRuntimeRunner } from '../runners/runtime-runner.interface'
 
-
 /**
  * Production binding for `DevSessionRunnerProbePort` (D04, lane 2): derives
  * the probe answer from the SELECTED runner's measured `capabilities`

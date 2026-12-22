@@ -618,14 +618,14 @@ describe('BackupDestinationsService', () => {
         })
 
         const operations: readonly Effect.Effect<
-                unknown,
-                unknown,
-                | BackupDestinationRepository
-                | BackupsClientsPort
-                | PlatformAuditService
-                | PlatformAuditRepository
-                | DatabasePort
-            >[] = [
+            unknown,
+            unknown,
+            | BackupDestinationRepository
+            | BackupsClientsPort
+            | PlatformAuditService
+            | PlatformAuditRepository
+            | DatabasePort
+        >[] = [
             world.service.get(a.id),
             world.service.update(ACTOR, a.id, {
                 name: 'hijack',

@@ -41,8 +41,6 @@ import type {
     HeartbeatNotificationRouteRecord,
 } from '../repositories/heartbeat-notification.repository'
 
-
-
 const ORG = currentOrganizationId()
 const OTHER_ORG = 'foreign-org'
 const NOW = new Date('2026-12-16T12:00:00.000Z')

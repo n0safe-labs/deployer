@@ -112,19 +112,19 @@ class MemoryRepo implements RuntimeAppH05CollectorsRepositoryShape {
     }[] = []
 
     async getMetricHistoryState() {
-        await Promise.resolve();
+        await Promise.resolve()
         return this.metricHistoryState
     }
     async getLatestMetricHistoryRun() {
-        await Promise.resolve();
+        await Promise.resolve()
         return this.metricHistoryRun
     }
     async listCollectorStates() {
-        await Promise.resolve();
+        await Promise.resolve()
         return this.states
     }
     async listLatestCollectorRuns() {
-        await Promise.resolve();
+        await Promise.resolve()
         return this.runs as never
     }
     async insertAudit(
@@ -132,7 +132,7 @@ class MemoryRepo implements RuntimeAppH05CollectorsRepositoryShape {
             RuntimeAppH05CollectorsRepositoryShape['insertAudit']
         >[0]
     ) {
-        await Promise.resolve();
+        await Promise.resolve()
         this.audits.push({
             claims: input.claims,
             action: input.action,

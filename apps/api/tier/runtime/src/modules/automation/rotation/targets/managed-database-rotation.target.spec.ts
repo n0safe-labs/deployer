@@ -137,8 +137,8 @@ describe('ManagedDatabaseRotationTarget', () => {
         expect(
             world.repository.updateManagedDatabasePassword
         ).toHaveBeenCalledTimes(1)
-        const newPassword = world.repository.updateManagedDatabasePassword.mock
-            .calls[0]![1]
+        const newPassword =
+            world.repository.updateManagedDatabasePassword.mock.calls[0]![1]
         expect(script).toContain(newPassword)
         expect(JSON.stringify(result)).not.toContain(newPassword)
     })
@@ -189,8 +189,8 @@ describe('ManagedDatabaseRotationTarget', () => {
         expect(world.execCalls).toHaveLength(2)
         const rollback = (world.execCalls[1]![1] as string[]).join(' ')
         expect(rollback).toContain('b'.repeat(48))
-        const attemptedNew = world.repository.updateManagedDatabasePassword.mock
-            .calls[0]![1]
+        const attemptedNew =
+            world.repository.updateManagedDatabasePassword.mock.calls[0]![1]
         expect(rollback).toContain(attemptedNew)
     })
 })

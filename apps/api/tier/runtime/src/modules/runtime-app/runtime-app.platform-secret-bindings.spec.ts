@@ -281,8 +281,7 @@ function makeWorld(
                             return leftDeployment - rightDeployment
                         }
                         return (
-                            right.createdAt.getTime() -
-                            left.createdAt.getTime()
+                            right.createdAt.getTime() - left.createdAt.getTime()
                         )
                     })[0] ?? null
             ),

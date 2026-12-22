@@ -24,7 +24,6 @@ import {
 } from './runtime-app.access-log.repository'
 import { buildAccessLogSourceInfos } from './runtime-app.h05-access-log.rules'
 
-
 export type RuntimeAppAccessLogErrorCode =
     | 'INVALID_ARGUMENT'
     | 'PERMISSION_DENIED'
@@ -215,8 +214,7 @@ function aggregate(rows: readonly RuntimeAppAccessLogRow[]) {
     const hosts = new Map<string, number>()
     const paths = new Map<string, number>()
     for (const row of rows) {
-        statusClasses[row.statusClass] =
-            (statusClasses[row.statusClass]) + 1
+        statusClasses[row.statusClass] = statusClasses[row.statusClass] + 1
         hosts.set(row.host, (hosts.get(row.host) ?? 0) + 1)
         const redacted = redactRequestPath(row.path)
         paths.set(redacted, (paths.get(redacted) ?? 0) + 1)
@@ -445,9 +443,7 @@ export class RuntimeAppAccessLogService extends Context.Service<
                         : null
                 const aggregates = aggregate(sample)
                 const states = yield* this.db(
-                    () =>
-                        repository.listSourceStates?.() ??
-                        Promise.resolve([])
+                    () => repository.listSourceStates?.() ?? Promise.resolve([])
                 )
                 const eventCounts = yield* this.db(
                     () =>
@@ -495,9 +491,7 @@ export class RuntimeAppAccessLogService extends Context.Service<
                     now.getTime() - ACCESS_LOG_WINDOW_MS['7d']
                 )
                 const states = yield* this.db(
-                    () =>
-                        repository.listSourceStates?.() ??
-                        Promise.resolve([])
+                    () => repository.listSourceStates?.() ?? Promise.resolve([])
                 )
                 const eventCounts = yield* this.db(
                     () =>

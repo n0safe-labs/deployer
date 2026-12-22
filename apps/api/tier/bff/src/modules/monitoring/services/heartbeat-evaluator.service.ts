@@ -24,7 +24,6 @@ import type { PlatformAuditRepository } from '../../platform-audit/repositories/
 import type { PlatformAuditService } from '../../platform-audit/services/platform-audit.service'
 import type { HeartbeatNotificationLedgerRepository } from '../repositories/heartbeat-notification.repository'
 
-
 /** How often the BFF evaluator scans active heartbeat monitors. */
 export const HEARTBEAT_EVALUATOR_INTERVAL_MS = 30_000
 /** Bounded batch per tick; the cursor carries the next active id across ticks. */

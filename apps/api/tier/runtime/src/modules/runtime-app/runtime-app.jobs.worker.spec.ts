@@ -610,8 +610,7 @@ describe('runtime-app jobs worker executors and persistence', () => {
                 )
             )
         )
-        const taskCalls: { timeoutMs: number; spec: { Env: string[] } }[] =
-            []
+        const taskCalls: { timeoutMs: number; spec: { Env: string[] } }[] = []
         overrideRunTask(h.engine, (input) => {
             taskCalls.push({
                 timeoutMs: input.timeoutMs,

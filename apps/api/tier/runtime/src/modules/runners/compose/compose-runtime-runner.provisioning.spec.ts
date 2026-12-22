@@ -286,8 +286,7 @@ describe('ComposeRuntimeRunner runtime door + hardening', () => {
         )
         expect(primary?.env).toEqual(['REDIS_ARGS=--appendonly yes'])
         expect(sidecar?.env).toEqual(['SIDE=ok'])
-        const applied = realizer.executeComposePlan.mock
-            .calls[0]?.[0]
+        const applied = realizer.executeComposePlan.mock.calls[0]?.[0]
         if (applied === undefined) throw new Error('compose plan not applied')
         for (const entry of applied.services) {
             expect(
@@ -321,8 +320,7 @@ describe('ComposeRuntimeRunner runtime door + hardening', () => {
                 },
             })
         )
-        const applied = realizer.executeComposePlan.mock
-            .calls[0]?.[0]
+        const applied = realizer.executeComposePlan.mock.calls[0]?.[0]
         if (applied === undefined) throw new Error('compose plan not applied')
         const spec = applied.services[0]?.spec
         expect(spec).toMatchObject({
@@ -423,8 +421,7 @@ describe('ComposeRuntimeRunner runtime door + hardening', () => {
             target: '/run/deployer-runtime-token',
             readOnly: true,
         })
-        const applied = realizer.executeComposePlan.mock
-            .calls[0]?.[0]
+        const applied = realizer.executeComposePlan.mock.calls[0]?.[0]
         if (applied === undefined) throw new Error('compose plan not applied')
         const spec = applied.services[0]?.spec
         expect(spec?.mounts).toEqual(

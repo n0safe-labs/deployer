@@ -108,16 +108,14 @@ function makeContext(options: {
 }) {
     const audits: unknown[] = []
     const repository: RuntimeAppG03RepositoryShape = {
-        workloadStorageSource: async () =>
-            {
-            await Promise.resolve();
+        workloadStorageSource: async () => {
+            await Promise.resolve()
             return options.source === undefined ? source() : options.source
         },
-        findProjectBucket: async (input) =>
-            {
-            await Promise.resolve();
+        findProjectBucket: async (input) => {
+            await Promise.resolve()
             return input.projectId === baseInput.projectId &&
-            input.bucketRef === 'app-bucket'
+                input.bucketRef === 'app-bucket'
                 ? {
                       id: BUCKET_ID,
                       projectId: baseInput.projectId,
@@ -132,28 +130,28 @@ function makeContext(options: {
                 : null
         },
         countAllowedPresigns: async () => {
-            await Promise.resolve();
+            await Promise.resolve()
             return options.countAllowed ?? 0
         },
         recordAudit: async (event) => {
-            await Promise.resolve();
+            await Promise.resolve()
             if (options.recordAuditFails === true) throw new Error('audit down')
             audits.push(event)
         },
         activeLeasesForWorkloadBucket: async () => {
-            await Promise.resolve();
+            await Promise.resolve()
             return []
         },
         markLeaseStatus: async () => {
-            await Promise.resolve();
+            await Promise.resolve()
             return undefined
         },
         insertLease: async () => {
-            await Promise.resolve();
+            await Promise.resolve()
             return { id: BUCKET_ID }
         },
         managedDatabasesForWorkload: async () => {
-            await Promise.resolve();
+            await Promise.resolve()
             return []
         },
     }
@@ -176,9 +174,8 @@ function makeContext(options: {
         ),
     }
     const issuer = {
-        issueBucketCredentials: vi.fn(async () =>
-            {
-            await Promise.resolve();
+        issueBucketCredentials: vi.fn(async () => {
+            await Promise.resolve()
             return options.issuerOk === false
                 ? {
                       ok: false as const,
@@ -197,15 +194,14 @@ function makeContext(options: {
                           ).toISOString(),
                       },
                   }
-        }
-        ),
+        }),
         revokeBucketCredentials: vi.fn(async () => {
-            await Promise.resolve();
+            await Promise.resolve()
             return {
-            ok: true,
-            unsupported: false,
-            reason: '',
-        }
+                ok: true,
+                unsupported: false,
+                reason: '',
+            }
         }),
     }
     const headers = new Headers()

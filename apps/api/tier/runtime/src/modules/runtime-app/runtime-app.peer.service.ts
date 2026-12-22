@@ -237,17 +237,15 @@ export class RuntimeAppPeerService extends Context.Service<
                 const scopes = [...new Set(input.scopes)]
                 const requestedScopes = scopes
 
-                const grant = yield* this
-                    .db(() =>
-                        repository.findGrant({
-                            organizationId: claims.organizationId,
-                            projectId: claims.projectId,
-                            environmentId: claims.environmentId,
-                            sourceServiceId: claims.serviceId,
-                            targetServiceId: input.targetServiceId,
-                        })
-                    )
-                    .pipe(Effect.catch((error) => deny(error)))
+                const grant = yield* this.db(() =>
+                    repository.findGrant({
+                        organizationId: claims.organizationId,
+                        projectId: claims.projectId,
+                        environmentId: claims.environmentId,
+                        sourceServiceId: claims.serviceId,
+                        targetServiceId: input.targetServiceId,
+                    })
+                ).pipe(Effect.catch((error) => deny(error)))
                 if (grant === null) {
                     return yield* deny(
                         forbidden(
@@ -266,9 +264,9 @@ export class RuntimeAppPeerService extends Context.Service<
                     )
                 }
 
-                const audiences = yield* this
-                    .db(() => repository.grantAudiences(grant.id))
-                    .pipe(Effect.catch((error) => deny(error)))
+                const audiences = yield* this.db(() =>
+                    repository.grantAudiences(grant.id)
+                ).pipe(Effect.catch((error) => deny(error)))
                 if (!audiences.includes(input.audience)) {
                     return yield* deny(
                         forbidden(
@@ -305,9 +303,9 @@ export class RuntimeAppPeerService extends Context.Service<
                     )
                 }
 
-                const keys = yield* this
-                    .db(() => repository.keysForGrant(grant.id))
-                    .pipe(Effect.catch((error) => deny(error)))
+                const keys = yield* this.db(() =>
+                    repository.keysForGrant(grant.id)
+                ).pipe(Effect.catch((error) => deny(error)))
                 let selected: {
                     readonly key: RuntimeAppPeerKeyRow
                     readonly material: string
@@ -351,26 +349,24 @@ export class RuntimeAppPeerService extends Context.Service<
                         keyId,
                         generation
                     )
-                    const inserted = yield* this
-                        .db(() =>
-                            repository.insertKey({
-                                organizationId: grant.organizationId,
-                                grantId: grant.id,
-                                sourceServiceId: grant.sourceServiceId,
-                                targetServiceId: grant.targetServiceId,
-                                keyId,
-                                keyHash: hashPeerKeyMaterial(material),
-                                algorithm: 'hmac-sha256',
-                                status: 'active',
-                                generation,
-                                notBefore: now,
-                                expiresAt: null,
-                                metadata: null,
-                                createdAt: now,
-                                updatedAt: now,
-                            })
-                        )
-                        .pipe(Effect.catch((error) => deny(error)))
+                    const inserted = yield* this.db(() =>
+                        repository.insertKey({
+                            organizationId: grant.organizationId,
+                            grantId: grant.id,
+                            sourceServiceId: grant.sourceServiceId,
+                            targetServiceId: grant.targetServiceId,
+                            keyId,
+                            keyHash: hashPeerKeyMaterial(material),
+                            algorithm: 'hmac-sha256',
+                            status: 'active',
+                            generation,
+                            notBefore: now,
+                            expiresAt: null,
+                            metadata: null,
+                            createdAt: now,
+                            updatedAt: now,
+                        })
+                    ).pipe(Effect.catch((error) => deny(error)))
                     selected = { key: inserted, material }
                 }
 
@@ -472,14 +468,12 @@ export class RuntimeAppPeerService extends Context.Service<
                     )
                 }
 
-                const key = yield* this
-                    .db(() =>
-                        repository.findKeyByKeyId(
-                            claims.organizationId,
-                            parsed.keyId
-                        )
+                const key = yield* this.db(() =>
+                    repository.findKeyByKeyId(
+                        claims.organizationId,
+                        parsed.keyId
                     )
-                    .pipe(Effect.catch((error) => deny(error)))
+                ).pipe(Effect.catch((error) => deny(error)))
                 if (key === null) {
                     return yield* deny(
                         unauthenticated(
@@ -644,14 +638,9 @@ export class RuntimeAppPeerService extends Context.Service<
                     )
                 }
 
-                const grant = yield* this
-                    .db(() =>
-                        repository.findGrantById(
-                            key.organizationId,
-                            key.grantId
-                        )
-                    )
-                    .pipe(Effect.catch((error) => deny(error)))
+                const grant = yield* this.db(() =>
+                    repository.findGrantById(key.organizationId, key.grantId)
+                ).pipe(Effect.catch((error) => deny(error)))
                 if (grant === null) {
                     return yield* deny(
                         forbidden(
@@ -761,9 +750,9 @@ export class RuntimeAppPeerService extends Context.Service<
                     )
                 }
 
-                const audiences = yield* this
-                    .db(() => repository.grantAudiences(grant.id))
-                    .pipe(Effect.catch((error) => deny(error)))
+                const audiences = yield* this.db(() =>
+                    repository.grantAudiences(grant.id)
+                ).pipe(Effect.catch((error) => deny(error)))
                 if (!audiences.includes(assertionClaims.aud)) {
                     return yield* deny(
                         forbidden(
@@ -789,19 +778,17 @@ export class RuntimeAppPeerService extends Context.Service<
                     )
                 }
 
-                const revoked = yield* this
-                    .db(() =>
-                        repository.isRevoked({
-                            organizationId: assertionClaims.organizationId,
-                            grantId: grant.id,
-                            keyId: assertionClaims.keyId,
-                            jti: assertionClaims.jti,
-                            sourceServiceId: assertionClaims.sourceServiceId,
-                            targetServiceId: assertionClaims.targetServiceId,
-                            deploymentId: assertionClaims.deploymentId,
-                        })
-                    )
-                    .pipe(Effect.catch((error) => deny(error)))
+                const revoked = yield* this.db(() =>
+                    repository.isRevoked({
+                        organizationId: assertionClaims.organizationId,
+                        grantId: grant.id,
+                        keyId: assertionClaims.keyId,
+                        jti: assertionClaims.jti,
+                        sourceServiceId: assertionClaims.sourceServiceId,
+                        targetServiceId: assertionClaims.targetServiceId,
+                        deploymentId: assertionClaims.deploymentId,
+                    })
+                ).pipe(Effect.catch((error) => deny(error)))
                 if (revoked) {
                     return yield* deny(
                         forbidden(

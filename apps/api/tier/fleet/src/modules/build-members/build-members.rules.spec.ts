@@ -56,13 +56,15 @@ describe('builder member kind helpers', () => {
 
 describe('assertBuilderEnrollmentIsolation', () => {
     it('accepts a rootless builder enrollment with no control handoff', () => {
-        expect(() => { assertBuilderEnrollmentIsolation(validEnrollment); }
-        ).not.toThrow()
-        expect(() => { assertBuilderEnrollmentIsolation({
+        expect(() => {
+            assertBuilderEnrollmentIsolation(validEnrollment)
+        }).not.toThrow()
+        expect(() => {
+            assertBuilderEnrollmentIsolation({
                 ...validEnrollment,
                 env: [],
-            }); }
-        ).not.toThrow()
+            })
+        }).not.toThrow()
     })
 
     it('refuses platform secrets, Swarm grants, join tokens, DB URLs, sockets and credentials', () => {
@@ -89,13 +91,14 @@ describe('assertBuilderEnrollmentIsolation', () => {
             { user: 'root' },
             { memberKind: 'control' },
         ]) {
-            expect(
-                () => { assertBuilderEnrollmentIsolation({
-                        ...validEnrollment,
-                        ...forbidden,
-                    }); },
-                JSON.stringify(forbidden)
-            ).toThrow(BuilderEnrollmentIsolationViolation)
+            expect(() => {
+                assertBuilderEnrollmentIsolation({
+                    ...validEnrollment,
+                    ...forbidden,
+                })
+            }, JSON.stringify(forbidden)).toThrow(
+                BuilderEnrollmentIsolationViolation
+            )
         }
     })
 })

@@ -158,7 +158,6 @@ export class RuntimeAccessLogService extends Context.Service<
         private readonly now: () => Date
 
         constructor(options: RuntimeAccessLogServiceOptions = {}) {
-             
             this.env = options.env ?? process.env
             this.now = options.now ?? (() => new Date())
         }
@@ -183,7 +182,7 @@ export class RuntimeAccessLogService extends Context.Service<
                 const drainReport = async (
                     events: readonly AccessLogNormalizedEvent[]
                 ): Promise<RuntimeAccessLogDrainReport> => {
-                    await Promise.resolve();
+                    await Promise.resolve()
                     if (port === null || port.available === false) {
                         return drainUnavailable()
                     }

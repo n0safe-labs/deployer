@@ -43,9 +43,8 @@ function makeWorld() {
         ) as Effect.Effect<A, E>
     const run = <A, E>(effect: Effect.Effect<A, E, any>) =>
         Effect.runPromise(provide(effect))
-    const fail = <A, E>(
-        effect: Effect.Effect<A, E, any>
-    ): Promise<E> => Effect.runPromise(Effect.flip(provide(effect)))
+    const fail = <A, E>(effect: Effect.Effect<A, E, any>): Promise<E> =>
+        Effect.runPromise(Effect.flip(provide(effect)))
     return {
         dir,
         store,

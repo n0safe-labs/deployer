@@ -602,7 +602,7 @@ export class RuntimeAppNetworkRepository extends Context.Service<
                         ne(runtimeAppHostnames.status, 'removed')
                     )
                 )
-            return (rows[0]?.count ?? 0)
+            return rows[0]?.count ?? 0
         }
 
         async countHostnameCreatesSince(
@@ -618,7 +618,7 @@ export class RuntimeAppNetworkRepository extends Context.Service<
                         gte(runtimeAppHostnames.createdAt, since)
                     )
                 )
-            return (rows[0]?.count ?? 0)
+            return rows[0]?.count ?? 0
         }
 
         async findExistingMappingForHost(

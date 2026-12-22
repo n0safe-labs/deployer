@@ -98,7 +98,7 @@ class MemoryCdnRepository implements RuntimeAppCdnRepositoryShape {
     failAudit = false
 
     async resolveAppHostsAndConfigs() {
-        await Promise.resolve();
+        await Promise.resolve()
         if (this.failResolve) throw new Error('db down')
         return {
             hosts: [...this.hosts],
@@ -109,7 +109,7 @@ class MemoryCdnRepository implements RuntimeAppCdnRepositoryShape {
     async insertPurgeRequest(
         input: RuntimeAppCdnPurgeRequestInsert
     ): Promise<RuntimeAppCdnPurgeRequestRow> {
-        await Promise.resolve();
+        await Promise.resolve()
         if (this.failInsert) throw new Error('insert failed')
         if (
             input.idempotencyKey !== null &&
@@ -163,7 +163,7 @@ class MemoryCdnRepository implements RuntimeAppCdnRepositoryShape {
         claims: WorkloadAssertionClaims,
         idempotencyKey: string
     ) {
-        await Promise.resolve();
+        await Promise.resolve()
         if (this.failFind) throw new Error('find failed')
         return (
             [...this.rows.values()].find(
@@ -178,7 +178,7 @@ class MemoryCdnRepository implements RuntimeAppCdnRepositoryShape {
     }
 
     async findPurge(claims: WorkloadAssertionClaims, id: string) {
-        await Promise.resolve();
+        await Promise.resolve()
         if (this.failFind) throw new Error('find failed')
         const row = this.rows.get(id)
         if (
@@ -196,7 +196,7 @@ class MemoryCdnRepository implements RuntimeAppCdnRepositoryShape {
         claims: WorkloadAssertionClaims,
         filters: RuntimeAppCdnPurgeListFilters
     ) {
-        await Promise.resolve();
+        await Promise.resolve()
         if (this.failList) throw new Error('list failed')
         return [...this.rows.values()]
             .filter(
@@ -228,7 +228,7 @@ class MemoryCdnRepository implements RuntimeAppCdnRepositoryShape {
         id: string,
         patch: RuntimeAppCdnPurgeUpdatePatch
     ) {
-        await Promise.resolve();
+        await Promise.resolve()
         if (this.failUpdate) throw new Error('update failed')
         const row = await this.findPurge(claims, id)
         if (row === null) return null
@@ -269,7 +269,7 @@ class MemoryCdnRepository implements RuntimeAppCdnRepositoryShape {
         claims: WorkloadAssertionClaims,
         since: Date
     ): Promise<number> {
-        await Promise.resolve();
+        await Promise.resolve()
         return [...this.rows.values()].filter(
             (row) =>
                 row.organizationId === claims.organizationId &&
@@ -289,7 +289,7 @@ class MemoryCdnRepository implements RuntimeAppCdnRepositoryShape {
         reason?: string | null,
         metadata?: Record<string, unknown> | null
     ): Promise<void> {
-        await Promise.resolve();
+        await Promise.resolve()
         if (this.failAudit) throw new Error('audit failed')
         this.audits.push({
             claims,

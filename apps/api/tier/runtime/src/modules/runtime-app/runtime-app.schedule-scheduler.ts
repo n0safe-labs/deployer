@@ -58,7 +58,6 @@ function envValue(
 
 /** Resolve scheduler env config; invalid values fall back safely. */
 export function resolveRuntimeAppScheduleSchedulerConfig(
-     
     env: Readonly<Record<string, string | undefined>> = process.env
 ): RuntimeAppScheduleSchedulerConfig {
     const enabledRaw = trimmed(env.RUNTIME_APP_SCHEDULE_TICK_ENABLED)
@@ -165,11 +164,7 @@ function failureReason(cause: unknown): string {
         const publicMessage: unknown = Reflect.get(cause, 'publicMessage')
         if (typeof publicMessage === 'function') {
             try {
-                const message: unknown = Reflect.apply(
-                    publicMessage,
-                    cause,
-                    []
-                )
+                const message: unknown = Reflect.apply(publicMessage, cause, [])
                 if (typeof message === 'string' && message.length > 0) {
                     return message
                 }
@@ -221,7 +216,7 @@ export class RuntimeAppScheduleScheduler extends Context.Service<
             return Effect.tryPromise({
                 try: async (signal) => {
                     signal.throwIfAborted()
-                    const result = (await gate())
+                    const result = await gate()
                     signal.throwIfAborted()
                     return result
                 },

@@ -84,11 +84,9 @@ function k8sPort(
         kubernetesRegistry: {
             resolve: (clusterId) => {
                 options.resolveCalls?.push(clusterId)
-                return (
-                    options.resolve
-                        ? options.resolve(clusterId)
-                        : Effect.succeed(K8S_CONFIG)
-                )
+                return options.resolve
+                    ? options.resolve(clusterId)
+                    : Effect.succeed(K8S_CONFIG)
             },
         },
     })
@@ -336,7 +334,7 @@ describe('runtime-app schedule K8s/Nomad executors', () => {
             init: RequestInit & { tls?: { ca?: string } }
         }[] = []
         const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
-            await Promise.resolve();
+            await Promise.resolve()
             calls.push({ url, init: init ?? {} })
             return json({
                 metadata: { name: 'rapp-job', uid: 'uid-1' },
@@ -419,7 +417,7 @@ describe('runtime-app schedule K8s/Nomad executors', () => {
             runId: input.runId,
         })
         const ownedFetch = vi.fn(async (_url: string, init?: RequestInit) => {
-            await Promise.resolve();
+            await Promise.resolve()
             if (init?.method === 'POST') return json({}, 409)
             return json({
                 metadata: {
@@ -441,7 +439,7 @@ describe('runtime-app schedule K8s/Nomad executors', () => {
         expect(ownedFetch).toHaveBeenCalledTimes(2)
 
         const foreignFetch = vi.fn(async (_url: string, init?: RequestInit) => {
-            await Promise.resolve();
+            await Promise.resolve()
             if (init?.method === 'POST') return json({}, 409)
             return json({
                 metadata: {
@@ -473,7 +471,7 @@ describe('runtime-app schedule K8s/Nomad executors', () => {
     it('maps K8s dependency, namespace and upstream failures to typed refusals', async () => {
         const missingCreds = k8sPort(
             vi.fn(async () => {
-                await Promise.resolve();
+                await Promise.resolve()
                 return json({})
             }),
             {
@@ -503,7 +501,7 @@ describe('runtime-app schedule K8s/Nomad executors', () => {
 
         const missingCluster = k8sPort(
             vi.fn(async () => {
-                await Promise.resolve();
+                await Promise.resolve()
                 return json({})
             }),
             {
@@ -519,12 +517,12 @@ describe('runtime-app schedule K8s/Nomad executors', () => {
         ).toMatchObject({ dependency: 'kubernetes-cluster' })
 
         const namespaceMismatch = await expectFailure(
-            k8sPort(vi.fn(async () => {
-                await Promise.resolve();
-                return json({})
-            })).dispatch(
-                dispatchInput({ externalNamespace: 'other' })
-            )
+            k8sPort(
+                vi.fn(async () => {
+                    await Promise.resolve()
+                    return json({})
+                })
+            ).dispatch(dispatchInput({ externalNamespace: 'other' }))
         )
         expect(
             (namespaceMismatch as RuntimeAppG03PreconditionError).reason
@@ -540,7 +538,7 @@ describe('runtime-app schedule K8s/Nomad executors', () => {
         const missingNamespace = await expectFailure(
             k8sPort(
                 vi.fn(async () => {
-                    await Promise.resolve();
+                    await Promise.resolve()
                     return json({})
                 }),
                 {
@@ -561,12 +559,12 @@ describe('runtime-app schedule K8s/Nomad executors', () => {
         })
 
         const upstream = await expectFailure(
-            k8sPort(vi.fn(async () => {
-                await Promise.resolve();
-                return json({ message: 'boom' }, 500)
-            })).dispatch(
-                dispatchInput()
-            )
+            k8sPort(
+                vi.fn(async () => {
+                    await Promise.resolve()
+                    return json({ message: 'boom' }, 500)
+                })
+            ).dispatch(dispatchInput())
         )
         expect(upstream).toBeInstanceOf(RuntimeAppG03UnavailableError)
         expect((upstream as RuntimeAppG03UnavailableError).reason).toBe(
@@ -593,7 +591,7 @@ describe('runtime-app schedule K8s/Nomad executors', () => {
         })
         const calls: { url: string; init: RequestInit }[] = []
         const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
-            await Promise.resolve();
+            await Promise.resolve()
             calls.push({ url, init: init ?? {} })
             if (init?.method === 'GET') {
                 if (url.includes('/v1/job/')) {
@@ -677,7 +675,7 @@ describe('runtime-app schedule K8s/Nomad executors', () => {
         const reuseCalls: string[] = []
         const reusePort = nomadPort(
             vi.fn(async (url: string, init?: RequestInit) => {
-                await Promise.resolve();
+                await Promise.resolve()
                 reuseCalls.push(`${init?.method ?? 'GET'} ${url}`)
                 return json({
                     ID: 'existing-id',
@@ -698,15 +696,13 @@ describe('runtime-app schedule K8s/Nomad executors', () => {
 
         const foreign = await expectFailure(
             nomadPort(
-                vi.fn(async () =>
-                    {
-                    await Promise.resolve();
+                vi.fn(async () => {
+                    await Promise.resolve()
                     return json({
                         ID: 'foreign',
                         Meta: { 'deployer.managed': 'true' },
                     })
-                }
-                )
+                })
             ).dispatch(input)
         )
         expect((foreign as RuntimeAppG03PreconditionError).reason).toBe(
@@ -716,7 +712,7 @@ describe('runtime-app schedule K8s/Nomad executors', () => {
         const missingAddr = await expectFailure(
             nomadPort(
                 vi.fn(async () => {
-                    await Promise.resolve();
+                    await Promise.resolve()
                     return json({})
                 }),
                 {}
@@ -738,7 +734,7 @@ describe('runtime-app schedule K8s/Nomad executors', () => {
         const missingToken = await expectFailure(
             nomadPort(
                 vi.fn(async () => {
-                    await Promise.resolve();
+                    await Promise.resolve()
                     return json({})
                 }),
                 {
@@ -756,7 +752,7 @@ describe('runtime-app schedule K8s/Nomad executors', () => {
         const namespaceMismatch = await expectFailure(
             nomadPort(
                 vi.fn(async () => {
-                    await Promise.resolve();
+                    await Promise.resolve()
                     return json({})
                 }),
                 {
@@ -785,7 +781,7 @@ describe('runtime-app schedule K8s/Nomad executors', () => {
         const upstream = await expectFailure(
             nomadPort(
                 vi.fn(async () => {
-                    await Promise.resolve();
+                    await Promise.resolve()
                     return json({ message: 'boom' }, 500)
                 })
             ).dispatch(input)
@@ -837,7 +833,7 @@ describe('runtime-app schedule external run reconciliation', () => {
             Effect.runPromise(
                 k8sPort(
                     vi.fn(async (url: string, init?: RequestInit) => {
-                        await Promise.resolve();
+                        await Promise.resolve()
                         expect(init?.method).toBe('GET')
                         expect(url).toContain(
                             '/apis/batch/v1/namespaces/jobs/jobs/rapp-job-1'
@@ -880,12 +876,14 @@ describe('runtime-app schedule external run reconciliation', () => {
     })
 
     it('reconciles Nomad running/dead/failed jobs and refuses missing dependencies', async () => {
-        const runningFetch = vi.fn(async () =>
-            {
-            await Promise.resolve();
-            return json({ ID: 'rapp-job-1', Name: 'rapp-job-1', Status: 'running' })
-        }
-        )
+        const runningFetch = vi.fn(async () => {
+            await Promise.resolve()
+            return json({
+                ID: 'rapp-job-1',
+                Name: 'rapp-job-1',
+                Status: 'running',
+            })
+        })
         await expect(
             Effect.runPromise(
                 nomadPort(runningFetch).reconcileRun({
@@ -904,7 +902,7 @@ describe('runtime-app schedule external run reconciliation', () => {
             status = 200
         ) =>
             vi.fn(async (url: string) => {
-                await Promise.resolve();
+                await Promise.resolve()
                 if (url.includes('/allocations'))
                     return json(allocations, status)
                 if (url.includes('/v1/job/')) {
@@ -983,7 +981,7 @@ describe('runtime-app schedule external run reconciliation', () => {
         })
 
         const unusedFetch = vi.fn(async () => {
-            await Promise.resolve();
+            await Promise.resolve()
             return json({})
         })
         const missing = await expectFailure(
@@ -1132,9 +1130,9 @@ describe('runtime-app schedules service external execution integration', () => {
         expect(refused.ok).toBe(false)
         if (!refused.ok) {
             expect(refused.error).toBeInstanceOf(RuntimeAppG03PreconditionError)
-            expect(
-                (refused.error).reason
-            ).toBe('schedule_executor_dependency_missing')
+            expect(refused.error.reason).toBe(
+                'schedule_executor_dependency_missing'
+            )
         }
         expect(h.repo.state.jobs).toHaveLength(0)
         const failedRun = h.repo.state.scheduleRuns[0]!
@@ -1230,7 +1228,7 @@ describe('runtime-app schedules service external execution integration', () => {
 
     it('dispatches interval Nomad schedules through the real port from a tick', async () => {
         const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
-            await Promise.resolve();
+            await Promise.resolve()
             if (init?.method === 'GET' && url.includes('/v1/job/')) {
                 return json({}, 404)
             }

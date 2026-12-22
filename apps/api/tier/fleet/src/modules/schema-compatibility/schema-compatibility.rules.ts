@@ -382,7 +382,10 @@ function evaluateUpgrade(
         baselineVersion = input.currentVersion
         targetVersion = input.targetVersion
 
-        if (input.requiredAppVersion !== undefined && input.requiredAppVersion !== null) {
+        if (
+            input.requiredAppVersion !== undefined &&
+            input.requiredAppVersion !== null
+        ) {
             const floorTarget = input.appVersion
             const cmp = compareSemverLoose(
                 floorTarget,

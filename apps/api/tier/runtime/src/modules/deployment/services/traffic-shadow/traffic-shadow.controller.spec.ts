@@ -7,7 +7,6 @@ import { TrafficShadowController } from './traffic-shadow.controller'
 import { TrafficShadowRefused } from './traffic-shadow.errors'
 import { TrafficShadowService } from './traffic-shadow.service'
 
-
 function procedureHandler(procedure: unknown): (...args: unknown[]) => unknown {
     const p = procedure as {
         handler?: unknown

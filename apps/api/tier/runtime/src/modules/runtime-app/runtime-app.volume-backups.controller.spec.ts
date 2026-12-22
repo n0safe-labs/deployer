@@ -60,19 +60,19 @@ function contextWith(options: {
     const audits: unknown[] = []
     const repository: Partial<RuntimeAppVolumeBackupsRepositoryShape> = {
         countActiveBackups: async () => {
-            await Promise.resolve();
+            await Promise.resolve()
             return options.quotaFull === true ? 10 : 0
         },
         listBackups: async () => {
-            await Promise.resolve();
+            await Promise.resolve()
             return []
         },
         findBackup: async () => {
-            await Promise.resolve();
+            await Promise.resolve()
             return null
         },
         recordAudit: async (event) => {
-            await Promise.resolve();
+            await Promise.resolve()
             audits.push(event)
         },
     }
@@ -96,30 +96,30 @@ function contextWith(options: {
                     }),
                     Context.add(RuntimeAppG03Repository, {
                         workloadStorageSource: async () => {
-                            await Promise.resolve();
+                            await Promise.resolve()
                             return {
-                            deployment: {
-                                id: baseInput.deploymentId,
-                                organizationId: baseInput.organizationId,
-                                serviceId: baseInput.serviceId,
-                                environment: baseInput.environment,
-                                environmentId: baseInput.environmentId,
-                                releaseManifest: null,
-                                metadata: {
-                                    storageBinding: {
-                                        storageType: 'volume',
-                                        mountPath: '/data',
+                                deployment: {
+                                    id: baseInput.deploymentId,
+                                    organizationId: baseInput.organizationId,
+                                    serviceId: baseInput.serviceId,
+                                    environment: baseInput.environment,
+                                    environmentId: baseInput.environmentId,
+                                    releaseManifest: null,
+                                    metadata: {
+                                        storageBinding: {
+                                            storageType: 'volume',
+                                            mountPath: '/data',
+                                        },
                                     },
+                                    sourceConfig: null,
                                 },
-                                sourceConfig: null,
-                            },
-                            service: {
-                                id: baseInput.serviceId,
-                                organizationId: baseInput.organizationId,
-                                projectId: baseInput.projectId,
-                                metadata: null,
-                            },
-                        }
+                                service: {
+                                    id: baseInput.serviceId,
+                                    organizationId: baseInput.organizationId,
+                                    projectId: baseInput.projectId,
+                                    metadata: null,
+                                },
+                            }
                         },
                     } as never),
                     Context.add(

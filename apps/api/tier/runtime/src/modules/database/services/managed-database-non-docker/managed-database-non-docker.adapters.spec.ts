@@ -287,9 +287,7 @@ describe('KubernetesManagedDatabaseAdapter', () => {
                     return Promise.resolve(
                         response(200, {
                             metadata: {
-                                name: managedDatabaseRuntimeExternalName(
-                                    DB_ID
-                                ),
+                                name: managedDatabaseRuntimeExternalName(DB_ID),
                                 uid: 'uid-ss',
                                 labels,
                             },
@@ -356,7 +354,8 @@ describe('KubernetesManagedDatabaseAdapter', () => {
     it('maps upstream HTTP failures to typed upstream errors', async () => {
         const adapter = new KubernetesManagedDatabaseAdapter({
             ...baseOptions,
-            fetchImpl: () => Promise.resolve(response(500, { message: 'boom' })),
+            fetchImpl: () =>
+                Promise.resolve(response(500, { message: 'boom' })),
         })
         const result = await runResult(adapter.provision({ database }))
         expect(Result.isFailure(result)).toBe(true)

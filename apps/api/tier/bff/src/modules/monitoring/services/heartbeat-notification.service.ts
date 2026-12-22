@@ -69,7 +69,6 @@ import {
 
 import type { PlatformAuditServiceShape } from '../../platform-audit/services/platform-audit.service'
 
-
 /** Retry tick result exposed for tests and lifecycle logs. */
 export type HeartbeatNotificationRetryResult = {
     readonly claimed: number

@@ -23,7 +23,10 @@ import type {
     PlatformPitrWalSegment,
 } from '@deployer/runtime-contracts/modules/platform-db-pitr'
 
-import { RuntimeDatabasePort, RuntimeDb } from '../../../../core/database/runtime-db'
+import {
+    RuntimeDatabasePort,
+    RuntimeDb,
+} from '../../../../core/database/runtime-db'
 import {
     parsePitrBaseBackupManifest,
     walSegmentName,
@@ -85,13 +88,10 @@ export type PlatformPitrConfigureServiceInput = PlatformPitrAccess &
     }
 
 type PlatformPitrReadRequirements =
-    | PlatformPitrStore
-    | RuntimeDb
-    | RuntimeDatabasePort
+    PlatformPitrStore | RuntimeDb | RuntimeDatabasePort
 
 type PlatformPitrConfigRequirements =
-    | PlatformPitrReadRequirements
-    | PlatformPitrConfigPort
+    PlatformPitrReadRequirements | PlatformPitrConfigPort
 
 type PlatformPitrDockerRequirements =
     | PlatformPitrConfigRequirements
@@ -100,8 +100,7 @@ type PlatformPitrDockerRequirements =
     | PlatformPitrCommandPort
 
 type PlatformPitrConnectionRequirements =
-    | PlatformPitrDockerRequirements
-    | PlatformDbBackupConfigPort
+    PlatformPitrDockerRequirements | PlatformDbBackupConfigPort
 
 export type PlatformPitrServiceShape = {
     readonly status: () => Effect.Effect<
@@ -274,7 +273,10 @@ export class PlatformPitrService extends Context.Service<
         private effectiveConfig(): Effect.Effect<
             EffectivePlatformPitrConfig,
             unknown,
-            PlatformPitrStore | PlatformPitrConfigPort | RuntimeDb | RuntimeDatabasePort
+            | PlatformPitrStore
+            | PlatformPitrConfigPort
+            | RuntimeDb
+            | RuntimeDatabasePort
         > {
             return Effect.gen(function* () {
                 const store = yield* PlatformPitrStore

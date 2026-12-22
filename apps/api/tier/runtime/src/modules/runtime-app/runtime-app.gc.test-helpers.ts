@@ -274,7 +274,7 @@ export function makeGcEngine(): FakeGcEngine {
         failInspect: false,
         failRemoveIds: new Set(),
         async listChildProcesses() {
-            await Promise.resolve();
+            await Promise.resolve()
             engine.calls.push('listChildProcesses')
             if (engine.failList) {
                 throw new ProcessEngineError('unavailable', 'list failed')
@@ -287,7 +287,7 @@ export function makeGcEngine(): FakeGcEngine {
             }))
         },
         async inspectProcess(containerId) {
-            await Promise.resolve();
+            await Promise.resolve()
             engine.calls.push(`inspectProcess:${containerId}`)
             if (engine.failInspect) {
                 throw new ProcessEngineError('unavailable', 'inspect failed')
@@ -303,7 +303,7 @@ export function makeGcEngine(): FakeGcEngine {
             }
         },
         async removeProcess(containerId) {
-            await Promise.resolve();
+            await Promise.resolve()
             engine.calls.push(`removeProcess:${containerId}`)
             if (engine.failRemoveIds.has(containerId)) {
                 throw new ProcessEngineError('unavailable', 'remove failed')
@@ -315,7 +315,7 @@ export function makeGcEngine(): FakeGcEngine {
             engine.containers.delete(containerId)
         },
         async findPortConflicts(input) {
-            await Promise.resolve();
+            await Promise.resolve()
             engine.calls.push(
                 `findPortConflicts:${input.nodeId}:${String(input.port)}:${input.protocol}`
             )

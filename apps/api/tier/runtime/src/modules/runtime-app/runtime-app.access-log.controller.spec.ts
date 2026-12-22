@@ -119,17 +119,17 @@ function fakeRepository(state: FakeState): RuntimeAppAccessLogRepositoryShape {
             )
     return {
         ownedHosts: async () => {
-            await Promise.resolve();
+            await Promise.resolve()
             if (state.failOwned === true) throw new Error('db down')
             return state.ownedHosts
         },
         countEvents: async (filters) => {
-            await Promise.resolve();
+            await Promise.resolve()
             if (state.failCount === true) throw new Error('db down')
             return filtered(filters).length
         },
         listEvents: async (filters, limit) => {
-            await Promise.resolve();
+            await Promise.resolve()
             return filtered(filters).slice(0, limit)
         },
     }

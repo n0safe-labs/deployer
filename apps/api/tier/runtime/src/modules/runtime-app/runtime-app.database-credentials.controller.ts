@@ -101,10 +101,7 @@ export class RuntimeAppDatabaseCredentialsController {
                     )
                 }
                 return yield* service
-                    .list(
-                        claims,
-                        parsed.data
-                    )
+                    .list(claims, parsed.data)
                     .pipe(
                         Effect.mapError((error) =>
                             mapRuntimeAppG03Error(error, claims, builders)
@@ -158,11 +155,9 @@ export class RuntimeAppDatabaseCredentialsController {
                     )
                 }
                 return yield* service
-                    .lease(
-                        claims,
-                        parsed.data,
-                        { idempotencyKey: keyResult.value }
-                    )
+                    .lease(claims, parsed.data, {
+                        idempotencyKey: keyResult.value,
+                    })
                     .pipe(
                         Effect.mapError((error) =>
                             mapRuntimeAppG03Error(error, claims, builders)
@@ -200,10 +195,7 @@ export class RuntimeAppDatabaseCredentialsController {
                     )
                 }
                 return yield* service
-                    .redeem(
-                        claims,
-                        parsed.data
-                    )
+                    .redeem(claims, parsed.data)
                     .pipe(
                         Effect.mapError((error) =>
                             mapRuntimeAppG03Error(error, claims, builders)
@@ -241,10 +233,7 @@ export class RuntimeAppDatabaseCredentialsController {
                     )
                 }
                 return yield* service
-                    .revoke(
-                        claims,
-                        parsed.data
-                    )
+                    .revoke(claims, parsed.data)
                     .pipe(
                         Effect.mapError((error) =>
                             mapRuntimeAppG03Error(error, claims, builders)

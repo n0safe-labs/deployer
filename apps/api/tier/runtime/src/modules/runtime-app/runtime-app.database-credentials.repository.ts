@@ -17,7 +17,6 @@ import {
 } from '@deployer/schema/global/runtime/runtime-app-database-credential-leases'
 import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/database/services/global-database.service'
 
-
 import { databaseHostForRow } from './runtime-app.g03.rules'
 
 export type RuntimeDatabaseCredentialLeaseRecord =

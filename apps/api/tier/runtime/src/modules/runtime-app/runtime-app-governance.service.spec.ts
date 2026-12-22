@@ -160,17 +160,15 @@ function makeRepository(
                     )
                 )
         ),
-        insertQuotaPolicy: vi.fn(
-            (input: RuntimeGovernanceNewQuotaPolicy) => {
-                const created = quotaRecord({
-                    id: POLICY_ID,
-                    ...input,
-                    revision: 1,
-                })
-                quotas.push(created)
-                return Promise.resolve(created)
-            }
-        ),
+        insertQuotaPolicy: vi.fn((input: RuntimeGovernanceNewQuotaPolicy) => {
+            const created = quotaRecord({
+                id: POLICY_ID,
+                ...input,
+                revision: 1,
+            })
+            quotas.push(created)
+            return Promise.resolve(created)
+        }),
         updateQuotaPolicy: vi.fn(
             (organizationId, id, patch, expectedRevision) => {
                 const index = quotas.findIndex(
@@ -200,19 +198,17 @@ function makeRepository(
                 return Promise.resolve(updated)
             }
         ),
-        deleteQuotaPolicy: vi.fn(
-            (organizationId, id, expectedRevision) => {
-                const index = quotas.findIndex(
-                    (policy) =>
-                        policy.organizationId === organizationId &&
-                        policy.id === id &&
-                        policy.revision === expectedRevision
-                )
-                if (index === -1) return Promise.resolve(false)
-                quotas.splice(index, 1)
-                return Promise.resolve(true)
-            }
-        ),
+        deleteQuotaPolicy: vi.fn((organizationId, id, expectedRevision) => {
+            const index = quotas.findIndex(
+                (policy) =>
+                    policy.organizationId === organizationId &&
+                    policy.id === id &&
+                    policy.revision === expectedRevision
+            )
+            if (index === -1) return Promise.resolve(false)
+            quotas.splice(index, 1)
+            return Promise.resolve(true)
+        }),
         findProjectOrganization: vi.fn((projectId) =>
             Promise.resolve(seed.projects?.[projectId] ?? null)
         ),
@@ -1417,7 +1413,7 @@ describe('NodeAgentGovernancePort', () => {
         }[] = []
         const port = new NodeAgentGovernancePort.live({
             sockets: () => sockets,
-            link: ((socketPath: string) => ({
+            link: (socketPath: string) => ({
                 call: (path: readonly string[], input: unknown) => {
                     calls.push({ socket: socketPath, path: [...path], input })
                     const nodeId = responders[socketPath]
@@ -1484,7 +1480,7 @@ describe('NodeAgentGovernancePort', () => {
                     }
                 },
                 closeAll: () => Promise.resolve(),
-            })),
+            }),
         })
         return { port, calls }
     }
@@ -1608,7 +1604,7 @@ describe('NodeAgentGovernancePort', () => {
         const port = new NodeAgentGovernancePort.live({
             sockets: () => ({}),
             socketPath: () => '/run/legacy.sock',
-            link: ((socketPath: string) => ({
+            link: (socketPath: string) => ({
                 call: () => {
                     if (socketPath !== '/run/legacy.sock') {
                         throw new Error('unexpected socket')
@@ -1623,7 +1619,7 @@ describe('NodeAgentGovernancePort', () => {
                     })
                 },
                 closeAll: () => Promise.resolve(),
-            })),
+            }),
         })
         await expect(Effect.runPromise(port.verify())).resolves.toMatchObject({
             nodeId: 'legacy-node',

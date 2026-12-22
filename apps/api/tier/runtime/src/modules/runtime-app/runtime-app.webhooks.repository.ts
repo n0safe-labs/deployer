@@ -826,7 +826,7 @@ export class RuntimeAppWebhooksRepository extends Context.Service<
                         eq(runtimeAppWebhookEndpoints.workloadId, claims.sub)
                     )
                 )
-            return (rows[0]?.count ?? 0)
+            return rows[0]?.count ?? 0
         }
 
         async countCreatesSince(
@@ -854,7 +854,7 @@ export class RuntimeAppWebhooksRepository extends Context.Service<
                         sql`${runtimeAppWebhookEndpoints.createdAt} >= ${since.toISOString()}`
                     )
                 )
-            return (rows[0]?.count ?? 0)
+            return rows[0]?.count ?? 0
         }
 
         async insertInboundDelivery(
@@ -930,21 +930,20 @@ export class RuntimeAppWebhooksRepository extends Context.Service<
             patch: RuntimeAppWebhookInboundDeliveryPatch
         ): Promise<RuntimeAppWebhookInboundDeliveryRecord | null> {
             const values: Record<string, unknown> = {}
-            const allowed: (keyof RuntimeAppWebhookInboundDeliveryPatch)[] =
-                [
-                    'status',
-                    'httpStatus',
-                    'forwardStatusCode',
-                    'attempts',
-                    'durationMs',
-                    'lastError',
-                    'refusalCode',
-                    'dependency',
-                    'manualPath',
-                    'metadata',
-                    'completedAt',
-                    'updatedAt',
-                ]
+            const allowed: (keyof RuntimeAppWebhookInboundDeliveryPatch)[] = [
+                'status',
+                'httpStatus',
+                'forwardStatusCode',
+                'attempts',
+                'durationMs',
+                'lastError',
+                'refusalCode',
+                'dependency',
+                'manualPath',
+                'metadata',
+                'completedAt',
+                'updatedAt',
+            ]
             for (const key of allowed) {
                 if (patch[key] !== undefined) values[key] = patch[key]
             }
@@ -1037,7 +1036,7 @@ export class RuntimeAppWebhooksRepository extends Context.Service<
                         sql`${runtimeAppWebhookInboundDeliveries.receivedAt} >= ${since.toISOString()}`
                     )
                 )
-            return (rows[0]?.count ?? 0)
+            return rows[0]?.count ?? 0
         }
 
         async listSubscriptions(
@@ -1227,7 +1226,7 @@ export class RuntimeAppWebhooksRepository extends Context.Service<
                         )
                     )
                 )
-            return (rows[0]?.count ?? 0)
+            return rows[0]?.count ?? 0
         }
 
         async countSubscriptionCreatesSince(
@@ -1258,7 +1257,7 @@ export class RuntimeAppWebhooksRepository extends Context.Service<
                         sql`${runtimeAppWebhookSubscriptions.createdAt} >= ${since.toISOString()}`
                     )
                 )
-            return (rows[0]?.count ?? 0)
+            return rows[0]?.count ?? 0
         }
 
         async listEventsAfterCursor(

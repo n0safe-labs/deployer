@@ -27,7 +27,6 @@ import {
 } from './runtime-app.g03.errors'
 import { RuntimeAppNativeVolumeSnapshotsService } from './runtime-app.native-volume-snapshots.service'
 
-
 const SNAPSHOT_READ_SCOPES = [
     'storage.read',
 ] as const satisfies readonly RuntimeScope[]

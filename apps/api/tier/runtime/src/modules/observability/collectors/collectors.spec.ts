@@ -256,8 +256,7 @@ class MemoryCollectorRepository implements CollectorRepositoryShape {
         this.insertMetricsCalls += 1
         const seen = new Set(
             this.metrics.map(
-                (row) =>
-                    `${row.seriesKey}\u0000${row.observedAt.toISOString()}`
+                (row) => `${row.seriesKey}\u0000${row.observedAt.toISOString()}`
             )
         )
         let inserted = 0

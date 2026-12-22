@@ -1,7 +1,6 @@
 import { PgDialect } from 'drizzle-orm/pg-core'
 import { describe, expect, it } from 'vitest'
 
-
 import { services } from '@deployer/schema/global/project/deployment'
 import { buildAttempts } from '@deployer/schema/global/runtime/build-attempt'
 import type { GlobalDatabase } from '@deployer/shared/core/modules/database/services/global-database.service'

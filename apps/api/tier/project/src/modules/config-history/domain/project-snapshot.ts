@@ -544,8 +544,9 @@ export function projectSnapshotRedactedPaths(
             return
         }
         if (Array.isArray(value)) {
-            value.forEach((entry, index) => { walk(entry, `${path}[${String(index)}]`); }
-            )
+            value.forEach((entry, index) => {
+                walk(entry, `${path}[${String(index)}]`)
+            })
             return
         }
         if (isRecord(value)) {

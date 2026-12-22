@@ -121,9 +121,7 @@ function canonicalValue(value: unknown, depth = 0): unknown {
     }
     if (value !== null && typeof value === 'object') {
         const output: Record<string, unknown> = {}
-        for (const key of Object.keys(
-            value
-        ).sort()) {
+        for (const key of Object.keys(value).sort()) {
             const entry = (value as Record<string, unknown>)[key]
             if (entry !== undefined) {
                 output[key] = canonicalValue(entry, depth + 1)

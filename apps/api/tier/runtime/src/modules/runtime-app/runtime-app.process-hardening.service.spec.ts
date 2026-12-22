@@ -695,16 +695,16 @@ describe('H02 hardening gates and engine verification', () => {
             RuntimeAppG03ServiceError,
             RuntimeAppProcessesRequirements
         >)[] = [
-                () =>
-                    h.service.execProcess(claims, {
-                        processId: created.id,
-                        command: ['id'],
-                    }),
-                () =>
-                    h.service.runTask(claims, {
-                        command: ['node', 'task.js'],
-                    }),
-            ]
+            () =>
+                h.service.execProcess(claims, {
+                    processId: created.id,
+                    command: ['id'],
+                }),
+            () =>
+                h.service.runTask(claims, {
+                    command: ['node', 'task.js'],
+                }),
+        ]
         for (const run of refusedRuns) {
             const refused = await h.runExit(run())
             expect(refused.ok).toBe(false)
@@ -712,9 +712,7 @@ describe('H02 hardening gates and engine verification', () => {
                 expect(refused.error).toBeInstanceOf(
                     RuntimeAppG03PreconditionError
                 )
-                expect(
-                    (refused.error).reason
-                ).toBe('privileged_forbidden')
+                expect(refused.error.reason).toBe('privileged_forbidden')
             }
         }
     })
@@ -887,15 +885,11 @@ describe('H02 start, stop, restart, signal and health lifecycle', () => {
                 }),
             () => h.service.restartProcess(other, created.id),
         ]) {
-            const refused = await h.runExit(
-                run()
-            )
+            const refused = await h.runExit(run())
             expect(refused.ok).toBe(false)
             if (!refused.ok) {
                 expect(refused.error).toBeInstanceOf(RuntimeAppG03NotFoundError)
-                expect(
-                    (refused.error).reason
-                ).toBe('process_not_found')
+                expect(refused.error.reason).toBe('process_not_found')
             }
         }
     })
@@ -1203,9 +1197,7 @@ describe('H02 start, stop, restart, signal and health lifecycle', () => {
             expect(restartRefused.error).toBeInstanceOf(
                 RuntimeAppG03QuotaExceededError
             )
-            expect(
-                (restartRefused.error).reason
-            ).toBe('quota_exceeded')
+            expect(restartRefused.error.reason).toBe('quota_exceeded')
         }
         expect(h.engine.containers.has(secondContainerId)).toBe(true)
 

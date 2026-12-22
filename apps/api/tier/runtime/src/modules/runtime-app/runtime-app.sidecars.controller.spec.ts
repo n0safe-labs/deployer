@@ -120,9 +120,7 @@ function makeSidecarMemoryRepo() {
     const repo: RuntimeAppSidecarsRepositoryShape & { state: typeof state } = {
         state,
         listSidecars(c) {
-            return Promise.resolve(
-                state.rows.filter((row) => inScope(row, c))
-            )
+            return Promise.resolve(state.rows.filter((row) => inScope(row, c)))
         },
         findSidecar(c, id) {
             return Promise.resolve(
@@ -257,9 +255,7 @@ function makePortsMemoryRepo() {
     const repo: RuntimeAppPortsRepositoryShape & { state: typeof state } = {
         state,
         listPublications(c) {
-            return Promise.resolve(
-                state.rows.filter((row) => inScope(row, c))
-            )
+            return Promise.resolve(state.rows.filter((row) => inScope(row, c)))
         },
         findPublication(c, id) {
             return Promise.resolve(
@@ -298,9 +294,7 @@ function makePortsMemoryRepo() {
                 state.rows.filter(
                     (row) =>
                         inScope(row, c) &&
-                        ['allocated', 'exposed', 'refused'].includes(
-                            row.status
-                        )
+                        ['allocated', 'exposed', 'refused'].includes(row.status)
                 ).length
             )
         },
@@ -310,8 +304,7 @@ function makePortsMemoryRepo() {
         findUsedPorts(input) {
             return Promise.resolve(
                 [...state.used].filter(
-                    (port) =>
-                        port >= input.rangeStart && port <= input.rangeEnd
+                    (port) => port >= input.rangeStart && port <= input.rangeEnd
                 )
             )
         },

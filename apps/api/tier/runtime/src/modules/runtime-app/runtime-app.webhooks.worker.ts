@@ -128,7 +128,9 @@ export class WebhookOutboundTransportLive implements WebhookOutboundTransportSha
             Math.min(60_000, Math.floor(input.timeoutMs || 1))
         )
         const controller = new AbortController()
-        const timer = setTimeout(() => { controller.abort(); }, timeoutMs)
+        const timer = setTimeout(() => {
+            controller.abort()
+        }, timeoutMs)
         try {
             const response = await this.fetchImpl(validated.url, {
                 method: 'POST',
@@ -233,7 +235,6 @@ function boundedPositiveInt(
 }
 
 export function resolveRuntimeAppWebhookWorkerConfig(
-     
     env: Readonly<Record<string, string | undefined>> = process.env
 ): RuntimeAppWebhookWorkerConfig {
     const enabledRaw = trimmed(env.RUNTIME_APP_WEBHOOK_DELIVERY_ENABLED)
@@ -873,18 +874,9 @@ export class RuntimeAppWebhookOutboundWorker extends Context.Service<
 
                 const refusal = result.refusal
                 const refusalCode = sanitizeWebhookError(refusal.code, 100)
-                const dependency = sanitizeWebhookError(
-                    refusal.dependency,
-                    100
-                )
-                const manualPath = sanitizeWebhookError(
-                    refusal.manualPath,
-                    500
-                )
-                const lastError = sanitizeWebhookError(
-                    refusal.message,
-                    500
-                )
+                const dependency = sanitizeWebhookError(refusal.dependency, 100)
+                const manualPath = sanitizeWebhookError(refusal.manualPath, 500)
+                const lastError = sanitizeWebhookError(refusal.message, 500)
                 const durationMs = Math.max(0, Math.floor(result.durationMs))
                 const patch: RuntimeAppWebhookDeliveryPatch = {
                     status: 'refused',
@@ -892,8 +884,7 @@ export class RuntimeAppWebhookOutboundWorker extends Context.Service<
                     dependency,
                     manualPath,
                     lastError,
-                    lastStatusCode:
-                        result.statusCode ?? null,
+                    lastStatusCode: result.statusCode ?? null,
                     leaseOwner: null,
                     leaseExpiresAt: null,
                     completedAt: now,

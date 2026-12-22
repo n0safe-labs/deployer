@@ -206,13 +206,17 @@ const policyDb = (options: PolicyDbOptions) => ({
                 limit: () => {
                     if (table === retentionPolicies) {
                         if (options.unifiedFail !== undefined) {
-                            return Promise.reject(asPolicyError(options.unifiedFail))
+                            return Promise.reject(
+                                asPolicyError(options.unifiedFail)
+                            )
                         }
                         return Promise.resolve(options.unifiedRows ?? [])
                     }
                     if (table === dockerEventLogPolicies) {
                         if (options.legacyFail !== undefined) {
-                            return Promise.reject(asPolicyError(options.legacyFail))
+                            return Promise.reject(
+                                asPolicyError(options.legacyFail)
+                            )
                         }
                         return Promise.resolve(options.legacyRows ?? [])
                     }

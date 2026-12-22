@@ -193,15 +193,11 @@ function hostResultOf(
         rawStatus === 'purged' || rawStatus === 'refused' ? rawStatus : 'failed'
     return {
         host: typeof record.host === 'string' ? record.host : '',
-        configId:
-            typeof record.configId === 'string' ? record.configId : null,
-        provider:
-            typeof record.provider === 'string' ? record.provider : null,
+        configId: typeof record.configId === 'string' ? record.configId : null,
+        provider: typeof record.provider === 'string' ? record.provider : null,
         status,
         reasonCode:
-            typeof record.reasonCode === 'string'
-                ? record.reasonCode
-                : null,
+            typeof record.reasonCode === 'string' ? record.reasonCode : null,
         detail: isRecord(record.detail) ? record.detail : {},
     }
 }
@@ -505,9 +501,7 @@ export class RuntimeAppCdnPurgeService extends Context.Service<
                 const provider = yield* CdnPurgeProviderPort
                 const action = 'cdn.purge.create'
                 const isDryRun = input.dryRun === true
-                const validation = validatePurgeRequest(
-                    input
-                )
+                const validation = validatePurgeRequest(input)
                 if (!validation.ok) {
                     if (!isDryRun) {
                         yield* this.audit(claims, {

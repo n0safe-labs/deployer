@@ -4,7 +4,6 @@ import { API_KEY_PREFIX } from '@deployer/sdk'
 
 import { BffError, messageFromBody } from '../lib/errors'
 
-
 /**
  * The fetch shape this client accepts. It is the shared `FetchLikeCall` from
  * `@deployer/orpc-utils/client`, aliased under the name this app has always

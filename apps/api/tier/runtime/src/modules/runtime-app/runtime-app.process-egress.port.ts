@@ -136,8 +136,7 @@ export class RuntimeAppEgressDefaultDenyPort extends Context.Service<
             const fromEnv =
                 env !== undefined
                     ? env.NODE_AGENT_SOCKET
-                    :  
-                      process.env.NODE_AGENT_SOCKET
+                    : process.env.NODE_AGENT_SOCKET
             return typeof fromEnv === 'string' && fromEnv.trim() !== ''
                 ? fromEnv.trim()
                 : null

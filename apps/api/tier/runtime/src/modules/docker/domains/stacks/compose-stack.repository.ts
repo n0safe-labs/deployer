@@ -175,7 +175,7 @@ export class ComposeStackRepository extends ComposeStackStore {
                             .select({ total: count() })
                             .from(composeStacks)
                             .where(where)
-                        return { rows, total: (totals[0]?.total ?? 0) }
+                        return { rows, total: totals[0]?.total ?? 0 }
                     })
                     return {
                         items: result.rows.map((row) => {

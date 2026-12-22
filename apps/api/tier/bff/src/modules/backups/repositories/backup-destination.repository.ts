@@ -194,9 +194,7 @@ export class BackupDestinationRepositoryImpl implements BackupDestinationReposit
                     )
                     .limit(1)
                 const row = rows[0]
-                return row === undefined
-                    ? null
-                    : toRecord(row)
+                return row === undefined ? null : toRecord(row)
             })
         })
     }
@@ -261,9 +259,7 @@ export class BackupDestinationRepositoryImpl implements BackupDestinationReposit
                     .where(and(...conditions))
                     .limit(1)
                 const row = rows[0]
-                return row === undefined
-                    ? null
-                    : toRecord(row)
+                return row === undefined ? null : toRecord(row)
             })
         })
     }
@@ -375,9 +371,7 @@ export class BackupDestinationRepositoryImpl implements BackupDestinationReposit
                     )
                     .limit(1)
                 const row = rows[0]
-                return row === undefined
-                    ? null
-                    : toRecord(row)
+                return row === undefined ? null : toRecord(row)
             })
         })
     }
@@ -430,9 +424,7 @@ export class BackupDestinationRepositoryImpl implements BackupDestinationReposit
                     )
                     .limit(1)
                 const row = rows[0]
-                return row === undefined
-                    ? null
-                    : toRecord(row)
+                return row === undefined ? null : toRecord(row)
             })
         })
     }

@@ -377,11 +377,7 @@ export class RuntimeAppDatabaseCredentialsService extends Context.Service<
             return Effect.gen({ self: this }, function* () {
                 const now = this.now()
                 const limit = query.limit
-                if (
-                    !Number.isInteger(limit) ||
-                    limit < 1 ||
-                    limit > 100
-                ) {
+                if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
                     return yield* Effect.fail(
                         new RuntimeAppG03InvalidArgumentError(
                             'invalid_limit',

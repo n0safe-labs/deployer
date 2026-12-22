@@ -49,7 +49,6 @@ function boundedInt(
 
 /** Resolve worker env; invalid values fall back safely. Default enabled=true. */
 export function resolveRuntimeAppLogDrainConfig(
-     
     env: Readonly<Record<string, string | undefined>> = process.env
 ): RuntimeAppLogDrainConfig {
     const enabledRaw = trimmed(env.RUNTIME_APP_LOG_DRAIN_ENABLED)?.toLowerCase()

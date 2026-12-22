@@ -95,7 +95,6 @@ function boundedInt(
 
 /** Resolve access-log collector env; default enabled=true and all sources enabled. */
 export function resolveRuntimeAccessLogCollectorConfig(
-     
     env: Readonly<Record<string, string | undefined>> = process.env
 ): RuntimeAccessLogCollectorConfig {
     const enabledRaw = trimmed(env.RUNTIME_ACCESS_LOG_COLLECTOR_ENABLED)

@@ -15,7 +15,6 @@ import { StatusDomainRoutePublisher } from './status-domains.route-publisher'
 
 import type { StatusDomainRoutePublishServices } from '../status-domains.port'
 
-
 const INPUT = {
     domainId: '11111111-1111-4111-8111-111111111111',
     hostname: 'status.example.test',
@@ -60,15 +59,16 @@ function run<A, E>(
                     Effect.provideService(effect, ClusterSettings, {} as never),
                     IngressLanesService,
                     {
-                    getLanes: () =>
-                        lanes === null
-                            ? Effect.fail({
-                                  publicMessage: () =>
-                                      'lanes store unavailable',
-                              })
-                            : Effect.succeed(lanes),
-                    setLanes: () => Effect.die('unused'),
-                } as never),
+                        getLanes: () =>
+                            lanes === null
+                                ? Effect.fail({
+                                      publicMessage: () =>
+                                          'lanes store unavailable',
+                                  })
+                                : Effect.succeed(lanes),
+                        setLanes: () => Effect.die('unused'),
+                    } as never
+                ),
                 EdgeProviderRegistry,
                 {
                     ingressPlan: () => ({
