@@ -78,6 +78,13 @@ is why the CLI can answer `deployer status` **without any server running**.
 **Invariant:** there is no "no-database" boot. A `setup_done` row with an empty
 `databaseUrl` is always reset to `not_started`.
 
+**Fresh-install migration invariant:** the global migration runner applies
+pending migrations in one transaction. A partial index over an enum value added
+by the same migration must not call the built-in enum-to-text cast in its
+predicate (Postgres marks it non-immutable); use an `IMMUTABLE` SQL helper or
+split the enum addition from the index. Example: migration `0311`
+(`deployer_database_operation_kind_text`) for the active-restore-drill lease.
+
 ## 1.4 Ownership table (who does what, exhaustively)
 
 | Step | Owner | Notes |
