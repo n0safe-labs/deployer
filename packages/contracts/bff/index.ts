@@ -42,6 +42,8 @@ import { environmentsCloneContract } from './modules/environments-clone'
 import { environmentsDiffContract } from './modules/environments-diff'
 import { bffEnvironmentsMatrixContract } from './modules/environments-matrix'
 import { environmentsPauseContract } from './modules/environments-pause'
+import { bffClusterSetupContract } from './modules/cluster-setup/contract'
+import { bffSafeFaultDrillsContract } from './modules/game-day-drills/contract'
 import { bffFailoverExecutionContract } from './modules/failover-execution/contract'
 import { fleetContract } from './modules/fleet/fleet'
 import { boardContract } from './modules/releases/board'
@@ -97,6 +99,7 @@ import { tracesContract } from './modules/traces/traces'
 import { statusDomainsContract } from './modules/status-domains/status-domains'
 import { statusDomainsRoutingContract } from './modules/status-domains/routing'
 import { statusPageAdminContract } from './modules/status-page-admin/status-page-admin'
+import { bffSchemaCompatibilityContract } from './modules/schema-compatibility/contract'
 import { bffNodeTelemetryContract } from './modules/node-telemetry/node-telemetry'
 import { bffRegistryMutationsContract } from './modules/registry-mutations/registry-mutations'
 
@@ -218,6 +221,9 @@ type BffContractShape = {
     statusDomainsRouting: typeof statusDomainsRoutingContract
     inboundWebhooks: typeof inboundWebhooksContract
     failoverExecution: typeof bffFailoverExecutionContract
+    clusterSetup: typeof bffClusterSetupContract
+    schemaCompatibility: typeof bffSchemaCompatibilityContract
+    safeFaultDrills: typeof bffSafeFaultDrillsContract
     nodeTelemetry: typeof bffNodeTelemetryContract
     scheduleExecutors: typeof bffScheduleExecutorsContract
     registryMutations: typeof bffRegistryMutationsContract
@@ -320,6 +326,9 @@ export const bffContract: BffContractShape = oc.router({
     statusDomainsRouting: statusDomainsRoutingContract,
     inboundWebhooks: inboundWebhooksContract,
     failoverExecution: bffFailoverExecutionContract,
+    clusterSetup: bffClusterSetupContract,
+    schemaCompatibility: bffSchemaCompatibilityContract,
+    safeFaultDrills: bffSafeFaultDrillsContract,
     nodeTelemetry: bffNodeTelemetryContract,
     scheduleExecutors: bffScheduleExecutorsContract,
     registryMutations: bffRegistryMutationsContract,
@@ -430,6 +439,9 @@ export * from './modules/status-domains/status-domains'
 export * from './modules/status-domains/routing'
 export * from './modules/webhooks/inbound-webhooks'
 export * from './modules/failover-execution'
+export * from './modules/cluster-setup'
+export * from './modules/schema-compatibility'
+export * from './modules/game-day-drills'
 export * from './modules/node-telemetry'
 export * from './modules/schedule-executors'
 export * from './modules/registry-mutations'

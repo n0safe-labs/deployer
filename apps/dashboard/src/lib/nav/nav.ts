@@ -20,6 +20,7 @@ import {
     KeyRound,
     LayoutDashboard,
     LayoutTemplate,
+    Layers,
     MessageSquare,
     Network as NetworkIcon,
     PhoneCall,
@@ -94,6 +95,7 @@ import {
     Settings,
     SettingsAccount,
     SettingsAuthentication,
+    SettingsCluster,
     SettingsCompany,
     SettingsFlags,
     SettingsIntegrations,
@@ -360,6 +362,12 @@ export const ADMIN: readonly NavItem[] = [
         labelKey: 'nav.kubernetes',
         icon: Boxes,
         descriptionKey: 'nav.kubernetes.description',
+    },
+    {
+        href: SettingsCluster(),
+        labelKey: 'nav.cluster',
+        icon: Layers,
+        descriptionKey: 'nav.cluster.description',
     },
     {
         href: Approvals(),

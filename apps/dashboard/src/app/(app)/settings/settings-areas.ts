@@ -32,6 +32,7 @@ import {
     SettingsAuthentication,
     SettingsAuditStreams,
     SettingsBuildServers,
+    SettingsCluster,
     SettingsConfigRepo,
     SettingsCompany,
     SettingsEmail,
@@ -303,6 +304,14 @@ export const SETTINGS_AREAS: readonly SettingsArea[] = [
         description:
             'Schedules, escalation policies and overrides for the people alerts page.',
         icon: PhoneCall,
+        group: 'platform',
+    },
+    {
+        href: SettingsCluster(),
+        title: 'Cluster',
+        description:
+            'The signed cluster spec, its revision history and one-time signed join codes.',
+        icon: Layers,
         group: 'platform',
     },
     {

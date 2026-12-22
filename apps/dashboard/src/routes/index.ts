@@ -115,6 +115,7 @@ import * as SettingsAlertsRoute from '@/app/(app)/settings/alerts/route.info'
 import * as SettingsAuthenticationRoute from '@/app/(app)/settings/authentication/route.info'
 import * as SettingsAuditStreamsRoute from '@/app/(app)/settings/audit-streams/route.info'
 import * as SettingsBuildServersRoute from '@/app/(app)/settings/build-servers/route.info'
+import * as SettingsClusterRoute from '@/app/(app)/settings/cluster/route.info'
 import * as SettingsConfigRepoRoute from '@/app/(app)/settings/config-repo/route.info'
 import * as SettingsCompanyRoute from '@/app/(app)/settings/company/route.info'
 import * as SettingsDiagnosticsRoute from '@/app/(app)/settings/diagnostics/route.info'
@@ -1254,6 +1255,17 @@ export const SettingsIntegrationsWebhooks = makeRoute(
     {
         page: SettingsIntegrationsWebhooksRoute.page,
         layout: SettingsIntegrationsWebhooksRoute.layout,
+    }
+)
+export const SettingsCluster = makeRoute(
+    '/settings/cluster',
+    {
+        ...defaultInfo,
+        ...SettingsClusterRoute.Route,
+    },
+    {
+        page: SettingsClusterRoute.page,
+        layout: SettingsClusterRoute.layout,
     }
 )
 export const SettingsKubernetes = makeRoute(

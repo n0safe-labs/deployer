@@ -120,12 +120,12 @@ Source: [docs/feature-wave/I00-roadmap.md](<feature-wave/I00-roadmap.md>)
 | Bundle | Features | Slots | Integration record | Source |
 | --- | --- | --- | --- | --- |
 | `I01` | K8s/Nomad runtime-door provisioning wired into deployment/reconcile/delete + default runtime transport enablement; supervised child workload gates (real cosign enforce, default-deny egress readback, process create/exec approvals); runtime-app hostname routing + public child/sidecar port exposure via ingress/Traefik; runtime-app sidecar secret env resolution through platform-secret bindings; node-agent admin job executor + remote node-targeted runtime-app jobs | 0368–0372 | [docs/feature-wave/I01-integration.md](<feature-wave/I01-integration.md>) | [docs/feature-wave/I00-roadmap.md:57](<feature-wave/I00-roadmap.md#L57>) |
-| `I02` | Non-Docker managed database lifecycle operator surface/wiring; database connection delivery writer invoked from delivery route/workflow; secret-write step-up enforcement + expired platform-binding reaper/resolver filtering; fleet allocation/capacity admission guard in deployment resolution; scheduled OTLP trace retention prune worker with lease/metrics | 0373–0377 | — | [docs/feature-wave/I00-roadmap.md:58](<feature-wave/I00-roadmap.md#L58>) |
-| `I03` | Status-page custom-domain routing/TLS lane + ACME HTTP-01 solver binding; mesh-gateway edge provider (BYO VPS front door); heartbeat monitor notification delivery with ledger/retry; managed backup destinations CRUD + encrypted creds + adapters + schedule binding + test; live multi-region failover traffic switch/relinquish adapter with preflight/rollback | 0378–0382 | — | [docs/feature-wave/I00-roadmap.md:59](<feature-wave/I00-roadmap.md#L59>) |
+| `I02` | Non-Docker managed database lifecycle operator surface/wiring; database connection delivery writer invoked from delivery route/workflow; secret-write step-up enforcement + expired platform-binding reaper/resolver filtering; fleet allocation/capacity admission guard in deployment resolution; scheduled OTLP trace retention prune worker with lease/metrics | 0373–0377 | [docs/feature-wave/I02-integration.md](<feature-wave/I02-integration.md>) | [docs/feature-wave/I00-roadmap.md:58](<feature-wave/I00-roadmap.md#L58>) |
+| `I03` | Status-page custom-domain routing/TLS lane + ACME HTTP-01 solver binding; mesh-gateway edge provider (BYO VPS front door); heartbeat monitor notification delivery with ledger/retry; managed backup destinations CRUD + encrypted creds + adapters + schedule binding + test; live multi-region failover traffic switch/relinquish adapter with preflight/rollback | 0378–0382 | [docs/feature-wave/I03-integration.md](<feature-wave/I03-integration.md>) | [docs/feature-wave/I00-roadmap.md:59](<feature-wave/I00-roadmap.md#L59>) |
 | `I04` | Guardrail policy platform (authz_policies CRUD/validation, request-path evaluator, shadow/enforce, decision log, signed bundle/explain); JIT access elevation/break-glass expiring grants; action-bound approvals for runtime-app high-risk mutations + MCP writes; org-scoped audit/SIEM attribution (schema, producers, read/filter, SIEM filter/backfill); node-side exec session recording/replay/redaction/kill-switch tied to JIT grants | 0383–0387 | [docs/feature-wave/I04-integration.md](<feature-wave/I04-integration.md>) | [docs/feature-wave/I00-roadmap.md:65](<feature-wave/I00-roadmap.md#L65>) |
-| `I05` | SLO burn-rate auto-rollback policy/evaluator/executor; verify-before-flip smoke gate + traffic shadowing; actual-state drift collector + auto-reconcile policy/scheduler; platform/global Postgres PITR restore planner/dry-run/scratch verification/cutover/audit; project-wide time machine snapshot/diff/restore | 0388–0392 | — | [docs/feature-wave/I00-roadmap.md:66](<feature-wave/I00-roadmap.md#L66>) |
-| `I06` | Setup v2 signed join codes + cluster spec revisions + join preview; pull-by-agent canary self-upgrade with signed release target + SLO soak + pre-authorized rollback; migration compatibility/N-1 version-skew + expand/contract gates + schema-version writers/refusals; safe-fault Game Day drills (reversible fault catalogue, preconditions, timeline, RTO report); service-draft deploy gate + queue/schedule/scale guards | 0393–0397 | — | [docs/feature-wave/I00-roadmap.md:67](<feature-wave/I00-roadmap.md#L67>) |
-| `I07` | Replica-safe stateful tier (shared SSE/event fan-out, leader/fencing for singleton duties, replica-safe caches, >1 replica); Docker-socket least-privilege split / engine capability broker; mesh-replicated DR + recovery kit (signed snapshot manifests, peer shard transfer/repair, Shamir recovery kit/fresh-node restore); partition-tolerant island mode + last-good ingress config cache/status/refusals; isolated build sandbox pool (`builder` member kind + rootless BuildKit capability/attestation dispatch) | 0398–0402 | — | [docs/feature-wave/I00-roadmap.md:68](<feature-wave/I00-roadmap.md#L68>) |
+| `I05` | SLO burn-rate auto-rollback policy/evaluator/executor; verify-before-flip smoke gate + traffic shadowing; actual-state drift collector + auto-reconcile policy/scheduler; platform/global Postgres PITR restore planner/dry-run/scratch verification/cutover/audit; project-wide time machine snapshot/diff/restore | 0388–0392 | [docs/feature-wave/I05-integration.md](<feature-wave/I05-integration.md>) | [docs/feature-wave/I00-roadmap.md:66](<feature-wave/I00-roadmap.md#L66>) |
+| `I06` | Setup v2 signed join codes + cluster spec revisions + join preview; pull-by-agent canary self-upgrade with signed release target + SLO soak + pre-authorized rollback; migration compatibility/N-1 version-skew + expand/contract gates + schema-version writers/refusals; safe-fault Game Day drills (reversible fault catalogue, preconditions, timeline, RTO report); service-draft deploy gate + queue/schedule/scale guards | 0393–0397 | [docs/feature-wave/I06-integration.md](<feature-wave/I06-integration.md>) | [docs/feature-wave/I00-roadmap.md:67](<feature-wave/I00-roadmap.md#L67>) |
+| `I07` | Replica-safe stateful tier (shared SSE/event fan-out, leader/fencing for singleton duties, replica-safe caches, >1 replica); Docker-socket least-privilege split / engine capability broker; mesh-replicated DR + recovery kit (signed snapshot manifests, peer shard transfer/repair, Shamir recovery kit/fresh-node restore); partition-tolerant island mode + last-good ingress config cache/status/refusals; isolated build sandbox pool (`builder` member kind + rootless BuildKit capability/attestation dispatch) | 0398–0402 | [docs/feature-wave/I07-integration.md](<feature-wave/I07-integration.md>) | [docs/feature-wave/I00-roadmap.md:68](<feature-wave/I00-roadmap.md#L68>) |
 | `I08` | External DB connectors + read-only query console UI; heartbeat monitors UI; persisted OTLP trace explorer UI; Kubernetes/Nomad schedule executor UI; registry tag/manifest mutations + tag policy UI | 0403–0407 | [docs/feature-wave/I08-integration.md](<feature-wave/I08-integration.md>) | [docs/feature-wave/I00-roadmap.md:69](<feature-wave/I00-roadmap.md#L69>) |
 | `I09` | Multi-region failover execution + game-day drills UI; ACME HTTP-01 order management UI; cross-service log explorer live tail; offline action outbox / in-flight mutation ledger; scale/perf pass: server-paged lists + table virtualization | 0408–0412 | [docs/feature-wave/I09-integration.md](<feature-wave/I09-integration.md>) | [docs/feature-wave/I00-roadmap.md:70](<feature-wave/I00-roadmap.md#L70>) |
 | `I10` | Command palette actions (permission-checked, confirm/parameter prompts, recent commands); docs portal truth refresh + in-console contextual help; accessibility automation (axe-core Playwright checks, fix autofocus backlog, promote rules); docs governance (generated source-linked catalogue + docs-same-change CI gate + archive superseded docs); mount remaining operator panels (runtime-log retention + node telemetry snapshot + compact on-call route) | 0413–0417 | [docs/feature-wave/I10-integration.md](<feature-wave/I10-integration.md>) | [docs/feature-wave/I00-roadmap.md:71](<feature-wave/I00-roadmap.md#L71>) |
@@ -208,14 +208,19 @@ Source: [docs/feature-wave/I00-roadmap.md](<feature-wave/I00-roadmap.md>)
 | `H09` | H09 integration — Fleet, DR & edge operations | [docs/feature-wave/H09-integration.md](<feature-wave/H09-integration.md>) |
 | `H10` | H10 integration — Enterprise comms, compliance & status | [docs/feature-wave/H10-integration.md](<feature-wave/H10-integration.md>) |
 | `I01` | I01 — Runtime app-door, workloads & networking: integration handoff | [docs/feature-wave/I01-integration.md](<feature-wave/I01-integration.md>) |
+| `I02` | I02 — Runtime data, secrets, capacity & retention: integration handoff | [docs/feature-wave/I02-integration.md](<feature-wave/I02-integration.md>) |
+| `I03` | I03 integration — Runtime edge, DR, notifications & backups | [docs/feature-wave/I03-integration.md](<feature-wave/I03-integration.md>) |
 | `I04` | I04 — Enterprise trust, governance & approvals: integration handoff | [docs/feature-wave/I04-integration.md](<feature-wave/I04-integration.md>) |
+| `I05` | I05 — Release safety, SRE & recovery: integration handoff | [docs/feature-wave/I05-integration.md](<feature-wave/I05-integration.md>) |
+| `I06` | I06 — Delivery, setup, upgrade & game days: integration handoff | [docs/feature-wave/I06-integration.md](<feature-wave/I06-integration.md>) |
+| `I07` | I07 — Platform scalability, isolation & resilience: integration handoff | [docs/feature-wave/I07-integration.md](<feature-wave/I07-integration.md>) |
 | `I08` | I08 integration — Operator surfaces A (H08/H09 API-only features) | [docs/feature-wave/I08-integration.md](<feature-wave/I08-integration.md>) |
 | `I09` | I09 integration — Operator surfaces B (reliability, streaming, scale) | [docs/feature-wave/I09-integration.md](<feature-wave/I09-integration.md>) |
 | `I10` | I10 integration — DX, docs & accessibility | [docs/feature-wave/I10-integration.md](<feature-wave/I10-integration.md>) |
 
 ## Dashboard routes
 
-165 route.info.ts definition(s). The route path is the app-folder path with route groups such as `(app)` removed.
+166 route.info.ts definition(s). The route path is the app-folder path with route groups such as `(app)` removed.
 
 | Path | Name | Page | Layout | Source |
 | --- | --- | --- | --- | --- |
@@ -336,6 +341,7 @@ Source: [docs/feature-wave/I00-roadmap.md](<feature-wave/I00-roadmap.md>)
 | `/settings/audit-streams` | SettingsAuditStreams | yes | no | [apps/dashboard/src/app/(app)/settings/audit-streams/route.info.ts:7](<../apps/dashboard/src/app/(app)/settings/audit-streams/route.info.ts#L7>) |
 | `/settings/authentication` | SettingsAuthentication | yes | no | [apps/dashboard/src/app/(app)/settings/authentication/route.info.ts:7](<../apps/dashboard/src/app/(app)/settings/authentication/route.info.ts#L7>) |
 | `/settings/build-servers` | SettingsBuildServers | yes | no | [apps/dashboard/src/app/(app)/settings/build-servers/route.info.ts:7](<../apps/dashboard/src/app/(app)/settings/build-servers/route.info.ts#L7>) |
+| `/settings/cluster` | SettingsCluster | yes | no | [apps/dashboard/src/app/(app)/settings/cluster/route.info.ts:7](<../apps/dashboard/src/app/(app)/settings/cluster/route.info.ts#L7>) |
 | `/settings/company` | SettingsCompany | yes | no | [apps/dashboard/src/app/(app)/settings/company/route.info.ts:7](<../apps/dashboard/src/app/(app)/settings/company/route.info.ts#L7>) |
 | `/settings/config-repo` | SettingsConfigRepo | yes | no | [apps/dashboard/src/app/(app)/settings/config-repo/route.info.ts:7](<../apps/dashboard/src/app/(app)/settings/config-repo/route.info.ts#L7>) |
 | `/settings/diagnostics` | SettingsDiagnostics | yes | no | [apps/dashboard/src/app/(app)/settings/diagnostics/route.info.ts:7](<../apps/dashboard/src/app/(app)/settings/diagnostics/route.info.ts#L7>) |
@@ -387,7 +393,7 @@ Source: [docs/feature-wave/I00-roadmap.md](<feature-wave/I00-roadmap.md>)
 
 ## Contract packages and modules
 
-11 package(s), 215 relative barrel export(s). Test specs are not included.
+11 package(s), 230 relative barrel export(s). Test specs are not included.
 
 | Package | Export | Source |
 | --- | --- | --- |
@@ -401,6 +407,7 @@ Source: [docs/feature-wave/I00-roadmap.md](<feature-wave/I00-roadmap.md>)
 | `@deployer/bff-contracts` | `./modules/attention/inbox` | [packages/contracts/bff/modules/attention/inbox.ts](<../packages/contracts/bff/modules/attention/inbox.ts>) |
 | `@deployer/bff-contracts` | `./modules/audit-stream/audit-stream` | [packages/contracts/bff/modules/audit-stream/audit-stream.ts](<../packages/contracts/bff/modules/audit-stream/audit-stream.ts>) |
 | `@deployer/bff-contracts` | `./modules/auth/auth` | [packages/contracts/bff/modules/auth/auth.ts](<../packages/contracts/bff/modules/auth/auth.ts>) |
+| `@deployer/bff-contracts` | `./modules/backups/backup-destinations` | [packages/contracts/bff/modules/backups/backup-destinations.ts](<../packages/contracts/bff/modules/backups/backup-destinations.ts>) |
 | `@deployer/bff-contracts` | `./modules/backups/backups` | [packages/contracts/bff/modules/backups/backups.ts](<../packages/contracts/bff/modules/backups/backups.ts>) |
 | `@deployer/bff-contracts` | `./modules/billing/billing` | [packages/contracts/bff/modules/billing/billing.ts](<../packages/contracts/bff/modules/billing/billing.ts>) |
 | `@deployer/bff-contracts` | `./modules/brief` | [packages/contracts/bff/modules/brief.ts](<../packages/contracts/bff/modules/brief.ts>) |
@@ -409,6 +416,7 @@ Source: [docs/feature-wave/I00-roadmap.md](<feature-wave/I00-roadmap.md>)
 | `@deployer/bff-contracts` | `./modules/builds/service-build` | [packages/contracts/bff/modules/builds/service-build.ts](<../packages/contracts/bff/modules/builds/service-build.ts>) |
 | `@deployer/bff-contracts` | `./modules/cdn/cdn` | [packages/contracts/bff/modules/cdn/cdn.ts](<../packages/contracts/bff/modules/cdn/cdn.ts>) |
 | `@deployer/bff-contracts` | `./modules/chatops/chatops` | [packages/contracts/bff/modules/chatops/chatops.ts](<../packages/contracts/bff/modules/chatops/chatops.ts>) |
+| `@deployer/bff-contracts` | `./modules/cluster-setup` | [packages/contracts/bff/modules/cluster-setup/index.ts](<../packages/contracts/bff/modules/cluster-setup/index.ts>) |
 | `@deployer/bff-contracts` | `./modules/comments` | [packages/contracts/bff/modules/comments.ts](<../packages/contracts/bff/modules/comments.ts>) |
 | `@deployer/bff-contracts` | `./modules/config-repo/config-repo` | [packages/contracts/bff/modules/config-repo/config-repo.ts](<../packages/contracts/bff/modules/config-repo/config-repo.ts>) |
 | `@deployer/bff-contracts` | `./modules/config/config` | [packages/contracts/bff/modules/config/config.ts](<../packages/contracts/bff/modules/config/config.ts>) |
@@ -438,6 +446,7 @@ Source: [docs/feature-wave/I00-roadmap.md](<feature-wave/I00-roadmap.md>)
 | `@deployer/bff-contracts` | `./modules/fleet/mesh` | [packages/contracts/bff/modules/fleet/mesh.ts](<../packages/contracts/bff/modules/fleet/mesh.ts>) |
 | `@deployer/bff-contracts` | `./modules/fleet/provisioning` | [packages/contracts/bff/modules/fleet/provisioning.ts](<../packages/contracts/bff/modules/fleet/provisioning.ts>) |
 | `@deployer/bff-contracts` | `./modules/fleet/registries` | [packages/contracts/bff/modules/fleet/registries.ts](<../packages/contracts/bff/modules/fleet/registries.ts>) |
+| `@deployer/bff-contracts` | `./modules/game-day-drills` | [packages/contracts/bff/modules/game-day-drills/index.ts](<../packages/contracts/bff/modules/game-day-drills/index.ts>) |
 | `@deployer/bff-contracts` | `./modules/groups/group-access` | [packages/contracts/bff/modules/groups/group-access.ts](<../packages/contracts/bff/modules/groups/group-access.ts>) |
 | `@deployer/bff-contracts` | `./modules/groups/groups` | [packages/contracts/bff/modules/groups/groups.ts](<../packages/contracts/bff/modules/groups/groups.ts>) |
 | `@deployer/bff-contracts` | `./modules/health` | [packages/contracts/bff/modules/health.ts](<../packages/contracts/bff/modules/health.ts>) |
@@ -448,6 +457,7 @@ Source: [docs/feature-wave/I00-roadmap.md](<feature-wave/I00-roadmap.md>)
 | `@deployer/bff-contracts` | `./modules/integrations/integrations` | [packages/contracts/bff/modules/integrations/integrations.ts](<../packages/contracts/bff/modules/integrations/integrations.ts>) |
 | `@deployer/bff-contracts` | `./modules/logs/log-drains` | [packages/contracts/bff/modules/logs/log-drains.ts](<../packages/contracts/bff/modules/logs/log-drains.ts>) |
 | `@deployer/bff-contracts` | `./modules/logs/logs` | [packages/contracts/bff/modules/logs/logs.ts](<../packages/contracts/bff/modules/logs/logs.ts>) |
+| `@deployer/bff-contracts` | `./modules/monitors/heartbeat-notifications` | [packages/contracts/bff/modules/monitors/heartbeat-notifications.ts](<../packages/contracts/bff/modules/monitors/heartbeat-notifications.ts>) |
 | `@deployer/bff-contracts` | `./modules/monitors/monitors` | [packages/contracts/bff/modules/monitors/monitors.ts](<../packages/contracts/bff/modules/monitors/monitors.ts>) |
 | `@deployer/bff-contracts` | `./modules/node-telemetry` | [packages/contracts/bff/modules/node-telemetry/index.ts](<../packages/contracts/bff/modules/node-telemetry/index.ts>) |
 | `@deployer/bff-contracts` | `./modules/notifications/notifications` | [packages/contracts/bff/modules/notifications/notifications.ts](<../packages/contracts/bff/modules/notifications/notifications.ts>) |
@@ -471,6 +481,7 @@ Source: [docs/feature-wave/I00-roadmap.md](<feature-wave/I00-roadmap.md>)
 | `@deployer/bff-contracts` | `./modules/saved-views` | [packages/contracts/bff/modules/saved-views.ts](<../packages/contracts/bff/modules/saved-views.ts>) |
 | `@deployer/bff-contracts` | `./modules/schedule-executors` | [packages/contracts/bff/modules/schedule-executors/index.ts](<../packages/contracts/bff/modules/schedule-executors/index.ts>) |
 | `@deployer/bff-contracts` | `./modules/schedules/schedules` | [packages/contracts/bff/modules/schedules/schedules.ts](<../packages/contracts/bff/modules/schedules/schedules.ts>) |
+| `@deployer/bff-contracts` | `./modules/schema-compatibility` | [packages/contracts/bff/modules/schema-compatibility/index.ts](<../packages/contracts/bff/modules/schema-compatibility/index.ts>) |
 | `@deployer/bff-contracts` | `./modules/search` | [packages/contracts/bff/modules/search.ts](<../packages/contracts/bff/modules/search.ts>) |
 | `@deployer/bff-contracts` | `./modules/secret-rotation/secret-rotation` | [packages/contracts/bff/modules/secret-rotation/secret-rotation.ts](<../packages/contracts/bff/modules/secret-rotation/secret-rotation.ts>) |
 | `@deployer/bff-contracts` | `./modules/secrets/secrets-providers` | [packages/contracts/bff/modules/secrets/secrets-providers.ts](<../packages/contracts/bff/modules/secrets/secrets-providers.ts>) |
@@ -480,6 +491,7 @@ Source: [docs/feature-wave/I00-roadmap.md](<feature-wave/I00-roadmap.md>)
 | `@deployer/bff-contracts` | `./modules/services/services` | [packages/contracts/bff/modules/services/services.ts](<../packages/contracts/bff/modules/services/services.ts>) |
 | `@deployer/bff-contracts` | `./modules/services/services-storage` | [packages/contracts/bff/modules/services/services-storage.ts](<../packages/contracts/bff/modules/services/services-storage.ts>) |
 | `@deployer/bff-contracts` | `./modules/setup` | [packages/contracts/bff/modules/setup/index.ts](<../packages/contracts/bff/modules/setup/index.ts>) |
+| `@deployer/bff-contracts` | `./modules/status-domains/routing` | [packages/contracts/bff/modules/status-domains/routing.ts](<../packages/contracts/bff/modules/status-domains/routing.ts>) |
 | `@deployer/bff-contracts` | `./modules/status-domains/status-domains` | [packages/contracts/bff/modules/status-domains/status-domains.ts](<../packages/contracts/bff/modules/status-domains/status-domains.ts>) |
 | `@deployer/bff-contracts` | `./modules/status-page-admin/status-page-admin` | [packages/contracts/bff/modules/status-page-admin/status-page-admin.ts](<../packages/contracts/bff/modules/status-page-admin/status-page-admin.ts>) |
 | `@deployer/bff-contracts` | `./modules/storage/storage` | [packages/contracts/bff/modules/storage/storage.ts](<../packages/contracts/bff/modules/storage/storage.ts>) |
@@ -494,8 +506,11 @@ Source: [docs/feature-wave/I00-roadmap.md](<feature-wave/I00-roadmap.md>)
 | `@deployer/fleet-contracts` | `./modules/acme-http01` | [packages/contracts/fleet/modules/acme-http01/index.ts](<../packages/contracts/fleet/modules/acme-http01/index.ts>) |
 | `@deployer/fleet-contracts` | `./modules/cloud` | [packages/contracts/fleet/modules/cloud/index.ts](<../packages/contracts/fleet/modules/cloud/index.ts>) |
 | `@deployer/fleet-contracts` | `./modules/cluster` | [packages/contracts/fleet/modules/cluster/index.ts](<../packages/contracts/fleet/modules/cluster/index.ts>) |
+| `@deployer/fleet-contracts` | `./modules/cluster-setup` | [packages/contracts/fleet/modules/cluster-setup/index.ts](<../packages/contracts/fleet/modules/cluster-setup/index.ts>) |
+| `@deployer/fleet-contracts` | `./modules/drift-reconciliation` | [packages/contracts/fleet/modules/drift-reconciliation/index.ts](<../packages/contracts/fleet/modules/drift-reconciliation/index.ts>) |
 | `@deployer/fleet-contracts` | `./modules/events` | [packages/contracts/fleet/modules/events/index.ts](<../packages/contracts/fleet/modules/events/index.ts>) |
 | `@deployer/fleet-contracts` | `./modules/failover-execution` | [packages/contracts/fleet/modules/failover-execution/index.ts](<../packages/contracts/fleet/modules/failover-execution/index.ts>) |
+| `@deployer/fleet-contracts` | `./modules/game-day-drills` | [packages/contracts/fleet/modules/game-day-drills/index.ts](<../packages/contracts/fleet/modules/game-day-drills/index.ts>) |
 | `@deployer/fleet-contracts` | `./modules/git-providers` | [packages/contracts/fleet/modules/git-providers/index.ts](<../packages/contracts/fleet/modules/git-providers/index.ts>) |
 | `@deployer/fleet-contracts` | `./modules/ingress` | [packages/contracts/fleet/modules/ingress/index.ts](<../packages/contracts/fleet/modules/ingress/index.ts>) |
 | `@deployer/fleet-contracts` | `./modules/mesh` | [packages/contracts/fleet/modules/mesh/index.ts](<../packages/contracts/fleet/modules/mesh/index.ts>) |
@@ -507,6 +522,7 @@ Source: [docs/feature-wave/I00-roadmap.md](<feature-wave/I00-roadmap.md>)
 | `@deployer/fleet-contracts` | `./modules/providers` | [packages/contracts/fleet/modules/providers/index.ts](<../packages/contracts/fleet/modules/providers/index.ts>) |
 | `@deployer/fleet-contracts` | `./modules/reachability` | [packages/contracts/fleet/modules/reachability/index.ts](<../packages/contracts/fleet/modules/reachability/index.ts>) |
 | `@deployer/fleet-contracts` | `./modules/registry-mutations` | [packages/contracts/fleet/modules/registry-mutations/index.ts](<../packages/contracts/fleet/modules/registry-mutations/index.ts>) |
+| `@deployer/fleet-contracts` | `./modules/schema-compatibility` | [packages/contracts/fleet/modules/schema-compatibility/index.ts](<../packages/contracts/fleet/modules/schema-compatibility/index.ts>) |
 | `@deployer/fleet-contracts` | `./modules/secret` | [packages/contracts/fleet/modules/secret/index.ts](<../packages/contracts/fleet/modules/secret/index.ts>) |
 | `@deployer/fleet-contracts` | `./modules/status-checks` | [packages/contracts/fleet/modules/status-checks/index.ts](<../packages/contracts/fleet/modules/status-checks/index.ts>) |
 | `@deployer/health-contracts` | `./modules/health` | [packages/contracts/health/modules/health/index.ts](<../packages/contracts/health/modules/health/index.ts>) |
@@ -515,6 +531,8 @@ Source: [docs/feature-wave/I00-roadmap.md](<feature-wave/I00-roadmap.md>)
 | `@deployer/identity-contracts` | `./modules/approval` | [packages/contracts/identity/modules/approval/index.ts](<../packages/contracts/identity/modules/approval/index.ts>) |
 | `@deployer/identity-contracts` | `./modules/audit` | [packages/contracts/identity/modules/audit/index.ts](<../packages/contracts/identity/modules/audit/index.ts>) |
 | `@deployer/identity-contracts` | `./modules/authz-catalogue` | [packages/contracts/identity/modules/authz-catalogue/index.ts](<../packages/contracts/identity/modules/authz-catalogue/index.ts>) |
+| `@deployer/identity-contracts` | `./modules/elevation` | [packages/contracts/identity/modules/elevation/index.ts](<../packages/contracts/identity/modules/elevation/index.ts>) |
+| `@deployer/identity-contracts` | `./modules/guardrail` | [packages/contracts/identity/modules/guardrail/index.ts](<../packages/contracts/identity/modules/guardrail/index.ts>) |
 | `@deployer/identity-contracts` | `./modules/invitation` | [packages/contracts/identity/modules/invitation/index.ts](<../packages/contracts/identity/modules/invitation/index.ts>) |
 | `@deployer/identity-contracts` | `./modules/organization` | [packages/contracts/identity/modules/organization/index.ts](<../packages/contracts/identity/modules/organization/index.ts>) |
 | `@deployer/identity-contracts` | `./modules/push` | [packages/contracts/identity/modules/push/index.ts](<../packages/contracts/identity/modules/push/index.ts>) |
@@ -529,6 +547,7 @@ Source: [docs/feature-wave/I00-roadmap.md](<feature-wave/I00-roadmap.md>)
 | `@deployer/orchestrator-contracts` | `./modules/orchestrator` | [packages/contracts/orchestrator/modules/orchestrator/index.ts](<../packages/contracts/orchestrator/modules/orchestrator/index.ts>) |
 | `@deployer/project-contracts` | `./modules/activity` | [packages/contracts/project/modules/activity/index.ts](<../packages/contracts/project/modules/activity/index.ts>) |
 | `@deployer/project-contracts` | `./modules/comments` | [packages/contracts/project/modules/comments/index.ts](<../packages/contracts/project/modules/comments/index.ts>) |
+| `@deployer/project-contracts` | `./modules/config-history` | [packages/contracts/project/modules/config-history.ts](<../packages/contracts/project/modules/config-history.ts>) |
 | `@deployer/project-contracts` | `./modules/config-repo` | [packages/contracts/project/modules/config-repo/index.ts](<../packages/contracts/project/modules/config-repo/index.ts>) |
 | `@deployer/project-contracts` | `./modules/declarative` | [packages/contracts/project/modules/declarative/index.ts](<../packages/contracts/project/modules/declarative/index.ts>) |
 | `@deployer/project-contracts` | `./modules/domain` | [packages/contracts/project/modules/domain/index.ts](<../packages/contracts/project/modules/domain/index.ts>) |
@@ -567,6 +586,7 @@ Source: [docs/feature-wave/I00-roadmap.md](<feature-wave/I00-roadmap.md>)
 | `@deployer/runtime-app-contracts` | `./modules/webhooks` | [packages/contracts/runtime-app/modules/webhooks/index.ts](<../packages/contracts/runtime-app/modules/webhooks/index.ts>) |
 | `@deployer/runtime-contracts` | `./modules/automation` | [packages/contracts/runtime/modules/automation.ts](<../packages/contracts/runtime/modules/automation.ts>) |
 | `@deployer/runtime-contracts` | `./modules/backup-destination` | [packages/contracts/runtime/modules/backup-destination.ts](<../packages/contracts/runtime/modules/backup-destination.ts>) |
+| `@deployer/runtime-contracts` | `./modules/backup-destinations` | [packages/contracts/runtime/modules/backup-destinations.ts](<../packages/contracts/runtime/modules/backup-destinations.ts>) |
 | `@deployer/runtime-contracts` | `./modules/backups` | [packages/contracts/runtime/modules/backups.ts](<../packages/contracts/runtime/modules/backups.ts>) |
 | `@deployer/runtime-contracts` | `./modules/build-servers` | [packages/contracts/runtime/modules/build-servers.ts](<../packages/contracts/runtime/modules/build-servers.ts>) |
 | `@deployer/runtime-contracts` | `./modules/builds` | [packages/contracts/runtime/modules/builds.ts](<../packages/contracts/runtime/modules/builds.ts>) |
@@ -581,6 +601,7 @@ Source: [docs/feature-wave/I00-roadmap.md](<feature-wave/I00-roadmap.md>)
 | `@deployer/runtime-contracts` | `./modules/logs` | [packages/contracts/runtime/modules/logs.ts](<../packages/contracts/runtime/modules/logs.ts>) |
 | `@deployer/runtime-contracts` | `./modules/metering` | [packages/contracts/runtime/modules/metering/index.ts](<../packages/contracts/runtime/modules/metering/index.ts>) |
 | `@deployer/runtime-contracts` | `./modules/observability` | [packages/contracts/runtime/modules/observability/index.ts](<../packages/contracts/runtime/modules/observability/index.ts>) |
+| `@deployer/runtime-contracts` | `./modules/platform-db-pitr` | [packages/contracts/runtime/modules/platform-db-pitr.ts](<../packages/contracts/runtime/modules/platform-db-pitr.ts>) |
 | `@deployer/runtime-contracts` | `./modules/preview` | [packages/contracts/runtime/modules/preview/index.ts](<../packages/contracts/runtime/modules/preview/index.ts>) |
 | `@deployer/runtime-contracts` | `./modules/registry` | [packages/contracts/runtime/modules/registry/index.ts](<../packages/contracts/runtime/modules/registry/index.ts>) |
 | `@deployer/runtime-contracts` | `./modules/requests` | [packages/contracts/runtime/modules/requests.ts](<../packages/contracts/runtime/modules/requests.ts>) |
@@ -609,211 +630,226 @@ Source: [docs/feature-wave/I00-roadmap.md](<feature-wave/I00-roadmap.md>)
 
 ## Table ownership
 
-489 declared table(s) across 7 owner(s), from `packages/schema/src/ownership/table-ownership.ts`.
+517 declared table(s) across 7 owner(s), from `packages/schema/src/ownership/table-ownership.ts`.
 
 | Owner | Tables |
 | --- | --- |
-| `bff` | 100 |
-| `fleet` | 80 |
+| `bff` | 105 |
+| `fleet` | 90 |
 | `health` | 4 |
-| `identity` | 61 |
+| `identity` | 62 |
 | `platform` | 18 |
-| `project` | 59 |
-| `runtime` | 167 |
+| `project` | 61 |
+| `runtime` | 177 |
 
-### `bff` — 100 table(s)
-
-Source: [packages/schema/src/ownership/table-ownership.ts](<../packages/schema/src/ownership/table-ownership.ts>)
-
-| Table | Access | Source |
-| --- | --- | --- |
-| `access_review_campaign` | owner | [packages/schema/src/ownership/table-ownership.ts:445](<../packages/schema/src/ownership/table-ownership.ts#L445>) |
-| `access_review_event` | owner | [packages/schema/src/ownership/table-ownership.ts:447](<../packages/schema/src/ownership/table-ownership.ts#L447>) |
-| `access_review_item` | owner | [packages/schema/src/ownership/table-ownership.ts:446](<../packages/schema/src/ownership/table-ownership.ts#L446>) |
-| `access_review_reminder` | owner | [packages/schema/src/ownership/table-ownership.ts:449](<../packages/schema/src/ownership/table-ownership.ts#L449>) |
-| `access_review_reminder_settings` | owner | [packages/schema/src/ownership/table-ownership.ts:682](<../packages/schema/src/ownership/table-ownership.ts#L682>) |
-| `access_review_reminder_state` | owner | [packages/schema/src/ownership/table-ownership.ts:683](<../packages/schema/src/ownership/table-ownership.ts#L683>) |
-| `access_review_reviewer_assignments` | owner | [packages/schema/src/ownership/table-ownership.ts:684](<../packages/schema/src/ownership/table-ownership.ts#L684>) |
-| `ai_runtime_control` | owner | [packages/schema/src/ownership/table-ownership.ts:463](<../packages/schema/src/ownership/table-ownership.ts#L463>) |
-| `ai_suggestions` | owner | [packages/schema/src/ownership/table-ownership.ts:461](<../packages/schema/src/ownership/table-ownership.ts#L461>) |
-| `ai_usage_events` | owner | [packages/schema/src/ownership/table-ownership.ts:462](<../packages/schema/src/ownership/table-ownership.ts#L462>) |
-| `alert_digest_retries` | owner | [packages/schema/src/ownership/table-ownership.ts:443](<../packages/schema/src/ownership/table-ownership.ts#L443>) |
-| `alert_evaluator_credential_status` | owner | [packages/schema/src/ownership/table-ownership.ts:442](<../packages/schema/src/ownership/table-ownership.ts#L442>) |
-| `alert_evaluator_state` | owner | [packages/schema/src/ownership/table-ownership.ts:439](<../packages/schema/src/ownership/table-ownership.ts#L439>) |
-| `alert_rule_condition_states` | owner | [packages/schema/src/ownership/table-ownership.ts:436](<../packages/schema/src/ownership/table-ownership.ts#L436>) |
-| `alert_rule_conditions` | owner | [packages/schema/src/ownership/table-ownership.ts:434](<../packages/schema/src/ownership/table-ownership.ts#L434>) |
-| `alert_rule_escalation_bindings` | owner | [packages/schema/src/ownership/table-ownership.ts:435](<../packages/schema/src/ownership/table-ownership.ts#L435>) |
-| `alert_rule_matches` | owner | [packages/schema/src/ownership/table-ownership.ts:437](<../packages/schema/src/ownership/table-ownership.ts#L437>) |
-| `alert_rule_subjects` | owner | [packages/schema/src/ownership/table-ownership.ts:441](<../packages/schema/src/ownership/table-ownership.ts#L441>) |
-| `alert_rule_test_runs` | owner | [packages/schema/src/ownership/table-ownership.ts:438](<../packages/schema/src/ownership/table-ownership.ts#L438>) |
-| `attention_items` | owner | [packages/schema/src/ownership/table-ownership.ts:496](<../packages/schema/src/ownership/table-ownership.ts#L496>) |
-| `audit_siem_checkpoints` | owner | [packages/schema/src/ownership/table-ownership.ts:679](<../packages/schema/src/ownership/table-ownership.ts#L679>) |
-| `audit_siem_deliveries` | owner | [packages/schema/src/ownership/table-ownership.ts:680](<../packages/schema/src/ownership/table-ownership.ts#L680>) |
-| `audit_siem_sinks` | owner | [packages/schema/src/ownership/table-ownership.ts:678](<../packages/schema/src/ownership/table-ownership.ts#L678>) |
-| `billing_account` | owner | [packages/schema/src/ownership/table-ownership.ts:517](<../packages/schema/src/ownership/table-ownership.ts#L517>) |
-| `billing_checkout_session` | owner | [packages/schema/src/ownership/table-ownership.ts:521](<../packages/schema/src/ownership/table-ownership.ts#L521>) |
-| `billing_dunning_attempt` | owner | [packages/schema/src/ownership/table-ownership.ts:526](<../packages/schema/src/ownership/table-ownership.ts#L526>) |
-| `billing_invoice` | owner | [packages/schema/src/ownership/table-ownership.ts:523](<../packages/schema/src/ownership/table-ownership.ts#L523>) |
-| `billing_invoice_artifact` | owner | [packages/schema/src/ownership/table-ownership.ts:531](<../packages/schema/src/ownership/table-ownership.ts#L531>) |
-| `billing_invoice_event` | owner | [packages/schema/src/ownership/table-ownership.ts:525](<../packages/schema/src/ownership/table-ownership.ts#L525>) |
-| `billing_invoice_line` | owner | [packages/schema/src/ownership/table-ownership.ts:524](<../packages/schema/src/ownership/table-ownership.ts#L524>) |
-| `billing_payment_method` | owner | [packages/schema/src/ownership/table-ownership.ts:518](<../packages/schema/src/ownership/table-ownership.ts#L518>) |
-| `billing_plan_change` | owner | [packages/schema/src/ownership/table-ownership.ts:530](<../packages/schema/src/ownership/table-ownership.ts#L530>) |
-| `billing_plan_price` | owner | [packages/schema/src/ownership/table-ownership.ts:519](<../packages/schema/src/ownership/table-ownership.ts#L519>) |
-| `billing_subscription` | owner | [packages/schema/src/ownership/table-ownership.ts:520](<../packages/schema/src/ownership/table-ownership.ts#L520>) |
-| `billing_webhook_event` | owner | [packages/schema/src/ownership/table-ownership.ts:522](<../packages/schema/src/ownership/table-ownership.ts#L522>) |
-| `budget` | owner | [packages/schema/src/ownership/table-ownership.ts:515](<../packages/schema/src/ownership/table-ownership.ts#L515>) |
-| `budget_alert` | owner | [packages/schema/src/ownership/table-ownership.ts:516](<../packages/schema/src/ownership/table-ownership.ts#L516>) |
-| `chatops_connections` | owner | [packages/schema/src/ownership/table-ownership.ts:472](<../packages/schema/src/ownership/table-ownership.ts#L472>) |
-| `chatops_invocations` | owner | [packages/schema/src/ownership/table-ownership.ts:473](<../packages/schema/src/ownership/table-ownership.ts#L473>) |
-| `cost_centre` | owner | [packages/schema/src/ownership/table-ownership.ts:513](<../packages/schema/src/ownership/table-ownership.ts#L513>) |
-| `cost_centre_assignment` | owner | [packages/schema/src/ownership/table-ownership.ts:514](<../packages/schema/src/ownership/table-ownership.ts#L514>) |
-| `database_connector_queries` | owner | [packages/schema/src/ownership/table-ownership.ts:647](<../packages/schema/src/ownership/table-ownership.ts#L647>) |
-| `database_connectors` | owner | [packages/schema/src/ownership/table-ownership.ts:646](<../packages/schema/src/ownership/table-ownership.ts#L646>) |
-| `diagnostic_bundle_uploads` | owner | [packages/schema/src/ownership/table-ownership.ts:495](<../packages/schema/src/ownership/table-ownership.ts#L495>) |
-| `diagnostic_bundles` | owner | [packages/schema/src/ownership/table-ownership.ts:492](<../packages/schema/src/ownership/table-ownership.ts#L492>) |
-| `docker_event_log_policies` | shared — writer bff; readers runtime | [packages/schema/src/ownership/table-ownership.ts:258](<../packages/schema/src/ownership/table-ownership.ts#L258>) |
-| `docker_image_scan_policies` | shared — writer bff; readers runtime | [packages/schema/src/ownership/table-ownership.ts:259](<../packages/schema/src/ownership/table-ownership.ts#L259>) |
-| `favourite_resources` | owner | [packages/schema/src/ownership/table-ownership.ts:543](<../packages/schema/src/ownership/table-ownership.ts#L543>) |
-| `feature_flag_approval_delegations` | owner | [packages/schema/src/ownership/table-ownership.ts:638](<../packages/schema/src/ownership/table-ownership.ts#L638>) |
-| `feature_flag_change_approvals` | owner | [packages/schema/src/ownership/table-ownership.ts:637](<../packages/schema/src/ownership/table-ownership.ts#L637>) |
-| `feature_flag_events` | owner | [packages/schema/src/ownership/table-ownership.ts:452](<../packages/schema/src/ownership/table-ownership.ts#L452>) |
-| `feature_flag_schedules` | owner | [packages/schema/src/ownership/table-ownership.ts:636](<../packages/schema/src/ownership/table-ownership.ts#L636>) |
-| `feature_flags` | shared — writer bff; readers runtime | [packages/schema/src/ownership/table-ownership.ts:451](<../packages/schema/src/ownership/table-ownership.ts#L451>) |
-| `health_sweep_runs` | owner | [packages/schema/src/ownership/table-ownership.ts:478](<../packages/schema/src/ownership/table-ownership.ts#L478>) |
-| `heartbeat_evaluator_state` | owner | [packages/schema/src/ownership/table-ownership.ts:652](<../packages/schema/src/ownership/table-ownership.ts#L652>) |
-| `heartbeat_monitor_events` | owner | [packages/schema/src/ownership/table-ownership.ts:651](<../packages/schema/src/ownership/table-ownership.ts#L651>) |
-| `heartbeat_monitors` | owner | [packages/schema/src/ownership/table-ownership.ts:649](<../packages/schema/src/ownership/table-ownership.ts#L649>) |
-| `heartbeat_pings` | owner | [packages/schema/src/ownership/table-ownership.ts:650](<../packages/schema/src/ownership/table-ownership.ts#L650>) |
-| `inbound_webhook_endpoints` | owner | [packages/schema/src/ownership/table-ownership.ts:692](<../packages/schema/src/ownership/table-ownership.ts#L692>) |
-| `inbound_webhook_events` | owner | [packages/schema/src/ownership/table-ownership.ts:693](<../packages/schema/src/ownership/table-ownership.ts#L693>) |
-| `incident_postmortem_actions` | owner | [packages/schema/src/ownership/table-ownership.ts:536](<../packages/schema/src/ownership/table-ownership.ts#L536>) |
-| `incident_postmortems` | owner | [packages/schema/src/ownership/table-ownership.ts:535](<../packages/schema/src/ownership/table-ownership.ts#L535>) |
-| `maintenance_window_suppressions` | owner | [packages/schema/src/ownership/table-ownership.ts:164](<../packages/schema/src/ownership/table-ownership.ts#L164>) |
-| `metric_ingest_state` | owner | [packages/schema/src/ownership/table-ownership.ts:428](<../packages/schema/src/ownership/table-ownership.ts#L428>) |
-| `metric_rollups` | shared — writer bff; readers runtime | [packages/schema/src/ownership/table-ownership.ts:425](<../packages/schema/src/ownership/table-ownership.ts#L425>) |
-| `metric_samples` | shared — writer bff; readers runtime | [packages/schema/src/ownership/table-ownership.ts:424](<../packages/schema/src/ownership/table-ownership.ts#L424>) |
-| `notification_route_acks` | owner | [packages/schema/src/ownership/table-ownership.ts:500](<../packages/schema/src/ownership/table-ownership.ts#L500>) |
-| `notification_route_alert_rules` | owner | [packages/schema/src/ownership/table-ownership.ts:501](<../packages/schema/src/ownership/table-ownership.ts#L501>) |
-| `notification_route_digest_worker_state` | owner | [packages/schema/src/ownership/table-ownership.ts:503](<../packages/schema/src/ownership/table-ownership.ts#L503>) |
-| `notification_route_digests` | owner | [packages/schema/src/ownership/table-ownership.ts:502](<../packages/schema/src/ownership/table-ownership.ts#L502>) |
-| `notification_routes` | owner | [packages/schema/src/ownership/table-ownership.ts:504](<../packages/schema/src/ownership/table-ownership.ts#L504>) |
-| `observability_dashboard_panels` | owner | [packages/schema/src/ownership/table-ownership.ts:431](<../packages/schema/src/ownership/table-ownership.ts#L431>) |
-| `observability_dashboards` | owner | [packages/schema/src/ownership/table-ownership.ts:430](<../packages/schema/src/ownership/table-ownership.ts#L430>) |
-| `oidc_workload_identities` | owner | [packages/schema/src/ownership/table-ownership.ts:482](<../packages/schema/src/ownership/table-ownership.ts#L482>) |
-| `onboarding_progress` | owner | [packages/schema/src/ownership/table-ownership.ts:477](<../packages/schema/src/ownership/table-ownership.ts#L477>) |
-| `openapi_snapshots` | owner | [packages/schema/src/ownership/table-ownership.ts:494](<../packages/schema/src/ownership/table-ownership.ts#L494>) |
-| `operational_reports` | owner | [packages/schema/src/ownership/table-ownership.ts:537](<../packages/schema/src/ownership/table-ownership.ts#L537>) |
-| `operator_brief_marks` | owner | [packages/schema/src/ownership/table-ownership.ts:499](<../packages/schema/src/ownership/table-ownership.ts#L499>) |
-| `platform_backup_runs` | owner | [packages/schema/src/ownership/table-ownership.ts:487](<../packages/schema/src/ownership/table-ownership.ts#L487>) |
-| `platform_backup_schedules` | owner | [packages/schema/src/ownership/table-ownership.ts:486](<../packages/schema/src/ownership/table-ownership.ts#L486>) |
-| `price_sheet` | owner | [packages/schema/src/ownership/table-ownership.ts:511](<../packages/schema/src/ownership/table-ownership.ts#L511>) |
-| `price_sheet_rate` | owner | [packages/schema/src/ownership/table-ownership.ts:512](<../packages/schema/src/ownership/table-ownership.ts#L512>) |
-| `recent_resources` | owner | [packages/schema/src/ownership/table-ownership.ts:542](<../packages/schema/src/ownership/table-ownership.ts#L542>) |
-| `runtime_capability_policies` | shared — writer bff; readers runtime | [packages/schema/src/ownership/table-ownership.ts:454](<../packages/schema/src/ownership/table-ownership.ts#L454>) |
-| `runtime_log_retention_policies` | owner | [packages/schema/src/ownership/table-ownership.ts:654](<../packages/schema/src/ownership/table-ownership.ts#L654>) |
-| `runtime_log_retention_runs` | owner | [packages/schema/src/ownership/table-ownership.ts:655](<../packages/schema/src/ownership/table-ownership.ts#L655>) |
-| `runtime_log_retention_state` | owner | [packages/schema/src/ownership/table-ownership.ts:656](<../packages/schema/src/ownership/table-ownership.ts#L656>) |
-| `saved_views` | owner | [packages/schema/src/ownership/table-ownership.ts:541](<../packages/schema/src/ownership/table-ownership.ts#L541>) |
-| `status_page_components` | owner | [packages/schema/src/ownership/table-ownership.ts:467](<../packages/schema/src/ownership/table-ownership.ts#L467>) |
-| `status_page_custom_domains` | owner | [packages/schema/src/ownership/table-ownership.ts:689](<../packages/schema/src/ownership/table-ownership.ts#L689>) |
-| `status_page_deliveries` | owner | [packages/schema/src/ownership/table-ownership.ts:471](<../packages/schema/src/ownership/table-ownership.ts#L471>) |
-| `status_page_domain_verifications` | owner | [packages/schema/src/ownership/table-ownership.ts:690](<../packages/schema/src/ownership/table-ownership.ts#L690>) |
-| `status_page_incident_updates` | owner | [packages/schema/src/ownership/table-ownership.ts:469](<../packages/schema/src/ownership/table-ownership.ts#L469>) |
-| `status_page_incidents` | owner | [packages/schema/src/ownership/table-ownership.ts:468](<../packages/schema/src/ownership/table-ownership.ts#L468>) |
-| `status_page_subscriber_admin_events` | owner | [packages/schema/src/ownership/table-ownership.ts:687](<../packages/schema/src/ownership/table-ownership.ts#L687>) |
-| `status_page_subscriber_suppressions` | owner | [packages/schema/src/ownership/table-ownership.ts:686](<../packages/schema/src/ownership/table-ownership.ts#L686>) |
-| `status_page_subscribers` | owner | [packages/schema/src/ownership/table-ownership.ts:470](<../packages/schema/src/ownership/table-ownership.ts#L470>) |
-| `status_pages` | owner | [packages/schema/src/ownership/table-ownership.ts:466](<../packages/schema/src/ownership/table-ownership.ts#L466>) |
-| `upgrade_runs` | owner | [packages/schema/src/ownership/table-ownership.ts:488](<../packages/schema/src/ownership/table-ownership.ts#L488>) |
-| `user_locale_preferences` | owner | [packages/schema/src/ownership/table-ownership.ts:506](<../packages/schema/src/ownership/table-ownership.ts#L506>) |
-
-### `fleet` — 80 table(s)
+### `bff` — 105 table(s)
 
 Source: [packages/schema/src/ownership/table-ownership.ts](<../packages/schema/src/ownership/table-ownership.ts>)
 
 | Table | Access | Source |
 | --- | --- | --- |
-| `acme_http01_accounts` | owner | [packages/schema/src/ownership/table-ownership.ts:670](<../packages/schema/src/ownership/table-ownership.ts#L670>) |
-| `acme_http01_challenges` | owner | [packages/schema/src/ownership/table-ownership.ts:672](<../packages/schema/src/ownership/table-ownership.ts#L672>) |
-| `acme_http01_order_attempts` | owner | [packages/schema/src/ownership/table-ownership.ts:673](<../packages/schema/src/ownership/table-ownership.ts#L673>) |
-| `acme_http01_orders` | owner | [packages/schema/src/ownership/table-ownership.ts:671](<../packages/schema/src/ownership/table-ownership.ts#L671>) |
-| `bitbucket_apps` | shared — writer fleet; readers runtime | [packages/schema/src/ownership/table-ownership.ts:377](<../packages/schema/src/ownership/table-ownership.ts#L377>) |
-| `bitbucket_webhook_events` | owner | [packages/schema/src/ownership/table-ownership.ts:380](<../packages/schema/src/ownership/table-ownership.ts#L380>) |
-| `certificate_renewal_attempts` | owner | [packages/schema/src/ownership/table-ownership.ts:396](<../packages/schema/src/ownership/table-ownership.ts#L396>) |
-| `cloud_account_validations` | owner | [packages/schema/src/ownership/table-ownership.ts:598](<../packages/schema/src/ownership/table-ownership.ts#L598>) |
-| `cloud_accounts` | owner | [packages/schema/src/ownership/table-ownership.ts:378](<../packages/schema/src/ownership/table-ownership.ts#L378>) |
-| `cloud_servers` | owner | [packages/schema/src/ownership/table-ownership.ts:379](<../packages/schema/src/ownership/table-ownership.ts#L379>) |
-| `cluster_admission_requests` | owner | [packages/schema/src/ownership/table-ownership.ts:355](<../packages/schema/src/ownership/table-ownership.ts#L355>) |
-| `cluster_join_grants` | owner | [packages/schema/src/ownership/table-ownership.ts:352](<../packages/schema/src/ownership/table-ownership.ts#L352>) |
-| `cluster_migration_state` | owner | [packages/schema/src/ownership/table-ownership.ts:356](<../packages/schema/src/ownership/table-ownership.ts#L356>) |
-| `cluster_node_metrics` | owner | [packages/schema/src/ownership/table-ownership.ts:351](<../packages/schema/src/ownership/table-ownership.ts#L351>) |
-| `cluster_nodes` | shared — writer fleet; readers identity | [packages/schema/src/ownership/table-ownership.ts:347](<../packages/schema/src/ownership/table-ownership.ts#L347>) |
-| `cluster_server_allocations` | owner | [packages/schema/src/ownership/table-ownership.ts:354](<../packages/schema/src/ownership/table-ownership.ts#L354>) |
-| `cluster_signing_keys` | owner | [packages/schema/src/ownership/table-ownership.ts:353](<../packages/schema/src/ownership/table-ownership.ts#L353>) |
-| `dns_providers` | owner | [packages/schema/src/ownership/table-ownership.ts:360](<../packages/schema/src/ownership/table-ownership.ts#L360>) |
-| `docker_service_operations` | owner | [packages/schema/src/ownership/table-ownership.ts:256](<../packages/schema/src/ownership/table-ownership.ts#L256>) |
-| `docker_task_history` | owner | [packages/schema/src/ownership/table-ownership.ts:255](<../packages/schema/src/ownership/table-ownership.ts#L255>) |
-| `fleet_failover_audit_events` | owner | [packages/schema/src/ownership/table-ownership.ts:662](<../packages/schema/src/ownership/table-ownership.ts#L662>) |
-| `fleet_failover_execution_steps` | owner | [packages/schema/src/ownership/table-ownership.ts:659](<../packages/schema/src/ownership/table-ownership.ts#L659>) |
-| `fleet_failover_executions` | owner | [packages/schema/src/ownership/table-ownership.ts:658](<../packages/schema/src/ownership/table-ownership.ts#L658>) |
-| `fleet_failover_idempotency_keys` | owner | [packages/schema/src/ownership/table-ownership.ts:661](<../packages/schema/src/ownership/table-ownership.ts#L661>) |
-| `fleet_game_day_drills` | owner | [packages/schema/src/ownership/table-ownership.ts:660](<../packages/schema/src/ownership/table-ownership.ts#L660>) |
-| `git_provider_connections` | owner | [packages/schema/src/ownership/table-ownership.ts:383](<../packages/schema/src/ownership/table-ownership.ts#L383>) |
-| `gitea_apps` | shared — writer fleet; readers runtime | [packages/schema/src/ownership/table-ownership.ts:375](<../packages/schema/src/ownership/table-ownership.ts#L375>) |
-| `gitea_webhook_events` | owner | [packages/schema/src/ownership/table-ownership.ts:376](<../packages/schema/src/ownership/table-ownership.ts#L376>) |
-| `github_apps` | shared — writer fleet; readers runtime | [packages/schema/src/ownership/table-ownership.ts:366](<../packages/schema/src/ownership/table-ownership.ts#L366>) |
-| `github_deployment_rules` | shared — writer fleet; readers project | [packages/schema/src/ownership/table-ownership.ts:370](<../packages/schema/src/ownership/table-ownership.ts#L370>) |
-| `github_installations` | owner | [packages/schema/src/ownership/table-ownership.ts:367](<../packages/schema/src/ownership/table-ownership.ts#L367>) |
-| `github_preview_deployments` | owner | [packages/schema/src/ownership/table-ownership.ts:371](<../packages/schema/src/ownership/table-ownership.ts#L371>) |
-| `github_repositories` | owner | [packages/schema/src/ownership/table-ownership.ts:368](<../packages/schema/src/ownership/table-ownership.ts#L368>) |
-| `github_repository_configs` | owner | [packages/schema/src/ownership/table-ownership.ts:369](<../packages/schema/src/ownership/table-ownership.ts#L369>) |
-| `github_webhook_events` | owner | [packages/schema/src/ownership/table-ownership.ts:372](<../packages/schema/src/ownership/table-ownership.ts#L372>) |
-| `gitlab_apps` | shared — writer fleet; readers runtime | [packages/schema/src/ownership/table-ownership.ts:373](<../packages/schema/src/ownership/table-ownership.ts#L373>) |
-| `gitlab_webhook_events` | owner | [packages/schema/src/ownership/table-ownership.ts:374](<../packages/schema/src/ownership/table-ownership.ts#L374>) |
-| `ingress_config_snapshots` | shared — writer fleet; readers none | [packages/schema/src/ownership/table-ownership.ts:820](<../packages/schema/src/ownership/table-ownership.ts#L820>) |
-| `ingress_lane_publications` | shared — writer fleet; readers bff, runtime | [packages/schema/src/ownership/table-ownership.ts:219](<../packages/schema/src/ownership/table-ownership.ts#L219>) |
-| `ingress_routes` | shared — writer fleet; readers project, runtime | [packages/schema/src/ownership/table-ownership.ts:785](<../packages/schema/src/ownership/table-ownership.ts#L785>) |
-| `middleware_chain_entries` | shared — writer fleet; readers none | [packages/schema/src/ownership/table-ownership.ts:814](<../packages/schema/src/ownership/table-ownership.ts#L814>) |
-| `middleware_chains` | shared — writer fleet; readers none | [packages/schema/src/ownership/table-ownership.ts:808](<../packages/schema/src/ownership/table-ownership.ts#L808>) |
-| `middleware_definitions` | shared — writer fleet; readers none | [packages/schema/src/ownership/table-ownership.ts:796](<../packages/schema/src/ownership/table-ownership.ts#L796>) |
-| `middleware_values` | shared — writer fleet; readers none | [packages/schema/src/ownership/table-ownership.ts:802](<../packages/schema/src/ownership/table-ownership.ts#L802>) |
-| `node_drain_states` | owner | [packages/schema/src/ownership/table-ownership.ts:350](<../packages/schema/src/ownership/table-ownership.ts#L350>) |
-| `node_network_config` | owner | [packages/schema/src/ownership/table-ownership.ts:359](<../packages/schema/src/ownership/table-ownership.ts#L359>) |
-| `node_telemetry_ingests` | owner | [packages/schema/src/ownership/table-ownership.ts:665](<../packages/schema/src/ownership/table-ownership.ts#L665>) |
-| `node_telemetry_snapshots` | owner | [packages/schema/src/ownership/table-ownership.ts:664](<../packages/schema/src/ownership/table-ownership.ts#L664>) |
-| `preview_access_states` | owner | [packages/schema/src/ownership/table-ownership.ts:389](<../packages/schema/src/ownership/table-ownership.ts#L389>) |
-| `preview_approvals` | owner | [packages/schema/src/ownership/table-ownership.ts:388](<../packages/schema/src/ownership/table-ownership.ts#L388>) |
-| `preview_dependency_bindings` | shared — writer fleet; readers runtime | [packages/schema/src/ownership/table-ownership.ts:994](<../packages/schema/src/ownership/table-ownership.ts#L994>) |
-| `preview_environments` | shared — writer fleet; readers runtime | [packages/schema/src/ownership/table-ownership.ts:862](<../packages/schema/src/ownership/table-ownership.ts#L862>) |
-| `preview_operator_actions` | owner | [packages/schema/src/ownership/table-ownership.ts:390](<../packages/schema/src/ownership/table-ownership.ts#L390>) |
-| `preview_protection_bindings` | owner | [packages/schema/src/ownership/table-ownership.ts:585](<../packages/schema/src/ownership/table-ownership.ts#L585>) |
-| `preview_secret_bindings` | shared — writer fleet; readers runtime | [packages/schema/src/ownership/table-ownership.ts:988](<../packages/schema/src/ownership/table-ownership.ts#L988>) |
-| `preview_status_checks` | owner | [packages/schema/src/ownership/table-ownership.ts:385](<../packages/schema/src/ownership/table-ownership.ts#L385>) |
-| `provider_traefik_templates` | owner | [packages/schema/src/ownership/table-ownership.ts:363](<../packages/schema/src/ownership/table-ownership.ts#L363>) |
-| `pull_request_previews` | owner | [packages/schema/src/ownership/table-ownership.ts:384](<../packages/schema/src/ownership/table-ownership.ts#L384>) |
-| `region_failover_decisions` | owner | [packages/schema/src/ownership/table-ownership.ts:357](<../packages/schema/src/ownership/table-ownership.ts#L357>) |
-| `registries` | shared — writer fleet; readers runtime | [packages/schema/src/ownership/table-ownership.ts:362](<../packages/schema/src/ownership/table-ownership.ts#L362>) |
-| `registry_mutation_operations` | owner | [packages/schema/src/ownership/table-ownership.ts:675](<../packages/schema/src/ownership/table-ownership.ts#L675>) |
-| `registry_tag_policies` | owner | [packages/schema/src/ownership/table-ownership.ts:676](<../packages/schema/src/ownership/table-ownership.ts#L676>) |
-| `resource_ownership_index` | shared — writer fleet; readers runtime | [packages/schema/src/ownership/table-ownership.ts:358](<../packages/schema/src/ownership/table-ownership.ts#L358>) |
-| `service_traefik_templates` | owner | [packages/schema/src/ownership/table-ownership.ts:364](<../packages/schema/src/ownership/table-ownership.ts#L364>) |
-| `tls_certificate_assignments` | shared — writer fleet; readers runtime | [packages/schema/src/ownership/table-ownership.ts:394](<../packages/schema/src/ownership/table-ownership.ts#L394>) |
-| `tls_certificate_versions` | shared — writer fleet; readers runtime | [packages/schema/src/ownership/table-ownership.ts:393](<../packages/schema/src/ownership/table-ownership.ts#L393>) |
-| `tls_settings` | owner | [packages/schema/src/ownership/table-ownership.ts:395](<../packages/schema/src/ownership/table-ownership.ts#L395>) |
-| `traefik_backups` | owner | [packages/schema/src/ownership/table-ownership.ts:563](<../packages/schema/src/ownership/table-ownership.ts#L563>) |
-| `traefik_config_files` | owner | [packages/schema/src/ownership/table-ownership.ts:553](<../packages/schema/src/ownership/table-ownership.ts#L553>) |
-| `traefik_configs` | owner | [packages/schema/src/ownership/table-ownership.ts:552](<../packages/schema/src/ownership/table-ownership.ts#L552>) |
-| `traefik_domain_routes` | owner | [packages/schema/src/ownership/table-ownership.ts:559](<../packages/schema/src/ownership/table-ownership.ts#L559>) |
-| `traefik_middleware` | owner | [packages/schema/src/ownership/table-ownership.ts:556](<../packages/schema/src/ownership/table-ownership.ts#L556>) |
-| `traefik_middlewares` | owner | [packages/schema/src/ownership/table-ownership.ts:557](<../packages/schema/src/ownership/table-ownership.ts#L557>) |
-| `traefik_plugins` | owner | [packages/schema/src/ownership/table-ownership.ts:558](<../packages/schema/src/ownership/table-ownership.ts#L558>) |
-| `traefik_service_configs` | owner | [packages/schema/src/ownership/table-ownership.ts:560](<../packages/schema/src/ownership/table-ownership.ts#L560>) |
-| `traefik_service_targets` | owner | [packages/schema/src/ownership/table-ownership.ts:561](<../packages/schema/src/ownership/table-ownership.ts#L561>) |
-| `traefik_ssl_certificates` | owner | [packages/schema/src/ownership/table-ownership.ts:562](<../packages/schema/src/ownership/table-ownership.ts#L562>) |
-| `traefik_static_configs` | owner | [packages/schema/src/ownership/table-ownership.ts:554](<../packages/schema/src/ownership/table-ownership.ts#L554>) |
-| `traefik_static_files` | owner | [packages/schema/src/ownership/table-ownership.ts:555](<../packages/schema/src/ownership/table-ownership.ts#L555>) |
-| `traffic_policy_reports` | owner | [packages/schema/src/ownership/table-ownership.ts:220](<../packages/schema/src/ownership/table-ownership.ts#L220>) |
+| `access_review_campaign` | owner | [packages/schema/src/ownership/table-ownership.ts:468](<../packages/schema/src/ownership/table-ownership.ts#L468>) |
+| `access_review_event` | owner | [packages/schema/src/ownership/table-ownership.ts:470](<../packages/schema/src/ownership/table-ownership.ts#L470>) |
+| `access_review_item` | owner | [packages/schema/src/ownership/table-ownership.ts:469](<../packages/schema/src/ownership/table-ownership.ts#L469>) |
+| `access_review_reminder` | owner | [packages/schema/src/ownership/table-ownership.ts:472](<../packages/schema/src/ownership/table-ownership.ts#L472>) |
+| `access_review_reminder_settings` | owner | [packages/schema/src/ownership/table-ownership.ts:705](<../packages/schema/src/ownership/table-ownership.ts#L705>) |
+| `access_review_reminder_state` | owner | [packages/schema/src/ownership/table-ownership.ts:706](<../packages/schema/src/ownership/table-ownership.ts#L706>) |
+| `access_review_reviewer_assignments` | owner | [packages/schema/src/ownership/table-ownership.ts:707](<../packages/schema/src/ownership/table-ownership.ts#L707>) |
+| `ai_runtime_control` | owner | [packages/schema/src/ownership/table-ownership.ts:486](<../packages/schema/src/ownership/table-ownership.ts#L486>) |
+| `ai_suggestions` | owner | [packages/schema/src/ownership/table-ownership.ts:484](<../packages/schema/src/ownership/table-ownership.ts#L484>) |
+| `ai_usage_events` | owner | [packages/schema/src/ownership/table-ownership.ts:485](<../packages/schema/src/ownership/table-ownership.ts#L485>) |
+| `alert_digest_retries` | owner | [packages/schema/src/ownership/table-ownership.ts:466](<../packages/schema/src/ownership/table-ownership.ts#L466>) |
+| `alert_evaluator_credential_status` | owner | [packages/schema/src/ownership/table-ownership.ts:465](<../packages/schema/src/ownership/table-ownership.ts#L465>) |
+| `alert_evaluator_state` | owner | [packages/schema/src/ownership/table-ownership.ts:462](<../packages/schema/src/ownership/table-ownership.ts#L462>) |
+| `alert_rule_condition_states` | owner | [packages/schema/src/ownership/table-ownership.ts:459](<../packages/schema/src/ownership/table-ownership.ts#L459>) |
+| `alert_rule_conditions` | owner | [packages/schema/src/ownership/table-ownership.ts:457](<../packages/schema/src/ownership/table-ownership.ts#L457>) |
+| `alert_rule_escalation_bindings` | owner | [packages/schema/src/ownership/table-ownership.ts:458](<../packages/schema/src/ownership/table-ownership.ts#L458>) |
+| `alert_rule_matches` | owner | [packages/schema/src/ownership/table-ownership.ts:460](<../packages/schema/src/ownership/table-ownership.ts#L460>) |
+| `alert_rule_subjects` | owner | [packages/schema/src/ownership/table-ownership.ts:464](<../packages/schema/src/ownership/table-ownership.ts#L464>) |
+| `alert_rule_test_runs` | owner | [packages/schema/src/ownership/table-ownership.ts:461](<../packages/schema/src/ownership/table-ownership.ts#L461>) |
+| `attention_items` | owner | [packages/schema/src/ownership/table-ownership.ts:519](<../packages/schema/src/ownership/table-ownership.ts#L519>) |
+| `audit_siem_checkpoints` | owner | [packages/schema/src/ownership/table-ownership.ts:702](<../packages/schema/src/ownership/table-ownership.ts#L702>) |
+| `audit_siem_deliveries` | owner | [packages/schema/src/ownership/table-ownership.ts:703](<../packages/schema/src/ownership/table-ownership.ts#L703>) |
+| `audit_siem_sinks` | owner | [packages/schema/src/ownership/table-ownership.ts:701](<../packages/schema/src/ownership/table-ownership.ts#L701>) |
+| `backup_destinations` | owner | [packages/schema/src/ownership/table-ownership.ts:717](<../packages/schema/src/ownership/table-ownership.ts#L717>) |
+| `backup_schedule_destination_bindings` | owner | [packages/schema/src/ownership/table-ownership.ts:718](<../packages/schema/src/ownership/table-ownership.ts#L718>) |
+| `billing_account` | owner | [packages/schema/src/ownership/table-ownership.ts:540](<../packages/schema/src/ownership/table-ownership.ts#L540>) |
+| `billing_checkout_session` | owner | [packages/schema/src/ownership/table-ownership.ts:544](<../packages/schema/src/ownership/table-ownership.ts#L544>) |
+| `billing_dunning_attempt` | owner | [packages/schema/src/ownership/table-ownership.ts:549](<../packages/schema/src/ownership/table-ownership.ts#L549>) |
+| `billing_invoice` | owner | [packages/schema/src/ownership/table-ownership.ts:546](<../packages/schema/src/ownership/table-ownership.ts#L546>) |
+| `billing_invoice_artifact` | owner | [packages/schema/src/ownership/table-ownership.ts:554](<../packages/schema/src/ownership/table-ownership.ts#L554>) |
+| `billing_invoice_event` | owner | [packages/schema/src/ownership/table-ownership.ts:548](<../packages/schema/src/ownership/table-ownership.ts#L548>) |
+| `billing_invoice_line` | owner | [packages/schema/src/ownership/table-ownership.ts:547](<../packages/schema/src/ownership/table-ownership.ts#L547>) |
+| `billing_payment_method` | owner | [packages/schema/src/ownership/table-ownership.ts:541](<../packages/schema/src/ownership/table-ownership.ts#L541>) |
+| `billing_plan_change` | owner | [packages/schema/src/ownership/table-ownership.ts:553](<../packages/schema/src/ownership/table-ownership.ts#L553>) |
+| `billing_plan_price` | owner | [packages/schema/src/ownership/table-ownership.ts:542](<../packages/schema/src/ownership/table-ownership.ts#L542>) |
+| `billing_subscription` | owner | [packages/schema/src/ownership/table-ownership.ts:543](<../packages/schema/src/ownership/table-ownership.ts#L543>) |
+| `billing_webhook_event` | owner | [packages/schema/src/ownership/table-ownership.ts:545](<../packages/schema/src/ownership/table-ownership.ts#L545>) |
+| `budget` | owner | [packages/schema/src/ownership/table-ownership.ts:538](<../packages/schema/src/ownership/table-ownership.ts#L538>) |
+| `budget_alert` | owner | [packages/schema/src/ownership/table-ownership.ts:539](<../packages/schema/src/ownership/table-ownership.ts#L539>) |
+| `chatops_connections` | owner | [packages/schema/src/ownership/table-ownership.ts:495](<../packages/schema/src/ownership/table-ownership.ts#L495>) |
+| `chatops_invocations` | owner | [packages/schema/src/ownership/table-ownership.ts:496](<../packages/schema/src/ownership/table-ownership.ts#L496>) |
+| `cost_centre` | owner | [packages/schema/src/ownership/table-ownership.ts:536](<../packages/schema/src/ownership/table-ownership.ts#L536>) |
+| `cost_centre_assignment` | owner | [packages/schema/src/ownership/table-ownership.ts:537](<../packages/schema/src/ownership/table-ownership.ts#L537>) |
+| `database_connector_queries` | owner | [packages/schema/src/ownership/table-ownership.ts:670](<../packages/schema/src/ownership/table-ownership.ts#L670>) |
+| `database_connectors` | owner | [packages/schema/src/ownership/table-ownership.ts:669](<../packages/schema/src/ownership/table-ownership.ts#L669>) |
+| `diagnostic_bundle_uploads` | owner | [packages/schema/src/ownership/table-ownership.ts:518](<../packages/schema/src/ownership/table-ownership.ts#L518>) |
+| `diagnostic_bundles` | owner | [packages/schema/src/ownership/table-ownership.ts:515](<../packages/schema/src/ownership/table-ownership.ts#L515>) |
+| `docker_event_log_policies` | shared — writer bff; readers runtime | [packages/schema/src/ownership/table-ownership.ts:259](<../packages/schema/src/ownership/table-ownership.ts#L259>) |
+| `docker_image_scan_policies` | shared — writer bff; readers runtime | [packages/schema/src/ownership/table-ownership.ts:260](<../packages/schema/src/ownership/table-ownership.ts#L260>) |
+| `favourite_resources` | owner | [packages/schema/src/ownership/table-ownership.ts:566](<../packages/schema/src/ownership/table-ownership.ts#L566>) |
+| `feature_flag_approval_delegations` | owner | [packages/schema/src/ownership/table-ownership.ts:661](<../packages/schema/src/ownership/table-ownership.ts#L661>) |
+| `feature_flag_change_approvals` | owner | [packages/schema/src/ownership/table-ownership.ts:660](<../packages/schema/src/ownership/table-ownership.ts#L660>) |
+| `feature_flag_events` | owner | [packages/schema/src/ownership/table-ownership.ts:475](<../packages/schema/src/ownership/table-ownership.ts#L475>) |
+| `feature_flag_schedules` | owner | [packages/schema/src/ownership/table-ownership.ts:659](<../packages/schema/src/ownership/table-ownership.ts#L659>) |
+| `feature_flags` | shared — writer bff; readers runtime | [packages/schema/src/ownership/table-ownership.ts:474](<../packages/schema/src/ownership/table-ownership.ts#L474>) |
+| `health_sweep_runs` | owner | [packages/schema/src/ownership/table-ownership.ts:501](<../packages/schema/src/ownership/table-ownership.ts#L501>) |
+| `heartbeat_evaluator_state` | owner | [packages/schema/src/ownership/table-ownership.ts:675](<../packages/schema/src/ownership/table-ownership.ts#L675>) |
+| `heartbeat_monitor_events` | owner | [packages/schema/src/ownership/table-ownership.ts:674](<../packages/schema/src/ownership/table-ownership.ts#L674>) |
+| `heartbeat_monitors` | owner | [packages/schema/src/ownership/table-ownership.ts:672](<../packages/schema/src/ownership/table-ownership.ts#L672>) |
+| `heartbeat_notification_deliveries` | owner | [packages/schema/src/ownership/table-ownership.ts:716](<../packages/schema/src/ownership/table-ownership.ts#L716>) |
+| `heartbeat_pings` | owner | [packages/schema/src/ownership/table-ownership.ts:673](<../packages/schema/src/ownership/table-ownership.ts#L673>) |
+| `inbound_webhook_endpoints` | owner | [packages/schema/src/ownership/table-ownership.ts:721](<../packages/schema/src/ownership/table-ownership.ts#L721>) |
+| `inbound_webhook_events` | owner | [packages/schema/src/ownership/table-ownership.ts:722](<../packages/schema/src/ownership/table-ownership.ts#L722>) |
+| `incident_postmortem_actions` | owner | [packages/schema/src/ownership/table-ownership.ts:559](<../packages/schema/src/ownership/table-ownership.ts#L559>) |
+| `incident_postmortems` | owner | [packages/schema/src/ownership/table-ownership.ts:558](<../packages/schema/src/ownership/table-ownership.ts#L558>) |
+| `maintenance_window_suppressions` | owner | [packages/schema/src/ownership/table-ownership.ts:165](<../packages/schema/src/ownership/table-ownership.ts#L165>) |
+| `metric_ingest_state` | owner | [packages/schema/src/ownership/table-ownership.ts:451](<../packages/schema/src/ownership/table-ownership.ts#L451>) |
+| `metric_rollups` | shared — writer bff; readers runtime | [packages/schema/src/ownership/table-ownership.ts:448](<../packages/schema/src/ownership/table-ownership.ts#L448>) |
+| `metric_samples` | shared — writer bff; readers runtime | [packages/schema/src/ownership/table-ownership.ts:447](<../packages/schema/src/ownership/table-ownership.ts#L447>) |
+| `notification_route_acks` | owner | [packages/schema/src/ownership/table-ownership.ts:523](<../packages/schema/src/ownership/table-ownership.ts#L523>) |
+| `notification_route_alert_rules` | owner | [packages/schema/src/ownership/table-ownership.ts:524](<../packages/schema/src/ownership/table-ownership.ts#L524>) |
+| `notification_route_digest_worker_state` | owner | [packages/schema/src/ownership/table-ownership.ts:526](<../packages/schema/src/ownership/table-ownership.ts#L526>) |
+| `notification_route_digests` | owner | [packages/schema/src/ownership/table-ownership.ts:525](<../packages/schema/src/ownership/table-ownership.ts#L525>) |
+| `notification_routes` | owner | [packages/schema/src/ownership/table-ownership.ts:527](<../packages/schema/src/ownership/table-ownership.ts#L527>) |
+| `observability_dashboard_panels` | owner | [packages/schema/src/ownership/table-ownership.ts:454](<../packages/schema/src/ownership/table-ownership.ts#L454>) |
+| `observability_dashboards` | owner | [packages/schema/src/ownership/table-ownership.ts:453](<../packages/schema/src/ownership/table-ownership.ts#L453>) |
+| `oidc_workload_identities` | owner | [packages/schema/src/ownership/table-ownership.ts:505](<../packages/schema/src/ownership/table-ownership.ts#L505>) |
+| `onboarding_progress` | owner | [packages/schema/src/ownership/table-ownership.ts:500](<../packages/schema/src/ownership/table-ownership.ts#L500>) |
+| `openapi_snapshots` | owner | [packages/schema/src/ownership/table-ownership.ts:517](<../packages/schema/src/ownership/table-ownership.ts#L517>) |
+| `operational_reports` | owner | [packages/schema/src/ownership/table-ownership.ts:560](<../packages/schema/src/ownership/table-ownership.ts#L560>) |
+| `operator_brief_marks` | owner | [packages/schema/src/ownership/table-ownership.ts:522](<../packages/schema/src/ownership/table-ownership.ts#L522>) |
+| `platform_backup_runs` | owner | [packages/schema/src/ownership/table-ownership.ts:510](<../packages/schema/src/ownership/table-ownership.ts#L510>) |
+| `platform_backup_schedules` | owner | [packages/schema/src/ownership/table-ownership.ts:509](<../packages/schema/src/ownership/table-ownership.ts#L509>) |
+| `price_sheet` | owner | [packages/schema/src/ownership/table-ownership.ts:534](<../packages/schema/src/ownership/table-ownership.ts#L534>) |
+| `price_sheet_rate` | owner | [packages/schema/src/ownership/table-ownership.ts:535](<../packages/schema/src/ownership/table-ownership.ts#L535>) |
+| `recent_resources` | owner | [packages/schema/src/ownership/table-ownership.ts:565](<../packages/schema/src/ownership/table-ownership.ts#L565>) |
+| `runtime_capability_policies` | shared — writer bff; readers runtime | [packages/schema/src/ownership/table-ownership.ts:477](<../packages/schema/src/ownership/table-ownership.ts#L477>) |
+| `runtime_log_retention_policies` | owner | [packages/schema/src/ownership/table-ownership.ts:677](<../packages/schema/src/ownership/table-ownership.ts#L677>) |
+| `runtime_log_retention_runs` | owner | [packages/schema/src/ownership/table-ownership.ts:678](<../packages/schema/src/ownership/table-ownership.ts#L678>) |
+| `runtime_log_retention_state` | owner | [packages/schema/src/ownership/table-ownership.ts:679](<../packages/schema/src/ownership/table-ownership.ts#L679>) |
+| `saved_views` | owner | [packages/schema/src/ownership/table-ownership.ts:564](<../packages/schema/src/ownership/table-ownership.ts#L564>) |
+| `status_page_components` | owner | [packages/schema/src/ownership/table-ownership.ts:490](<../packages/schema/src/ownership/table-ownership.ts#L490>) |
+| `status_page_custom_domains` | owner | [packages/schema/src/ownership/table-ownership.ts:712](<../packages/schema/src/ownership/table-ownership.ts#L712>) |
+| `status_page_deliveries` | owner | [packages/schema/src/ownership/table-ownership.ts:494](<../packages/schema/src/ownership/table-ownership.ts#L494>) |
+| `status_page_domain_certificate_versions` | owner | [packages/schema/src/ownership/table-ownership.ts:715](<../packages/schema/src/ownership/table-ownership.ts#L715>) |
+| `status_page_domain_route_bindings` | owner | [packages/schema/src/ownership/table-ownership.ts:714](<../packages/schema/src/ownership/table-ownership.ts#L714>) |
+| `status_page_domain_verifications` | owner | [packages/schema/src/ownership/table-ownership.ts:719](<../packages/schema/src/ownership/table-ownership.ts#L719>) |
+| `status_page_incident_updates` | owner | [packages/schema/src/ownership/table-ownership.ts:492](<../packages/schema/src/ownership/table-ownership.ts#L492>) |
+| `status_page_incidents` | owner | [packages/schema/src/ownership/table-ownership.ts:491](<../packages/schema/src/ownership/table-ownership.ts#L491>) |
+| `status_page_subscriber_admin_events` | owner | [packages/schema/src/ownership/table-ownership.ts:710](<../packages/schema/src/ownership/table-ownership.ts#L710>) |
+| `status_page_subscriber_suppressions` | owner | [packages/schema/src/ownership/table-ownership.ts:709](<../packages/schema/src/ownership/table-ownership.ts#L709>) |
+| `status_page_subscribers` | owner | [packages/schema/src/ownership/table-ownership.ts:493](<../packages/schema/src/ownership/table-ownership.ts#L493>) |
+| `status_pages` | owner | [packages/schema/src/ownership/table-ownership.ts:489](<../packages/schema/src/ownership/table-ownership.ts#L489>) |
+| `upgrade_runs` | owner | [packages/schema/src/ownership/table-ownership.ts:511](<../packages/schema/src/ownership/table-ownership.ts#L511>) |
+| `user_locale_preferences` | owner | [packages/schema/src/ownership/table-ownership.ts:529](<../packages/schema/src/ownership/table-ownership.ts#L529>) |
+
+### `fleet` — 90 table(s)
+
+Source: [packages/schema/src/ownership/table-ownership.ts](<../packages/schema/src/ownership/table-ownership.ts>)
+
+| Table | Access | Source |
+| --- | --- | --- |
+| `acme_http01_accounts` | owner | [packages/schema/src/ownership/table-ownership.ts:693](<../packages/schema/src/ownership/table-ownership.ts#L693>) |
+| `acme_http01_challenges` | owner | [packages/schema/src/ownership/table-ownership.ts:695](<../packages/schema/src/ownership/table-ownership.ts#L695>) |
+| `acme_http01_order_attempts` | owner | [packages/schema/src/ownership/table-ownership.ts:696](<../packages/schema/src/ownership/table-ownership.ts#L696>) |
+| `acme_http01_orders` | owner | [packages/schema/src/ownership/table-ownership.ts:694](<../packages/schema/src/ownership/table-ownership.ts#L694>) |
+| `bitbucket_apps` | shared — writer fleet; readers runtime | [packages/schema/src/ownership/table-ownership.ts:378](<../packages/schema/src/ownership/table-ownership.ts#L378>) |
+| `bitbucket_webhook_events` | owner | [packages/schema/src/ownership/table-ownership.ts:381](<../packages/schema/src/ownership/table-ownership.ts#L381>) |
+| `certificate_renewal_attempts` | owner | [packages/schema/src/ownership/table-ownership.ts:397](<../packages/schema/src/ownership/table-ownership.ts#L397>) |
+| `cloud_account_validations` | owner | [packages/schema/src/ownership/table-ownership.ts:621](<../packages/schema/src/ownership/table-ownership.ts#L621>) |
+| `cloud_accounts` | owner | [packages/schema/src/ownership/table-ownership.ts:379](<../packages/schema/src/ownership/table-ownership.ts#L379>) |
+| `cloud_servers` | owner | [packages/schema/src/ownership/table-ownership.ts:380](<../packages/schema/src/ownership/table-ownership.ts#L380>) |
+| `cluster_admission_requests` | owner | [packages/schema/src/ownership/table-ownership.ts:356](<../packages/schema/src/ownership/table-ownership.ts#L356>) |
+| `cluster_join_capabilities` | owner | [packages/schema/src/ownership/table-ownership.ts:433](<../packages/schema/src/ownership/table-ownership.ts#L433>) |
+| `cluster_join_grants` | owner | [packages/schema/src/ownership/table-ownership.ts:353](<../packages/schema/src/ownership/table-ownership.ts#L353>) |
+| `cluster_migration_state` | owner | [packages/schema/src/ownership/table-ownership.ts:357](<../packages/schema/src/ownership/table-ownership.ts#L357>) |
+| `cluster_node_metrics` | owner | [packages/schema/src/ownership/table-ownership.ts:352](<../packages/schema/src/ownership/table-ownership.ts#L352>) |
+| `cluster_nodes` | shared — writer fleet; readers identity | [packages/schema/src/ownership/table-ownership.ts:348](<../packages/schema/src/ownership/table-ownership.ts#L348>) |
+| `cluster_server_allocations` | owner | [packages/schema/src/ownership/table-ownership.ts:355](<../packages/schema/src/ownership/table-ownership.ts#L355>) |
+| `cluster_setup_signing_keys` | owner | [packages/schema/src/ownership/table-ownership.ts:434](<../packages/schema/src/ownership/table-ownership.ts#L434>) |
+| `cluster_signing_keys` | owner | [packages/schema/src/ownership/table-ownership.ts:354](<../packages/schema/src/ownership/table-ownership.ts#L354>) |
+| `cluster_spec_revisions` | owner | [packages/schema/src/ownership/table-ownership.ts:432](<../packages/schema/src/ownership/table-ownership.ts#L432>) |
+| `dns_providers` | owner | [packages/schema/src/ownership/table-ownership.ts:361](<../packages/schema/src/ownership/table-ownership.ts#L361>) |
+| `docker_service_operations` | owner | [packages/schema/src/ownership/table-ownership.ts:257](<../packages/schema/src/ownership/table-ownership.ts#L257>) |
+| `docker_task_history` | owner | [packages/schema/src/ownership/table-ownership.ts:256](<../packages/schema/src/ownership/table-ownership.ts#L256>) |
+| `fleet_drift_actions` | owner | [packages/schema/src/ownership/table-ownership.ts:429](<../packages/schema/src/ownership/table-ownership.ts#L429>) |
+| `fleet_drift_policies` | owner | [packages/schema/src/ownership/table-ownership.ts:427](<../packages/schema/src/ownership/table-ownership.ts#L427>) |
+| `fleet_drift_reports` | owner | [packages/schema/src/ownership/table-ownership.ts:428](<../packages/schema/src/ownership/table-ownership.ts#L428>) |
+| `fleet_failover_audit_events` | owner | [packages/schema/src/ownership/table-ownership.ts:685](<../packages/schema/src/ownership/table-ownership.ts#L685>) |
+| `fleet_failover_execution_steps` | owner | [packages/schema/src/ownership/table-ownership.ts:682](<../packages/schema/src/ownership/table-ownership.ts#L682>) |
+| `fleet_failover_executions` | owner | [packages/schema/src/ownership/table-ownership.ts:681](<../packages/schema/src/ownership/table-ownership.ts#L681>) |
+| `fleet_failover_idempotency_keys` | owner | [packages/schema/src/ownership/table-ownership.ts:684](<../packages/schema/src/ownership/table-ownership.ts#L684>) |
+| `fleet_game_day_drills` | owner | [packages/schema/src/ownership/table-ownership.ts:683](<../packages/schema/src/ownership/table-ownership.ts#L683>) |
+| `fleet_safe_fault_audit_events` | owner | [packages/schema/src/ownership/table-ownership.ts:438](<../packages/schema/src/ownership/table-ownership.ts#L438>) |
+| `fleet_safe_fault_drills` | owner | [packages/schema/src/ownership/table-ownership.ts:435](<../packages/schema/src/ownership/table-ownership.ts#L435>) |
+| `fleet_safe_fault_injections` | owner | [packages/schema/src/ownership/table-ownership.ts:436](<../packages/schema/src/ownership/table-ownership.ts#L436>) |
+| `fleet_safe_fault_timeline` | owner | [packages/schema/src/ownership/table-ownership.ts:437](<../packages/schema/src/ownership/table-ownership.ts#L437>) |
+| `git_provider_connections` | owner | [packages/schema/src/ownership/table-ownership.ts:384](<../packages/schema/src/ownership/table-ownership.ts#L384>) |
+| `gitea_apps` | shared — writer fleet; readers runtime | [packages/schema/src/ownership/table-ownership.ts:376](<../packages/schema/src/ownership/table-ownership.ts#L376>) |
+| `gitea_webhook_events` | owner | [packages/schema/src/ownership/table-ownership.ts:377](<../packages/schema/src/ownership/table-ownership.ts#L377>) |
+| `github_apps` | shared — writer fleet; readers runtime | [packages/schema/src/ownership/table-ownership.ts:367](<../packages/schema/src/ownership/table-ownership.ts#L367>) |
+| `github_deployment_rules` | shared — writer fleet; readers project | [packages/schema/src/ownership/table-ownership.ts:371](<../packages/schema/src/ownership/table-ownership.ts#L371>) |
+| `github_installations` | owner | [packages/schema/src/ownership/table-ownership.ts:368](<../packages/schema/src/ownership/table-ownership.ts#L368>) |
+| `github_preview_deployments` | owner | [packages/schema/src/ownership/table-ownership.ts:372](<../packages/schema/src/ownership/table-ownership.ts#L372>) |
+| `github_repositories` | owner | [packages/schema/src/ownership/table-ownership.ts:369](<../packages/schema/src/ownership/table-ownership.ts#L369>) |
+| `github_repository_configs` | owner | [packages/schema/src/ownership/table-ownership.ts:370](<../packages/schema/src/ownership/table-ownership.ts#L370>) |
+| `github_webhook_events` | owner | [packages/schema/src/ownership/table-ownership.ts:373](<../packages/schema/src/ownership/table-ownership.ts#L373>) |
+| `gitlab_apps` | shared — writer fleet; readers runtime | [packages/schema/src/ownership/table-ownership.ts:374](<../packages/schema/src/ownership/table-ownership.ts#L374>) |
+| `gitlab_webhook_events` | owner | [packages/schema/src/ownership/table-ownership.ts:375](<../packages/schema/src/ownership/table-ownership.ts#L375>) |
+| `ingress_config_snapshots` | shared — writer fleet; readers none | [packages/schema/src/ownership/table-ownership.ts:849](<../packages/schema/src/ownership/table-ownership.ts#L849>) |
+| `ingress_lane_publications` | shared — writer fleet; readers bff, runtime | [packages/schema/src/ownership/table-ownership.ts:220](<../packages/schema/src/ownership/table-ownership.ts#L220>) |
+| `ingress_routes` | shared — writer fleet; readers project, runtime | [packages/schema/src/ownership/table-ownership.ts:814](<../packages/schema/src/ownership/table-ownership.ts#L814>) |
+| `middleware_chain_entries` | shared — writer fleet; readers none | [packages/schema/src/ownership/table-ownership.ts:843](<../packages/schema/src/ownership/table-ownership.ts#L843>) |
+| `middleware_chains` | shared — writer fleet; readers none | [packages/schema/src/ownership/table-ownership.ts:837](<../packages/schema/src/ownership/table-ownership.ts#L837>) |
+| `middleware_definitions` | shared — writer fleet; readers none | [packages/schema/src/ownership/table-ownership.ts:825](<../packages/schema/src/ownership/table-ownership.ts#L825>) |
+| `middleware_values` | shared — writer fleet; readers none | [packages/schema/src/ownership/table-ownership.ts:831](<../packages/schema/src/ownership/table-ownership.ts#L831>) |
+| `node_drain_states` | owner | [packages/schema/src/ownership/table-ownership.ts:351](<../packages/schema/src/ownership/table-ownership.ts#L351>) |
+| `node_network_config` | owner | [packages/schema/src/ownership/table-ownership.ts:360](<../packages/schema/src/ownership/table-ownership.ts#L360>) |
+| `node_telemetry_ingests` | owner | [packages/schema/src/ownership/table-ownership.ts:688](<../packages/schema/src/ownership/table-ownership.ts#L688>) |
+| `node_telemetry_snapshots` | owner | [packages/schema/src/ownership/table-ownership.ts:687](<../packages/schema/src/ownership/table-ownership.ts#L687>) |
+| `preview_access_states` | owner | [packages/schema/src/ownership/table-ownership.ts:390](<../packages/schema/src/ownership/table-ownership.ts#L390>) |
+| `preview_approvals` | owner | [packages/schema/src/ownership/table-ownership.ts:389](<../packages/schema/src/ownership/table-ownership.ts#L389>) |
+| `preview_dependency_bindings` | shared — writer fleet; readers runtime | [packages/schema/src/ownership/table-ownership.ts:1023](<../packages/schema/src/ownership/table-ownership.ts#L1023>) |
+| `preview_environments` | shared — writer fleet; readers runtime | [packages/schema/src/ownership/table-ownership.ts:891](<../packages/schema/src/ownership/table-ownership.ts#L891>) |
+| `preview_operator_actions` | owner | [packages/schema/src/ownership/table-ownership.ts:391](<../packages/schema/src/ownership/table-ownership.ts#L391>) |
+| `preview_protection_bindings` | owner | [packages/schema/src/ownership/table-ownership.ts:608](<../packages/schema/src/ownership/table-ownership.ts#L608>) |
+| `preview_secret_bindings` | shared — writer fleet; readers runtime | [packages/schema/src/ownership/table-ownership.ts:1017](<../packages/schema/src/ownership/table-ownership.ts#L1017>) |
+| `preview_status_checks` | owner | [packages/schema/src/ownership/table-ownership.ts:386](<../packages/schema/src/ownership/table-ownership.ts#L386>) |
+| `provider_traefik_templates` | owner | [packages/schema/src/ownership/table-ownership.ts:364](<../packages/schema/src/ownership/table-ownership.ts#L364>) |
+| `pull_request_previews` | owner | [packages/schema/src/ownership/table-ownership.ts:385](<../packages/schema/src/ownership/table-ownership.ts#L385>) |
+| `region_failover_decisions` | owner | [packages/schema/src/ownership/table-ownership.ts:358](<../packages/schema/src/ownership/table-ownership.ts#L358>) |
+| `registries` | shared — writer fleet; readers runtime | [packages/schema/src/ownership/table-ownership.ts:363](<../packages/schema/src/ownership/table-ownership.ts#L363>) |
+| `registry_mutation_operations` | owner | [packages/schema/src/ownership/table-ownership.ts:698](<../packages/schema/src/ownership/table-ownership.ts#L698>) |
+| `registry_tag_policies` | owner | [packages/schema/src/ownership/table-ownership.ts:699](<../packages/schema/src/ownership/table-ownership.ts#L699>) |
+| `resource_ownership_index` | shared — writer fleet; readers runtime | [packages/schema/src/ownership/table-ownership.ts:359](<../packages/schema/src/ownership/table-ownership.ts#L359>) |
+| `service_traefik_templates` | owner | [packages/schema/src/ownership/table-ownership.ts:365](<../packages/schema/src/ownership/table-ownership.ts#L365>) |
+| `tls_certificate_assignments` | shared — writer fleet; readers runtime | [packages/schema/src/ownership/table-ownership.ts:395](<../packages/schema/src/ownership/table-ownership.ts#L395>) |
+| `tls_certificate_versions` | shared — writer fleet; readers runtime | [packages/schema/src/ownership/table-ownership.ts:394](<../packages/schema/src/ownership/table-ownership.ts#L394>) |
+| `tls_settings` | owner | [packages/schema/src/ownership/table-ownership.ts:396](<../packages/schema/src/ownership/table-ownership.ts#L396>) |
+| `traefik_backups` | owner | [packages/schema/src/ownership/table-ownership.ts:586](<../packages/schema/src/ownership/table-ownership.ts#L586>) |
+| `traefik_config_files` | owner | [packages/schema/src/ownership/table-ownership.ts:576](<../packages/schema/src/ownership/table-ownership.ts#L576>) |
+| `traefik_configs` | owner | [packages/schema/src/ownership/table-ownership.ts:575](<../packages/schema/src/ownership/table-ownership.ts#L575>) |
+| `traefik_domain_routes` | owner | [packages/schema/src/ownership/table-ownership.ts:582](<../packages/schema/src/ownership/table-ownership.ts#L582>) |
+| `traefik_middleware` | owner | [packages/schema/src/ownership/table-ownership.ts:579](<../packages/schema/src/ownership/table-ownership.ts#L579>) |
+| `traefik_middlewares` | owner | [packages/schema/src/ownership/table-ownership.ts:580](<../packages/schema/src/ownership/table-ownership.ts#L580>) |
+| `traefik_plugins` | owner | [packages/schema/src/ownership/table-ownership.ts:581](<../packages/schema/src/ownership/table-ownership.ts#L581>) |
+| `traefik_service_configs` | owner | [packages/schema/src/ownership/table-ownership.ts:583](<../packages/schema/src/ownership/table-ownership.ts#L583>) |
+| `traefik_service_targets` | owner | [packages/schema/src/ownership/table-ownership.ts:584](<../packages/schema/src/ownership/table-ownership.ts#L584>) |
+| `traefik_ssl_certificates` | owner | [packages/schema/src/ownership/table-ownership.ts:585](<../packages/schema/src/ownership/table-ownership.ts#L585>) |
+| `traefik_static_configs` | owner | [packages/schema/src/ownership/table-ownership.ts:577](<../packages/schema/src/ownership/table-ownership.ts#L577>) |
+| `traefik_static_files` | owner | [packages/schema/src/ownership/table-ownership.ts:578](<../packages/schema/src/ownership/table-ownership.ts#L578>) |
+| `traffic_policy_reports` | owner | [packages/schema/src/ownership/table-ownership.ts:221](<../packages/schema/src/ownership/table-ownership.ts#L221>) |
 
 ### `health` — 4 table(s)
 
@@ -821,74 +857,75 @@ Source: [packages/schema/src/ownership/table-ownership.ts](<../packages/schema/s
 
 | Table | Access | Source |
 | --- | --- | --- |
-| `health_check_jobs` | owner | [packages/schema/src/ownership/table-ownership.ts:401](<../packages/schema/src/ownership/table-ownership.ts#L401>) |
-| `health_checks` | shared — writer health; readers bff, identity | [packages/schema/src/ownership/table-ownership.ts:400](<../packages/schema/src/ownership/table-ownership.ts#L400>) |
-| `runtime_health_reports` | shared — writer health; readers bff | [packages/schema/src/ownership/table-ownership.ts:579](<../packages/schema/src/ownership/table-ownership.ts#L579>) |
-| `service_health_configs` | shared — writer health; readers bff, identity | [packages/schema/src/ownership/table-ownership.ts:402](<../packages/schema/src/ownership/table-ownership.ts#L402>) |
+| `health_check_jobs` | owner | [packages/schema/src/ownership/table-ownership.ts:402](<../packages/schema/src/ownership/table-ownership.ts#L402>) |
+| `health_checks` | shared — writer health; readers bff, identity | [packages/schema/src/ownership/table-ownership.ts:401](<../packages/schema/src/ownership/table-ownership.ts#L401>) |
+| `runtime_health_reports` | shared — writer health; readers bff | [packages/schema/src/ownership/table-ownership.ts:602](<../packages/schema/src/ownership/table-ownership.ts#L602>) |
+| `service_health_configs` | shared — writer health; readers bff, identity | [packages/schema/src/ownership/table-ownership.ts:403](<../packages/schema/src/ownership/table-ownership.ts#L403>) |
 
-### `identity` — 61 table(s)
+### `identity` — 62 table(s)
 
 Source: [packages/schema/src/ownership/table-ownership.ts](<../packages/schema/src/ownership/table-ownership.ts>)
 
 | Table | Access | Source |
 | --- | --- | --- |
+| `access_elevations` | owner | [packages/schema/src/ownership/table-ownership.ts:128](<../packages/schema/src/ownership/table-ownership.ts#L128>) |
 | `access_request_votes` | owner | [packages/schema/src/ownership/table-ownership.ts:123](<../packages/schema/src/ownership/table-ownership.ts#L123>) |
 | `access_requests` | owner | [packages/schema/src/ownership/table-ownership.ts:122](<../packages/schema/src/ownership/table-ownership.ts#L122>) |
 | `account` | owner | [packages/schema/src/ownership/table-ownership.ts:105](<../packages/schema/src/ownership/table-ownership.ts#L105>) |
-| `alert_rule_states` | owner | [packages/schema/src/ownership/table-ownership.ts:157](<../packages/schema/src/ownership/table-ownership.ts#L157>) |
-| `alert_rules` | owner | [packages/schema/src/ownership/table-ownership.ts:156](<../packages/schema/src/ownership/table-ownership.ts#L156>) |
-| `alert_silences` | owner | [packages/schema/src/ownership/table-ownership.ts:158](<../packages/schema/src/ownership/table-ownership.ts#L158>) |
-| `analytics_report_configs` | owner | [packages/schema/src/ownership/table-ownership.ts:139](<../packages/schema/src/ownership/table-ownership.ts#L139>) |
-| `analytics_report_deliveries` | owner | [packages/schema/src/ownership/table-ownership.ts:140](<../packages/schema/src/ownership/table-ownership.ts#L140>) |
-| `analytics_reports` | owner | [packages/schema/src/ownership/table-ownership.ts:138](<../packages/schema/src/ownership/table-ownership.ts#L138>) |
+| `alert_rule_states` | owner | [packages/schema/src/ownership/table-ownership.ts:158](<../packages/schema/src/ownership/table-ownership.ts#L158>) |
+| `alert_rules` | owner | [packages/schema/src/ownership/table-ownership.ts:157](<../packages/schema/src/ownership/table-ownership.ts#L157>) |
+| `alert_silences` | owner | [packages/schema/src/ownership/table-ownership.ts:159](<../packages/schema/src/ownership/table-ownership.ts#L159>) |
+| `analytics_report_configs` | owner | [packages/schema/src/ownership/table-ownership.ts:140](<../packages/schema/src/ownership/table-ownership.ts#L140>) |
+| `analytics_report_deliveries` | owner | [packages/schema/src/ownership/table-ownership.ts:141](<../packages/schema/src/ownership/table-ownership.ts#L141>) |
+| `analytics_reports` | owner | [packages/schema/src/ownership/table-ownership.ts:139](<../packages/schema/src/ownership/table-ownership.ts#L139>) |
 | `apikey` | owner | [packages/schema/src/ownership/table-ownership.ts:107](<../packages/schema/src/ownership/table-ownership.ts#L107>) |
-| `auth_audit_events` | owner | [packages/schema/src/ownership/table-ownership.ts:131](<../packages/schema/src/ownership/table-ownership.ts#L131>) |
+| `auth_audit_events` | owner | [packages/schema/src/ownership/table-ownership.ts:132](<../packages/schema/src/ownership/table-ownership.ts#L132>) |
 | `auth_email_deliveries` | owner | [packages/schema/src/ownership/table-ownership.ts:113](<../packages/schema/src/ownership/table-ownership.ts#L113>) |
 | `auth_email_outbox` | owner | [packages/schema/src/ownership/table-ownership.ts:112](<../packages/schema/src/ownership/table-ownership.ts#L112>) |
 | `auth_mfa_policy` | owner | [packages/schema/src/ownership/table-ownership.ts:114](<../packages/schema/src/ownership/table-ownership.ts#L114>) |
-| `authz_decisions` | owner | [packages/schema/src/ownership/table-ownership.ts:130](<../packages/schema/src/ownership/table-ownership.ts#L130>) |
+| `authz_decisions` | owner | [packages/schema/src/ownership/table-ownership.ts:131](<../packages/schema/src/ownership/table-ownership.ts#L131>) |
 | `authz_epoch` | owner | [packages/schema/src/ownership/table-ownership.ts:124](<../packages/schema/src/ownership/table-ownership.ts#L124>) |
-| `authz_grant_conditions` | owner | [packages/schema/src/ownership/table-ownership.ts:128](<../packages/schema/src/ownership/table-ownership.ts#L128>) |
+| `authz_grant_conditions` | owner | [packages/schema/src/ownership/table-ownership.ts:129](<../packages/schema/src/ownership/table-ownership.ts#L129>) |
 | `authz_grants` | owner | [packages/schema/src/ownership/table-ownership.ts:126](<../packages/schema/src/ownership/table-ownership.ts#L126>) |
 | `authz_policies` | owner | [packages/schema/src/ownership/table-ownership.ts:127](<../packages/schema/src/ownership/table-ownership.ts#L127>) |
-| `authz_role_templates` | owner | [packages/schema/src/ownership/table-ownership.ts:129](<../packages/schema/src/ownership/table-ownership.ts#L129>) |
+| `authz_role_templates` | owner | [packages/schema/src/ownership/table-ownership.ts:130](<../packages/schema/src/ownership/table-ownership.ts#L130>) |
 | `authz_roles` | owner | [packages/schema/src/ownership/table-ownership.ts:125](<../packages/schema/src/ownership/table-ownership.ts#L125>) |
 | `device_code` | owner | [packages/schema/src/ownership/table-ownership.ts:117](<../packages/schema/src/ownership/table-ownership.ts#L117>) |
-| `invitations` | owner | [packages/schema/src/ownership/table-ownership.ts:141](<../packages/schema/src/ownership/table-ownership.ts#L141>) |
-| `maintenance_windows` | owner | [packages/schema/src/ownership/table-ownership.ts:160](<../packages/schema/src/ownership/table-ownership.ts#L160>) |
-| `notification_channels` | owner | [packages/schema/src/ownership/table-ownership.ts:142](<../packages/schema/src/ownership/table-ownership.ts#L142>) |
-| `notification_deliveries` | owner | [packages/schema/src/ownership/table-ownership.ts:144](<../packages/schema/src/ownership/table-ownership.ts#L144>) |
-| `notification_digest_queue` | owner | [packages/schema/src/ownership/table-ownership.ts:159](<../packages/schema/src/ownership/table-ownership.ts#L159>) |
-| `notification_escalation_events` | owner | [packages/schema/src/ownership/table-ownership.ts:154](<../packages/schema/src/ownership/table-ownership.ts#L154>) |
-| `notification_escalation_policies` | owner | [packages/schema/src/ownership/table-ownership.ts:151](<../packages/schema/src/ownership/table-ownership.ts#L151>) |
-| `notification_escalation_steps` | owner | [packages/schema/src/ownership/table-ownership.ts:152](<../packages/schema/src/ownership/table-ownership.ts#L152>) |
-| `notification_incident_escalations` | owner | [packages/schema/src/ownership/table-ownership.ts:153](<../packages/schema/src/ownership/table-ownership.ts#L153>) |
-| `notification_incidents` | owner | [packages/schema/src/ownership/table-ownership.ts:143](<../packages/schema/src/ownership/table-ownership.ts#L143>) |
-| `notification_preferences` | owner | [packages/schema/src/ownership/table-ownership.ts:155](<../packages/schema/src/ownership/table-ownership.ts#L155>) |
-| `on_call_overrides` | owner | [packages/schema/src/ownership/table-ownership.ts:150](<../packages/schema/src/ownership/table-ownership.ts#L150>) |
-| `on_call_schedule_members` | owner | [packages/schema/src/ownership/table-ownership.ts:149](<../packages/schema/src/ownership/table-ownership.ts#L149>) |
-| `on_call_schedules` | owner | [packages/schema/src/ownership/table-ownership.ts:148](<../packages/schema/src/ownership/table-ownership.ts#L148>) |
-| `organization` | owner | [packages/schema/src/ownership/table-ownership.ts:133](<../packages/schema/src/ownership/table-ownership.ts#L133>) |
-| `organization_invitation` | owner | [packages/schema/src/ownership/table-ownership.ts:135](<../packages/schema/src/ownership/table-ownership.ts#L135>) |
-| `organization_member` | shared — writer identity; readers bff, project, runtime | [packages/schema/src/ownership/table-ownership.ts:134](<../packages/schema/src/ownership/table-ownership.ts#L134>) |
-| `organization_role_binding` | owner | [packages/schema/src/ownership/table-ownership.ts:136](<../packages/schema/src/ownership/table-ownership.ts#L136>) |
+| `invitations` | owner | [packages/schema/src/ownership/table-ownership.ts:142](<../packages/schema/src/ownership/table-ownership.ts#L142>) |
+| `maintenance_windows` | owner | [packages/schema/src/ownership/table-ownership.ts:161](<../packages/schema/src/ownership/table-ownership.ts#L161>) |
+| `notification_channels` | owner | [packages/schema/src/ownership/table-ownership.ts:143](<../packages/schema/src/ownership/table-ownership.ts#L143>) |
+| `notification_deliveries` | owner | [packages/schema/src/ownership/table-ownership.ts:145](<../packages/schema/src/ownership/table-ownership.ts#L145>) |
+| `notification_digest_queue` | owner | [packages/schema/src/ownership/table-ownership.ts:160](<../packages/schema/src/ownership/table-ownership.ts#L160>) |
+| `notification_escalation_events` | owner | [packages/schema/src/ownership/table-ownership.ts:155](<../packages/schema/src/ownership/table-ownership.ts#L155>) |
+| `notification_escalation_policies` | owner | [packages/schema/src/ownership/table-ownership.ts:152](<../packages/schema/src/ownership/table-ownership.ts#L152>) |
+| `notification_escalation_steps` | owner | [packages/schema/src/ownership/table-ownership.ts:153](<../packages/schema/src/ownership/table-ownership.ts#L153>) |
+| `notification_incident_escalations` | owner | [packages/schema/src/ownership/table-ownership.ts:154](<../packages/schema/src/ownership/table-ownership.ts#L154>) |
+| `notification_incidents` | owner | [packages/schema/src/ownership/table-ownership.ts:144](<../packages/schema/src/ownership/table-ownership.ts#L144>) |
+| `notification_preferences` | owner | [packages/schema/src/ownership/table-ownership.ts:156](<../packages/schema/src/ownership/table-ownership.ts#L156>) |
+| `on_call_overrides` | owner | [packages/schema/src/ownership/table-ownership.ts:151](<../packages/schema/src/ownership/table-ownership.ts#L151>) |
+| `on_call_schedule_members` | owner | [packages/schema/src/ownership/table-ownership.ts:150](<../packages/schema/src/ownership/table-ownership.ts#L150>) |
+| `on_call_schedules` | owner | [packages/schema/src/ownership/table-ownership.ts:149](<../packages/schema/src/ownership/table-ownership.ts#L149>) |
+| `organization` | owner | [packages/schema/src/ownership/table-ownership.ts:134](<../packages/schema/src/ownership/table-ownership.ts#L134>) |
+| `organization_invitation` | owner | [packages/schema/src/ownership/table-ownership.ts:136](<../packages/schema/src/ownership/table-ownership.ts#L136>) |
+| `organization_member` | shared — writer identity; readers bff, project, runtime | [packages/schema/src/ownership/table-ownership.ts:135](<../packages/schema/src/ownership/table-ownership.ts#L135>) |
+| `organization_role_binding` | owner | [packages/schema/src/ownership/table-ownership.ts:137](<../packages/schema/src/ownership/table-ownership.ts#L137>) |
 | `passkey` | owner | [packages/schema/src/ownership/table-ownership.ts:115](<../packages/schema/src/ownership/table-ownership.ts#L115>) |
 | `platform_invite` | owner | [packages/schema/src/ownership/table-ownership.ts:118](<../packages/schema/src/ownership/table-ownership.ts#L118>) |
 | `push_subscription` | owner | [packages/schema/src/ownership/table-ownership.ts:120](<../packages/schema/src/ownership/table-ownership.ts#L120>) |
 | `role_rules` | owner | [packages/schema/src/ownership/table-ownership.ts:121](<../packages/schema/src/ownership/table-ownership.ts#L121>) |
-| `roles` | owner | [packages/schema/src/ownership/table-ownership.ts:132](<../packages/schema/src/ownership/table-ownership.ts#L132>) |
+| `roles` | owner | [packages/schema/src/ownership/table-ownership.ts:133](<../packages/schema/src/ownership/table-ownership.ts#L133>) |
 | `scim_groups` | owner | [packages/schema/src/ownership/table-ownership.ts:111](<../packages/schema/src/ownership/table-ownership.ts#L111>) |
 | `scim_tokens` | owner | [packages/schema/src/ownership/table-ownership.ts:109](<../packages/schema/src/ownership/table-ownership.ts#L109>) |
 | `scim_users` | owner | [packages/schema/src/ownership/table-ownership.ts:110](<../packages/schema/src/ownership/table-ownership.ts#L110>) |
-| `service_account_memberships` | owner | [packages/schema/src/ownership/table-ownership.ts:630](<../packages/schema/src/ownership/table-ownership.ts#L630>) |
-| `service_account_tokens` | owner | [packages/schema/src/ownership/table-ownership.ts:629](<../packages/schema/src/ownership/table-ownership.ts#L629>) |
-| `service_accounts` | owner | [packages/schema/src/ownership/table-ownership.ts:628](<../packages/schema/src/ownership/table-ownership.ts#L628>) |
+| `service_account_memberships` | owner | [packages/schema/src/ownership/table-ownership.ts:653](<../packages/schema/src/ownership/table-ownership.ts#L653>) |
+| `service_account_tokens` | owner | [packages/schema/src/ownership/table-ownership.ts:652](<../packages/schema/src/ownership/table-ownership.ts#L652>) |
+| `service_accounts` | owner | [packages/schema/src/ownership/table-ownership.ts:651](<../packages/schema/src/ownership/table-ownership.ts#L651>) |
 | `session` | owner | [packages/schema/src/ownership/table-ownership.ts:104](<../packages/schema/src/ownership/table-ownership.ts#L104>) |
-| `sso_config_state` | owner | [packages/schema/src/ownership/table-ownership.ts:581](<../packages/schema/src/ownership/table-ownership.ts#L581>) |
-| `sso_domain_verifications` | owner | [packages/schema/src/ownership/table-ownership.ts:582](<../packages/schema/src/ownership/table-ownership.ts#L582>) |
-| `sso_provider_runtime_state` | owner | [packages/schema/src/ownership/table-ownership.ts:583](<../packages/schema/src/ownership/table-ownership.ts#L583>) |
+| `sso_config_state` | owner | [packages/schema/src/ownership/table-ownership.ts:604](<../packages/schema/src/ownership/table-ownership.ts#L604>) |
+| `sso_domain_verifications` | owner | [packages/schema/src/ownership/table-ownership.ts:605](<../packages/schema/src/ownership/table-ownership.ts#L605>) |
+| `sso_provider_runtime_state` | owner | [packages/schema/src/ownership/table-ownership.ts:606](<../packages/schema/src/ownership/table-ownership.ts#L606>) |
 | `sso_providers` | owner | [packages/schema/src/ownership/table-ownership.ts:108](<../packages/schema/src/ownership/table-ownership.ts#L108>) |
-| `step_up_events` | owner | [packages/schema/src/ownership/table-ownership.ts:137](<../packages/schema/src/ownership/table-ownership.ts#L137>) |
+| `step_up_events` | owner | [packages/schema/src/ownership/table-ownership.ts:138](<../packages/schema/src/ownership/table-ownership.ts#L138>) |
 | `two_factor` | owner | [packages/schema/src/ownership/table-ownership.ts:116](<../packages/schema/src/ownership/table-ownership.ts#L116>) |
 | `user` | owner | [packages/schema/src/ownership/table-ownership.ts:103](<../packages/schema/src/ownership/table-ownership.ts#L103>) |
 | `user_vapid_keys` | owner | [packages/schema/src/ownership/table-ownership.ts:119](<../packages/schema/src/ownership/table-ownership.ts#L119>) |
@@ -900,261 +937,273 @@ Source: [packages/schema/src/ownership/table-ownership.ts](<../packages/schema/s
 
 | Table | Access | Source |
 | --- | --- | --- |
-| `app_config` | owner | [packages/schema/src/ownership/table-ownership.ts:405](<../packages/schema/src/ownership/table-ownership.ts#L405>) |
-| `app_instances` | owner | [packages/schema/src/ownership/table-ownership.ts:412](<../packages/schema/src/ownership/table-ownership.ts#L412>) |
-| `audit_legal_holds` | owner | [packages/schema/src/ownership/table-ownership.ts:407](<../packages/schema/src/ownership/table-ownership.ts#L407>) |
-| `compliance_evidence_bundles` | owner | [packages/schema/src/ownership/table-ownership.ts:409](<../packages/schema/src/ownership/table-ownership.ts#L409>) |
-| `control_plane_leases` | owner | [packages/schema/src/ownership/table-ownership.ts:419](<../packages/schema/src/ownership/table-ownership.ts#L419>) |
-| `core_event_logs` | owner | [packages/schema/src/ownership/table-ownership.ts:418](<../packages/schema/src/ownership/table-ownership.ts#L418>) |
-| `core_event_streams` | owner | [packages/schema/src/ownership/table-ownership.ts:417](<../packages/schema/src/ownership/table-ownership.ts#L417>) |
-| `dsar_requests` | owner | [packages/schema/src/ownership/table-ownership.ts:410](<../packages/schema/src/ownership/table-ownership.ts#L410>) |
+| `app_config` | owner | [packages/schema/src/ownership/table-ownership.ts:406](<../packages/schema/src/ownership/table-ownership.ts#L406>) |
+| `app_instances` | owner | [packages/schema/src/ownership/table-ownership.ts:413](<../packages/schema/src/ownership/table-ownership.ts#L413>) |
+| `audit_legal_holds` | owner | [packages/schema/src/ownership/table-ownership.ts:408](<../packages/schema/src/ownership/table-ownership.ts#L408>) |
+| `compliance_evidence_bundles` | owner | [packages/schema/src/ownership/table-ownership.ts:410](<../packages/schema/src/ownership/table-ownership.ts#L410>) |
+| `control_plane_leases` | owner | [packages/schema/src/ownership/table-ownership.ts:442](<../packages/schema/src/ownership/table-ownership.ts#L442>) |
+| `core_event_logs` | owner | [packages/schema/src/ownership/table-ownership.ts:441](<../packages/schema/src/ownership/table-ownership.ts#L441>) |
+| `core_event_streams` | owner | [packages/schema/src/ownership/table-ownership.ts:440](<../packages/schema/src/ownership/table-ownership.ts#L440>) |
+| `dsar_requests` | owner | [packages/schema/src/ownership/table-ownership.ts:411](<../packages/schema/src/ownership/table-ownership.ts#L411>) |
 | `event_consumer_cursors` | infrastructure — any owner may read/write | [packages/schema/src/ownership/table-ownership.ts:85](<../packages/schema/src/ownership/table-ownership.ts#L85>) |
 | `event_consumer_dead_letters` | infrastructure — any owner may read/write | [packages/schema/src/ownership/table-ownership.ts:89](<../packages/schema/src/ownership/table-ownership.ts#L89>) |
 | `event_consumer_deliveries` | infrastructure — any owner may read/write | [packages/schema/src/ownership/table-ownership.ts:81](<../packages/schema/src/ownership/table-ownership.ts#L81>) |
-| `platform_audit_checkpoints` | owner | [packages/schema/src/ownership/table-ownership.ts:414](<../packages/schema/src/ownership/table-ownership.ts#L414>) |
-| `platform_audit_events` | owner | [packages/schema/src/ownership/table-ownership.ts:413](<../packages/schema/src/ownership/table-ownership.ts#L413>) |
-| `platform_plans` | owner | [packages/schema/src/ownership/table-ownership.ts:411](<../packages/schema/src/ownership/table-ownership.ts#L411>) |
-| `retention_enforcement_runs` | owner | [packages/schema/src/ownership/table-ownership.ts:408](<../packages/schema/src/ownership/table-ownership.ts#L408>) |
-| `retention_policies` | owner | [packages/schema/src/ownership/table-ownership.ts:406](<../packages/schema/src/ownership/table-ownership.ts#L406>) |
-| `schema_version` | owner | [packages/schema/src/ownership/table-ownership.ts:415](<../packages/schema/src/ownership/table-ownership.ts#L415>) |
-| `seed_version` | owner | [packages/schema/src/ownership/table-ownership.ts:416](<../packages/schema/src/ownership/table-ownership.ts#L416>) |
+| `platform_audit_checkpoints` | owner | [packages/schema/src/ownership/table-ownership.ts:415](<../packages/schema/src/ownership/table-ownership.ts#L415>) |
+| `platform_audit_events` | owner | [packages/schema/src/ownership/table-ownership.ts:414](<../packages/schema/src/ownership/table-ownership.ts#L414>) |
+| `platform_plans` | owner | [packages/schema/src/ownership/table-ownership.ts:412](<../packages/schema/src/ownership/table-ownership.ts#L412>) |
+| `retention_enforcement_runs` | owner | [packages/schema/src/ownership/table-ownership.ts:409](<../packages/schema/src/ownership/table-ownership.ts#L409>) |
+| `retention_policies` | owner | [packages/schema/src/ownership/table-ownership.ts:407](<../packages/schema/src/ownership/table-ownership.ts#L407>) |
+| `schema_version` | owner | [packages/schema/src/ownership/table-ownership.ts:416](<../packages/schema/src/ownership/table-ownership.ts#L416>) |
+| `seed_version` | owner | [packages/schema/src/ownership/table-ownership.ts:439](<../packages/schema/src/ownership/table-ownership.ts#L439>) |
 
-### `project` — 59 table(s)
-
-Source: [packages/schema/src/ownership/table-ownership.ts](<../packages/schema/src/ownership/table-ownership.ts>)
-
-| Table | Access | Source |
-| --- | --- | --- |
-| `api_keys` | owner | [packages/schema/src/ownership/table-ownership.ts:209](<../packages/schema/src/ownership/table-ownership.ts#L209>) |
-| `config_files` | owner | [packages/schema/src/ownership/table-ownership.ts:205](<../packages/schema/src/ownership/table-ownership.ts#L205>) |
-| `config_repo_connections` | owner | [packages/schema/src/ownership/table-ownership.ts:633](<../packages/schema/src/ownership/table-ownership.ts#L633>) |
-| `config_revisions` | owner | [packages/schema/src/ownership/table-ownership.ts:211](<../packages/schema/src/ownership/table-ownership.ts#L211>) |
-| `declarative_plans` | owner | [packages/schema/src/ownership/table-ownership.ts:196](<../packages/schema/src/ownership/table-ownership.ts#L196>) |
-| `deployment_templates` | owner | [packages/schema/src/ownership/table-ownership.ts:212](<../packages/schema/src/ownership/table-ownership.ts#L212>) |
-| `domain_certificates` | shared — writer project; readers runtime | [packages/schema/src/ownership/table-ownership.ts:186](<../packages/schema/src/ownership/table-ownership.ts#L186>) |
-| `domain_configs` | owner | [packages/schema/src/ownership/table-ownership.ts:207](<../packages/schema/src/ownership/table-ownership.ts#L207>) |
-| `environment_access_logs` | owner | [packages/schema/src/ownership/table-ownership.ts:200](<../packages/schema/src/ownership/table-ownership.ts#L200>) |
-| `environment_matrix_rows` | owner | [packages/schema/src/ownership/table-ownership.ts:198](<../packages/schema/src/ownership/table-ownership.ts#L198>) |
-| `environment_services` | owner | [packages/schema/src/ownership/table-ownership.ts:190](<../packages/schema/src/ownership/table-ownership.ts#L190>) |
-| `environment_templates` | shared — writer project; readers identity | [packages/schema/src/ownership/table-ownership.ts:199](<../packages/schema/src/ownership/table-ownership.ts#L199>) |
-| `environment_variables` | shared — writer project; readers fleet, identity, runtime | [packages/schema/src/ownership/table-ownership.ts:192](<../packages/schema/src/ownership/table-ownership.ts#L192>) |
-| `environments` | shared — writer project; readers health, identity, runtime | [packages/schema/src/ownership/table-ownership.ts:189](<../packages/schema/src/ownership/table-ownership.ts#L189>) |
-| `group_blueprints` | owner | [packages/schema/src/ownership/table-ownership.ts:570](<../packages/schema/src/ownership/table-ownership.ts#L570>) |
-| `group_dependencies` | owner | [packages/schema/src/ownership/table-ownership.ts:572](<../packages/schema/src/ownership/table-ownership.ts#L572>) |
-| `group_environments` | shared — writer project; readers runtime | [packages/schema/src/ownership/table-ownership.ts:568](<../packages/schema/src/ownership/table-ownership.ts#L568>) |
-| `group_grants` | shared — writer project; readers identity | [packages/schema/src/ownership/table-ownership.ts:571](<../packages/schema/src/ownership/table-ownership.ts#L571>) |
-| `group_service_environments` | shared — writer project; readers runtime | [packages/schema/src/ownership/table-ownership.ts:569](<../packages/schema/src/ownership/table-ownership.ts#L569>) |
-| `group_setting_allows` | owner | [packages/schema/src/ownership/table-ownership.ts:567](<../packages/schema/src/ownership/table-ownership.ts#L567>) |
-| `group_settings` | shared — writer project; readers fleet, runtime | [packages/schema/src/ownership/table-ownership.ts:566](<../packages/schema/src/ownership/table-ownership.ts#L566>) |
-| `groups` | shared — writer project; readers fleet, identity, runtime | [packages/schema/src/ownership/table-ownership.ts:565](<../packages/schema/src/ownership/table-ownership.ts#L565>) |
-| `network_policies` | owner | [packages/schema/src/ownership/table-ownership.ts:574](<../packages/schema/src/ownership/table-ownership.ts#L574>) |
-| `project_activity_events` | owner | [packages/schema/src/ownership/table-ownership.ts:183](<../packages/schema/src/ownership/table-ownership.ts#L183>) |
-| `project_collaborators` | shared — writer project; readers identity, runtime | [packages/schema/src/ownership/table-ownership.ts:174](<../packages/schema/src/ownership/table-ownership.ts#L174>) |
-| `project_domains` | shared — writer project; readers runtime | [packages/schema/src/ownership/table-ownership.ts:185](<../packages/schema/src/ownership/table-ownership.ts#L185>) |
-| `project_invitation` | owner | [packages/schema/src/ownership/table-ownership.ts:175](<../packages/schema/src/ownership/table-ownership.ts#L175>) |
-| `project_scan_config` | owner | [packages/schema/src/ownership/table-ownership.ts:188](<../packages/schema/src/ownership/table-ownership.ts#L188>) |
-| `project_transfer_offer` | owner | [packages/schema/src/ownership/table-ownership.ts:176](<../packages/schema/src/ownership/table-ownership.ts#L176>) |
-| `projects` | shared — writer project; readers fleet, identity, runtime | [packages/schema/src/ownership/table-ownership.ts:167](<../packages/schema/src/ownership/table-ownership.ts#L167>) |
-| `resource_comment_mentions` | owner | [packages/schema/src/ownership/table-ownership.ts:181](<../packages/schema/src/ownership/table-ownership.ts#L181>) |
-| `resource_comment_revisions` | owner | [packages/schema/src/ownership/table-ownership.ts:182](<../packages/schema/src/ownership/table-ownership.ts#L182>) |
-| `resource_comments` | owner | [packages/schema/src/ownership/table-ownership.ts:180](<../packages/schema/src/ownership/table-ownership.ts#L180>) |
-| `route_configs` | owner | [packages/schema/src/ownership/table-ownership.ts:206](<../packages/schema/src/ownership/table-ownership.ts#L206>) |
-| `secret_references` | shared — writer project; readers runtime | [packages/schema/src/ownership/table-ownership.ts:197](<../packages/schema/src/ownership/table-ownership.ts#L197>) |
-| `secret_scan_findings` | owner | [packages/schema/src/ownership/table-ownership.ts:173](<../packages/schema/src/ownership/table-ownership.ts#L173>) |
-| `service_bindings` | owner | [packages/schema/src/ownership/table-ownership.ts:575](<../packages/schema/src/ownership/table-ownership.ts#L575>) |
-| `service_compose_reviews` | shared — writer project; readers runtime | [packages/schema/src/ownership/table-ownership.ts:172](<../packages/schema/src/ownership/table-ownership.ts#L172>) |
-| `service_config_references` | owner | [packages/schema/src/ownership/table-ownership.ts:208](<../packages/schema/src/ownership/table-ownership.ts#L208>) |
-| `service_dependencies` | shared — writer project; readers fleet, runtime | [packages/schema/src/ownership/table-ownership.ts:170](<../packages/schema/src/ownership/table-ownership.ts#L170>) |
-| `service_domain_mappings` | shared — writer project; readers runtime | [packages/schema/src/ownership/table-ownership.ts:187](<../packages/schema/src/ownership/table-ownership.ts#L187>) |
-| `service_environments` | shared — writer project; readers runtime | [packages/schema/src/ownership/table-ownership.ts:191](<../packages/schema/src/ownership/table-ownership.ts#L191>) |
-| `service_patches` | shared — writer project; readers runtime | [packages/schema/src/ownership/table-ownership.ts:169](<../packages/schema/src/ownership/table-ownership.ts#L169>) |
-| `service_ports` | owner | [packages/schema/src/ownership/table-ownership.ts:576](<../packages/schema/src/ownership/table-ownership.ts#L576>) |
-| `service_release_policies` | owner | [packages/schema/src/ownership/table-ownership.ts:171](<../packages/schema/src/ownership/table-ownership.ts#L171>) |
-| `service_settings` | shared — writer project; readers runtime | [packages/schema/src/ownership/table-ownership.ts:573](<../packages/schema/src/ownership/table-ownership.ts#L573>) |
-| `services` | shared — writer project; readers fleet, health, identity, runtime | [packages/schema/src/ownership/table-ownership.ts:168](<../packages/schema/src/ownership/table-ownership.ts#L168>) |
-| `template_catalogue_state` | owner | [packages/schema/src/ownership/table-ownership.ts:213](<../packages/schema/src/ownership/table-ownership.ts#L213>) |
-| `template_installations` | owner | [packages/schema/src/ownership/table-ownership.ts:214](<../packages/schema/src/ownership/table-ownership.ts#L214>) |
-| `template_registry_events` | shared — writer project; readers none | [packages/schema/src/ownership/table-ownership.ts:1054](<../packages/schema/src/ownership/table-ownership.ts#L1054>) |
-| `template_registry_sources` | shared — writer project; readers none | [packages/schema/src/ownership/table-ownership.ts:1048](<../packages/schema/src/ownership/table-ownership.ts#L1048>) |
-| `template_rollouts` | shared — writer project; readers none | [packages/schema/src/ownership/table-ownership.ts:1060](<../packages/schema/src/ownership/table-ownership.ts#L1060>) |
-| `template_verifications` | owner | [packages/schema/src/ownership/table-ownership.ts:216](<../packages/schema/src/ownership/table-ownership.ts#L216>) |
-| `variable_group_attachments` | owner | [packages/schema/src/ownership/table-ownership.ts:204](<../packages/schema/src/ownership/table-ownership.ts#L204>) |
-| `variable_group_variables` | owner | [packages/schema/src/ownership/table-ownership.ts:203](<../packages/schema/src/ownership/table-ownership.ts#L203>) |
-| `variable_groups` | owner | [packages/schema/src/ownership/table-ownership.ts:202](<../packages/schema/src/ownership/table-ownership.ts#L202>) |
-| `variable_templates` | shared — writer project; readers identity | [packages/schema/src/ownership/table-ownership.ts:201](<../packages/schema/src/ownership/table-ownership.ts#L201>) |
-| `watch_subscriptions` | owner | [packages/schema/src/ownership/table-ownership.ts:184](<../packages/schema/src/ownership/table-ownership.ts#L184>) |
-| `webhooks` | owner | [packages/schema/src/ownership/table-ownership.ts:210](<../packages/schema/src/ownership/table-ownership.ts#L210>) |
-
-### `runtime` — 167 table(s)
+### `project` — 61 table(s)
 
 Source: [packages/schema/src/ownership/table-ownership.ts](<../packages/schema/src/ownership/table-ownership.ts>)
 
 | Table | Access | Source |
 | --- | --- | --- |
-| `bucket_credentials` | owner | [packages/schema/src/ownership/table-ownership.ts:273](<../packages/schema/src/ownership/table-ownership.ts#L273>) |
-| `bucket_policies` | owner | [packages/schema/src/ownership/table-ownership.ts:272](<../packages/schema/src/ownership/table-ownership.ts#L272>) |
-| `build_artifacts` | owner | [packages/schema/src/ownership/table-ownership.ts:282](<../packages/schema/src/ownership/table-ownership.ts#L282>) |
-| `build_attempts` | owner | [packages/schema/src/ownership/table-ownership.ts:281](<../packages/schema/src/ownership/table-ownership.ts#L281>) |
-| `build_log_chunks` | owner | [packages/schema/src/ownership/table-ownership.ts:283](<../packages/schema/src/ownership/table-ownership.ts#L283>) |
-| `cdn_configurations` | owner | [packages/schema/src/ownership/table-ownership.ts:326](<../packages/schema/src/ownership/table-ownership.ts#L326>) |
-| `cdn_purges` | owner | [packages/schema/src/ownership/table-ownership.ts:327](<../packages/schema/src/ownership/table-ownership.ts#L327>) |
-| `compose_stack_operations` | owner | [packages/schema/src/ownership/table-ownership.ts:635](<../packages/schema/src/ownership/table-ownership.ts#L635>) |
-| `compose_stacks` | owner | [packages/schema/src/ownership/table-ownership.ts:634](<../packages/schema/src/ownership/table-ownership.ts#L634>) |
-| `container_metric_samples` | owner | [packages/schema/src/ownership/table-ownership.ts:595](<../packages/schema/src/ownership/table-ownership.ts#L595>) |
-| `database_backup_destination_states` | owner | [packages/schema/src/ownership/table-ownership.ts:589](<../packages/schema/src/ownership/table-ownership.ts#L589>) |
-| `database_backup_executions` | owner | [packages/schema/src/ownership/table-ownership.ts:296](<../packages/schema/src/ownership/table-ownership.ts#L296>) |
-| `database_backup_schedule_events` | owner | [packages/schema/src/ownership/table-ownership.ts:297](<../packages/schema/src/ownership/table-ownership.ts#L297>) |
-| `database_backup_schedules` | owner | [packages/schema/src/ownership/table-ownership.ts:295](<../packages/schema/src/ownership/table-ownership.ts#L295>) |
-| `database_base_backups` | owner | [packages/schema/src/ownership/table-ownership.ts:301](<../packages/schema/src/ownership/table-ownership.ts#L301>) |
-| `database_branches` | owner | [packages/schema/src/ownership/table-ownership.ts:294](<../packages/schema/src/ownership/table-ownership.ts#L294>) |
-| `database_operations` | owner | [packages/schema/src/ownership/table-ownership.ts:267](<../packages/schema/src/ownership/table-ownership.ts#L267>) |
-| `database_pitr_config` | owner | [packages/schema/src/ownership/table-ownership.ts:300](<../packages/schema/src/ownership/table-ownership.ts#L300>) |
-| `database_replica_members` | owner | [packages/schema/src/ownership/table-ownership.ts:307](<../packages/schema/src/ownership/table-ownership.ts#L307>) |
-| `database_replica_set_events` | owner | [packages/schema/src/ownership/table-ownership.ts:308](<../packages/schema/src/ownership/table-ownership.ts#L308>) |
-| `database_replica_sets` | owner | [packages/schema/src/ownership/table-ownership.ts:306](<../packages/schema/src/ownership/table-ownership.ts#L306>) |
-| `database_restore_points` | owner | [packages/schema/src/ownership/table-ownership.ts:303](<../packages/schema/src/ownership/table-ownership.ts#L303>) |
-| `database_wal_segments` | owner | [packages/schema/src/ownership/table-ownership.ts:302](<../packages/schema/src/ownership/table-ownership.ts#L302>) |
-| `deployment_approval_votes` | owner | [packages/schema/src/ownership/table-ownership.ts:287](<../packages/schema/src/ownership/table-ownership.ts#L287>) |
-| `deployment_approvals` | owner | [packages/schema/src/ownership/table-ownership.ts:286](<../packages/schema/src/ownership/table-ownership.ts#L286>) |
-| `deployment_cache` | owner | [packages/schema/src/ownership/table-ownership.ts:246](<../packages/schema/src/ownership/table-ownership.ts#L246>) |
-| `deployment_dead_letter_jobs` | owner | [packages/schema/src/ownership/table-ownership.ts:285](<../packages/schema/src/ownership/table-ownership.ts#L285>) |
-| `deployment_jobs` | owner | [packages/schema/src/ownership/table-ownership.ts:262](<../packages/schema/src/ownership/table-ownership.ts#L262>) |
-| `deployment_logs` | owner | [packages/schema/src/ownership/table-ownership.ts:231](<../packages/schema/src/ownership/table-ownership.ts#L231>) |
-| `deployment_manifests` | owner | [packages/schema/src/ownership/table-ownership.ts:261](<../packages/schema/src/ownership/table-ownership.ts#L261>) |
-| `deployment_queue_jobs` | owner | [packages/schema/src/ownership/table-ownership.ts:260](<../packages/schema/src/ownership/table-ownership.ts#L260>) |
-| `deployment_retry_policies` | shared — writer runtime; readers none | [packages/schema/src/ownership/table-ownership.ts:1042](<../packages/schema/src/ownership/table-ownership.ts#L1042>) |
-| `deployment_rollbacks` | shared — writer runtime; readers identity | [packages/schema/src/ownership/table-ownership.ts:244](<../packages/schema/src/ownership/table-ownership.ts#L244>) |
-| `deployment_rules` | owner | [packages/schema/src/ownership/table-ownership.ts:245](<../packages/schema/src/ownership/table-ownership.ts#L245>) |
-| `deployment_run_resources` | owner | [packages/schema/src/ownership/table-ownership.ts:289](<../packages/schema/src/ownership/table-ownership.ts#L289>) |
-| `deployment_runs` | owner | [packages/schema/src/ownership/table-ownership.ts:288](<../packages/schema/src/ownership/table-ownership.ts#L288>) |
-| `deployment_runtime_bindings` | owner | [packages/schema/src/ownership/table-ownership.ts:625](<../packages/schema/src/ownership/table-ownership.ts#L625>) |
-| `deployment_runtime_operations` | owner | [packages/schema/src/ownership/table-ownership.ts:698](<../packages/schema/src/ownership/table-ownership.ts#L698>) |
-| `deployment_runtime_resources` | owner | [packages/schema/src/ownership/table-ownership.ts:697](<../packages/schema/src/ownership/table-ownership.ts#L697>) |
-| `deployment_schedule_states` | owner | [packages/schema/src/ownership/table-ownership.ts:233](<../packages/schema/src/ownership/table-ownership.ts#L233>) |
-| `deployment_streams` | owner | [packages/schema/src/ownership/table-ownership.ts:243](<../packages/schema/src/ownership/table-ownership.ts#L243>) |
-| `deployment_trigger_events` | owner | [packages/schema/src/ownership/table-ownership.ts:232](<../packages/schema/src/ownership/table-ownership.ts#L232>) |
-| `deployments` | shared — writer runtime; readers fleet, health, identity, project | [packages/schema/src/ownership/table-ownership.ts:230](<../packages/schema/src/ownership/table-ownership.ts#L230>) |
-| `dev_session_events` | owner | [packages/schema/src/ownership/table-ownership.ts:229](<../packages/schema/src/ownership/table-ownership.ts#L229>) |
-| `dev_sessions` | owner | [packages/schema/src/ownership/table-ownership.ts:227](<../packages/schema/src/ownership/table-ownership.ts#L227>) |
-| `docker_image_sboms` | owner | [packages/schema/src/ownership/table-ownership.ts:250](<../packages/schema/src/ownership/table-ownership.ts#L250>) |
-| `docker_image_security_lifecycle` | shared — writer runtime; readers bff | [packages/schema/src/ownership/table-ownership.ts:249](<../packages/schema/src/ownership/table-ownership.ts#L249>) |
-| `docker_image_security_scan_history` | owner | [packages/schema/src/ownership/table-ownership.ts:248](<../packages/schema/src/ownership/table-ownership.ts#L248>) |
-| `docker_image_security_scans` | shared — writer runtime; readers bff | [packages/schema/src/ownership/table-ownership.ts:247](<../packages/schema/src/ownership/table-ownership.ts#L247>) |
-| `docker_runtime_activities` | shared — writer runtime; readers bff | [packages/schema/src/ownership/table-ownership.ts:251](<../packages/schema/src/ownership/table-ownership.ts#L251>) |
-| `edge_function_deployments` | owner | [packages/schema/src/ownership/table-ownership.ts:324](<../packages/schema/src/ownership/table-ownership.ts#L324>) |
-| `edge_function_versions` | owner | [packages/schema/src/ownership/table-ownership.ts:323](<../packages/schema/src/ownership/table-ownership.ts#L323>) |
-| `edge_functions` | owner | [packages/schema/src/ownership/table-ownership.ts:322](<../packages/schema/src/ownership/table-ownership.ts#L322>) |
-| `environment_promotions` | owner | [packages/schema/src/ownership/table-ownership.ts:238](<../packages/schema/src/ownership/table-ownership.ts#L238>) |
-| `image_project_membership` | owner | [packages/schema/src/ownership/table-ownership.ts:290](<../packages/schema/src/ownership/table-ownership.ts#L290>) |
-| `kubernetes_clusters` | owner | [packages/schema/src/ownership/table-ownership.ts:344](<../packages/schema/src/ownership/table-ownership.ts#L344>) |
-| `local_build_cache` | owner | [packages/schema/src/ownership/table-ownership.ts:547](<../packages/schema/src/ownership/table-ownership.ts#L547>) |
+| `api_keys` | owner | [packages/schema/src/ownership/table-ownership.ts:210](<../packages/schema/src/ownership/table-ownership.ts#L210>) |
+| `config_files` | owner | [packages/schema/src/ownership/table-ownership.ts:206](<../packages/schema/src/ownership/table-ownership.ts#L206>) |
+| `config_repo_connections` | owner | [packages/schema/src/ownership/table-ownership.ts:656](<../packages/schema/src/ownership/table-ownership.ts#L656>) |
+| `config_revisions` | owner | [packages/schema/src/ownership/table-ownership.ts:212](<../packages/schema/src/ownership/table-ownership.ts#L212>) |
+| `declarative_plans` | owner | [packages/schema/src/ownership/table-ownership.ts:197](<../packages/schema/src/ownership/table-ownership.ts#L197>) |
+| `deployment_templates` | owner | [packages/schema/src/ownership/table-ownership.ts:213](<../packages/schema/src/ownership/table-ownership.ts#L213>) |
+| `domain_certificates` | shared — writer project; readers runtime | [packages/schema/src/ownership/table-ownership.ts:187](<../packages/schema/src/ownership/table-ownership.ts#L187>) |
+| `domain_configs` | owner | [packages/schema/src/ownership/table-ownership.ts:208](<../packages/schema/src/ownership/table-ownership.ts#L208>) |
+| `environment_access_logs` | owner | [packages/schema/src/ownership/table-ownership.ts:201](<../packages/schema/src/ownership/table-ownership.ts#L201>) |
+| `environment_matrix_rows` | owner | [packages/schema/src/ownership/table-ownership.ts:199](<../packages/schema/src/ownership/table-ownership.ts#L199>) |
+| `environment_services` | owner | [packages/schema/src/ownership/table-ownership.ts:191](<../packages/schema/src/ownership/table-ownership.ts#L191>) |
+| `environment_templates` | shared — writer project; readers identity | [packages/schema/src/ownership/table-ownership.ts:200](<../packages/schema/src/ownership/table-ownership.ts#L200>) |
+| `environment_variables` | shared — writer project; readers fleet, identity, runtime | [packages/schema/src/ownership/table-ownership.ts:193](<../packages/schema/src/ownership/table-ownership.ts#L193>) |
+| `environments` | shared — writer project; readers health, identity, runtime | [packages/schema/src/ownership/table-ownership.ts:190](<../packages/schema/src/ownership/table-ownership.ts#L190>) |
+| `group_blueprints` | owner | [packages/schema/src/ownership/table-ownership.ts:593](<../packages/schema/src/ownership/table-ownership.ts#L593>) |
+| `group_dependencies` | owner | [packages/schema/src/ownership/table-ownership.ts:595](<../packages/schema/src/ownership/table-ownership.ts#L595>) |
+| `group_environments` | shared — writer project; readers runtime | [packages/schema/src/ownership/table-ownership.ts:591](<../packages/schema/src/ownership/table-ownership.ts#L591>) |
+| `group_grants` | shared — writer project; readers identity | [packages/schema/src/ownership/table-ownership.ts:594](<../packages/schema/src/ownership/table-ownership.ts#L594>) |
+| `group_service_environments` | shared — writer project; readers runtime | [packages/schema/src/ownership/table-ownership.ts:592](<../packages/schema/src/ownership/table-ownership.ts#L592>) |
+| `group_setting_allows` | owner | [packages/schema/src/ownership/table-ownership.ts:590](<../packages/schema/src/ownership/table-ownership.ts#L590>) |
+| `group_settings` | shared — writer project; readers fleet, runtime | [packages/schema/src/ownership/table-ownership.ts:589](<../packages/schema/src/ownership/table-ownership.ts#L589>) |
+| `groups` | shared — writer project; readers fleet, identity, runtime | [packages/schema/src/ownership/table-ownership.ts:588](<../packages/schema/src/ownership/table-ownership.ts#L588>) |
+| `network_policies` | owner | [packages/schema/src/ownership/table-ownership.ts:597](<../packages/schema/src/ownership/table-ownership.ts#L597>) |
+| `project_activity_events` | owner | [packages/schema/src/ownership/table-ownership.ts:184](<../packages/schema/src/ownership/table-ownership.ts#L184>) |
+| `project_collaborators` | shared — writer project; readers identity, runtime | [packages/schema/src/ownership/table-ownership.ts:175](<../packages/schema/src/ownership/table-ownership.ts#L175>) |
+| `project_config_restore_points` | owner | [packages/schema/src/ownership/table-ownership.ts:431](<../packages/schema/src/ownership/table-ownership.ts#L431>) |
+| `project_config_snapshots` | owner | [packages/schema/src/ownership/table-ownership.ts:430](<../packages/schema/src/ownership/table-ownership.ts#L430>) |
+| `project_domains` | shared — writer project; readers runtime | [packages/schema/src/ownership/table-ownership.ts:186](<../packages/schema/src/ownership/table-ownership.ts#L186>) |
+| `project_invitation` | owner | [packages/schema/src/ownership/table-ownership.ts:176](<../packages/schema/src/ownership/table-ownership.ts#L176>) |
+| `project_scan_config` | owner | [packages/schema/src/ownership/table-ownership.ts:189](<../packages/schema/src/ownership/table-ownership.ts#L189>) |
+| `project_transfer_offer` | owner | [packages/schema/src/ownership/table-ownership.ts:177](<../packages/schema/src/ownership/table-ownership.ts#L177>) |
+| `projects` | shared — writer project; readers fleet, identity, runtime | [packages/schema/src/ownership/table-ownership.ts:168](<../packages/schema/src/ownership/table-ownership.ts#L168>) |
+| `resource_comment_mentions` | owner | [packages/schema/src/ownership/table-ownership.ts:182](<../packages/schema/src/ownership/table-ownership.ts#L182>) |
+| `resource_comment_revisions` | owner | [packages/schema/src/ownership/table-ownership.ts:183](<../packages/schema/src/ownership/table-ownership.ts#L183>) |
+| `resource_comments` | owner | [packages/schema/src/ownership/table-ownership.ts:181](<../packages/schema/src/ownership/table-ownership.ts#L181>) |
+| `route_configs` | owner | [packages/schema/src/ownership/table-ownership.ts:207](<../packages/schema/src/ownership/table-ownership.ts#L207>) |
+| `secret_references` | shared — writer project; readers runtime | [packages/schema/src/ownership/table-ownership.ts:198](<../packages/schema/src/ownership/table-ownership.ts#L198>) |
+| `secret_scan_findings` | owner | [packages/schema/src/ownership/table-ownership.ts:174](<../packages/schema/src/ownership/table-ownership.ts#L174>) |
+| `service_bindings` | owner | [packages/schema/src/ownership/table-ownership.ts:598](<../packages/schema/src/ownership/table-ownership.ts#L598>) |
+| `service_compose_reviews` | shared — writer project; readers runtime | [packages/schema/src/ownership/table-ownership.ts:173](<../packages/schema/src/ownership/table-ownership.ts#L173>) |
+| `service_config_references` | owner | [packages/schema/src/ownership/table-ownership.ts:209](<../packages/schema/src/ownership/table-ownership.ts#L209>) |
+| `service_dependencies` | shared — writer project; readers fleet, runtime | [packages/schema/src/ownership/table-ownership.ts:171](<../packages/schema/src/ownership/table-ownership.ts#L171>) |
+| `service_domain_mappings` | shared — writer project; readers runtime | [packages/schema/src/ownership/table-ownership.ts:188](<../packages/schema/src/ownership/table-ownership.ts#L188>) |
+| `service_environments` | shared — writer project; readers runtime | [packages/schema/src/ownership/table-ownership.ts:192](<../packages/schema/src/ownership/table-ownership.ts#L192>) |
+| `service_patches` | shared — writer project; readers runtime | [packages/schema/src/ownership/table-ownership.ts:170](<../packages/schema/src/ownership/table-ownership.ts#L170>) |
+| `service_ports` | owner | [packages/schema/src/ownership/table-ownership.ts:599](<../packages/schema/src/ownership/table-ownership.ts#L599>) |
+| `service_release_policies` | owner | [packages/schema/src/ownership/table-ownership.ts:172](<../packages/schema/src/ownership/table-ownership.ts#L172>) |
+| `service_settings` | shared — writer project; readers runtime | [packages/schema/src/ownership/table-ownership.ts:596](<../packages/schema/src/ownership/table-ownership.ts#L596>) |
+| `services` | shared — writer project; readers fleet, health, identity, runtime | [packages/schema/src/ownership/table-ownership.ts:169](<../packages/schema/src/ownership/table-ownership.ts#L169>) |
+| `template_catalogue_state` | owner | [packages/schema/src/ownership/table-ownership.ts:214](<../packages/schema/src/ownership/table-ownership.ts#L214>) |
+| `template_installations` | owner | [packages/schema/src/ownership/table-ownership.ts:215](<../packages/schema/src/ownership/table-ownership.ts#L215>) |
+| `template_registry_events` | shared — writer project; readers none | [packages/schema/src/ownership/table-ownership.ts:1083](<../packages/schema/src/ownership/table-ownership.ts#L1083>) |
+| `template_registry_sources` | shared — writer project; readers none | [packages/schema/src/ownership/table-ownership.ts:1077](<../packages/schema/src/ownership/table-ownership.ts#L1077>) |
+| `template_rollouts` | shared — writer project; readers none | [packages/schema/src/ownership/table-ownership.ts:1089](<../packages/schema/src/ownership/table-ownership.ts#L1089>) |
+| `template_verifications` | owner | [packages/schema/src/ownership/table-ownership.ts:217](<../packages/schema/src/ownership/table-ownership.ts#L217>) |
+| `variable_group_attachments` | owner | [packages/schema/src/ownership/table-ownership.ts:205](<../packages/schema/src/ownership/table-ownership.ts#L205>) |
+| `variable_group_variables` | owner | [packages/schema/src/ownership/table-ownership.ts:204](<../packages/schema/src/ownership/table-ownership.ts#L204>) |
+| `variable_groups` | owner | [packages/schema/src/ownership/table-ownership.ts:203](<../packages/schema/src/ownership/table-ownership.ts#L203>) |
+| `variable_templates` | shared — writer project; readers identity | [packages/schema/src/ownership/table-ownership.ts:202](<../packages/schema/src/ownership/table-ownership.ts#L202>) |
+| `watch_subscriptions` | owner | [packages/schema/src/ownership/table-ownership.ts:185](<../packages/schema/src/ownership/table-ownership.ts#L185>) |
+| `webhooks` | owner | [packages/schema/src/ownership/table-ownership.ts:211](<../packages/schema/src/ownership/table-ownership.ts#L211>) |
+
+### `runtime` — 177 table(s)
+
+Source: [packages/schema/src/ownership/table-ownership.ts](<../packages/schema/src/ownership/table-ownership.ts>)
+
+| Table | Access | Source |
+| --- | --- | --- |
+| `bucket_credentials` | owner | [packages/schema/src/ownership/table-ownership.ts:274](<../packages/schema/src/ownership/table-ownership.ts#L274>) |
+| `bucket_policies` | owner | [packages/schema/src/ownership/table-ownership.ts:273](<../packages/schema/src/ownership/table-ownership.ts#L273>) |
+| `build_artifacts` | owner | [packages/schema/src/ownership/table-ownership.ts:283](<../packages/schema/src/ownership/table-ownership.ts#L283>) |
+| `build_attempts` | owner | [packages/schema/src/ownership/table-ownership.ts:282](<../packages/schema/src/ownership/table-ownership.ts#L282>) |
+| `build_log_chunks` | owner | [packages/schema/src/ownership/table-ownership.ts:284](<../packages/schema/src/ownership/table-ownership.ts#L284>) |
+| `cdn_configurations` | owner | [packages/schema/src/ownership/table-ownership.ts:327](<../packages/schema/src/ownership/table-ownership.ts#L327>) |
+| `cdn_purges` | owner | [packages/schema/src/ownership/table-ownership.ts:328](<../packages/schema/src/ownership/table-ownership.ts#L328>) |
+| `compose_stack_operations` | owner | [packages/schema/src/ownership/table-ownership.ts:658](<../packages/schema/src/ownership/table-ownership.ts#L658>) |
+| `compose_stacks` | owner | [packages/schema/src/ownership/table-ownership.ts:657](<../packages/schema/src/ownership/table-ownership.ts#L657>) |
+| `container_metric_samples` | owner | [packages/schema/src/ownership/table-ownership.ts:618](<../packages/schema/src/ownership/table-ownership.ts#L618>) |
+| `database_backup_destination_states` | owner | [packages/schema/src/ownership/table-ownership.ts:612](<../packages/schema/src/ownership/table-ownership.ts#L612>) |
+| `database_backup_executions` | owner | [packages/schema/src/ownership/table-ownership.ts:297](<../packages/schema/src/ownership/table-ownership.ts#L297>) |
+| `database_backup_schedule_events` | owner | [packages/schema/src/ownership/table-ownership.ts:298](<../packages/schema/src/ownership/table-ownership.ts#L298>) |
+| `database_backup_schedules` | owner | [packages/schema/src/ownership/table-ownership.ts:296](<../packages/schema/src/ownership/table-ownership.ts#L296>) |
+| `database_base_backups` | owner | [packages/schema/src/ownership/table-ownership.ts:302](<../packages/schema/src/ownership/table-ownership.ts#L302>) |
+| `database_branches` | owner | [packages/schema/src/ownership/table-ownership.ts:295](<../packages/schema/src/ownership/table-ownership.ts#L295>) |
+| `database_operations` | owner | [packages/schema/src/ownership/table-ownership.ts:268](<../packages/schema/src/ownership/table-ownership.ts#L268>) |
+| `database_pitr_config` | owner | [packages/schema/src/ownership/table-ownership.ts:301](<../packages/schema/src/ownership/table-ownership.ts#L301>) |
+| `database_replica_members` | owner | [packages/schema/src/ownership/table-ownership.ts:308](<../packages/schema/src/ownership/table-ownership.ts#L308>) |
+| `database_replica_set_events` | owner | [packages/schema/src/ownership/table-ownership.ts:309](<../packages/schema/src/ownership/table-ownership.ts#L309>) |
+| `database_replica_sets` | owner | [packages/schema/src/ownership/table-ownership.ts:307](<../packages/schema/src/ownership/table-ownership.ts#L307>) |
+| `database_restore_points` | owner | [packages/schema/src/ownership/table-ownership.ts:304](<../packages/schema/src/ownership/table-ownership.ts#L304>) |
+| `database_wal_segments` | owner | [packages/schema/src/ownership/table-ownership.ts:303](<../packages/schema/src/ownership/table-ownership.ts#L303>) |
+| `deployment_approval_votes` | owner | [packages/schema/src/ownership/table-ownership.ts:288](<../packages/schema/src/ownership/table-ownership.ts#L288>) |
+| `deployment_approvals` | owner | [packages/schema/src/ownership/table-ownership.ts:287](<../packages/schema/src/ownership/table-ownership.ts#L287>) |
+| `deployment_cache` | owner | [packages/schema/src/ownership/table-ownership.ts:247](<../packages/schema/src/ownership/table-ownership.ts#L247>) |
+| `deployment_dead_letter_jobs` | owner | [packages/schema/src/ownership/table-ownership.ts:286](<../packages/schema/src/ownership/table-ownership.ts#L286>) |
+| `deployment_jobs` | owner | [packages/schema/src/ownership/table-ownership.ts:263](<../packages/schema/src/ownership/table-ownership.ts#L263>) |
+| `deployment_logs` | owner | [packages/schema/src/ownership/table-ownership.ts:232](<../packages/schema/src/ownership/table-ownership.ts#L232>) |
+| `deployment_manifests` | owner | [packages/schema/src/ownership/table-ownership.ts:262](<../packages/schema/src/ownership/table-ownership.ts#L262>) |
+| `deployment_queue_jobs` | owner | [packages/schema/src/ownership/table-ownership.ts:261](<../packages/schema/src/ownership/table-ownership.ts#L261>) |
+| `deployment_retry_policies` | shared — writer runtime; readers none | [packages/schema/src/ownership/table-ownership.ts:1071](<../packages/schema/src/ownership/table-ownership.ts#L1071>) |
+| `deployment_rollbacks` | shared — writer runtime; readers identity | [packages/schema/src/ownership/table-ownership.ts:245](<../packages/schema/src/ownership/table-ownership.ts#L245>) |
+| `deployment_rules` | owner | [packages/schema/src/ownership/table-ownership.ts:246](<../packages/schema/src/ownership/table-ownership.ts#L246>) |
+| `deployment_run_resources` | owner | [packages/schema/src/ownership/table-ownership.ts:290](<../packages/schema/src/ownership/table-ownership.ts#L290>) |
+| `deployment_runs` | owner | [packages/schema/src/ownership/table-ownership.ts:289](<../packages/schema/src/ownership/table-ownership.ts#L289>) |
+| `deployment_runtime_bindings` | owner | [packages/schema/src/ownership/table-ownership.ts:648](<../packages/schema/src/ownership/table-ownership.ts#L648>) |
+| `deployment_runtime_operations` | owner | [packages/schema/src/ownership/table-ownership.ts:727](<../packages/schema/src/ownership/table-ownership.ts#L727>) |
+| `deployment_runtime_resources` | owner | [packages/schema/src/ownership/table-ownership.ts:726](<../packages/schema/src/ownership/table-ownership.ts#L726>) |
+| `deployment_schedule_states` | owner | [packages/schema/src/ownership/table-ownership.ts:234](<../packages/schema/src/ownership/table-ownership.ts#L234>) |
+| `deployment_streams` | owner | [packages/schema/src/ownership/table-ownership.ts:244](<../packages/schema/src/ownership/table-ownership.ts#L244>) |
+| `deployment_trigger_events` | owner | [packages/schema/src/ownership/table-ownership.ts:233](<../packages/schema/src/ownership/table-ownership.ts#L233>) |
+| `deployments` | shared — writer runtime; readers fleet, health, identity, project | [packages/schema/src/ownership/table-ownership.ts:231](<../packages/schema/src/ownership/table-ownership.ts#L231>) |
+| `dev_session_events` | owner | [packages/schema/src/ownership/table-ownership.ts:230](<../packages/schema/src/ownership/table-ownership.ts#L230>) |
+| `dev_sessions` | owner | [packages/schema/src/ownership/table-ownership.ts:228](<../packages/schema/src/ownership/table-ownership.ts#L228>) |
+| `docker_image_sboms` | owner | [packages/schema/src/ownership/table-ownership.ts:251](<../packages/schema/src/ownership/table-ownership.ts#L251>) |
+| `docker_image_security_lifecycle` | shared — writer runtime; readers bff | [packages/schema/src/ownership/table-ownership.ts:250](<../packages/schema/src/ownership/table-ownership.ts#L250>) |
+| `docker_image_security_scan_history` | owner | [packages/schema/src/ownership/table-ownership.ts:249](<../packages/schema/src/ownership/table-ownership.ts#L249>) |
+| `docker_image_security_scans` | shared — writer runtime; readers bff | [packages/schema/src/ownership/table-ownership.ts:248](<../packages/schema/src/ownership/table-ownership.ts#L248>) |
+| `docker_runtime_activities` | shared — writer runtime; readers bff | [packages/schema/src/ownership/table-ownership.ts:252](<../packages/schema/src/ownership/table-ownership.ts#L252>) |
+| `edge_function_deployments` | owner | [packages/schema/src/ownership/table-ownership.ts:325](<../packages/schema/src/ownership/table-ownership.ts#L325>) |
+| `edge_function_versions` | owner | [packages/schema/src/ownership/table-ownership.ts:324](<../packages/schema/src/ownership/table-ownership.ts#L324>) |
+| `edge_functions` | owner | [packages/schema/src/ownership/table-ownership.ts:323](<../packages/schema/src/ownership/table-ownership.ts#L323>) |
+| `environment_promotions` | owner | [packages/schema/src/ownership/table-ownership.ts:239](<../packages/schema/src/ownership/table-ownership.ts#L239>) |
+| `image_project_membership` | owner | [packages/schema/src/ownership/table-ownership.ts:291](<../packages/schema/src/ownership/table-ownership.ts#L291>) |
+| `kubernetes_clusters` | owner | [packages/schema/src/ownership/table-ownership.ts:345](<../packages/schema/src/ownership/table-ownership.ts#L345>) |
+| `local_build_cache` | owner | [packages/schema/src/ownership/table-ownership.ts:570](<../packages/schema/src/ownership/table-ownership.ts#L570>) |
 | `local_event_outbox` | infrastructure — any owner may read/write | [packages/schema/src/ownership/table-ownership.ts:77](<../packages/schema/src/ownership/table-ownership.ts#L77>) |
-| `local_queue_jobs` | owner | [packages/schema/src/ownership/table-ownership.ts:548](<../packages/schema/src/ownership/table-ownership.ts#L548>) |
-| `local_runtime_processes` | owner | [packages/schema/src/ownership/table-ownership.ts:546](<../packages/schema/src/ownership/table-ownership.ts#L546>) |
-| `log_drain_deliveries` | owner | [packages/schema/src/ownership/table-ownership.ts:242](<../packages/schema/src/ownership/table-ownership.ts#L242>) |
-| `log_drains` | owner | [packages/schema/src/ownership/table-ownership.ts:241](<../packages/schema/src/ownership/table-ownership.ts#L241>) |
-| `managed_database_runtime_operations` | owner | [packages/schema/src/ownership/table-ownership.ts:714](<../packages/schema/src/ownership/table-ownership.ts#L714>) |
-| `managed_database_runtime_resources` | owner | [packages/schema/src/ownership/table-ownership.ts:713](<../packages/schema/src/ownership/table-ownership.ts#L713>) |
-| `managed_databases` | owner | [packages/schema/src/ownership/table-ownership.ts:291](<../packages/schema/src/ownership/table-ownership.ts#L291>) |
-| `metering_rollups` | owner | [packages/schema/src/ownership/table-ownership.ts:337](<../packages/schema/src/ownership/table-ownership.ts#L337>) |
-| `metering_samples` | owner | [packages/schema/src/ownership/table-ownership.ts:336](<../packages/schema/src/ownership/table-ownership.ts#L336>) |
-| `otlp_trace_ingest_audits` | owner | [packages/schema/src/ownership/table-ownership.ts:641](<../packages/schema/src/ownership/table-ownership.ts#L641>) |
-| `otlp_trace_spans` | shared — writer runtime; readers bff | [packages/schema/src/ownership/table-ownership.ts:640](<../packages/schema/src/ownership/table-ownership.ts#L640>) |
-| `platform_secret_audit_events` | owner | [packages/schema/src/ownership/table-ownership.ts:588](<../packages/schema/src/ownership/table-ownership.ts#L588>) |
-| `platform_secret_versions` | owner | [packages/schema/src/ownership/table-ownership.ts:587](<../packages/schema/src/ownership/table-ownership.ts#L587>) |
-| `platform_secrets` | owner | [packages/schema/src/ownership/table-ownership.ts:586](<../packages/schema/src/ownership/table-ownership.ts#L586>) |
-| `project_registry_credentials` | owner | [packages/schema/src/ownership/table-ownership.ts:284](<../packages/schema/src/ownership/table-ownership.ts#L284>) |
-| `request_captures` | owner | [packages/schema/src/ownership/table-ownership.ts:339](<../packages/schema/src/ownership/table-ownership.ts#L339>) |
-| `request_events` | owner | [packages/schema/src/ownership/table-ownership.ts:338](<../packages/schema/src/ownership/table-ownership.ts#L338>) |
-| `runbook_action_runs` | owner | [packages/schema/src/ownership/table-ownership.ts:318](<../packages/schema/src/ownership/table-ownership.ts#L318>) |
-| `runbook_actions` | owner | [packages/schema/src/ownership/table-ownership.ts:316](<../packages/schema/src/ownership/table-ownership.ts#L316>) |
-| `runbook_approvals` | owner | [packages/schema/src/ownership/table-ownership.ts:319](<../packages/schema/src/ownership/table-ownership.ts#L319>) |
-| `runbook_events` | owner | [packages/schema/src/ownership/table-ownership.ts:320](<../packages/schema/src/ownership/table-ownership.ts#L320>) |
-| `runbook_runs` | owner | [packages/schema/src/ownership/table-ownership.ts:317](<../packages/schema/src/ownership/table-ownership.ts#L317>) |
-| `runbooks` | owner | [packages/schema/src/ownership/table-ownership.ts:315](<../packages/schema/src/ownership/table-ownership.ts#L315>) |
-| `runtime_access_log_source_runs` | owner | [packages/schema/src/ownership/table-ownership.ts:735](<../packages/schema/src/ownership/table-ownership.ts#L735>) |
-| `runtime_access_log_source_state` | owner | [packages/schema/src/ownership/table-ownership.ts:734](<../packages/schema/src/ownership/table-ownership.ts#L734>) |
-| `runtime_app_audit_events` | owner | [packages/schema/src/ownership/table-ownership.ts:600](<../packages/schema/src/ownership/table-ownership.ts#L600>) |
-| `runtime_app_cdn_purge_requests` | owner | [packages/schema/src/ownership/table-ownership.ts:722](<../packages/schema/src/ownership/table-ownership.ts#L722>) |
-| `runtime_app_database_credential_leases` | owner | [packages/schema/src/ownership/table-ownership.ts:712](<../packages/schema/src/ownership/table-ownership.ts#L712>) |
-| `runtime_app_events` | owner | [packages/schema/src/ownership/table-ownership.ts:613](<../packages/schema/src/ownership/table-ownership.ts#L613>) |
-| `runtime_app_gc_runs` | owner | [packages/schema/src/ownership/table-ownership.ts:701](<../packages/schema/src/ownership/table-ownership.ts#L701>) |
-| `runtime_app_gc_state` | owner | [packages/schema/src/ownership/table-ownership.ts:702](<../packages/schema/src/ownership/table-ownership.ts#L702>) |
-| `runtime_app_health_probe_runs` | owner | [packages/schema/src/ownership/table-ownership.ts:703](<../packages/schema/src/ownership/table-ownership.ts#L703>) |
-| `runtime_app_health_probe_state` | owner | [packages/schema/src/ownership/table-ownership.ts:704](<../packages/schema/src/ownership/table-ownership.ts#L704>) |
-| `runtime_app_hostnames` | owner | [packages/schema/src/ownership/table-ownership.ts:717](<../packages/schema/src/ownership/table-ownership.ts#L717>) |
-| `runtime_app_log_drain_runs` | owner | [packages/schema/src/ownership/table-ownership.ts:733](<../packages/schema/src/ownership/table-ownership.ts#L733>) |
-| `runtime_app_log_drain_state` | owner | [packages/schema/src/ownership/table-ownership.ts:732](<../packages/schema/src/ownership/table-ownership.ts#L732>) |
-| `runtime_app_metric_emit_requests` | owner | [packages/schema/src/ownership/table-ownership.ts:726](<../packages/schema/src/ownership/table-ownership.ts#L726>) |
-| `runtime_app_owned_secret_bindings` | owner | [packages/schema/src/ownership/table-ownership.ts:709](<../packages/schema/src/ownership/table-ownership.ts#L709>) |
-| `runtime_app_owned_secrets` | owner | [packages/schema/src/ownership/table-ownership.ts:708](<../packages/schema/src/ownership/table-ownership.ts#L708>) |
-| `runtime_app_peer_audiences` | owner | [packages/schema/src/ownership/table-ownership.ts:620](<../packages/schema/src/ownership/table-ownership.ts#L620>) |
-| `runtime_app_peer_grants` | owner | [packages/schema/src/ownership/table-ownership.ts:617](<../packages/schema/src/ownership/table-ownership.ts#L617>) |
-| `runtime_app_peer_keys` | owner | [packages/schema/src/ownership/table-ownership.ts:618](<../packages/schema/src/ownership/table-ownership.ts#L618>) |
-| `runtime_app_peer_revocations` | owner | [packages/schema/src/ownership/table-ownership.ts:619](<../packages/schema/src/ownership/table-ownership.ts#L619>) |
-| `runtime_app_platform_secret_bindings` | owner | [packages/schema/src/ownership/table-ownership.ts:710](<../packages/schema/src/ownership/table-ownership.ts#L710>) |
-| `runtime_app_port_publications` | owner | [packages/schema/src/ownership/table-ownership.ts:724](<../packages/schema/src/ownership/table-ownership.ts#L724>) |
-| `runtime_app_process_hardening_policies` | owner | [packages/schema/src/ownership/table-ownership.ts:695](<../packages/schema/src/ownership/table-ownership.ts#L695>) |
-| `runtime_app_process_policies` | owner | [packages/schema/src/ownership/table-ownership.ts:606](<../packages/schema/src/ownership/table-ownership.ts#L606>) |
-| `runtime_app_processes` | owner | [packages/schema/src/ownership/table-ownership.ts:605](<../packages/schema/src/ownership/table-ownership.ts#L605>) |
-| `runtime_app_schedule_runs` | owner | [packages/schema/src/ownership/table-ownership.ts:612](<../packages/schema/src/ownership/table-ownership.ts#L612>) |
-| `runtime_app_schedules` | owner | [packages/schema/src/ownership/table-ownership.ts:611](<../packages/schema/src/ownership/table-ownership.ts#L611>) |
-| `runtime_app_scrape_configs` | owner | [packages/schema/src/ownership/table-ownership.ts:727](<../packages/schema/src/ownership/table-ownership.ts#L727>) |
-| `runtime_app_secret_grants` | owner | [packages/schema/src/ownership/table-ownership.ts:602](<../packages/schema/src/ownership/table-ownership.ts#L602>) |
-| `runtime_app_secret_leases` | owner | [packages/schema/src/ownership/table-ownership.ts:603](<../packages/schema/src/ownership/table-ownership.ts#L603>) |
-| `runtime_app_sidecars` | owner | [packages/schema/src/ownership/table-ownership.ts:723](<../packages/schema/src/ownership/table-ownership.ts#L723>) |
-| `runtime_app_step_up_proofs` | owner | [packages/schema/src/ownership/table-ownership.ts:711](<../packages/schema/src/ownership/table-ownership.ts#L711>) |
-| `runtime_app_storage_credential_leases` | owner | [packages/schema/src/ownership/table-ownership.ts:601](<../packages/schema/src/ownership/table-ownership.ts#L601>) |
-| `runtime_app_tasks` | owner | [packages/schema/src/ownership/table-ownership.ts:610](<../packages/schema/src/ownership/table-ownership.ts#L610>) |
-| `runtime_app_volume_backup_runs` | owner | [packages/schema/src/ownership/table-ownership.ts:707](<../packages/schema/src/ownership/table-ownership.ts#L707>) |
-| `runtime_app_volume_backups` | owner | [packages/schema/src/ownership/table-ownership.ts:706](<../packages/schema/src/ownership/table-ownership.ts#L706>) |
-| `runtime_app_volume_snapshot_operations` | owner | [packages/schema/src/ownership/table-ownership.ts:715](<../packages/schema/src/ownership/table-ownership.ts#L715>) |
-| `runtime_app_watch_cursors` | owner | [packages/schema/src/ownership/table-ownership.ts:738](<../packages/schema/src/ownership/table-ownership.ts#L738>) |
-| `runtime_app_watch_events` | owner | [packages/schema/src/ownership/table-ownership.ts:737](<../packages/schema/src/ownership/table-ownership.ts#L737>) |
-| `runtime_app_watch_heads` | owner | [packages/schema/src/ownership/table-ownership.ts:736](<../packages/schema/src/ownership/table-ownership.ts#L736>) |
-| `runtime_app_webhook_deliveries` | owner | [packages/schema/src/ownership/table-ownership.ts:721](<../packages/schema/src/ownership/table-ownership.ts#L721>) |
-| `runtime_app_webhook_endpoints` | owner | [packages/schema/src/ownership/table-ownership.ts:718](<../packages/schema/src/ownership/table-ownership.ts#L718>) |
-| `runtime_app_webhook_inbound_deliveries` | owner | [packages/schema/src/ownership/table-ownership.ts:719](<../packages/schema/src/ownership/table-ownership.ts#L719>) |
-| `runtime_app_webhook_subscriptions` | owner | [packages/schema/src/ownership/table-ownership.ts:720](<../packages/schema/src/ownership/table-ownership.ts#L720>) |
-| `runtime_audit_checkpoints` | owner | [packages/schema/src/ownership/table-ownership.ts:623](<../packages/schema/src/ownership/table-ownership.ts#L623>) |
-| `runtime_audit_exports` | owner | [packages/schema/src/ownership/table-ownership.ts:624](<../packages/schema/src/ownership/table-ownership.ts#L624>) |
-| `runtime_audit_retention_policies` | owner | [packages/schema/src/ownership/table-ownership.ts:622](<../packages/schema/src/ownership/table-ownership.ts#L622>) |
-| `runtime_collector_runs` | owner | [packages/schema/src/ownership/table-ownership.ts:731](<../packages/schema/src/ownership/table-ownership.ts#L731>) |
-| `runtime_collector_state` | owner | [packages/schema/src/ownership/table-ownership.ts:730](<../packages/schema/src/ownership/table-ownership.ts#L730>) |
-| `runtime_door_provisionings` | owner | [packages/schema/src/ownership/table-ownership.ts:699](<../packages/schema/src/ownership/table-ownership.ts#L699>) |
-| `runtime_job_attempts` | owner | [packages/schema/src/ownership/table-ownership.ts:609](<../packages/schema/src/ownership/table-ownership.ts#L609>) |
-| `runtime_jobs` | owner | [packages/schema/src/ownership/table-ownership.ts:608](<../packages/schema/src/ownership/table-ownership.ts#L608>) |
-| `runtime_logs` | owner | [packages/schema/src/ownership/table-ownership.ts:340](<../packages/schema/src/ownership/table-ownership.ts#L340>) |
-| `runtime_metric_history_runs` | owner | [packages/schema/src/ownership/table-ownership.ts:729](<../packages/schema/src/ownership/table-ownership.ts#L729>) |
-| `runtime_metric_history_state` | owner | [packages/schema/src/ownership/table-ownership.ts:728](<../packages/schema/src/ownership/table-ownership.ts#L728>) |
-| `runtime_port_leases` | owner | [packages/schema/src/ownership/table-ownership.ts:607](<../packages/schema/src/ownership/table-ownership.ts#L607>) |
-| `runtime_quota_policies` | owner | [packages/schema/src/ownership/table-ownership.ts:621](<../packages/schema/src/ownership/table-ownership.ts#L621>) |
-| `runtime_usage_samples` | shared — writer runtime; readers bff | [packages/schema/src/ownership/table-ownership.ts:578](<../packages/schema/src/ownership/table-ownership.ts#L578>) |
-| `schedule_executor_operations` | owner | [packages/schema/src/ownership/table-ownership.ts:668](<../packages/schema/src/ownership/table-ownership.ts#L668>) |
-| `schedule_external_resources` | owner | [packages/schema/src/ownership/table-ownership.ts:667](<../packages/schema/src/ownership/table-ownership.ts#L667>) |
-| `schedule_run_attempts` | owner | [packages/schema/src/ownership/table-ownership.ts:277](<../packages/schema/src/ownership/table-ownership.ts#L277>) |
-| `schedule_run_logs` | owner | [packages/schema/src/ownership/table-ownership.ts:276](<../packages/schema/src/ownership/table-ownership.ts#L276>) |
-| `secret_leases` | owner | [packages/schema/src/ownership/table-ownership.ts:331](<../packages/schema/src/ownership/table-ownership.ts#L331>) |
-| `secret_rotation_policies` | owner | [packages/schema/src/ownership/table-ownership.ts:330](<../packages/schema/src/ownership/table-ownership.ts#L330>) |
-| `secret_rotation_runs` | owner | [packages/schema/src/ownership/table-ownership.ts:332](<../packages/schema/src/ownership/table-ownership.ts#L332>) |
-| `secret_rotation_state` | owner | [packages/schema/src/ownership/table-ownership.ts:333](<../packages/schema/src/ownership/table-ownership.ts#L333>) |
-| `service_environment_capabilities` | owner | [packages/schema/src/ownership/table-ownership.ts:228](<../packages/schema/src/ownership/table-ownership.ts#L228>) |
-| `service_metric_rollups` | owner | [packages/schema/src/ownership/table-ownership.ts:593](<../packages/schema/src/ownership/table-ownership.ts#L593>) |
-| `service_metric_samples` | owner | [packages/schema/src/ownership/table-ownership.ts:592](<../packages/schema/src/ownership/table-ownership.ts#L592>) |
-| `service_schedule_runs` | owner | [packages/schema/src/ownership/table-ownership.ts:311](<../packages/schema/src/ownership/table-ownership.ts#L311>) |
-| `service_schedules` | shared — writer runtime; readers project | [packages/schema/src/ownership/table-ownership.ts:310](<../packages/schema/src/ownership/table-ownership.ts#L310>) |
-| `service_volume_backup_runs` | owner | [packages/schema/src/ownership/table-ownership.ts:591](<../packages/schema/src/ownership/table-ownership.ts#L591>) |
-| `service_volume_backup_schedules` | owner | [packages/schema/src/ownership/table-ownership.ts:590](<../packages/schema/src/ownership/table-ownership.ts#L590>) |
-| `storage_bucket_measure_runs` | owner | [packages/schema/src/ownership/table-ownership.ts:643](<../packages/schema/src/ownership/table-ownership.ts#L643>) |
-| `storage_bucket_measure_state` | owner | [packages/schema/src/ownership/table-ownership.ts:644](<../packages/schema/src/ownership/table-ownership.ts#L644>) |
-| `storage_bucket_usage_samples` | owner | [packages/schema/src/ownership/table-ownership.ts:293](<../packages/schema/src/ownership/table-ownership.ts#L293>) |
-| `storage_buckets` | owner | [packages/schema/src/ownership/table-ownership.ts:292](<../packages/schema/src/ownership/table-ownership.ts#L292>) |
-| `terminal_session_events` | owner | [packages/schema/src/ownership/table-ownership.ts:597](<../packages/schema/src/ownership/table-ownership.ts#L597>) |
-| `terminal_sessions` | owner | [packages/schema/src/ownership/table-ownership.ts:596](<../packages/schema/src/ownership/table-ownership.ts#L596>) |
-| `webhook_deliveries` | owner | [packages/schema/src/ownership/table-ownership.ts:342](<../packages/schema/src/ownership/table-ownership.ts#L342>) |
-| `webhook_delivery_attempts` | owner | [packages/schema/src/ownership/table-ownership.ts:343](<../packages/schema/src/ownership/table-ownership.ts#L343>) |
-| `webhook_subscriptions` | owner | [packages/schema/src/ownership/table-ownership.ts:341](<../packages/schema/src/ownership/table-ownership.ts#L341>) |
-| `workload_credential_events` | owner | [packages/schema/src/ownership/table-ownership.ts:615](<../packages/schema/src/ownership/table-ownership.ts#L615>) |
-| `workload_credential_node_syncs` | owner | [packages/schema/src/ownership/table-ownership.ts:616](<../packages/schema/src/ownership/table-ownership.ts#L616>) |
-| `workload_credentials` | owner | [packages/schema/src/ownership/table-ownership.ts:252](<../packages/schema/src/ownership/table-ownership.ts#L252>) |
-| `workload_egress_enforcements` | owner | [packages/schema/src/ownership/table-ownership.ts:234](<../packages/schema/src/ownership/table-ownership.ts#L234>) |
+| `local_queue_jobs` | owner | [packages/schema/src/ownership/table-ownership.ts:571](<../packages/schema/src/ownership/table-ownership.ts#L571>) |
+| `local_runtime_processes` | owner | [packages/schema/src/ownership/table-ownership.ts:569](<../packages/schema/src/ownership/table-ownership.ts#L569>) |
+| `log_drain_deliveries` | owner | [packages/schema/src/ownership/table-ownership.ts:243](<../packages/schema/src/ownership/table-ownership.ts#L243>) |
+| `log_drains` | owner | [packages/schema/src/ownership/table-ownership.ts:242](<../packages/schema/src/ownership/table-ownership.ts#L242>) |
+| `managed_database_runtime_operations` | owner | [packages/schema/src/ownership/table-ownership.ts:743](<../packages/schema/src/ownership/table-ownership.ts#L743>) |
+| `managed_database_runtime_resources` | owner | [packages/schema/src/ownership/table-ownership.ts:742](<../packages/schema/src/ownership/table-ownership.ts#L742>) |
+| `managed_databases` | owner | [packages/schema/src/ownership/table-ownership.ts:292](<../packages/schema/src/ownership/table-ownership.ts#L292>) |
+| `metering_rollups` | owner | [packages/schema/src/ownership/table-ownership.ts:338](<../packages/schema/src/ownership/table-ownership.ts#L338>) |
+| `metering_samples` | owner | [packages/schema/src/ownership/table-ownership.ts:337](<../packages/schema/src/ownership/table-ownership.ts#L337>) |
+| `otlp_trace_ingest_audits` | owner | [packages/schema/src/ownership/table-ownership.ts:664](<../packages/schema/src/ownership/table-ownership.ts#L664>) |
+| `otlp_trace_spans` | shared — writer runtime; readers bff | [packages/schema/src/ownership/table-ownership.ts:663](<../packages/schema/src/ownership/table-ownership.ts#L663>) |
+| `platform_base_backups` | owner | [packages/schema/src/ownership/table-ownership.ts:423](<../packages/schema/src/ownership/table-ownership.ts#L423>) |
+| `platform_pitr_config` | owner | [packages/schema/src/ownership/table-ownership.ts:422](<../packages/schema/src/ownership/table-ownership.ts#L422>) |
+| `platform_pitr_events` | owner | [packages/schema/src/ownership/table-ownership.ts:426](<../packages/schema/src/ownership/table-ownership.ts#L426>) |
+| `platform_restore_points` | owner | [packages/schema/src/ownership/table-ownership.ts:425](<../packages/schema/src/ownership/table-ownership.ts#L425>) |
+| `platform_secret_audit_events` | owner | [packages/schema/src/ownership/table-ownership.ts:611](<../packages/schema/src/ownership/table-ownership.ts#L611>) |
+| `platform_secret_versions` | owner | [packages/schema/src/ownership/table-ownership.ts:610](<../packages/schema/src/ownership/table-ownership.ts#L610>) |
+| `platform_secrets` | owner | [packages/schema/src/ownership/table-ownership.ts:609](<../packages/schema/src/ownership/table-ownership.ts#L609>) |
+| `platform_wal_segments` | owner | [packages/schema/src/ownership/table-ownership.ts:424](<../packages/schema/src/ownership/table-ownership.ts#L424>) |
+| `project_registry_credentials` | owner | [packages/schema/src/ownership/table-ownership.ts:285](<../packages/schema/src/ownership/table-ownership.ts#L285>) |
+| `release_gate_runs` | owner | [packages/schema/src/ownership/table-ownership.ts:419](<../packages/schema/src/ownership/table-ownership.ts#L419>) |
+| `request_captures` | owner | [packages/schema/src/ownership/table-ownership.ts:340](<../packages/schema/src/ownership/table-ownership.ts#L340>) |
+| `request_events` | owner | [packages/schema/src/ownership/table-ownership.ts:339](<../packages/schema/src/ownership/table-ownership.ts#L339>) |
+| `runbook_action_runs` | owner | [packages/schema/src/ownership/table-ownership.ts:319](<../packages/schema/src/ownership/table-ownership.ts#L319>) |
+| `runbook_actions` | owner | [packages/schema/src/ownership/table-ownership.ts:317](<../packages/schema/src/ownership/table-ownership.ts#L317>) |
+| `runbook_approvals` | owner | [packages/schema/src/ownership/table-ownership.ts:320](<../packages/schema/src/ownership/table-ownership.ts#L320>) |
+| `runbook_events` | owner | [packages/schema/src/ownership/table-ownership.ts:321](<../packages/schema/src/ownership/table-ownership.ts#L321>) |
+| `runbook_runs` | owner | [packages/schema/src/ownership/table-ownership.ts:318](<../packages/schema/src/ownership/table-ownership.ts#L318>) |
+| `runbooks` | owner | [packages/schema/src/ownership/table-ownership.ts:316](<../packages/schema/src/ownership/table-ownership.ts#L316>) |
+| `runtime_access_log_source_runs` | owner | [packages/schema/src/ownership/table-ownership.ts:764](<../packages/schema/src/ownership/table-ownership.ts#L764>) |
+| `runtime_access_log_source_state` | owner | [packages/schema/src/ownership/table-ownership.ts:763](<../packages/schema/src/ownership/table-ownership.ts#L763>) |
+| `runtime_app_audit_events` | owner | [packages/schema/src/ownership/table-ownership.ts:623](<../packages/schema/src/ownership/table-ownership.ts#L623>) |
+| `runtime_app_cdn_purge_requests` | owner | [packages/schema/src/ownership/table-ownership.ts:751](<../packages/schema/src/ownership/table-ownership.ts#L751>) |
+| `runtime_app_database_credential_leases` | owner | [packages/schema/src/ownership/table-ownership.ts:741](<../packages/schema/src/ownership/table-ownership.ts#L741>) |
+| `runtime_app_events` | owner | [packages/schema/src/ownership/table-ownership.ts:636](<../packages/schema/src/ownership/table-ownership.ts#L636>) |
+| `runtime_app_gc_runs` | owner | [packages/schema/src/ownership/table-ownership.ts:730](<../packages/schema/src/ownership/table-ownership.ts#L730>) |
+| `runtime_app_gc_state` | owner | [packages/schema/src/ownership/table-ownership.ts:731](<../packages/schema/src/ownership/table-ownership.ts#L731>) |
+| `runtime_app_health_probe_runs` | owner | [packages/schema/src/ownership/table-ownership.ts:732](<../packages/schema/src/ownership/table-ownership.ts#L732>) |
+| `runtime_app_health_probe_state` | owner | [packages/schema/src/ownership/table-ownership.ts:733](<../packages/schema/src/ownership/table-ownership.ts#L733>) |
+| `runtime_app_hostnames` | owner | [packages/schema/src/ownership/table-ownership.ts:746](<../packages/schema/src/ownership/table-ownership.ts#L746>) |
+| `runtime_app_log_drain_runs` | owner | [packages/schema/src/ownership/table-ownership.ts:762](<../packages/schema/src/ownership/table-ownership.ts#L762>) |
+| `runtime_app_log_drain_state` | owner | [packages/schema/src/ownership/table-ownership.ts:761](<../packages/schema/src/ownership/table-ownership.ts#L761>) |
+| `runtime_app_metric_emit_requests` | owner | [packages/schema/src/ownership/table-ownership.ts:755](<../packages/schema/src/ownership/table-ownership.ts#L755>) |
+| `runtime_app_owned_secret_bindings` | owner | [packages/schema/src/ownership/table-ownership.ts:738](<../packages/schema/src/ownership/table-ownership.ts#L738>) |
+| `runtime_app_owned_secrets` | owner | [packages/schema/src/ownership/table-ownership.ts:737](<../packages/schema/src/ownership/table-ownership.ts#L737>) |
+| `runtime_app_peer_audiences` | owner | [packages/schema/src/ownership/table-ownership.ts:643](<../packages/schema/src/ownership/table-ownership.ts#L643>) |
+| `runtime_app_peer_grants` | owner | [packages/schema/src/ownership/table-ownership.ts:640](<../packages/schema/src/ownership/table-ownership.ts#L640>) |
+| `runtime_app_peer_keys` | owner | [packages/schema/src/ownership/table-ownership.ts:641](<../packages/schema/src/ownership/table-ownership.ts#L641>) |
+| `runtime_app_peer_revocations` | owner | [packages/schema/src/ownership/table-ownership.ts:642](<../packages/schema/src/ownership/table-ownership.ts#L642>) |
+| `runtime_app_platform_secret_bindings` | owner | [packages/schema/src/ownership/table-ownership.ts:739](<../packages/schema/src/ownership/table-ownership.ts#L739>) |
+| `runtime_app_port_publications` | owner | [packages/schema/src/ownership/table-ownership.ts:753](<../packages/schema/src/ownership/table-ownership.ts#L753>) |
+| `runtime_app_process_hardening_policies` | owner | [packages/schema/src/ownership/table-ownership.ts:724](<../packages/schema/src/ownership/table-ownership.ts#L724>) |
+| `runtime_app_process_policies` | owner | [packages/schema/src/ownership/table-ownership.ts:629](<../packages/schema/src/ownership/table-ownership.ts#L629>) |
+| `runtime_app_processes` | owner | [packages/schema/src/ownership/table-ownership.ts:628](<../packages/schema/src/ownership/table-ownership.ts#L628>) |
+| `runtime_app_schedule_runs` | owner | [packages/schema/src/ownership/table-ownership.ts:635](<../packages/schema/src/ownership/table-ownership.ts#L635>) |
+| `runtime_app_schedules` | owner | [packages/schema/src/ownership/table-ownership.ts:634](<../packages/schema/src/ownership/table-ownership.ts#L634>) |
+| `runtime_app_scrape_configs` | owner | [packages/schema/src/ownership/table-ownership.ts:756](<../packages/schema/src/ownership/table-ownership.ts#L756>) |
+| `runtime_app_secret_grants` | owner | [packages/schema/src/ownership/table-ownership.ts:625](<../packages/schema/src/ownership/table-ownership.ts#L625>) |
+| `runtime_app_secret_leases` | owner | [packages/schema/src/ownership/table-ownership.ts:626](<../packages/schema/src/ownership/table-ownership.ts#L626>) |
+| `runtime_app_sidecars` | owner | [packages/schema/src/ownership/table-ownership.ts:752](<../packages/schema/src/ownership/table-ownership.ts#L752>) |
+| `runtime_app_step_up_proofs` | owner | [packages/schema/src/ownership/table-ownership.ts:740](<../packages/schema/src/ownership/table-ownership.ts#L740>) |
+| `runtime_app_storage_credential_leases` | owner | [packages/schema/src/ownership/table-ownership.ts:624](<../packages/schema/src/ownership/table-ownership.ts#L624>) |
+| `runtime_app_tasks` | owner | [packages/schema/src/ownership/table-ownership.ts:633](<../packages/schema/src/ownership/table-ownership.ts#L633>) |
+| `runtime_app_volume_backup_runs` | owner | [packages/schema/src/ownership/table-ownership.ts:736](<../packages/schema/src/ownership/table-ownership.ts#L736>) |
+| `runtime_app_volume_backups` | owner | [packages/schema/src/ownership/table-ownership.ts:735](<../packages/schema/src/ownership/table-ownership.ts#L735>) |
+| `runtime_app_volume_snapshot_operations` | owner | [packages/schema/src/ownership/table-ownership.ts:744](<../packages/schema/src/ownership/table-ownership.ts#L744>) |
+| `runtime_app_watch_cursors` | owner | [packages/schema/src/ownership/table-ownership.ts:767](<../packages/schema/src/ownership/table-ownership.ts#L767>) |
+| `runtime_app_watch_events` | owner | [packages/schema/src/ownership/table-ownership.ts:766](<../packages/schema/src/ownership/table-ownership.ts#L766>) |
+| `runtime_app_watch_heads` | owner | [packages/schema/src/ownership/table-ownership.ts:765](<../packages/schema/src/ownership/table-ownership.ts#L765>) |
+| `runtime_app_webhook_deliveries` | owner | [packages/schema/src/ownership/table-ownership.ts:750](<../packages/schema/src/ownership/table-ownership.ts#L750>) |
+| `runtime_app_webhook_endpoints` | owner | [packages/schema/src/ownership/table-ownership.ts:747](<../packages/schema/src/ownership/table-ownership.ts#L747>) |
+| `runtime_app_webhook_inbound_deliveries` | owner | [packages/schema/src/ownership/table-ownership.ts:748](<../packages/schema/src/ownership/table-ownership.ts#L748>) |
+| `runtime_app_webhook_subscriptions` | owner | [packages/schema/src/ownership/table-ownership.ts:749](<../packages/schema/src/ownership/table-ownership.ts#L749>) |
+| `runtime_audit_checkpoints` | owner | [packages/schema/src/ownership/table-ownership.ts:646](<../packages/schema/src/ownership/table-ownership.ts#L646>) |
+| `runtime_audit_exports` | owner | [packages/schema/src/ownership/table-ownership.ts:647](<../packages/schema/src/ownership/table-ownership.ts#L647>) |
+| `runtime_audit_retention_policies` | owner | [packages/schema/src/ownership/table-ownership.ts:645](<../packages/schema/src/ownership/table-ownership.ts#L645>) |
+| `runtime_collector_runs` | owner | [packages/schema/src/ownership/table-ownership.ts:760](<../packages/schema/src/ownership/table-ownership.ts#L760>) |
+| `runtime_collector_state` | owner | [packages/schema/src/ownership/table-ownership.ts:759](<../packages/schema/src/ownership/table-ownership.ts#L759>) |
+| `runtime_door_provisionings` | owner | [packages/schema/src/ownership/table-ownership.ts:728](<../packages/schema/src/ownership/table-ownership.ts#L728>) |
+| `runtime_job_attempts` | owner | [packages/schema/src/ownership/table-ownership.ts:632](<../packages/schema/src/ownership/table-ownership.ts#L632>) |
+| `runtime_jobs` | owner | [packages/schema/src/ownership/table-ownership.ts:631](<../packages/schema/src/ownership/table-ownership.ts#L631>) |
+| `runtime_logs` | owner | [packages/schema/src/ownership/table-ownership.ts:341](<../packages/schema/src/ownership/table-ownership.ts#L341>) |
+| `runtime_metric_history_runs` | owner | [packages/schema/src/ownership/table-ownership.ts:758](<../packages/schema/src/ownership/table-ownership.ts#L758>) |
+| `runtime_metric_history_state` | owner | [packages/schema/src/ownership/table-ownership.ts:757](<../packages/schema/src/ownership/table-ownership.ts#L757>) |
+| `runtime_port_leases` | owner | [packages/schema/src/ownership/table-ownership.ts:630](<../packages/schema/src/ownership/table-ownership.ts#L630>) |
+| `runtime_quota_policies` | owner | [packages/schema/src/ownership/table-ownership.ts:644](<../packages/schema/src/ownership/table-ownership.ts#L644>) |
+| `runtime_usage_samples` | shared — writer runtime; readers bff | [packages/schema/src/ownership/table-ownership.ts:601](<../packages/schema/src/ownership/table-ownership.ts#L601>) |
+| `schedule_executor_operations` | owner | [packages/schema/src/ownership/table-ownership.ts:691](<../packages/schema/src/ownership/table-ownership.ts#L691>) |
+| `schedule_external_resources` | owner | [packages/schema/src/ownership/table-ownership.ts:690](<../packages/schema/src/ownership/table-ownership.ts#L690>) |
+| `schedule_run_attempts` | owner | [packages/schema/src/ownership/table-ownership.ts:278](<../packages/schema/src/ownership/table-ownership.ts#L278>) |
+| `schedule_run_logs` | owner | [packages/schema/src/ownership/table-ownership.ts:277](<../packages/schema/src/ownership/table-ownership.ts#L277>) |
+| `secret_leases` | owner | [packages/schema/src/ownership/table-ownership.ts:332](<../packages/schema/src/ownership/table-ownership.ts#L332>) |
+| `secret_rotation_policies` | owner | [packages/schema/src/ownership/table-ownership.ts:331](<../packages/schema/src/ownership/table-ownership.ts#L331>) |
+| `secret_rotation_runs` | owner | [packages/schema/src/ownership/table-ownership.ts:333](<../packages/schema/src/ownership/table-ownership.ts#L333>) |
+| `secret_rotation_state` | owner | [packages/schema/src/ownership/table-ownership.ts:334](<../packages/schema/src/ownership/table-ownership.ts#L334>) |
+| `service_environment_capabilities` | owner | [packages/schema/src/ownership/table-ownership.ts:229](<../packages/schema/src/ownership/table-ownership.ts#L229>) |
+| `service_metric_rollups` | owner | [packages/schema/src/ownership/table-ownership.ts:616](<../packages/schema/src/ownership/table-ownership.ts#L616>) |
+| `service_metric_samples` | owner | [packages/schema/src/ownership/table-ownership.ts:615](<../packages/schema/src/ownership/table-ownership.ts#L615>) |
+| `service_schedule_runs` | owner | [packages/schema/src/ownership/table-ownership.ts:312](<../packages/schema/src/ownership/table-ownership.ts#L312>) |
+| `service_schedules` | shared — writer runtime; readers project | [packages/schema/src/ownership/table-ownership.ts:311](<../packages/schema/src/ownership/table-ownership.ts#L311>) |
+| `service_volume_backup_runs` | owner | [packages/schema/src/ownership/table-ownership.ts:614](<../packages/schema/src/ownership/table-ownership.ts#L614>) |
+| `service_volume_backup_schedules` | owner | [packages/schema/src/ownership/table-ownership.ts:613](<../packages/schema/src/ownership/table-ownership.ts#L613>) |
+| `slo_rollback_actions` | owner | [packages/schema/src/ownership/table-ownership.ts:418](<../packages/schema/src/ownership/table-ownership.ts#L418>) |
+| `slo_rollback_policies` | owner | [packages/schema/src/ownership/table-ownership.ts:417](<../packages/schema/src/ownership/table-ownership.ts#L417>) |
+| `storage_bucket_measure_runs` | owner | [packages/schema/src/ownership/table-ownership.ts:666](<../packages/schema/src/ownership/table-ownership.ts#L666>) |
+| `storage_bucket_measure_state` | owner | [packages/schema/src/ownership/table-ownership.ts:667](<../packages/schema/src/ownership/table-ownership.ts#L667>) |
+| `storage_bucket_usage_samples` | owner | [packages/schema/src/ownership/table-ownership.ts:294](<../packages/schema/src/ownership/table-ownership.ts#L294>) |
+| `storage_buckets` | owner | [packages/schema/src/ownership/table-ownership.ts:293](<../packages/schema/src/ownership/table-ownership.ts#L293>) |
+| `terminal_session_events` | owner | [packages/schema/src/ownership/table-ownership.ts:620](<../packages/schema/src/ownership/table-ownership.ts#L620>) |
+| `terminal_sessions` | owner | [packages/schema/src/ownership/table-ownership.ts:619](<../packages/schema/src/ownership/table-ownership.ts#L619>) |
+| `traffic_shadow_policies` | owner | [packages/schema/src/ownership/table-ownership.ts:420](<../packages/schema/src/ownership/table-ownership.ts#L420>) |
+| `traffic_shadow_states` | owner | [packages/schema/src/ownership/table-ownership.ts:421](<../packages/schema/src/ownership/table-ownership.ts#L421>) |
+| `webhook_deliveries` | owner | [packages/schema/src/ownership/table-ownership.ts:343](<../packages/schema/src/ownership/table-ownership.ts#L343>) |
+| `webhook_delivery_attempts` | owner | [packages/schema/src/ownership/table-ownership.ts:344](<../packages/schema/src/ownership/table-ownership.ts#L344>) |
+| `webhook_subscriptions` | owner | [packages/schema/src/ownership/table-ownership.ts:342](<../packages/schema/src/ownership/table-ownership.ts#L342>) |
+| `workload_credential_events` | owner | [packages/schema/src/ownership/table-ownership.ts:638](<../packages/schema/src/ownership/table-ownership.ts#L638>) |
+| `workload_credential_node_syncs` | owner | [packages/schema/src/ownership/table-ownership.ts:639](<../packages/schema/src/ownership/table-ownership.ts#L639>) |
+| `workload_credentials` | owner | [packages/schema/src/ownership/table-ownership.ts:253](<../packages/schema/src/ownership/table-ownership.ts#L253>) |
+| `workload_egress_enforcements` | owner | [packages/schema/src/ownership/table-ownership.ts:235](<../packages/schema/src/ownership/table-ownership.ts#L235>) |

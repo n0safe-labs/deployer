@@ -98,6 +98,8 @@ export const en = {
     'nav.kubernetes': 'Kubernetes',
     'nav.kubernetes.description':
         'Clusters the runtime deploys to, and their default',
+    'nav.cluster': 'Cluster',
+    'nav.cluster.description': 'Cluster spec, signed join codes and revisions',
     'nav.approvals': 'Approvals',
     'nav.approvals.description': 'Requests waiting for a second pair of eyes',
     'nav.assistant': 'Assistant',
@@ -463,6 +465,175 @@ export const en = {
     'settings.auth.devices.emptyHint':
         'Your own session should be listed here. Refresh the page; if it stays empty, sign in again.',
     'settings.auth.devices.actionsFor': 'Actions for {device}',
+
+    // ── Settings: cluster setup ─────────────────────────────────────────────
+    'settings.cluster.title': 'Cluster',
+    'settings.cluster.description':
+        'The cluster spec, its signed revisions, and one-time signed join codes for nodes.',
+    'settings.cluster.refresh': 'Refresh',
+    'settings.cluster.forbiddenTitle': 'Not available to your role',
+    'settings.cluster.forbiddenBody':
+        'Your role cannot read the cluster setup. This is a refusal, not an empty setup.',
+    'settings.cluster.readOnlyTitle': 'Read-only access',
+    'settings.cluster.readOnlyBody':
+        'You can read cluster setup but need the cluster:operate capability to revise the spec, issue join codes or revoke them. The server stays the authority.',
+    'settings.cluster.currentTitle': 'Current spec',
+    'settings.cluster.currentDescription':
+        'The signed cluster spec this platform serves to joining nodes.',
+    'settings.cluster.clusterName': 'Cluster name',
+    'settings.cluster.clusterId': 'Cluster id',
+    'settings.cluster.revision': 'Revision',
+    'settings.cluster.founderAddrs': 'Founder addresses',
+    'settings.cluster.databaseMode': 'Database mode',
+    'settings.cluster.databaseMode.managed': 'Managed',
+    'settings.cluster.databaseMode.external': 'External',
+    'settings.cluster.databaseMode.unknown': 'Unknown',
+    'settings.cluster.dashboardEnabled': 'Dashboard enabled',
+    'settings.cluster.allowManagerJoins': 'Manager joins allowed',
+    'settings.cluster.enabled': 'Enabled',
+    'settings.cluster.disabled': 'Disabled',
+    'settings.cluster.allowed': 'Allowed',
+    'settings.cluster.notAllowed': 'Not allowed',
+    'settings.cluster.specHash': 'Spec hash',
+    'settings.cluster.signedAt': 'Signed at',
+    'settings.cluster.signature': 'Signature',
+    'settings.cluster.signaturePresent': 'Present',
+    'settings.cluster.signatureMissing': 'Missing',
+    'settings.cluster.missingTitle': 'No cluster spec yet',
+    'settings.cluster.missingBody':
+        'No signed cluster spec exists for this cluster. Save the first revision below to create one.',
+    'settings.cluster.staleTitle': 'Showing the last successful read',
+    'settings.cluster.staleBody':
+        'The latest refresh of the cluster spec failed, so this may be out of date.',
+    'settings.cluster.refusedTitle': 'The cluster setup read was refused',
+    'settings.cluster.specReadWhat': 'the cluster spec',
+    'settings.cluster.failureCode': 'Code: {code}',
+    'settings.cluster.failureDependency': 'Dependency: {dependency}',
+    'settings.cluster.failureReason': 'Reason: {reason}',
+    'settings.cluster.failureManualPath': 'Manual path:',
+    'settings.cluster.failureCurrentRevision': 'Current revision: {revision}',
+    'settings.cluster.revisionsTitle': 'Revisions',
+    'settings.cluster.revisionsDescription':
+        'Every signed spec revision, newest first.',
+    'settings.cluster.revisionsCaption': 'Cluster spec revisions',
+    'settings.cluster.revisionsEmptyTitle': 'No revisions yet',
+    'settings.cluster.revisionsEmptyHint':
+        'Save the first spec revision above to start the history.',
+    'settings.cluster.revisionsForbiddenBody':
+        'Your role cannot read the cluster spec revision history.',
+    'settings.cluster.revisionsRefusedTitle':
+        'The revision list read was refused',
+    'settings.cluster.revisionsReadWhat': 'the cluster spec revisions',
+    'settings.cluster.columnRevision': 'Revision',
+    'settings.cluster.columnName': 'Name',
+    'settings.cluster.columnHash': 'Spec hash',
+    'settings.cluster.columnSignedAt': 'Signed at',
+    'settings.cluster.reviseTitle': 'Revise spec',
+    'settings.cluster.reviseDescription':
+        'Save a new signed spec revision for nodes that join this cluster.',
+    'settings.cluster.reviseAction': 'Save revision',
+    'settings.cluster.reviseCasHint':
+        'Saves against revision {revision}. A concurrent change is refused as a conflict; refresh before retrying.',
+    'settings.cluster.reviseInitialHint':
+        'No expected revision is sent for the first spec; the server creates revision 1.',
+    'settings.cluster.reviseSavedTitle': 'Revision {revision} saved',
+    'settings.cluster.reviseSavedBody':
+        'The new spec is signed and returned by the server.',
+    'settings.cluster.reviseConflictTitle':
+        'The cluster spec changed elsewhere',
+    'settings.cluster.reviseRefusedTitle':
+        'The cluster setup refused this revision',
+    'settings.cluster.reviseErrorTitle': 'The revision was not saved',
+    'settings.cluster.fieldName': 'Cluster name',
+    'settings.cluster.fieldNameRequired': 'Enter a cluster name.',
+    'settings.cluster.fieldFounders': 'Founder addresses',
+    'settings.cluster.fieldFoundersHint':
+        'One address per line or comma-separated. Empty entries are ignored.',
+    'settings.cluster.fieldFoundersRequired':
+        'Enter at least one founder address.',
+    'settings.cluster.fieldDatabaseMode': 'Database mode',
+    'settings.cluster.fieldDashboardEnabled': 'Dashboard enabled',
+    'settings.cluster.fieldDashboardEnabledHint':
+        'Allow the dashboard to run for this cluster.',
+    'settings.cluster.fieldAllowManagerJoins': 'Allow manager joins',
+    'settings.cluster.fieldAllowManagerJoinsHint':
+        'Permit join codes capped at the manager role.',
+    'settings.cluster.joinCodesTitle': 'Join codes',
+    'settings.cluster.joinCodesDescription':
+        'Issue one-time signed join codes, preview a code without consuming it, and revoke a code by jti.',
+    'settings.cluster.issueTitle': 'Issue a join code',
+    'settings.cluster.issueDescription':
+        'The raw code is returned once and never stored; keep it only long enough to hand it to the joining node.',
+    'settings.cluster.issueRoleCap': 'Role cap',
+    'settings.cluster.issueTtl': 'Lifetime in minutes',
+    'settings.cluster.issueTtlHint':
+        'Optional. Leave empty for the {defaultMinutes}-minute default; maximum {maxMinutes} minutes.',
+    'settings.cluster.issueTtlInvalid':
+        'Enter a number of minutes between 1 and {maxMinutes}.',
+    'settings.cluster.issueAction': 'Issue join code',
+    'settings.cluster.issueRefusedTitle': 'The join code was not issued',
+    'settings.cluster.issuedOnceTitle': 'Shown once',
+    'settings.cluster.issuedOnceBody':
+        'This is the only time the raw join code is shown. Copy it now; it is not stored in the browser or shown again.',
+    'settings.cluster.issuedCodeLabel': 'Issued join code',
+    'settings.cluster.copyCode': 'Copy join code',
+    'settings.cluster.copied': 'Copied',
+    'settings.cluster.copyFailed':
+        'The browser blocked clipboard access. Select and copy the code manually.',
+    'settings.cluster.issuedJti': 'JTI',
+    'settings.cluster.issuedSpecRevision': 'Spec revision',
+    'settings.cluster.issuedRoleCap': 'Role cap',
+    'settings.cluster.issuedExpiresAt': 'Expires at',
+    'settings.cluster.roleCap.worker': 'Worker',
+    'settings.cluster.roleCap.manager': 'Manager',
+    'settings.cluster.previewTitle': 'Preview a join code',
+    'settings.cluster.previewDescription':
+        'Inspect a signed join code without consuming it. Preview is read-only and needs only read access.',
+    'settings.cluster.previewCodeLabel': 'Join code',
+    'settings.cluster.previewCodeHint': 'Paste the full signed v1 join code.',
+    'settings.cluster.previewCodePlaceholder': 'v1.…',
+    'settings.cluster.previewAction': 'Preview join code',
+    'settings.cluster.previewRefusedTitle':
+        'The join code could not be previewed',
+    'settings.cluster.previewValid': 'Valid',
+    'settings.cluster.previewInvalid': 'Invalid',
+    'settings.cluster.previewUnavailable': 'Valid, but details are unavailable',
+    'settings.cluster.previewMissingDetails':
+        'The server marked the code valid without returning preview details.',
+    'settings.cluster.previewReason': 'Reason code: {reason}',
+    'settings.cluster.previewClusterName': 'Cluster name',
+    'settings.cluster.previewClusterId': 'Cluster id',
+    'settings.cluster.previewSpecRevision': 'Spec revision',
+    'settings.cluster.previewFounders': 'Founder addresses',
+    'settings.cluster.previewRoleCap': 'Role cap',
+    'settings.cluster.previewExpiresAt': 'Expires at',
+    'settings.cluster.previewDatabaseMode': 'Database mode',
+    'settings.cluster.previewDashboardEnabled': 'Dashboard enabled',
+    'settings.cluster.previewNote':
+        'Previewing does not consume the code; redemption is a separate server operation.',
+    'settings.cluster.revokeTitle': 'Revoke a join code',
+    'settings.cluster.revokeDescription':
+        'Revoke an issued join code by its jti so it can no longer be redeemed.',
+    'settings.cluster.revokeJtiLabel': 'Join code jti',
+    'settings.cluster.revokeJtiHint': 'The jti from the issued code details.',
+    'settings.cluster.revokeJtiRequired': 'Enter a join code jti.',
+    'settings.cluster.revokeAction': 'Revoke join code',
+    'settings.cluster.revokeConfirmTitle': 'Revoke join code {jti}?',
+    'settings.cluster.revokeConfirmConsequence':
+        'The code can no longer be redeemed by a node. This cannot be undone.',
+    'settings.cluster.revokeConfirmAction': 'Revoke join code',
+    'settings.cluster.revokeRefusedTitle': 'The join code was not revoked',
+    'settings.cluster.revokedTitle': 'Join code status',
+    'settings.cluster.revokedJti': 'JTI',
+    'settings.cluster.revokedStatus.issued': 'Issued',
+    'settings.cluster.revokedStatus.used': 'Used',
+    'settings.cluster.revokedStatus.revoked': 'Revoked',
+    'settings.cluster.revokedStatus.expired': 'Expired',
+    'settings.cluster.revokedUsedAt': 'Used at',
+    'settings.cluster.revokedUsedBy': 'Used by node',
+    'settings.cluster.revokedIssuedBy': 'Issued by',
+    'settings.cluster.revokedCreatedAt': 'Created at',
+    'settings.cluster.notUsed': 'Not used',
 } as const
 
 export type MessageKey = keyof typeof en

@@ -42,6 +42,7 @@ import { BuildServersModule } from './modules/build-servers/build-servers.module
 import { BuildsModule } from './modules/builds/builds.module'
 import { CdnModule } from './modules/cdn/cdn.module'
 import { ChatopsModule } from './modules/chatops/chatops.module'
+import { ClusterSetupModule } from './modules/cluster-setup/cluster-setup.module'
 import { BffCommentsModule } from './modules/comments/comments.module'
 import { ConfigModule } from './modules/config/config.module'
 import { ConfigRepoModule } from './modules/config-repo/config-repo.module'
@@ -62,6 +63,7 @@ import { EnvironmentPauseModule } from './modules/environment-pause/environment-
 import { FailoverExecutionModule } from './modules/failover-execution/failover-execution.module'
 import { FlagsModule } from './modules/flags/flags.module'
 import { FleetModule } from './modules/fleet/fleet.module'
+import { GameDayDrillsModule } from './modules/game-day-drills/game-day-drills.module'
 import { GroupAccessModule } from './modules/group-access/group-access.module'
 import { GroupsModule } from './modules/groups/groups.module'
 import { PlatformHealthModule } from './modules/health/platform-health.module'
@@ -101,6 +103,7 @@ import { RuntimeAppWorkloadCredentialsModule } from './modules/runtime-app/runti
 import { RuntimeAppModule } from './modules/runtime-app/runtime-app.module'
 import { SavedViewsModule } from './modules/saved-views/saved-views.module'
 import { SchedulesModule } from './modules/schedules/schedules.module'
+import { SchemaCompatibilityModule } from './modules/schema-compatibility/schema-compatibility.module'
 import { SearchModule } from './modules/search/search.module'
 import { SecretRotationModule } from './modules/secret-rotation/secret-rotation.module'
 import { SecretsProvidersModule } from './modules/secrets-providers/secrets-providers.module'
@@ -329,6 +332,9 @@ export class BffModule extends createModuleContext({
         InboundWebhooksModule,
         AcmeHttp01Module,
         FailoverExecutionModule,
+        ClusterSetupModule,
+        SchemaCompatibilityModule,
+        GameDayDrillsModule,
         NodeTelemetryModule,
         ScheduleExecutorsModule,
         RegistryMutationsModule,
