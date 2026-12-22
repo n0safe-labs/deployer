@@ -393,7 +393,7 @@ Source: [docs/feature-wave/I00-roadmap.md](<feature-wave/I00-roadmap.md>)
 
 ## Contract packages and modules
 
-11 package(s), 235 relative barrel export(s). Test specs are not included.
+11 package(s), 234 relative barrel export(s). Test specs are not included.
 
 | Package | Export | Source |
 | --- | --- | --- |
@@ -600,7 +600,6 @@ Source: [docs/feature-wave/I00-roadmap.md](<feature-wave/I00-roadmap.md>)
 | `@deployer/runtime-contracts` | `./modules/dev-sessions` | [packages/contracts/runtime/modules/dev-sessions/index.ts](<../packages/contracts/runtime/modules/dev-sessions/index.ts>) |
 | `@deployer/runtime-contracts` | `./modules/docker` | [packages/contracts/runtime/modules/docker/index.ts](<../packages/contracts/runtime/modules/docker/index.ts>) |
 | `@deployer/runtime-contracts` | `./modules/edge` | [packages/contracts/runtime/modules/edge.ts](<../packages/contracts/runtime/modules/edge.ts>) |
-| `@deployer/runtime-contracts` | `./modules/engine-broker` | [packages/contracts/runtime/modules/engine-broker.ts](<../packages/contracts/runtime/modules/engine-broker.ts>) |
 | `@deployer/runtime-contracts` | `./modules/kubernetes-clusters` | [packages/contracts/runtime/modules/kubernetes-clusters.ts](<../packages/contracts/runtime/modules/kubernetes-clusters.ts>) |
 | `@deployer/runtime-contracts` | `./modules/log-drains` | [packages/contracts/runtime/modules/log-drains.ts](<../packages/contracts/runtime/modules/log-drains.ts>) |
 | `@deployer/runtime-contracts` | `./modules/logs` | [packages/contracts/runtime/modules/logs.ts](<../packages/contracts/runtime/modules/logs.ts>) |
@@ -780,8 +779,8 @@ Source: [packages/schema/src/ownership/table-ownership.ts](<../packages/schema/s
 | `cluster_join_grants` | owner | [packages/schema/src/ownership/table-ownership.ts:353](<../packages/schema/src/ownership/table-ownership.ts#L353>) |
 | `cluster_migration_state` | owner | [packages/schema/src/ownership/table-ownership.ts:357](<../packages/schema/src/ownership/table-ownership.ts#L357>) |
 | `cluster_node_metrics` | owner | [packages/schema/src/ownership/table-ownership.ts:352](<../packages/schema/src/ownership/table-ownership.ts#L352>) |
-| `cluster_nodes` | shared — writer fleet; readers identity | [packages/schema/src/ownership/table-ownership.ts:348](<../packages/schema/src/ownership/table-ownership.ts#L348>) |
-| `cluster_server_allocations` | owner | [packages/schema/src/ownership/table-ownership.ts:355](<../packages/schema/src/ownership/table-ownership.ts#L355>) |
+| `cluster_nodes` | shared — writer fleet; readers identity, runtime | [packages/schema/src/ownership/table-ownership.ts:348](<../packages/schema/src/ownership/table-ownership.ts#L348>) |
+| `cluster_server_allocations` | shared — writer fleet; readers runtime | [packages/schema/src/ownership/table-ownership.ts:355](<../packages/schema/src/ownership/table-ownership.ts#L355>) |
 | `cluster_setup_signing_keys` | owner | [packages/schema/src/ownership/table-ownership.ts:445](<../packages/schema/src/ownership/table-ownership.ts#L445>) |
 | `cluster_signing_keys` | owner | [packages/schema/src/ownership/table-ownership.ts:354](<../packages/schema/src/ownership/table-ownership.ts#L354>) |
 | `cluster_spec_revisions` | owner | [packages/schema/src/ownership/table-ownership.ts:443](<../packages/schema/src/ownership/table-ownership.ts#L443>) |
@@ -826,7 +825,7 @@ Source: [packages/schema/src/ownership/table-ownership.ts](<../packages/schema/s
 | `middleware_chains` | shared — writer fleet; readers none | [packages/schema/src/ownership/table-ownership.ts:848](<../packages/schema/src/ownership/table-ownership.ts#L848>) |
 | `middleware_definitions` | shared — writer fleet; readers none | [packages/schema/src/ownership/table-ownership.ts:836](<../packages/schema/src/ownership/table-ownership.ts#L836>) |
 | `middleware_values` | shared — writer fleet; readers none | [packages/schema/src/ownership/table-ownership.ts:842](<../packages/schema/src/ownership/table-ownership.ts#L842>) |
-| `node_drain_states` | owner | [packages/schema/src/ownership/table-ownership.ts:351](<../packages/schema/src/ownership/table-ownership.ts#L351>) |
+| `node_drain_states` | shared — writer fleet; readers runtime | [packages/schema/src/ownership/table-ownership.ts:351](<../packages/schema/src/ownership/table-ownership.ts#L351>) |
 | `node_network_config` | owner | [packages/schema/src/ownership/table-ownership.ts:360](<../packages/schema/src/ownership/table-ownership.ts#L360>) |
 | `node_telemetry_ingests` | owner | [packages/schema/src/ownership/table-ownership.ts:699](<../packages/schema/src/ownership/table-ownership.ts#L699>) |
 | `node_telemetry_snapshots` | owner | [packages/schema/src/ownership/table-ownership.ts:698](<../packages/schema/src/ownership/table-ownership.ts#L698>) |
@@ -994,7 +993,7 @@ Source: [packages/schema/src/ownership/table-ownership.ts](<../packages/schema/s
 | `group_environments` | shared — writer project; readers runtime | [packages/schema/src/ownership/table-ownership.ts:602](<../packages/schema/src/ownership/table-ownership.ts#L602>) |
 | `group_grants` | shared — writer project; readers identity | [packages/schema/src/ownership/table-ownership.ts:605](<../packages/schema/src/ownership/table-ownership.ts#L605>) |
 | `group_service_environments` | shared — writer project; readers runtime | [packages/schema/src/ownership/table-ownership.ts:603](<../packages/schema/src/ownership/table-ownership.ts#L603>) |
-| `group_setting_allows` | owner | [packages/schema/src/ownership/table-ownership.ts:601](<../packages/schema/src/ownership/table-ownership.ts#L601>) |
+| `group_setting_allows` | shared — writer project; readers runtime | [packages/schema/src/ownership/table-ownership.ts:601](<../packages/schema/src/ownership/table-ownership.ts#L601>) |
 | `group_settings` | shared — writer project; readers fleet, runtime | [packages/schema/src/ownership/table-ownership.ts:600](<../packages/schema/src/ownership/table-ownership.ts#L600>) |
 | `groups` | shared — writer project; readers fleet, identity, runtime | [packages/schema/src/ownership/table-ownership.ts:599](<../packages/schema/src/ownership/table-ownership.ts#L599>) |
 | `network_policies` | owner | [packages/schema/src/ownership/table-ownership.ts:608](<../packages/schema/src/ownership/table-ownership.ts#L608>) |
