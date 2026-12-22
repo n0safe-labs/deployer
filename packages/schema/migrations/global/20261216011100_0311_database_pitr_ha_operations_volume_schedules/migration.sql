@@ -47,12 +47,20 @@ UPDATE "database_operations"
     WHERE "state" = 'pending' AND "status"::text <> 'pending';
 --> statement-breakpoint
 
--- One active drill per database, across replicas. The predicate casts kind to
--- text so the newly-added enum value is not referenced directly in this
--- transaction.
+-- One active drill per database, across replicas. The immutable helper reads
+-- the enum as text so the newly-added enum value is not referenced directly in
+-- this transaction (Postgres forbids both direct new-enum use and the built-in
+-- enum-to-text cast in an index predicate).
+CREATE OR REPLACE FUNCTION "deployer_database_operation_kind_text"(
+    kind "database_operation_kind"
+) RETURNS text
+    LANGUAGE sql IMMUTABLE PARALLEL SAFE
+    AS $$ SELECT kind::text $$;
+--> statement-breakpoint
 CREATE UNIQUE INDEX IF NOT EXISTS "database_operations_drill_active_uidx"
     ON "database_operations" ("database_id")
-    WHERE kind::text = 'drill' AND "status" IN ('pending', 'running');
+    WHERE "deployer_database_operation_kind_text"("kind") = 'drill'
+      AND "status" IN ('pending', 'running');
 --> statement-breakpoint
 
 CREATE INDEX IF NOT EXISTS "database_operations_lease_expires_idx"
