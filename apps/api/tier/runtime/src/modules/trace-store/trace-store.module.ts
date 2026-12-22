@@ -1,3 +1,4 @@
+import { serviceLifecycle } from '@deployer/nest-effect'
 import { createModuleContext } from '@deployer/nest-effect'
 import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
 import {
@@ -8,6 +9,7 @@ import {
 import { TraceStoreController } from './trace-store.controller'
 import { TraceStoreRepository } from './trace-store.ports'
 import { TraceStoreDrizzleRepository } from './trace-store.repository'
+import { TraceRetentionWorker } from './trace-store.retention.worker'
 import { TraceStoreService } from './trace-store.service'
 
 /**
@@ -32,6 +34,11 @@ export class TraceStoreModule extends createModuleContext({
             provide: TraceStoreService,
             useFactory: () => new TraceStoreService.live(),
         },
+        {
+            provide: TraceRetentionWorker,
+            useClass: TraceRetentionWorker.live,
+        },
+        serviceLifecycle(TraceRetentionWorker),
     ],
     exports: [TraceStoreRepository, TraceStoreService],
 }) {}
