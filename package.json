@@ -343,6 +343,8 @@
         "check:docs-catalogue:test": "bun --bun vitest run --config scripts/vitest.config.mts scripts/__tests__/gen-docs-catalogue.spec.ts",
         "check:docs-same-change": "bun --bun scripts/check-docs-same-change.ts",
         "check:docs-same-change:test": "bun --bun vitest run --config scripts/vitest.config.mts scripts/__tests__/check-docs-same-change.spec.ts",
+        "check:migrations-expand-contract": "bun --bun scripts/check-migrations-expand-contract.ts",
+        "check:migrations-expand-contract:test": "bun --bun vitest run --config scripts/vitest.config.mts scripts/__tests__/check-migrations-expand-contract.spec.ts scripts/__tests__/check-schema-compatibility.spec.ts",
         "check:package-subpath-imports": "bun --bun scripts/check-package-subpath-imports.ts",
         "check:contract-errors": "bun --bun scripts/check-contract-errors.ts",
         "check:contract-implementations": "bun --bun scripts/check-contract-implementations.ts",

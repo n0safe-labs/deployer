@@ -19,6 +19,8 @@ import {
     setupMeshJoinResultSchema,
     setupMeshTokenInputSchema,
     setupMeshTokenResultSchema,
+    setupJoinCodePreviewInputSchema,
+    setupJoinCodePreviewSchema,
 } from '@deployer/contracts-entities'
 import {
     standard,
@@ -101,6 +103,10 @@ const setupAppMeshJoinOps = standard.zod(
 const setupAppMeshTokenOps = standard.zod(
     setupMeshTokenResultSchema,
     'setupAppMeshToken'
+)
+const setupAppMeshPreviewOps = standard.zod(
+    setupJoinCodePreviewSchema,
+    'setupAppMeshJoinPreview'
 )
 
 /**
@@ -232,6 +238,20 @@ export const setupAppContract = oc
             .path('/mesh/token')
             .input((b) => b.body(setupMeshTokenInputSchema))
             .output((b) => b.body(setupMeshTokenResultSchema))
+            .errors((e) => setupAppErrorContracts(e))
+            .build(),
+
+        /**
+         * Decode a signed join code locally for the wizard's preview.
+         *
+         * Read-only and never dials the node door: an invalid code is an answer
+         * (`valid: false` + reason code), not an error.
+         */
+        previewJoinCode: setupAppMeshPreviewOps
+            .create()
+            .path('/mesh/join/preview')
+            .input((b) => b.body(setupJoinCodePreviewInputSchema))
+            .output((b) => b.body(setupJoinCodePreviewSchema))
             .errors((e) => setupAppErrorContracts(e))
             .build(),
 

@@ -243,6 +243,27 @@ export class WizardController {
             }))
     }
 
+    /**
+     * Decode a signed join code locally for the preview card.
+     *
+     * Read-only and local: no node-door call, no mutation. The response is an
+     * answer (`valid` + `reasonCode`) even when the code is bad.
+     */
+    @Implement(setupAppContract.previewJoinCode)
+    previewJoinCode() {
+        return procedure(setupAppContract.previewJoinCode)
+            .use(
+                accessPublic(
+                    'pre-account setup wizard; the setup claim token gates the setup host'
+                )
+            )
+            .handler(async ({ input }) => ({
+                status: 201 as const,
+                headers: {},
+                body: this.mesh.previewJoinCode(input.code),
+            }))
+    }
+
     // ─── Probes (forwarded — they need the API) ─────────────────────────────
 
     @Implement(setupAppContract.probeDatabase)

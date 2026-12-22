@@ -469,6 +469,266 @@ export const orchestratorRestartServiceContract = lifecycleResultOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+// ─── Pull-by-agent canary self-upgrade ──────────────────────────────────────
+
+export const canaryReleaseTargetPayloadSchema = z.object({
+    version: z.string().min(1),
+    channel: z.string().min(1),
+    manifestUrl: z.string().min(1),
+    manifestDigest: z.string().min(1),
+    agentImage: z.string().min(1),
+    agentDigest: z.string().min(1),
+    schemaGlobal: z.string().min(1),
+    schemaLocal: z.number().int().nonnegative(),
+    minAppVersion: z.string().min(1),
+    previousVersion: z.string().min(1),
+    rolloutId: z.string().min(1),
+    issuedAt: z.string().min(1),
+    expiresAt: z.string().min(1),
+})
+export type CanaryReleaseTargetPayloadContract = z.output<
+    typeof canaryReleaseTargetPayloadSchema
+>
+
+export const canaryUpgradePrepareInputSchema = z.object({
+    targetVersion: z.string().min(1),
+    channel: z.string().min(1),
+    currentVersion: z.string().min(1),
+    previousVersion: z.string().min(1),
+    previousTarget: canaryReleaseTargetPayloadSchema,
+    manifestUrl: z.string().min(1),
+    manifestDigest: z.string().min(1),
+    agentImage: z.string().min(1),
+    agentDigest: z.string().min(1),
+    schemaGlobal: z.string().min(1),
+    schemaLocal: z.number().int().nonnegative(),
+    minAppVersion: z.string().min(1),
+    agentIds: z.array(z.string().min(1)).min(1),
+    canaryNodeId: z.string().min(1),
+    soakMs: z.number().int().positive(),
+    issuedAt: z.string().optional(),
+    expiresAt: z.string().optional(),
+    rollbackAuthorizedAt: z.string().optional(),
+    rollbackExpiresAt: z.string().optional(),
+})
+export type CanaryUpgradePrepareInputContract = z.output<
+    typeof canaryUpgradePrepareInputSchema
+>
+
+export const canaryStartInputSchema = z.object({
+    rolloutId: z.string().min(1),
+})
+
+export const canaryReportAgentStatusInputSchema = z.object({
+    rolloutId: z.string().min(1),
+    nodeId: z.string().min(1),
+    status: z.enum(['pulling', 'pulled', 'healthy', 'failed']),
+    version: z.string().min(1),
+})
+
+export const canaryCompleteSoakInputSchema = z.object({
+    rolloutId: z.string().min(1),
+})
+
+export const canaryRollbackInputSchema = z.object({
+    rolloutId: z.string().min(1),
+})
+
+export const canaryReportInputSchema = z.object({
+    rolloutId: z.string().min(1),
+})
+
+export const canaryAgentStepSchema = z.object({
+    id: z.string(),
+    rolloutId: z.string(),
+    nodeId: z.string(),
+    wave: z.enum(['canary', 'agents']),
+    status: z.enum([
+        'pending',
+        'target_published',
+        'pulling',
+        'pulled',
+        'healthy',
+        'failed',
+        'rolled_back',
+    ]),
+    fromVersion: z.string().nullable(),
+    toVersion: z.string(),
+    detail: z.string().nullable(),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+})
+
+export const canaryRolloutStatusSchema = z.object({
+    status: z.enum([
+        'idle',
+        'planned',
+        'control_plane_rolling',
+        'canary_published',
+        'canary_soaking',
+        'remaining_agents_rolling',
+        'succeeded',
+        'rolled_back',
+        'failed',
+    ]),
+    rolloutId: z.string().nullable(),
+    targetVersion: z.string().nullable(),
+    channel: z.string().nullable(),
+    previousVersion: z.string().nullable(),
+    canaryNodeId: z.string().nullable(),
+    soakStartedAt: z.string().nullable(),
+    soakEndsAt: z.string().nullable(),
+    failureCode: z.string().nullable(),
+    failureReason: z.string().nullable(),
+    steps: z.array(canaryAgentStepSchema),
+})
+
+export const canaryUpgradeEventSchema = z.object({
+    id: z.string(),
+    rolloutId: z.string(),
+    seq: z.number().int(),
+    at: z.string(),
+    kind: z.string(),
+    detailJson: z.record(z.string(), z.unknown()).nullable(),
+})
+
+export const canaryRollbackAuthMetadataSchema = z.object({
+    rolloutId: z.string(),
+    previousVersion: z.string(),
+    previousTargetVersion: z.string(),
+    authorizedAt: z.string(),
+    expiresAt: z.string(),
+    keyId: z.string(),
+})
+
+export const canarySignedTargetMetadataSchema = z.object({
+    version: z.string(),
+    channel: z.string(),
+    keyId: z.string(),
+    issuedAt: z.string(),
+    expiresAt: z.string(),
+})
+
+export const canaryRolloutReportSchema = z.object({
+    rolloutId: z.string(),
+    status: z.enum([
+        'planned',
+        'control_plane_rolling',
+        'canary_published',
+        'canary_soaking',
+        'remaining_agents_rolling',
+        'succeeded',
+        'rolled_back',
+        'failed',
+    ]),
+    targetVersion: z.string(),
+    channel: z.string(),
+    previousVersion: z.string().nullable(),
+    canaryNodeId: z.string(),
+    soakMs: z.number().int(),
+    soakStartedAt: z.string().nullable(),
+    soakEndsAt: z.string().nullable(),
+    failureCode: z.string().nullable(),
+    failureReason: z.string().nullable(),
+    preflight: z.record(z.string(), z.unknown()),
+    rolloutOrder: z.object({
+        canary: z.array(z.string()),
+        remaining: z.array(z.string()),
+    }),
+    signedTarget: canarySignedTargetMetadataSchema,
+    rollbackAuthorization: canaryRollbackAuthMetadataSchema.nullable(),
+    steps: z.array(canaryAgentStepSchema),
+    events: z.array(canaryUpgradeEventSchema),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+})
+
+const canaryPrepareOps = standard.zod(
+    canaryRolloutStatusSchema,
+    'orchestratorCanaryPrepare'
+)
+const canaryStartOps = standard.zod(
+    canaryRolloutStatusSchema,
+    'orchestratorCanaryStart'
+)
+const canaryReportAgentStatusOps = standard.zod(
+    canaryRolloutStatusSchema,
+    'orchestratorCanaryReportAgentStatus'
+)
+const canaryCompleteSoakOps = standard.zod(
+    canaryRolloutStatusSchema,
+    'orchestratorCanaryCompleteSoak'
+)
+const canaryRollbackOps = standard.zod(
+    canaryRolloutStatusSchema,
+    'orchestratorCanaryRollback'
+)
+const canaryStatusOps = standard.zod(
+    canaryRolloutStatusSchema,
+    'orchestratorCanaryStatus'
+)
+const canaryReportOps = standard.zod(
+    canaryRolloutReportSchema,
+    'orchestratorCanaryReport'
+)
+
+export const orchestratorCanaryPrepareContract = canaryPrepareOps
+    .create()
+    .path('/orchestrator/upgrade/canary/prepare')
+    .input(canaryUpgradePrepareInputSchema)
+    .output(canaryRolloutStatusSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const orchestratorCanaryStartContract = canaryStartOps
+    .create()
+    .path('/orchestrator/upgrade/canary/start')
+    .input(canaryStartInputSchema)
+    .output(canaryRolloutStatusSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const orchestratorCanaryReportAgentStatusContract =
+    canaryReportAgentStatusOps
+        .create()
+        .path('/orchestrator/upgrade/canary/agent-status')
+        .input(canaryReportAgentStatusInputSchema)
+        .output(canaryRolloutStatusSchema)
+        .errors((e) => [...standardDomainErrorContracts(e)])
+        .build()
+
+export const orchestratorCanaryCompleteSoakContract = canaryCompleteSoakOps
+    .create()
+    .path('/orchestrator/upgrade/canary/soak/complete')
+    .input(canaryCompleteSoakInputSchema)
+    .output(canaryRolloutStatusSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const orchestratorCanaryRollbackContract = canaryRollbackOps
+    .create()
+    .path('/orchestrator/upgrade/canary/rollback')
+    .input(canaryRollbackInputSchema)
+    .output(canaryRolloutStatusSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const orchestratorCanaryStatusContract = canaryStatusOps
+    .list()
+    .path('/orchestrator/upgrade/canary/status')
+    .input(z.object({}))
+    .output(canaryRolloutStatusSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const orchestratorCanaryReportContract = canaryReportOps
+    .create()
+    .path('/orchestrator/upgrade/canary/report')
+    .input(canaryReportInputSchema)
+    .output(canaryRolloutReportSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const orchestratorContract = oc.router({
     status: orchestratorStatusContract,
     services: orchestratorServicesContract,
@@ -487,6 +747,13 @@ export const orchestratorContract = oc.router({
     upgradeApply: orchestratorUpgradeApplyContract,
     upgradeStatus: orchestratorUpgradeStatusContract,
     upgradeRollback: orchestratorUpgradeRollbackContract,
+    canaryPrepare: orchestratorCanaryPrepareContract,
+    canaryStart: orchestratorCanaryStartContract,
+    canaryReportAgentStatus: orchestratorCanaryReportAgentStatusContract,
+    canaryCompleteSoak: orchestratorCanaryCompleteSoakContract,
+    canaryRollback: orchestratorCanaryRollbackContract,
+    canaryStatus: orchestratorCanaryStatusContract,
+    canaryReport: orchestratorCanaryReportContract,
     restartPlatformService: orchestratorRestartServiceContract,
     platformLogs: orchestratorPlatformLogsContract,
 })

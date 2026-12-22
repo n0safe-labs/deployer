@@ -261,6 +261,23 @@ describe('DeploymentScheduleScheduler', () => {
         expect(next?.toISOString()).toBe('2026-01-06T03:00:00.000Z')
     })
 
+    it('records a draft service candidate as skipped and never dispatches', async () => {
+        const h = harness()
+        h.setCurrent(candidate({ serviceState: 'draft' }))
+
+        const next = await runCycle(h)
+
+        expect(h.dispatched).toEqual([])
+        expect(h.records).toEqual([
+            expect.objectContaining({
+                outcome: 'skipped',
+                reason: 'service_draft',
+                slot: '2026-01-05T03:00:00.000Z',
+            }),
+        ])
+        expect(next?.toISOString()).toBe('2026-01-06T03:00:00.000Z')
+    })
+
     it('consumes missed slots under skip instead of deploying them', async () => {
         const h = harness()
         h.setCurrent(

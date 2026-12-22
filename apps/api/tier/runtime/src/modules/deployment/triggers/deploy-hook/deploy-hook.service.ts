@@ -11,6 +11,10 @@ import {
 
 import { DeploymentEventTriggerService } from '../deployment-event-trigger/deployment-event-trigger.service'
 import {
+    isServiceDraft,
+    serviceDraftRefusal,
+} from '../../rules/service-draft.guard'
+import {
     DeploymentTriggerRegistry,
     type TriggerSourceServices,
 } from '../deployment-trigger-registry/deployment-trigger-registry.service'
@@ -186,6 +190,9 @@ export class DeployHookService extends Context.Service<
                     return yield* Effect.fail(
                         new RuntimeForbidden({ reason: 'Service is inactive' })
                     )
+                }
+                if (isServiceDraft(service.state)) {
+                    return yield* Effect.fail(serviceDraftRefusal())
                 }
 
                 const trigger = yield* DeploymentEventTriggerService

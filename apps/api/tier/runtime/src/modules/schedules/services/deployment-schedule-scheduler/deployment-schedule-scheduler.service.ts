@@ -11,6 +11,10 @@ import {
 } from '../../repositories/deployment-schedule.repository'
 import { ScheduleDeploymentDispatchPort } from '../../schedule.ports'
 import { ScheduleDeploymentTriggerSource } from '../../schedule-deployment-trigger.source'
+import {
+    isServiceDraft,
+    SERVICE_DRAFT_REASON,
+} from '../../../deployment/rules/service-draft.guard'
 
 import {
     deploymentScheduleOf,
@@ -253,6 +257,27 @@ export class DeploymentScheduleScheduler extends Context.Service<
                     now,
                     lastSlot: candidate.lastSlot,
                 })
+
+                // Defensive: the repository excludes drafts, but a candidate that
+                // raced into draft still never deploys; its due slot is recorded as skipped.
+                if (isServiceDraft(candidate.serviceState)) {
+                    const slotAt = decision.skippedAt ?? decision.dueAt
+                    if (slotAt === null) {
+                        return { nextAt: decision.nextAt, retry: false }
+                    }
+                    const recorded = yield* this.record({
+                        candidate,
+                        slot: slotOf(slotAt),
+                        now,
+                        outcome: 'skipped',
+                        reason: 'service_draft',
+                        nextRunAt: decision.nextAt,
+                    })
+                    yield* Effect.logInfo(
+                        `Deployment schedule for service ${candidate.serviceId} skipped: ${SERVICE_DRAFT_REASON}`
+                    )
+                    return { nextAt: decision.nextAt, retry: !recorded }
+                }
 
                 // A missed slot under `skip` is history: recording it moves the anchor so it
                 // is not re-decided on the next wake.

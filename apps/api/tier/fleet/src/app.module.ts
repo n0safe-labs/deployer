@@ -25,6 +25,7 @@ import {
 } from '@deployer/shared/server'
 
 import { AcmeHttp01Module } from './modules/acme-http01/acme-http01.module'
+import { ClusterSetupModule } from './modules/cluster-setup/cluster-setup.module'
 import { CloudModule } from './modules/cloud/cloud.module'
 import { ClusterModule } from './modules/cluster/cluster.module'
 import { EnrollmentModule } from './modules/enrollment/enrollment.module'
@@ -32,6 +33,7 @@ import { EventsModule } from './modules/events/events.module'
 import { FailoverExecutionModule } from './modules/failover-execution/failover-execution.module'
 import { FleetModule } from './modules/fleet/fleet.module'
 import { NodeOperationsModule } from './modules/fleet/node-operations.module'
+import { GameDayDrillsModule } from './modules/game-day-drills/game-day-drills.module'
 import { GitProvidersModule } from './modules/git-providers/git-providers.module'
 import { PreviewsModule } from './modules/git-providers/previews/previews.module'
 import { IngressModule } from './modules/ingress/ingress.module'
@@ -42,6 +44,7 @@ import { ProviderSchemaModule } from './modules/provider-schema/provider-schema.
 import { ProvidersModule } from './modules/providers/providers.module'
 import { ReachabilityModule } from './modules/reachability/reachability.module'
 import { RegistryMutationsModule } from './modules/registry-mutations/registry-mutations.module'
+import { SchemaCompatibilityModule } from './modules/schema-compatibility/schema-compatibility.module'
 import { FleetRuntimeAppRouteModule } from './modules/runtime-app/runtime-app.module'
 import { SecretsModule } from './modules/secrets/secrets.module'
 import { StatusChecksModule } from './modules/status-checks/status-checks.module'
@@ -184,5 +187,8 @@ export class FleetServiceModule extends createModuleContext({
         FailoverExecutionModule,
         NodeTelemetryModule,
         RegistryMutationsModule,
+        ClusterSetupModule,
+        SchemaCompatibilityModule,
+        GameDayDrillsModule,
     ],
 }) {}

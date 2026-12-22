@@ -1,3 +1,5 @@
+import { generateKeyPairSync, sign } from 'node:crypto'
+
 import { describe, expect, it, vi } from 'vitest'
 
 import type { NodeDoorClient } from '@deployer/mesh-client'
@@ -208,6 +210,80 @@ describe('MeshOnboardingService', () => {
 
         it('returns a null token when the agent is silent', async () => {
             expect(await makeService().issueToken({})).toEqual({ token: null })
+        })
+    })
+
+    describe('previewJoinCode', () => {
+        function signedCode(): string {
+            const { publicKey, privateKey } = generateKeyPairSync('ed25519')
+            const payload = {
+                v: 1,
+                kind: 'deployer.join',
+                clusterId: 'cluster-1',
+                clusterName: 'Acme',
+                specRevision: 2,
+                founderAddrs: ['10.88.0.1:51820'],
+                roleCap: 'worker',
+                jti: 'jti-1',
+                issuedAt: '2026-12-22T09:00:00.000Z',
+                expiresAt: '2099-01-01T00:00:00.000Z',
+                databaseMode: 'managed',
+                dashboardEnabled: true,
+                publicKeyJwk: publicKey.export({ format: 'jwk' }) as Record<
+                    string,
+                    unknown
+                >,
+            }
+            const segment = Buffer.from(
+                JSON.stringify(payload),
+                'utf8'
+            ).toString('base64url')
+            const input = `v1.${segment}`
+            const signature = sign(
+                null,
+                Buffer.from(input, 'utf8'),
+                privateKey
+            ).toString('base64url')
+            return `${input}.${signature}`
+        }
+
+        it('previews a valid signed join code without touching the node door', () => {
+            const spy = vi.fn(() => Promise.reject(new Error('door called')))
+            const door = new Proxy(silentDoor, {
+                get: () => spy,
+            }) as NodeDoorClient
+            const service = makeService(door)
+
+            const preview = service.previewJoinCode(signedCode())
+
+            expect(preview).toMatchObject({
+                valid: true,
+                reasonCode: null,
+                preview: {
+                    clusterId: 'cluster-1',
+                    clusterName: 'Acme',
+                    specRevision: 2,
+                    founderAddrs: ['10.88.0.1:51820'],
+                    roleCap: 'worker',
+                    databaseMode: 'managed',
+                    dashboardEnabled: true,
+                },
+            })
+            expect(spy).not.toHaveBeenCalled()
+        })
+
+        it('returns a refused preview for malformed codes without touching the door', () => {
+            const spy = vi.fn(() => Promise.reject(new Error('door called')))
+            const door = new Proxy(silentDoor, {
+                get: () => spy,
+            }) as NodeDoorClient
+
+            expect(makeService(door).previewJoinCode('garbage')).toEqual({
+                valid: false,
+                reasonCode: 'join_code_malformed',
+                preview: null,
+            })
+            expect(spy).not.toHaveBeenCalled()
         })
     })
 })

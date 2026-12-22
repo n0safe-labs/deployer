@@ -591,3 +591,102 @@ export const setupMeshTokenResultSchema = z.object({
     token: z.string().nullable(),
 })
 export type SetupMeshTokenResult = z.infer<typeof setupMeshTokenResultSchema>
+
+// ─── Setup v2: cluster spec, signed join codes & preview ─────────────────────
+
+export const setupClusterDatabaseModeSchema = z.enum([
+    'managed',
+    'external',
+    'unknown',
+])
+export type SetupClusterDatabaseMode = z.infer<
+    typeof setupClusterDatabaseModeSchema
+>
+
+export const setupClusterRolePolicySchema = z.object({
+    allowManagerJoins: z.boolean(),
+})
+export type SetupClusterRolePolicy = z.infer<
+    typeof setupClusterRolePolicySchema
+>
+
+export const setupClusterSpecSchema = z.object({
+    clusterId: z.string().min(1),
+    name: z.string().min(1),
+    founderAddrs: z.array(z.string()).min(1),
+    databaseMode: setupClusterDatabaseModeSchema,
+    dashboardEnabled: z.boolean(),
+    rolePolicy: setupClusterRolePolicySchema,
+})
+export type SetupClusterSpec = z.infer<typeof setupClusterSpecSchema>
+
+export const setupClusterSpecRevisionSchema = z.object({
+    clusterId: z.string(),
+    revision: z.number().int().positive(),
+    spec: setupClusterSpecSchema,
+    specHash: z.string(),
+    signedAt: z.string(),
+    signature: z.string(),
+})
+export type SetupClusterSpecRevision = z.infer<
+    typeof setupClusterSpecRevisionSchema
+>
+
+export const setupSignedJoinCodePayloadSchema = z.object({
+    v: z.literal(1),
+    kind: z.literal('deployer.join'),
+    clusterId: z.string(),
+    clusterName: z.string(),
+    specRevision: z.number().int().positive(),
+    founderAddrs: z.array(z.string()),
+    roleCap: z.enum(['worker', 'manager']),
+    jti: z.string(),
+    issuedAt: z.string(),
+    expiresAt: z.string(),
+    databaseMode: setupClusterDatabaseModeSchema,
+    dashboardEnabled: z.boolean(),
+    publicKeyJwk: z.record(z.string(), z.unknown()),
+})
+export type SetupSignedJoinCodePayload = z.infer<
+    typeof setupSignedJoinCodePayloadSchema
+>
+
+export const setupJoinCodePreviewReasonCodeSchema = z.enum([
+    'join_code_malformed',
+    'join_code_signature_invalid',
+    'join_code_expired',
+    'join_code_not_found',
+    'join_code_used',
+    'join_code_revoked',
+])
+export type SetupJoinCodePreviewReasonCode = z.infer<
+    typeof setupJoinCodePreviewReasonCodeSchema
+>
+
+export const setupJoinCodePreviewInputSchema = z.object({
+    code: z.string().min(1),
+})
+export type SetupJoinCodePreviewInput = z.infer<
+    typeof setupJoinCodePreviewInputSchema
+>
+
+export const setupJoinCodePreviewDetailSchema = z.object({
+    clusterId: z.string(),
+    clusterName: z.string(),
+    specRevision: z.number().int().positive(),
+    founderAddrs: z.array(z.string()),
+    roleCap: z.enum(['worker', 'manager']),
+    expiresAt: z.string(),
+    databaseMode: setupClusterDatabaseModeSchema,
+    dashboardEnabled: z.boolean(),
+})
+export type SetupJoinCodePreviewDetail = z.infer<
+    typeof setupJoinCodePreviewDetailSchema
+>
+
+export const setupJoinCodePreviewSchema = z.object({
+    valid: z.boolean(),
+    reasonCode: setupJoinCodePreviewReasonCodeSchema.nullable(),
+    preview: setupJoinCodePreviewDetailSchema.nullable(),
+})
+export type SetupJoinCodePreview = z.infer<typeof setupJoinCodePreviewSchema>

@@ -228,4 +228,44 @@ describe('WizardController — post-setup refusal (SEC-012 / SETUP-036)', () => 
             expect.anything()
         )
     })
+
+    it('previews a signed join code locally without claiming or forwarding', async () => {
+        const preview = {
+            valid: true as const,
+            reasonCode: null,
+            preview: {
+                clusterId: 'cluster-1',
+                clusterName: 'Acme',
+                specRevision: 1,
+                founderAddrs: ['10.88.0.1:51820'],
+                roleCap: 'worker' as const,
+                expiresAt: '2099-01-01T00:00:00.000Z',
+                databaseMode: 'managed' as const,
+                dashboardEnabled: true,
+            },
+        }
+        const previewJoinCode = vi.fn(() => preview)
+        controller = new WizardController(
+            mocks.upstream as never,
+            {} as never,
+            mocks.gate as never,
+            mocks.state as never,
+            {} as never,
+            mocks.phase as never,
+            { previewJoinCode } as never,
+            {} as never,
+            { get: () => undefined } as never
+        )
+
+        controller.previewJoinCode()
+
+        await expect(
+            lastHandler()({
+                context: { request: {} },
+                input: { code: 'v1.payload.signature' },
+            })
+        ).resolves.toEqual({ status: 201, headers: {}, body: preview })
+        expect(previewJoinCode).toHaveBeenCalledWith('v1.payload.signature')
+        expect(mocks.upstream.forward).not.toHaveBeenCalled()
+    })
 })

@@ -66,6 +66,8 @@ jobs:
                 check:docs-catalogue
                 check:docs-catalogue:test
                 check:docs-same-change:test
+                check:migrations-expand-contract
+                check:migrations-expand-contract:test
             timeout-minutes: 30
         secrets:
             PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
@@ -108,6 +110,8 @@ jobs:
                   bun run test:runtime-conformance
                   bun run check:runtime-raw-protocol
                   bun run docs:api:check:runtime
+            - name: Migration expand/contract gate
+              run: bun --bun scripts/check-migrations-expand-contract.ts --base origin/rewrite-v3
             - name: Docs same-change gate
               run: bun run check:docs-same-change -- --base "${{ github.event.pull_request.base.sha || github.event.before || 'origin/rewrite-v3' }}"
               env:

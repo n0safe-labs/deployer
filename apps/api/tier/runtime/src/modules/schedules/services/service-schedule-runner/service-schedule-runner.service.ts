@@ -33,6 +33,11 @@ import {
 } from '../schedule-executor/schedule-executor.plan'
 import { ScheduleExecutor } from '../schedule-executor/schedule-executor.service'
 import { ServiceScheduleWakeup } from '../service-schedule-wakeup.service'
+import { DeploymentRefused } from '../../../../core/runtime.errors'
+import {
+    isServiceDraft,
+    SERVICE_DRAFT_REASON,
+} from '../../../deployment/rules/service-draft.guard'
 
 export type ServiceScheduleRunnerShape = {
     /**
@@ -127,6 +132,16 @@ export class ServiceScheduleRunner extends Context.Service<
             let environmentName = 'unknown'
             return Effect.gen(function* () {
                 const schedules = yield* ServiceScheduleRepository
+                const serviceState = yield* schedules
+                    .findServiceDeployState(schedule.serviceId)
+                    .pipe(Effect.catch(() => Effect.succeed(null)))
+                if (isServiceDraft(serviceState)) {
+                    return {
+                        ok: false as const,
+                        reason: SERVICE_DRAFT_REASON,
+                        environment: environmentName,
+                    }
+                }
                 const deployments = yield* ScheduleDeploymentPort
                 const accessor = yield* RuntimeConfigurationAccessorService
                 const docker = yield* DockerEngine
@@ -275,9 +290,11 @@ export class ServiceScheduleRunner extends Context.Service<
                     Effect.succeed({
                         ok: false as const,
                         reason:
-                            error instanceof Error
-                                ? error.message
-                                : String(error),
+                            error instanceof DeploymentRefused
+                                ? error.reason
+                                : error instanceof Error
+                                  ? error.message
+                                  : String(error),
                         environment: environmentName,
                     })
                 )

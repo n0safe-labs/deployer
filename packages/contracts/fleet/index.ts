@@ -22,6 +22,9 @@ export * from './modules/failover-execution'
 export * from './modules/node-telemetry'
 export * from './modules/registry-mutations'
 export * from './modules/acme-http01'
+export * from './modules/cluster-setup'
+export * from './modules/schema-compatibility'
+export * from './modules/game-day-drills'
 
 import { oc } from '@orpc/contract'
 
@@ -41,6 +44,9 @@ import { failoverExecutionContract } from './modules/failover-execution'
 import { nodeTelemetryContract } from './modules/node-telemetry'
 import { registryMutationsContract } from './modules/registry-mutations'
 import { acmeHttp01Contract } from './modules/acme-http01'
+import { clusterSetupContract } from './modules/cluster-setup'
+import { schemaCompatibilityContract } from './modules/schema-compatibility'
+import { safeFaultDrillsContract } from './modules/game-day-drills'
 
 /**
  * The WHOLE fleet service, as one contract.
@@ -71,6 +77,9 @@ export const fleetServiceContract: {
     nodeTelemetry: typeof nodeTelemetryContract
     registryMutations: typeof registryMutationsContract
     acmeHttp01: typeof acmeHttp01Contract
+    clusterSetup: typeof clusterSetupContract
+    schemaCompatibility: typeof schemaCompatibilityContract
+    safeFaultDrills: typeof safeFaultDrillsContract
 } = oc.router({
     cloud: cloudContract,
     cluster: clusterContract,
@@ -88,6 +97,9 @@ export const fleetServiceContract: {
     nodeTelemetry: nodeTelemetryContract,
     registryMutations: registryMutationsContract,
     acmeHttp01: acmeHttp01Contract,
+    clusterSetup: clusterSetupContract,
+    schemaCompatibility: schemaCompatibilityContract,
+    safeFaultDrills: safeFaultDrillsContract,
 })
 
 export type FleetServiceContract = typeof fleetServiceContract

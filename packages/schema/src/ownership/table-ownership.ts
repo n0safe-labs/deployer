@@ -414,6 +414,13 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     platform_audit_events: 'platform',
     platform_audit_checkpoints: 'platform',
     schema_version: 'platform',
+    cluster_spec_revisions: 'fleet',
+    cluster_join_capabilities: 'fleet',
+    cluster_setup_signing_keys: 'fleet',
+    fleet_safe_fault_drills: 'fleet',
+    fleet_safe_fault_injections: 'fleet',
+    fleet_safe_fault_timeline: 'fleet',
+    fleet_safe_fault_audit_events: 'fleet',
     seed_version: 'platform',
     core_event_streams: 'platform',
     core_event_logs: 'platform',
@@ -688,6 +695,12 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     status_page_subscriber_admin_events: 'bff',
     // H10 F4: status-page custom domains / verification ledger.
     status_page_custom_domains: 'bff',
+    // I03: status-page custom-domain routing, heartbeat notifications and backup destinations
+    status_page_domain_route_bindings: 'bff',
+    status_page_domain_certificate_versions: 'bff',
+    heartbeat_notification_deliveries: 'bff',
+    backup_destinations: 'bff',
+    backup_schedule_destination_bindings: 'bff',
     status_page_domain_verifications: 'bff',
     // H10 F5: generic inbound webhooks.
     inbound_webhook_endpoints: 'bff',

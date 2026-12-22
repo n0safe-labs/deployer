@@ -126,3 +126,14 @@ export {
     acmeHttp01OrderAttempts,
     acmeHttp01Orders,
 } from '../../global/fleet/acme-http01'
+export {
+    clusterJoinCapabilities,
+    clusterSetupSigningKeys,
+    clusterSpecRevisions,
+} from '../../global/fleet/cluster-setup'
+export {
+    fleetSafeFaultAuditEvents,
+    fleetSafeFaultDrills,
+    fleetSafeFaultInjections,
+    fleetSafeFaultTimeline,
+} from '../../global/fleet/game-day-drills'

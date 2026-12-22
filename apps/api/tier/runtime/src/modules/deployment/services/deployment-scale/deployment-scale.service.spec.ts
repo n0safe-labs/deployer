@@ -5,11 +5,13 @@ import { DockerEngine } from '@deployer/docker'
 import { RuntimeConfigurationAccessorService } from '@deployer/shared/core/modules/configuration/services/runtime-configuration-accessor/runtime-configuration-accessor.service'
 
 import {
+    DeploymentRefused,
     RuntimeConflict,
     RuntimeInvalid,
     RuntimeNotFound,
     RuntimeQuotaExceeded,
 } from '../../../../core/runtime.errors'
+import { SERVICE_DRAFT_REASON } from '../../rules/service-draft.guard'
 import { DeploymentRepositoryPort } from '../../ports/deployment.ports'
 
 import {
@@ -50,6 +52,8 @@ const latest = {
 
 function setup(overrides?: {
     latest?: unknown
+    /** Service lifecycle state (`active` | `draft` | null for legacy). */
+    serviceState?: string | null
     scale?: ReturnType<typeof vi.fn>
     /** Per-environment replica bounds the fake resolver reports. */
     replicas?: { min: number; desired: number; max: number }
@@ -69,6 +73,13 @@ function setup(overrides?: {
         findLatestSuccessfulDeployment: vi.fn(() =>
             Promise.resolve(
                 overrides?.latest === undefined ? latest : overrides.latest
+            )
+        ),
+        getServiceDeployState: vi.fn(() =>
+            Promise.resolve(
+                overrides?.serviceState === undefined
+                    ? 'active'
+                    : overrides.serviceState
             )
         ),
         getRuntimeConfigurationSeed: vi.fn(() =>
@@ -147,7 +158,7 @@ function setup(overrides?: {
             )
         )
 
-    return { run, scale, assertServiceWriteAccess, accessor }
+    return { run, scale, repository, assertServiceWriteAccess, accessor }
 }
 
 describe('resolveSwarmServiceName', () => {
@@ -183,6 +194,27 @@ describe('DeploymentScaleService', () => {
 
         expect(assertServiceWriteAccess).toHaveBeenCalled()
         expect(scale).toHaveBeenCalled()
+    })
+
+    it('refuses a draft service with typed service_draft before reading the seed or touching the engine', async () => {
+        const { run, scale, repository } = setup({ serviceState: 'draft' })
+
+        const error = await run(2).catch((failure: unknown) => failure)
+
+        expect(error).toBeInstanceOf(DeploymentRefused)
+        expect((error as DeploymentRefused).code).toBe('service_draft')
+        expect((error as DeploymentRefused).reason).toBe(SERVICE_DRAFT_REASON)
+        expect(repository.getServiceDeployState).toHaveBeenCalled()
+        expect(repository.getRuntimeConfigurationSeed).not.toHaveBeenCalled()
+        expect(scale).not.toHaveBeenCalled()
+    })
+
+    it('allows a scale when the service state is absent (null legacy row)', async () => {
+        const { run, scale } = setup({ serviceState: null })
+
+        await run(2)
+
+        expect(scale).toHaveBeenCalledWith('deployer-p-s', 2)
     })
 
     it('refuses a service with no successful deployment', async () => {

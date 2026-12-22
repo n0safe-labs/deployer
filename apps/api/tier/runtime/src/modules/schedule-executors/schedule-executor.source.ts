@@ -14,6 +14,10 @@ import { RunnerEnvPort } from '../runners/runners.ports'
 import { ServiceScheduleRepository } from '../schedules/repositories/service-schedule.repository'
 import { ScheduleDeploymentPort } from '../schedules/schedule.ports'
 import { buildScheduleContainerPlan } from '../schedules/services/schedule-executor/schedule-executor.plan'
+import {
+    isServiceDraft,
+    SERVICE_DRAFT_REASON,
+} from '../deployment/rules/service-draft.guard'
 
 import {
     dependencyMissing,
@@ -54,6 +58,14 @@ export class ScheduleExecutorSource extends Context.Service<
         ): ReturnType<ScheduleExecutorSourceShape['resolve']> {
             return Effect.gen(function* () {
                 const schedules = yield* ServiceScheduleRepository
+                const serviceState = yield* schedules
+                    .findServiceDeployState(schedule.serviceId)
+                    .pipe(Effect.catch(() => Effect.succeed(null)))
+                if (isServiceDraft(serviceState)) {
+                    return yield* Effect.fail(
+                        executorRefused('service_draft', SERVICE_DRAFT_REASON)
+                    )
+                }
                 const deployments = yield* ScheduleDeploymentPort
                 const accessor = yield* RuntimeConfigurationAccessorService
                 const env = yield* RunnerEnvPort

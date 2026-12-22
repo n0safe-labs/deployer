@@ -20,6 +20,7 @@ import {
     ServiceScheduleWakeup,
     type ServiceScheduleWakeupShape,
 } from '../service-schedule-wakeup.service'
+import { isServiceDraft } from '../../../deployment/rules/service-draft.guard'
 
 type SchedulerRequirements =
     | ServiceScheduleRepository
@@ -325,7 +326,9 @@ export class ServiceScheduleScheduler extends Context.Service<
                 // filters, so a peer that paused between the read and the plan cannot race
                 // this decision; `resume` rings the doorbell so the clock looks again.
                 const inputs = read.inputs.filter(
-                    (input) => input.schedule.pausedAt === null
+                    (input) =>
+                        input.schedule.pausedAt === null &&
+                        !isServiceDraft(input.serviceState)
                 )
                 const active = nodeConfigured && leader
 

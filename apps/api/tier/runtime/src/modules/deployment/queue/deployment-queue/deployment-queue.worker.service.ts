@@ -50,6 +50,10 @@ import {
     RuntimeDb,
 } from '../../../../core/database/runtime-db'
 import { RuntimeInvalid } from '../../../../core/runtime.errors'
+import {
+    isServiceDraft,
+    serviceDraftRefusal,
+} from '../../rules/service-draft.guard'
 import { BuildServerSelector } from '../../../build-servers/build-server.selector'
 import { BuildServerConfigStore } from '../../../build-servers/build-server.store'
 import { BitbucketCredentials } from '../../../providers/code/bitbucket/services/bitbucket-credentials.service'
@@ -644,6 +648,34 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
     }
 
     /**
+     * Re-check the deploy gate at execution time: a service saved as a draft after
+     * the job was queued must not build or deploy. Reads the current state through
+     * the repository port; a legacy unit double without the method is allowed.
+     */
+    private assertServiceNotDraft(
+        job: DeploymentQueueJob
+    ): Effect.Effect<void, unknown, DeploymentRepositoryPort> {
+        return Effect.gen(function* () {
+            const serviceId = job.payload.serviceId
+            if (serviceId === undefined) return
+            const deployments = yield* DeploymentRepositoryPort
+            const stateOf = (
+                deployments as {
+                    getServiceDeployState?: (
+                        serviceId: string
+                    ) => Promise<string | null>
+                }
+            ).getServiceDeployState
+            if (typeof stateOf !== 'function') return
+            const state = yield* Effect.promise(() =>
+                stateOf.call(deployments, serviceId)
+            )
+            if (!isServiceDraft(state)) return
+            return yield* Effect.fail(serviceDraftRefusal())
+        })
+    }
+
+    /**
      * The compose review gate, before any checkout or build.
      *
      * The dashboard gate was localStorage-only, so API, CLI, MCP, webhook, retry
@@ -746,6 +778,10 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
             // own requirement channel to the builder's collaborators. The repository is here for the build-log
             // sink only (DEPLOY-044).
             const appContext = yield* Effect.promise(() => this.host.context())
+            // A draft service must be refused before any build, checkout or compose gate runs.
+            yield* this.assertServiceNotDraft(job).pipe(
+                Effect.provideContext(appContext)
+            )
             // The compose review gate runs before the builder and the checkout: a
             // deployment whose compose plan is not reviewed must fail without side effects.
             yield* this.assertComposeReviewAllowed(job).pipe(

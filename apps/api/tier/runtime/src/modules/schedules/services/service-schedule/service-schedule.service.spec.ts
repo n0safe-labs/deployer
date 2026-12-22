@@ -4,9 +4,11 @@ import { describe, expect, it, vi } from 'vitest'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 
 import {
+    DeploymentRefused,
     RuntimeConflict,
     RuntimeInvalid,
 } from '../../../../core/runtime.errors'
+import { SERVICE_DRAFT_REASON } from '../../../deployment/rules/service-draft.guard'
 import {
     ServiceScheduleRepository,
     type ServiceSchedule,
@@ -79,6 +81,10 @@ function harness(input: {
     const repository = {
         find: vi.fn(() => Effect.succeed(input.found)),
         findServiceProject: vi.fn(() => Effect.succeed('project-1')),
+        findServiceDeployState: vi.fn(() => Effect.succeed('active')),
+        findByName: vi.fn(() => Effect.succeed(null)),
+        create: vi.fn(() => Effect.succeed(input.found)),
+        update: vi.fn(() => Effect.succeed(input.found)),
         listRunning: vi.fn(() => Effect.succeed([])),
         createRun: vi.fn(() => Effect.succeed(runRow({ status: 'skipped' }))),
         pause: vi.fn(() =>
@@ -199,6 +205,74 @@ describe('ServiceScheduleService runNow', () => {
         expect(Exit.isFailure(exit)).toBe(true)
         const failure = Exit.isFailure(exit) ? Cause.squash(exit.cause) : null
         expect(failure).toBeInstanceOf(RuntimeConflict)
+        expect(h.wakeup.publish).not.toHaveBeenCalled()
+    })
+
+    it('refuses a manual run on a draft service after access with typed service_draft', async () => {
+        const h = harness({ found: schedule() })
+        h.repository.findServiceDeployState.mockReturnValue(
+            Effect.succeed('draft')
+        )
+
+        const error = await Effect.runPromise(
+            provide(
+                service().runNow({
+                    id: 'schedule-1',
+                    trigger: 'manual',
+                    requesterId: 'user-1',
+                }),
+                h
+            )
+        ).catch((failure: unknown) => failure)
+
+        expect(error).toBeInstanceOf(DeploymentRefused)
+        expect((error as DeploymentRefused).code).toBe('service_draft')
+        expect((error as DeploymentRefused).reason).toBe(SERVICE_DRAFT_REASON)
+        expect(h.access.assertProjectAccess).toHaveBeenCalled()
+        expect(h.runner.startRun).not.toHaveBeenCalled()
+        expect(h.repository.createRun).not.toHaveBeenCalled()
+    })
+
+    it('refuses create and update on a draft service with typed service_draft', async () => {
+        const h = harness({ found: schedule() })
+        h.repository.findServiceDeployState.mockReturnValue(
+            Effect.succeed('draft')
+        )
+
+        const createError = await Effect.runPromise(
+            provide(
+                service().create({
+                    serviceId: 'service-1',
+                    requesterId: 'user-1',
+                    body: {
+                        name: 'nightly',
+                        kind: 'cron',
+                        expression: '0 3 * * *',
+                    },
+                }),
+                h
+            )
+        ).catch((failure: unknown) => failure)
+        expect(createError).toBeInstanceOf(DeploymentRefused)
+        expect((createError as DeploymentRefused).code).toBe('service_draft')
+        expect(h.repository.create).not.toHaveBeenCalled()
+
+        const updateError = await Effect.runPromise(
+            provide(
+                service().update({
+                    id: 'schedule-1',
+                    requesterId: 'user-1',
+                    body: {
+                        expression: '0 4 * * *',
+                        expectedRowVersion: 0,
+                    },
+                }),
+                h
+            )
+        ).catch((failure: unknown) => failure)
+        expect(updateError).toBeInstanceOf(DeploymentRefused)
+        expect((updateError as DeploymentRefused).code).toBe('service_draft')
+        expect(h.repository.update).not.toHaveBeenCalled()
         expect(h.wakeup.publish).not.toHaveBeenCalled()
     })
 })

@@ -1174,6 +1174,21 @@ export class DeploymentRepository {
         }))
     }
 
+    /**
+     * The service's lifecycle state (`active` | `draft`), read fresh so the queue,
+     * schedule and scale gates can re-check deployability without loading the full
+     * runtime configuration seed. Null when the service does not exist.
+     */
+    async getServiceDeployState(serviceId: string): Promise<string | null> {
+        const db = this.databaseService.db
+        const [row] = await db
+            .select({ state: services.state })
+            .from(services)
+            .where(eq(services.id, serviceId))
+            .limit(1)
+        return row?.state ?? null
+    }
+
     async findServiceName(serviceId: string): Promise<string | null> {
         const db = this.databaseService.db
         const [row] = await db

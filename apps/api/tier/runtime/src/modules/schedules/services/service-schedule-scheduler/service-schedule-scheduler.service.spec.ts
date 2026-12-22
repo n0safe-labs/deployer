@@ -705,6 +705,34 @@ describe('ServiceScheduleScheduler — event-driven clock', () => {
         expect(h.skips).toEqual([])
     })
 
+    it('never fires or records a draft service schedule even if the repository returns it', async () => {
+        const h = harness()
+        h.setInputs([
+            {
+                schedule: schedule(),
+                lastRunAt: null,
+                running: [],
+                serviceState: 'draft',
+            },
+        ])
+
+        await Effect.runPromise(
+            Effect.provide(
+                Effect.gen(function* () {
+                    yield* TestClock.setTime(START)
+                    yield* provide(
+                        new ServiceScheduleScheduler.live().runCycle(),
+                        h
+                    )
+                }),
+                TestClock.layer()
+            )
+        )
+
+        expect(h.starts).toEqual([])
+        expect(h.skips).toEqual([])
+    })
+
     it('writes one missed-run row when the policy is skip', async () => {
         const h = harness()
         h.setInputs([

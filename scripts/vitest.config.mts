@@ -18,6 +18,8 @@ export default defineConfig(
                 'scripts/__tests__/check-a11y-audit.spec.ts',
                 'scripts/__tests__/gen-docs-catalogue.spec.ts',
                 'scripts/__tests__/check-docs-same-change.spec.ts',
+                'scripts/__tests__/check-migrations-expand-contract.spec.ts',
+                'scripts/__tests__/check-schema-compatibility.spec.ts',
             ],
         },
     })

@@ -80,6 +80,7 @@ export type DeploymentRefusalCode =
     | 'maintenance_window'
     | 'deployment_policy_invalid'
     | 'approval_policy_unsatisfiable'
+    | 'service_draft'
 
 export class DeploymentRefused extends domainError(
     'DeploymentRefused',

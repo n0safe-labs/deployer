@@ -140,6 +140,8 @@ export type ScheduleTickInput = {
         readonly startedAt: Date | null
         readonly createdAt: Date
     }[]
+    /** The service's lifecycle state when the query carried it; absent on legacy fakes. */
+    readonly serviceState?: string | null
 }
 
 export type ServiceScheduleRepositoryRequirements =
@@ -281,6 +283,14 @@ export type ServiceScheduleRepositoryShape = {
         name: string
     ) => Effect.Effect<
         ServiceSchedule | null,
+        DbError,
+        ServiceScheduleRepositoryRequirements
+    >
+    /** The service's lifecycle state (`active` | `draft`); null when the service does not exist. */
+    readonly findServiceDeployState: (
+        serviceId: string
+    ) => Effect.Effect<
+        string | null,
         DbError,
         ServiceScheduleRepositoryRequirements
     >
@@ -562,6 +572,19 @@ export class ServiceScheduleRepositoryImpl implements ServiceScheduleRepositoryS
         })
     }
 
+    findServiceDeployState(
+        serviceId: string
+    ): ReturnType<ServiceScheduleRepositoryShape['findServiceDeployState']> {
+        return this.use(async (db) => {
+            const [row] = await db
+                .select({ state: services.state })
+                .from(services)
+                .where(eq(services.id, serviceId))
+                .limit(1)
+            return row?.state ?? null
+        })
+    }
+
     findServiceProject(
         serviceId: string
     ): ReturnType<ServiceScheduleRepositoryShape['findServiceProject']> {
@@ -731,9 +754,21 @@ export class ServiceScheduleRepositoryImpl implements ServiceScheduleRepositoryS
                 // A paused schedule is not part of the due scan: it never fires and must
                 // not produce a skipped row for every occurrence it sits out.
                 db
-                    .select()
+                    .select({
+                        schedule: serviceSchedules,
+                        serviceState: services.state,
+                    })
                     .from(serviceSchedules)
-                    .where(isNull(serviceSchedules.pausedAt)),
+                    .innerJoin(
+                        services,
+                        eq(services.id, serviceSchedules.serviceId)
+                    )
+                    .where(
+                        and(
+                            isNull(serviceSchedules.pausedAt),
+                            eq(services.state, 'active')
+                        )
+                    ),
                 db
                     .select({
                         scheduleId: serviceScheduleRuns.scheduleId,
@@ -781,11 +816,12 @@ export class ServiceScheduleRepositoryImpl implements ServiceScheduleRepositoryS
             }
 
             return schedules.map((row) => {
-                const last = lastBySchedule.get(row.id)
+                const last = lastBySchedule.get(row.schedule.id)
                 return {
-                    schedule: toSchedule(row),
+                    schedule: toSchedule(row.schedule),
                     lastRunAt: last ?? null,
-                    running: runningBySchedule.get(row.id) ?? [],
+                    running: runningBySchedule.get(row.schedule.id) ?? [],
+                    serviceState: row.serviceState,
                 }
             })
         })

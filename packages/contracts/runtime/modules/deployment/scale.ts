@@ -22,6 +22,7 @@ import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
  */
 
 export const deploymentScaleRefusalCodeSchema = z.enum([
+    'service_draft',
     'no_successful_deployment',
     'non_swarm_service',
     'quota_exceeded',

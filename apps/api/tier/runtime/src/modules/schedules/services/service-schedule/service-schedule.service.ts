@@ -11,10 +11,15 @@ import { ProjectAccessRepository } from '@deployer/shared/core/modules/project/r
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 
 import {
+    DeploymentRefused,
     RuntimeConflict,
     RuntimeInvalid,
     RuntimeNotFound,
 } from '../../../../core/runtime.errors'
+import {
+    isServiceDraft,
+    serviceDraftRefusal,
+} from '../../../deployment/rules/service-draft.guard'
 import {
     ServiceScheduleRepository,
     type ServiceSchedule,
@@ -382,6 +387,25 @@ export class ServiceScheduleService extends Context.Service<
             })
         }
 
+        /** After the access check, refuse a draft service with the typed deploy refusal. */
+        private assertServiceNotDraft(
+            serviceId: string
+        ): Effect.Effect<
+            void,
+            DeploymentRefused,
+            ServiceScheduleRepository | ServiceScheduleRepositoryRequirements
+        > {
+            return Effect.gen(function* () {
+                const schedules = yield* ServiceScheduleRepository
+                const state = yield* schedules
+                    .findServiceDeployState(serviceId)
+                    .pipe(Effect.orDie)
+                if (isServiceDraft(state)) {
+                    return yield* Effect.fail(serviceDraftRefusal())
+                }
+            })
+        }
+
         /** A mutation names a stored schedule; its project decides the caller's role. */
         private loadForWrite(
             id: string,
@@ -470,6 +494,7 @@ export class ServiceScheduleService extends Context.Service<
                     input.requesterId,
                     WRITE_ROLES
                 )
+                yield* this.assertServiceNotDraft(input.serviceId)
                 const timezone = body.timezone ?? 'UTC'
                 try {
                     validateExpression({
@@ -534,6 +559,7 @@ export class ServiceScheduleService extends Context.Service<
                     input.id,
                     input.requesterId
                 )
+                yield* this.assertServiceNotDraft(current.serviceId)
                 const kind = input.body.kind ?? current.kind
                 const expression = input.body.expression ?? current.expression
                 const timezone = input.body.timezone ?? current.timezone
@@ -765,7 +791,7 @@ export class ServiceScheduleService extends Context.Service<
         runNow(
             input: Parameters<ServiceScheduleServiceShape['runNow']>[0]
         ): ReturnType<ServiceScheduleServiceShape['runNow']> {
-            return Effect.gen(function* () {
+            return Effect.gen({ self: this }, function* () {
                 const schedules = yield* ServiceScheduleRepository
                 const found = yield* schedules.find(input.id).pipe(Effect.orDie)
                 if (found === null) {
@@ -794,6 +820,7 @@ export class ServiceScheduleService extends Context.Service<
                         WRITE_ROLES
                     )
                 }
+                yield* this.assertServiceNotDraft(found.serviceId)
 
                 if (found.pausedAt !== null) {
                     // A paused schedule never fires: the clock excludes it and the

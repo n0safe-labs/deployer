@@ -17,6 +17,8 @@ import { GitService } from '@deployer/shared/core/modules/git/services/git.servi
 import { BuilderGitPort } from '../../builders/builders.ports'
 import { DeploymentArtifactBuilder } from '../../builders/deployment-artifact-builder/deployment-artifact-builder.service'
 import { DeploymentRepositoryPort } from '../../ports/deployment.ports'
+import { DeploymentRefused } from '../../../../core/runtime.errors'
+import { SERVICE_DRAFT_REASON } from '../../rules/service-draft.guard'
 
 import { PROJECT_CONCURRENCY_ENV } from '../deployment-queue-concurrency/deployment-queue-concurrency'
 import { DeploymentJobConflict } from '../deployment-job-ledger/deployment-job-ledger'
@@ -46,6 +48,7 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
     let deploymentRepository: {
         insertLog: ReturnType<typeof vi.fn>
         findById: ReturnType<typeof vi.fn>
+        getServiceDeployState: ReturnType<typeof vi.fn>
     }
     let queueLifecycle: {
         jobQueued: Stream.Stream<DeploymentQueueJob>
@@ -159,6 +162,8 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
             // DEPLOY-040: a row is looked up to decide whether the workspace may go; absent in most tests,
             // which is the "not terminal, keep it" answer the guard needs.
             findById: vi.fn().mockResolvedValue(null),
+            // The deploy-time draft gate reads the service state before any build.
+            getServiceDeployState: vi.fn().mockResolvedValue('active'),
         }
         queueLifecycle = {
             jobQueued: Stream.empty,
@@ -214,6 +219,40 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
         expect(deploymentService.completeQueueJob).not.toHaveBeenCalled()
         expect(deploymentService.failQueueJob).not.toHaveBeenCalled()
         expect(deploymentService.heartbeatQueueJob).not.toHaveBeenCalled()
+    })
+
+    it('refuses a draft service before building with typed service_draft (non-retryable)', async () => {
+        deploymentService.claimQueueJobByIdempotencyKey.mockResolvedValue(
+            claimedJob
+        )
+        deploymentRepository.getServiceDeployState.mockResolvedValue('draft')
+
+        const error = await run(
+            worker.processQueueJob(createQueueJob('job-draft', 'deploy:job:1'))
+        ).catch((failure: unknown) => failure)
+
+        expect(error).toBeInstanceOf(DeploymentRefused)
+        expect((error as DeploymentRefused).code).toBe('service_draft')
+        expect((error as DeploymentRefused).reason).toBe(SERVICE_DRAFT_REASON)
+        expect(
+            deploymentArtifactBuilderService.buildContainerizedArtifact
+        ).not.toHaveBeenCalled()
+        expect(deploymentService.completeQueueJob).not.toHaveBeenCalled()
+    })
+
+    it('proceeds for an active service after the draft re-check', async () => {
+        deploymentService.claimQueueJobByIdempotencyKey.mockResolvedValue(
+            claimedJob
+        )
+
+        await run(
+            worker.processQueueJob(createQueueJob('job-active', 'deploy:job:1'))
+        )
+
+        expect(deploymentRepository.getServiceDeployState).toHaveBeenCalledWith(
+            'service-job-active'
+        )
+        expect(deploymentService.completeQueueJob).toHaveBeenCalled()
     })
 
     it('sends heartbeats while the lifecycle job is still running', async () => {

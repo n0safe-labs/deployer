@@ -2,6 +2,7 @@ import { Logger } from '@nestjs/common'
 import { Context } from 'effect'
 
 import type {
+    SetupJoinCodePreview,
     SetupMeshJoinInput,
     SetupMeshJoinResult,
     SetupMeshStatus,
@@ -10,6 +11,8 @@ import type {
 } from '@deployer/contracts-entities'
 import { nodeDoorFromEnv, type NodeDoorClient } from '@deployer/mesh-client'
 import { EnvService } from '@deployer/shared/config/env/env.module'
+
+import { previewSignedJoinCode } from './signed-join-code'
 
 /**
  * The wizard's mesh surface, over this node's mesh agent.
@@ -124,6 +127,17 @@ class MeshOnboardingServiceImpl {
     ): Promise<SetupMeshTokenResult> {
         const issued = await this.door.issueJoinToken(input.ttlMs)
         return { token: issued?.token ?? null }
+    }
+
+    /**
+     * Preview a Setup v2 signed join code locally.
+     *
+     * Decoded and verified from the code itself: no node-door call and no
+     * mutation. A malformed, tampered, or expired code is returned as an
+     * answer (`valid: false` + reason code), never thrown.
+     */
+    previewJoinCode(code: string): SetupJoinCodePreview {
+        return previewSignedJoinCode(code)
     }
 }
 
