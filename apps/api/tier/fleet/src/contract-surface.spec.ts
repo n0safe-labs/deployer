@@ -8,6 +8,8 @@ import {
     acmeHttp01Contract,
     cloudContract,
     clusterContract,
+    clusterSetupContract,
+    driftReconciliationContract,
     failoverExecutionContract,
     nodeTelemetryContract,
     registryMutationsContract,
@@ -22,6 +24,8 @@ import {
     providerSchemaContract,
     providersContract,
     reachabilityContract,
+    safeFaultDrillsContract,
+    schemaCompatibilityContract,
     secretContract,
     statusChecksContract,
 } from '@deployer/fleet-contracts'
@@ -62,6 +66,10 @@ const contract = oc.router({
     nodeTelemetry: nodeTelemetryContract,
     registryMutations: registryMutationsContract,
     acmeHttp01: acmeHttp01Contract,
+    clusterSetup: clusterSetupContract,
+    schemaCompatibility: schemaCompatibilityContract,
+    safeFaultDrills: safeFaultDrillsContract,
+    driftReconciliation: driftReconciliationContract,
 })
 
 /**

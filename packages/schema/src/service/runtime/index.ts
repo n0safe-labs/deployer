@@ -265,3 +265,19 @@ export {
     runtimeAppWatchEvents,
     runtimeAppWatchHeads,
 } from '../../global/runtime/runtime-app-h05-watch'
+export {
+    sloRollbackActions,
+    sloRollbackPolicies,
+} from '../../global/runtime/slo-rollback'
+export {
+    releaseGateRuns,
+    trafficShadowPolicies,
+    trafficShadowStates,
+} from '../../global/runtime/release-gate'
+export {
+    platformBaseBackups,
+    platformPitrConfig,
+    platformPitrEvents,
+    platformRestorePoints,
+    platformWalSegments,
+} from '../../global/runtime/platform-pitr'

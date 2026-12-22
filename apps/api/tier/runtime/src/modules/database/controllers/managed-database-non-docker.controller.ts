@@ -10,14 +10,9 @@ import {
     MANAGED_DATABASE_RUNTIME_IDEMPOTENCY_CONFLICT_CODE,
     MANAGED_DATABASE_RUNTIME_REFUSED_CODE,
     MANAGED_DATABASE_RUNTIME_STORE_UNAVAILABLE_CODE,
-    managedDatabaseNonDockerDeleteContract,
-    managedDatabaseNonDockerProvisionContract,
-    managedDatabaseNonDockerReconcileContract,
-    managedDatabaseNonDockerResourcesContract,
-    managedDatabaseNonDockerStatusContract,
-    managedDatabaseNonDockerUpdateContract,
+    databaseContract,
     type ManagedDatabaseRuntimeOperationOutcome,
-} from '@deployer/runtime-contracts/modules/database/non-docker-lifecycle'
+} from '@deployer/runtime-contracts'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
@@ -323,9 +318,9 @@ const ACCESS_REASON =
  */
 @Controller()
 export class ManagedDatabaseNonDockerController {
-    @Implement(managedDatabaseNonDockerProvisionContract)
+    @Implement(databaseContract.nonDockerProvision)
     provision() {
-        return procedure(managedDatabaseNonDockerProvisionContract)
+        return procedure(databaseContract.nonDockerProvision)
             .use(requireAuth())
             .use(accessDeferred(ACCESS_REASON))
             .effect(function* ({ input, context }) {
@@ -346,9 +341,9 @@ export class ManagedDatabaseNonDockerController {
             })
     }
 
-    @Implement(managedDatabaseNonDockerUpdateContract)
+    @Implement(databaseContract.nonDockerUpdate)
     update() {
-        return procedure(managedDatabaseNonDockerUpdateContract)
+        return procedure(databaseContract.nonDockerUpdate)
             .use(requireAuth())
             .use(accessDeferred(ACCESS_REASON))
             .effect(function* ({ input, context }) {
@@ -369,9 +364,9 @@ export class ManagedDatabaseNonDockerController {
             })
     }
 
-    @Implement(managedDatabaseNonDockerDeleteContract)
+    @Implement(databaseContract.nonDockerDelete)
     nonDockerDelete() {
-        return procedure(managedDatabaseNonDockerDeleteContract)
+        return procedure(databaseContract.nonDockerDelete)
             .use(requireAuth())
             .use(accessDeferred(ACCESS_REASON))
             .effect(function* ({ input, context }) {
@@ -392,9 +387,9 @@ export class ManagedDatabaseNonDockerController {
             })
     }
 
-    @Implement(managedDatabaseNonDockerReconcileContract)
+    @Implement(databaseContract.nonDockerReconcile)
     reconcile() {
-        return procedure(managedDatabaseNonDockerReconcileContract)
+        return procedure(databaseContract.nonDockerReconcile)
             .use(requireAuth())
             .use(accessDeferred(ACCESS_REASON))
             .effect(function* ({ input, context }) {
@@ -415,9 +410,9 @@ export class ManagedDatabaseNonDockerController {
             })
     }
 
-    @Implement(managedDatabaseNonDockerStatusContract)
+    @Implement(databaseContract.nonDockerStatus)
     status() {
-        return procedure(managedDatabaseNonDockerStatusContract)
+        return procedure(databaseContract.nonDockerStatus)
             .use(requireAuth())
             .use(accessDeferred(ACCESS_REASON))
             .effect(function* ({ input, context }) {
@@ -438,9 +433,9 @@ export class ManagedDatabaseNonDockerController {
             })
     }
 
-    @Implement(managedDatabaseNonDockerResourcesContract)
+    @Implement(databaseContract.nonDockerResources)
     nonDockerResources() {
-        return procedure(managedDatabaseNonDockerResourcesContract)
+        return procedure(databaseContract.nonDockerResources)
             .use(requireAuth())
             .use(accessDeferred(ACCESS_REASON))
             .effect(function* ({ input, context }) {

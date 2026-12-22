@@ -25,6 +25,7 @@ export * from './modules/acme-http01'
 export * from './modules/cluster-setup'
 export * from './modules/schema-compatibility'
 export * from './modules/game-day-drills'
+export * from './modules/drift-reconciliation'
 
 import { oc } from '@orpc/contract'
 
@@ -47,6 +48,7 @@ import { acmeHttp01Contract } from './modules/acme-http01'
 import { clusterSetupContract } from './modules/cluster-setup'
 import { schemaCompatibilityContract } from './modules/schema-compatibility'
 import { safeFaultDrillsContract } from './modules/game-day-drills'
+import { driftReconciliationContract } from './modules/drift-reconciliation'
 
 /**
  * The WHOLE fleet service, as one contract.
@@ -80,6 +82,7 @@ export const fleetServiceContract: {
     clusterSetup: typeof clusterSetupContract
     schemaCompatibility: typeof schemaCompatibilityContract
     safeFaultDrills: typeof safeFaultDrillsContract
+    driftReconciliation: typeof driftReconciliationContract
 } = oc.router({
     cloud: cloudContract,
     cluster: clusterContract,
@@ -100,6 +103,7 @@ export const fleetServiceContract: {
     clusterSetup: clusterSetupContract,
     schemaCompatibility: schemaCompatibilityContract,
     safeFaultDrills: safeFaultDrillsContract,
+    driftReconciliation: driftReconciliationContract,
 })
 
 export type FleetServiceContract = typeof fleetServiceContract

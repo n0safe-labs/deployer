@@ -6,6 +6,9 @@ import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
 import { logSearchContract } from './log-search'
 import { serviceMetricHistoryContract } from './metrics-history'
+import { sloRollbackRouter } from './slo-rollback'
+
+export * from './slo-rollback'
 
 /**
  * The per-service scrape descriptor a Prometheus/VM job consumes.
@@ -125,6 +128,7 @@ export const observabilityContract = oc
         logs: observabilityLogsContract,
         metricHistory: serviceMetricHistoryContract,
         logSearch: logSearchContract,
+        sloRollback: sloRollbackRouter,
     })
 
 export type ObservabilityContract = typeof observabilityContract

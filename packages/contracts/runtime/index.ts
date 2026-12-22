@@ -31,6 +31,7 @@ export * from './modules/edge'
 export * from './modules/cdn'
 export * from './modules/runtime-app/governance'
 export * from './modules/schedule-executors'
+export * from './modules/platform-db-pitr'
 
 import { oc } from '@orpc/contract'
 
@@ -43,8 +44,10 @@ import { cdnContract } from './modules/cdn'
 import {
     deploymentContract,
     deploymentSettingsImpactContract,
+    releaseSafetyContract,
     serviceVolumeContract,
 } from './modules/deployment'
+import { platformPitrContract } from './modules/platform-db-pitr'
 import { devSessionsContract } from './modules/dev-sessions'
 import { dockerContract } from './modules/docker'
 import { edgeFunctionContract } from './modules/edge'
@@ -118,6 +121,8 @@ export const runtimeContract: {
     quotaPolicyResolution: typeof runtimeQuotaPolicyResolutionContract
     scheduleExecutors: typeof scheduleExecutorsContract
     stacks: typeof composeStacksContract
+    platformPitr: typeof platformPitrContract
+    releaseSafety: typeof releaseSafetyContract
 } = oc.router({
     deployment: deploymentContract,
     metering: meteringContract,
@@ -148,6 +153,8 @@ export const runtimeContract: {
     quotaPolicyResolution: runtimeQuotaPolicyResolutionContract,
     scheduleExecutors: scheduleExecutorsContract,
     stacks: composeStacksContract,
+    platformPitr: platformPitrContract,
+    releaseSafety: releaseSafetyContract,
 })
 
 /** A tiny router for clients that bind one procedure (the full router hits TS7056). */

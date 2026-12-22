@@ -171,6 +171,8 @@ import {
 import { PreviewGatewayService } from './services/preview-gateway/preview-gateway.service'
 import { PreviewIdleSweeper } from './services/preview-idle-sweeper/preview-idle-sweeper.service'
 import { PreviewTeardownService } from './services/preview-teardown/preview-teardown.service'
+import { ReleaseGateModule } from './services/release-gate/release-gate.module'
+import { TrafficShadowModule } from './services/traffic-shadow/traffic-shadow.module'
 import { KubernetesRuntimeDoorAdapter } from './services/runtime-door-provisioning/kubernetes-runtime-door.adapter'
 import { NomadRuntimeDoorAdapter } from './services/runtime-door-provisioning/nomad-runtime-door.adapter'
 import { RuntimeDoorProvisioningRepository } from './services/runtime-door-provisioning/runtime-door-provisioning.repository'
@@ -244,6 +246,8 @@ export class DeploymentDomainModule extends createModuleContext({
         DatabaseBranchModule,
         BackupDestinationModule,
         BackupEncryptionModule,
+        ReleaseGateModule,
+        TrafficShadowModule,
         // Effect services are provided by the modules that own them; the runtime discovers them.
         GitModule,
         EventsModule,

@@ -27,6 +27,7 @@ import { HaController } from './controllers/ha.controller'
 import { ManagedDatabaseNonDockerController } from './controllers/managed-database-non-docker.controller'
 import { PitrController } from './controllers/pitr.controller'
 import { PlatformDbBackupController } from './controllers/platform-db-backup.controller'
+import { PlatformPitrModule } from './platform-db-backup/pitr/platform-pitr.module'
 import {
     DatabaseOperationReaper,
     DatabaseOperationReaperScheduler,
@@ -86,6 +87,7 @@ export class DatabaseDomainModule extends createModuleContext({
         NodeStateModule,
         BackupDestinationModule,
         BackupEncryptionModule,
+        PlatformPitrModule,
     ],
     controllers: [
         DatabaseController,

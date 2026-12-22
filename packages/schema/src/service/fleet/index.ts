@@ -132,6 +132,11 @@ export {
     clusterSpecRevisions,
 } from '../../global/fleet/cluster-setup'
 export {
+    fleetDriftActions,
+    fleetDriftPolicies,
+    fleetDriftReports,
+} from '../../global/fleet/drift-reconciliation'
+export {
     fleetSafeFaultAuditEvents,
     fleetSafeFaultDrills,
     fleetSafeFaultInjections,

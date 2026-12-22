@@ -39,6 +39,8 @@ import { KubernetesClusterRepository } from './kubernetes/registry/kubernetes-cl
 import { KubernetesClusterRegistry } from './kubernetes/registry/kubernetes-cluster-registry.service'
 import { NomadRuntimeRunner } from './nomad/nomad-runtime-runner/nomad-runtime-runner.service'
 import { RegistryCredentials } from './registry-credentials.service'
+import { ReleaseGateModule } from '../deployment/services/release-gate/release-gate.module'
+import { TrafficShadowModule } from '../deployment/services/traffic-shadow/traffic-shadow.module'
 import { RunnerEnvPort } from './runners.ports'
 import { RuntimeRunnerRegistry } from './runtime-runner-registry.service'
 import { SwarmComposeRealizer } from './swarm/swarm-compose-realizer.service'
@@ -64,6 +66,8 @@ export class RunnersDomainModule extends createModuleContext({
         // `RegistryCredentials` yields the runtime's Db handle when a method runs.
         RuntimeDatabaseModule,
         DatabaseModule,
+        ReleaseGateModule,
+        TrafficShadowModule,
     ],
     controllers: [KubernetesClustersController],
     providers: [
