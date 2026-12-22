@@ -17,10 +17,15 @@ untracked at handoff.
 ## Status
 
 **Done** for all five features in tree with real persisted/effectful implementations,
-typed refusals and targeted specs. Shared wiring below is intentionally left to primary:
-schema/contracts barrels, table ownership, service barrels, app module registrations,
-production adapters (mesh peer transfer, roster manifest, signer, secret seal, roster/
-reachability/last-good ports), compose/infra, OpenAPI/SDK/docs regeneration.
+typed refusals and targeted specs. Primary wiring applied: schema/contracts/service
+barrels, table ownership, fleet modules (`DrReplicationModule`, `IslandModeModule`,
+`BuildMembersModule`), runtime `BuildSandboxModule`, node-agent engine-broker and
+last-good-ingress controllers/providers, live file/DB adapters, `dr.` replicated-setting
+allowlist, `DEPLOYER_SSE_FANOUT=postgres` env enum, app registrations, BFF island-mode
+model, and regenerated protocol/OpenAPI/SDK/docs artifacts. Remaining follow-ups:
+dedicated engine-broker process/compose socket split, production mesh peer/roster
+adapters for multi-host DR/island, Swarm mutation guard call sites, and BFF screens for
+the new fleet/runtime surfaces.
 
 ## Slots, tables and migrations
 

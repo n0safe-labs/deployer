@@ -526,7 +526,9 @@ bun fmt <touched files/dirs>  # workers formatted only owned TS touched files; S
 
 ## Blockers / primary follow-ups
 
-- No out-of-scope edits made; all shared wiring above is pending primary application.
+- Primary wiring applied: schema/ownership/service barrels, runtime/fleet/project
+  contracts and routers, contract-surface/authz specs, runtime/fleet/project module
+  registrations, and regenerated BFF OpenAPI/SDK/docs artifacts.
 - Migration slots 0388–0392 all used; add schema barrel/ownership/service-barrel entries
   in the same integration commit so `table-ownership.spec.ts` and `service-barrels.spec.ts`
   pass.

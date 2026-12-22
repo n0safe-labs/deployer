@@ -570,6 +570,12 @@ src/modules/canary-upgrade/canary-upgrade.rules.spec.ts` → **6 files / 69 test
 
 ## 7. Blockers / primary follow-ups / concurrent work preserved
 
+Primary follow-ups now applied: BFF delegation modules/contracts, dashboard Settings →
+Cluster screen, docs-governance/catalogue updates, CI migration gate invocation fix,
+`scripts/upgrade.sh` schema compatibility gate, and expand-contract marker on migration
+0373. Remaining external follow-ups: schema-version writer/consensus and join/readiness
+hooks in fleet/orchestrator boot paths, and dedicated engine-broker process topology.
+
 1. Apply §4 shared wiring: schema barrels + ownership, fleet contract barrel/namespaces, fleet app
    module registrations, BFF delegation modules/contracts, orchestrator `CanaryUpgradeModule`
    registration, CI/root package scripts + `scripts/upgrade.sh` pre-pull gate, boot writer/join/
