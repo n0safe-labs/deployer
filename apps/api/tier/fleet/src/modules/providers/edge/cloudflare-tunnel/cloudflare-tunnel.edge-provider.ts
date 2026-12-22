@@ -399,7 +399,7 @@ export class CloudflareTunnelEdge extends Context.Service<
             return Effect.gen(function* () {
                 const current = yield* readState(yield* EdgeStateStore)
                 return current?.accountId === accountId &&
-                    current?.tunnelId === tunnelId
+                    current.tunnelId === tunnelId
                     ? current.wildcard
                     : null
             })
@@ -414,7 +414,7 @@ export class CloudflareTunnelEdge extends Context.Service<
                 const current = yield* readState(store)
                 const isStackTunnel =
                     current?.accountId === accountId &&
-                    current?.tunnelId === tunnelId
+                    current.tunnelId === tunnelId
                 if (!isStackTunnel) return false
                 yield* store.clear(CLOUDFLARE_TUNNEL_EDGE_ID)
                 yield* Effect.logInfo(
