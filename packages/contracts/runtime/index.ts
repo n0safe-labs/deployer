@@ -32,6 +32,8 @@ export * from './modules/cdn'
 export * from './modules/runtime-app/governance'
 export * from './modules/schedule-executors'
 export * from './modules/platform-db-pitr'
+export * from './modules/build-sandbox'
+export * from './modules/engine-broker'
 
 import { oc } from '@orpc/contract'
 
@@ -48,6 +50,7 @@ import {
     serviceVolumeContract,
 } from './modules/deployment'
 import { platformPitrContract } from './modules/platform-db-pitr'
+import { buildSandboxContract } from './modules/build-sandbox'
 import { devSessionsContract } from './modules/dev-sessions'
 import { dockerContract } from './modules/docker'
 import { edgeFunctionContract } from './modules/edge'
@@ -123,6 +126,7 @@ export const runtimeContract: {
     stacks: typeof composeStacksContract
     platformPitr: typeof platformPitrContract
     releaseSafety: typeof releaseSafetyContract
+    buildSandbox: typeof buildSandboxContract
 } = oc.router({
     deployment: deploymentContract,
     metering: meteringContract,
@@ -155,6 +159,7 @@ export const runtimeContract: {
     stacks: composeStacksContract,
     platformPitr: platformPitrContract,
     releaseSafety: releaseSafetyContract,
+    buildSandbox: buildSandboxContract,
 })
 
 /** A tiny router for clients that bind one procedure (the full router hits TS7056). */

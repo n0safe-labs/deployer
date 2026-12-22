@@ -26,6 +26,9 @@ export * from './modules/cluster-setup'
 export * from './modules/schema-compatibility'
 export * from './modules/game-day-drills'
 export * from './modules/drift-reconciliation'
+export * from './modules/dr-replication'
+export * from './modules/island-mode'
+export * from './modules/build-members'
 
 import { oc } from '@orpc/contract'
 
@@ -49,6 +52,9 @@ import { clusterSetupContract } from './modules/cluster-setup'
 import { schemaCompatibilityContract } from './modules/schema-compatibility'
 import { safeFaultDrillsContract } from './modules/game-day-drills'
 import { driftReconciliationContract } from './modules/drift-reconciliation'
+import { drReplicationContract } from './modules/dr-replication'
+import { islandModeContract } from './modules/island-mode'
+import { buildMembersContract } from './modules/build-members'
 
 /**
  * The WHOLE fleet service, as one contract.
@@ -83,6 +89,9 @@ export const fleetServiceContract: {
     schemaCompatibility: typeof schemaCompatibilityContract
     safeFaultDrills: typeof safeFaultDrillsContract
     driftReconciliation: typeof driftReconciliationContract
+    drReplication: typeof drReplicationContract
+    islandMode: typeof islandModeContract
+    buildMembers: typeof buildMembersContract
 } = oc.router({
     cloud: cloudContract,
     cluster: clusterContract,
@@ -104,6 +113,9 @@ export const fleetServiceContract: {
     schemaCompatibility: schemaCompatibilityContract,
     safeFaultDrills: safeFaultDrillsContract,
     driftReconciliation: driftReconciliationContract,
+    drReplication: drReplicationContract,
+    islandMode: islandModeContract,
+    buildMembers: buildMembersContract,
 })
 
 export type FleetServiceContract = typeof fleetServiceContract

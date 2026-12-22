@@ -13,11 +13,14 @@ import {
 
 import { AcmeHttp01Controller } from './modules/acme-http01/controllers/acme-http01.controller'
 import { CloudController } from './modules/cloud/controllers/cloud.controller'
+import { BuildMembersController } from './modules/build-members/build-members.controller'
 import { ClusterSetupController } from './modules/cluster-setup/controllers/cluster-setup.controller'
 import { ClusterController } from './modules/cluster/controllers/cluster.controller'
 import { FailoverExecutionController } from './modules/failover-execution/controllers/failover-execution.controller'
 import { FleetController } from './modules/fleet/controllers/fleet.controller'
 import { DriftReconciliationController } from './modules/fleet/services/drift-reconciliation/drift-reconciliation.controller'
+import { DrReplicationController } from './modules/dr-replication/dr-replication.controller'
+import { IslandModeController } from './modules/island-mode/island-mode.controller'
 import { GameDayDrillsController } from './modules/game-day-drills/controllers/game-day-drills.controller'
 import { GitProviderConnectionsController } from './modules/git-providers/controllers/git-provider-connections.controller'
 import { GitProviderWebhooksController } from './modules/git-providers/previews/controllers/git-provider-webhooks.controller'
@@ -141,6 +144,15 @@ const converted = new Map<string, AccessAudit>([
         ),
     ],
     [
+        'drReplication',
+        auditController(new DrReplicationController(), 'drReplication'),
+    ],
+    ['islandMode', auditController(new IslandModeController(), 'islandMode')],
+    [
+        'buildMembers',
+        auditController(new BuildMembersController(), 'buildMembers'),
+    ],
+    [
         'gitProviders',
         merge(
             auditController(
@@ -222,6 +234,9 @@ describe('fleet authz declarations', () => {
             ['schemaCompatibility', 7],
             ['safeFaultDrills', 7],
             ['driftReconciliation', 9],
+            ['drReplication', 10],
+            ['islandMode', 5],
+            ['buildMembers', 1],
             // 9 connection procedures + 3 previews + 3 protection bindings + 1 public webhook.
             ['gitProviders', 31],
         ])

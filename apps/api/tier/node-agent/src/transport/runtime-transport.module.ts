@@ -63,6 +63,10 @@ import {
     RuntimeAdminJobStore,
 } from '../local/runtime-admin-job-store/runtime-admin-job-store'
 import {
+    EngineBrokerStore,
+    openEngineBrokerStore,
+} from '../local/engine-broker-store/engine-broker-store'
+import {
     openRuntimeGovernanceStore,
     RuntimeGovernanceStore,
 } from '../local/runtime-audit-store/runtime-audit-store'
@@ -71,6 +75,8 @@ import {
     RuntimeGatewayStore,
 } from '../local/runtime-audit-store/runtime-gateway-store'
 import { NodeState } from '../modules/node/services/node-state/node-state.service'
+import { EngineBrokerController } from '../modules/engine-broker/engine-broker.controller'
+import { EngineBroker } from '../modules/engine-broker/engine-broker.service'
 import { ExecSessionController } from '../modules/exec-sessions/controllers/exec-session.controller'
 import { ExecSessionService } from '../modules/exec-sessions/services/exec-session.service'
 import { RuntimeAccessLogController } from '../modules/runtime/controllers/runtime-access-log.controller'
@@ -233,6 +239,7 @@ export const RUNTIME_ROUTER = Symbol('node-agent-runtime:router')
         RuntimeAuditAdminController,
         RuntimeAdminJobController,
         ExecSessionController,
+        EngineBrokerController,
     ],
     providers: [
         // Module-scoped duplication is intentional: `NodeAgentTransportModule`
@@ -469,6 +476,24 @@ export const RUNTIME_ROUTER = Symbol('node-agent-runtime:router')
                         }),
                     })
                 ),
+        },
+        {
+            provide: EngineBrokerStore,
+            inject: [ConfigService],
+            useFactory: (
+                config: ConfigService<NodeAgentEnv, true>
+            ): Promise<EngineBrokerStore['Service']> =>
+                openEngineBrokerStore(
+                    resolveDataDir({
+                        NODE_AGENT_DATA_DIR: config.get('NODE_AGENT_DATA_DIR', {
+                            infer: true,
+                        }),
+                    })
+                ),
+        },
+        {
+            provide: EngineBroker,
+            useFactory: () => new EngineBroker.live(),
         },
         {
             provide: DockerEngine,

@@ -5,6 +5,7 @@ import { oc } from '@orpc/contract'
 import { describe, expect, it } from 'vitest'
 
 import {
+    buildSandboxContract,
     buildServerContract,
     buildsContract,
     databaseContract,
@@ -60,6 +61,7 @@ import {
  * composed here and why the gap list shrinks in both directions.
  */
 const contract = oc.router({
+    buildSandbox: buildSandboxContract,
     buildServers: buildServerContract,
     builds: buildsContract,
     devSessions: devSessionsContract,

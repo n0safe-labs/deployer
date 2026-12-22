@@ -142,3 +142,12 @@ export {
     fleetSafeFaultInjections,
     fleetSafeFaultTimeline,
 } from '../../global/fleet/game-day-drills'
+export {
+    drSnapshotManifests,
+    drShardReplicas,
+    drRepairJobs,
+    drRestoreAttestations,
+    drRecoveryKits,
+    drRecoveryShares,
+} from '../../global/fleet/dr-replication'
+export { islandModeTransitions } from '../../global/fleet/island-mode'

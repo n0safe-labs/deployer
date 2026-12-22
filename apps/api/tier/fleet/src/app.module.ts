@@ -35,6 +35,9 @@ import { FleetModule } from './modules/fleet/fleet.module'
 import { NodeOperationsModule } from './modules/fleet/node-operations.module'
 import { GameDayDrillsModule } from './modules/game-day-drills/game-day-drills.module'
 import { DriftReconciliationModule } from './modules/fleet/services/drift-reconciliation/drift-reconciliation.module'
+import { BuildMembersModule } from './modules/build-members/build-members.module'
+import { DrReplicationModule } from './modules/dr-replication/dr-replication.module'
+import { IslandModeModule } from './modules/island-mode/island-mode.module'
 import { GitProvidersModule } from './modules/git-providers/git-providers.module'
 import { PreviewsModule } from './modules/git-providers/previews/previews.module'
 import { IngressModule } from './modules/ingress/ingress.module'
@@ -192,5 +195,8 @@ export class FleetServiceModule extends createModuleContext({
         SchemaCompatibilityModule,
         GameDayDrillsModule,
         DriftReconciliationModule,
+        DrReplicationModule,
+        IslandModeModule,
+        BuildMembersModule,
     ],
 }) {}

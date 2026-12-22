@@ -21,6 +21,7 @@ import {
 } from '@deployer/shared/server'
 
 import { RuntimeDatabaseModule } from './core/database/database.module'
+import { BuildSandboxModule } from './modules/build-sandbox/build-sandbox.module'
 import { BuildServersModule } from './modules/build-servers/build-servers.module'
 import { BuildsModule } from './modules/builds/builds.module'
 import { DatabaseDomainModule } from './modules/database/database.module'
@@ -126,6 +127,7 @@ export class RuntimeServiceModule extends createModuleContext({
         // container facade in its own injector and cannot see a provider declared by `DeploymentDomainModule`.
         ContainerLinkModule,
 
+        BuildSandboxModule,
         BuildServersModule,
         BuildsModule,
         DeploymentDomainModule,

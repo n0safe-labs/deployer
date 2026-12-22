@@ -8,7 +8,9 @@ import {
     acmeHttp01Contract,
     cloudContract,
     clusterContract,
+    buildMembersContract,
     clusterSetupContract,
+    drReplicationContract,
     driftReconciliationContract,
     failoverExecutionContract,
     nodeTelemetryContract,
@@ -16,6 +18,7 @@ import {
     eventSyncContract,
     gitProvidersContract,
     ingressContract,
+    islandModeContract,
     meshContract,
     meshEnrollmentContract,
     nodesContract,
@@ -70,6 +73,9 @@ const contract = oc.router({
     schemaCompatibility: schemaCompatibilityContract,
     safeFaultDrills: safeFaultDrillsContract,
     driftReconciliation: driftReconciliationContract,
+    drReplication: drReplicationContract,
+    islandMode: islandModeContract,
+    buildMembers: buildMembersContract,
 })
 
 /**

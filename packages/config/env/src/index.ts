@@ -448,9 +448,11 @@ export const apiEnvSchema = zod.object({
         .int()
         .min(1)
         .default(2),
-    // `local`: one replica of each SSE app (default). `redis`: the operator
-    // states the shared pub/sub fan-out is wired; only then are they scaled.
-    DEPLOYER_SSE_FANOUT: zod.enum(['local', 'redis']).default('local'),
+    // `local`: one replica of each SSE app (default). `postgres`/`redis`: the
+    // operator states the shared pub/sub fan-out is wired; only then are they scaled.
+    DEPLOYER_SSE_FANOUT: zod
+        .enum(['local', 'postgres', 'redis'])
+        .default('local'),
     // The shared limiter's Redis. Prefer the explicit key; REDIS_URL is the
     // conventional fallback the tier provisioner forwards.
     DEPLOYER_RATE_LIMIT_REDIS_URL: emptyableString().optional(),
