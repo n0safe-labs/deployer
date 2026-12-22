@@ -6,16 +6,22 @@ import {
     StorageFailure,
 } from '@deployer/shared/core/modules/database/storage'
 import {
+    NotificationDispatcher,
+    NotificationRepository,
+} from '@deployer/shared/core/modules/notifications/index'
+import {
     currentOrganizationId,
     runWithTenant,
 } from '@deployer/shared/core/modules/tenant/tenant-context'
 
+import { PlatformAuditRepository } from '../../platform-audit/repositories/platform-audit.repository'
+import { PlatformAuditService } from '../../platform-audit/services/platform-audit.service'
 import {
     HeartbeatNotificationPort,
-    createUnconfiguredHeartbeatNotificationPort,
     type HeartbeatNotificationEvent,
     type HeartbeatNotificationPortShape,
 } from '../heartbeat-notification.port'
+import { HeartbeatNotificationLedgerRepository } from '../repositories/heartbeat-notification.repository'
 import { HeartbeatMonitorRepository } from '../repositories/heartbeat-monitor.repository'
 
 import {
@@ -25,6 +31,7 @@ import {
     HeartbeatMonitorService,
 } from './heartbeat-monitor.service'
 
+import type { HeartbeatMonitorRequirements } from './heartbeat-monitor.service'
 import type {
     HeartbeatEvaluatorStateRecord,
     HeartbeatEventWrite,
@@ -438,13 +445,7 @@ function provide(
         now: options.now ?? (() => NOW),
     })
     const run = <A, E>(
-        effect: Effect.Effect<
-            A,
-            E,
-            | HeartbeatMonitorRepository
-            | HeartbeatNotificationPort
-            | DatabasePort
-        >
+        effect: Effect.Effect<A, E, HeartbeatMonitorRequirements>
     ) =>
         Effect.runPromise(
             effect.pipe(
@@ -456,7 +457,15 @@ function provide(
                     HeartbeatNotificationPort,
                     world.notifications as never
                 ),
-                Effect.provideService(DatabasePort, {} as never)
+                Effect.provideService(DatabasePort, {} as never),
+                Effect.provideService(
+                    HeartbeatNotificationLedgerRepository,
+                    {} as never
+                ),
+                Effect.provideService(NotificationRepository, {} as never),
+                Effect.provideService(NotificationDispatcher, {} as never),
+                Effect.provideService(PlatformAuditService, {} as never),
+                Effect.provideService(PlatformAuditRepository, {} as never)
             )
         )
     return { service, run }
@@ -753,13 +762,7 @@ describe('HeartbeatMonitorService tenant scope', () => {
         })
         const { service, run } = provide(world)
         const foreign = <A, E>(
-            effect: Effect.Effect<
-                A,
-                E,
-                | HeartbeatMonitorRepository
-                | HeartbeatNotificationPort
-                | DatabasePort
-            >
+            effect: Effect.Effect<A, E, HeartbeatMonitorRequirements>
         ) => runWithTenant(OTHER_ORG, () => run(effect))
 
         expect((await foreign(service.list())).items).toEqual([])
@@ -844,7 +847,11 @@ describe('HeartbeatMonitorService public ping', () => {
             kind: 'recovered',
             previousState: 'down',
             nextState: 'healthy',
+            source: 'heartbeat-ping',
         })
+        expect(payload.eventId).toBe(
+            world.events.find((event) => event.kind === 'recovered')?.id
+        )
         expect(JSON.stringify(payload)).not.toContain(created.ping.pingToken)
         expect(JSON.stringify(payload)).not.toContain(row.tokenHash)
         const recovered = world.events.find(
@@ -855,9 +862,17 @@ describe('HeartbeatMonitorService public ping', () => {
         })
     })
 
-    it('records not_called honestly with the default notification port', async () => {
+    it('records a refused notification honestly instead of inventing delivery', async () => {
         const world = makeWorld({
-            notifications: createUnconfiguredHeartbeatNotificationPort(),
+            notifications: {
+                notify: vi.fn(() =>
+                    Effect.succeed({
+                        status: 'refused' as const,
+                        dependency: 'notification-route',
+                        reason: 'no route configured',
+                    })
+                ),
+            },
         })
         const { service, run } = provide(world)
         const created = await run(service.create(USER, CREATE_INPUT))
@@ -874,8 +889,9 @@ describe('HeartbeatMonitorService public ping', () => {
         )
         expect(recovered?.detail).toMatchObject({
             notification: {
-                status: 'not_called',
-                dependency: 'heartbeat-notification-transport',
+                status: 'refused',
+                dependency: 'notification-route',
+                reason: 'no route configured',
             },
         })
         expect(JSON.stringify(recovered?.detail ?? {})).not.toContain(

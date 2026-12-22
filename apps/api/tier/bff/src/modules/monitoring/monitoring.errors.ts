@@ -43,3 +43,22 @@ export class HeartbeatMonitorStateConflictError extends domainError(
         return `Cannot ${this.action} a ${this.status} heartbeat monitor.`
     }
 }
+
+/**
+ * A test-send named a channel that is missing, disabled, out of the monitor's
+ * project scope or lacks credentials. Never a fake success: the message names
+ * the missing dependency and the operator's manual path.
+ */
+export class HeartbeatNotificationChannelUnavailableError extends domainError(
+    'HeartbeatNotificationChannelUnavailableError',
+    'dependency_missing'
+)<{
+    readonly channelId: string
+    readonly dependency: string
+    readonly manualPath: string
+    readonly reason: string
+}>() {
+    override publicMessage() {
+        return `heartbeat_notification_channel_unavailable: dependency ${this.dependency} is unavailable (${this.reason}). Manual path: ${this.manualPath}`
+    }
+}

@@ -36,6 +36,7 @@ import {
 import { composeStacksContract } from '@deployer/runtime-contracts/modules/docker/stacks/contracts'
 import { runtimeDomainAppContract } from '@deployer/runtime-app-contracts'
 import { databaseBranchContract } from '@deployer/runtime-contracts/modules/database/branching'
+import { backupDestinationAdapterContract } from '@deployer/runtime-contracts/modules/backup-destinations'
 import { requestsContract } from '@deployer/runtime-contracts/modules/requests'
 import {
     platformSecretsContract,
@@ -79,6 +80,7 @@ const contract = oc.router({
     deploymentPeer: deploymentPeerContract,
     serviceVolumes: serviceVolumeContract,
     backups: platformDbBackupContract,
+    backupDestinationAdapters: backupDestinationAdapterContract,
     previewGatewayState: previewGatewayStateContract,
     previewGatewayWake: previewGatewayWakeContract,
     settingsImpact: runtimeImpactContract,

@@ -45,6 +45,10 @@ import {
     FailoverSwitchPort,
 } from './failover-execution.ports'
 import { FailoverExecutionRepository } from './failover-execution.repository'
+import type {
+    FailoverTrafficTransportEnv,
+    FailoverTrafficRoute,
+} from './failover-execution.traffic'
 import {
     DEFAULT_DRILL_CHECKLIST,
     DEFAULT_MAX_REPLICATION_LAG_SECONDS,
@@ -62,6 +66,7 @@ type ServiceEnv =
     | FailoverExecutionRepository
     | FailoverFactsPort
     | FailoverSwitchPort
+    | FailoverTrafficTransportEnv
     | DockerEngine
     | FleetDb
     | DatabasePort
@@ -271,6 +276,8 @@ type CompensateFailure = {
 function switchInput(execution: FleetFailoverExecutionRow): {
     readonly organizationId: string
     readonly executionId: string
+    readonly environmentId: string | null
+    readonly projectId: string | null
     readonly fromRegion: string
     readonly toRegion: string
     readonly mode: 'live'
@@ -278,10 +285,47 @@ function switchInput(execution: FleetFailoverExecutionRow): {
     return {
         organizationId: execution.organizationId,
         executionId: execution.id,
+        environmentId: execution.environmentId,
+        projectId: execution.projectId,
         fromRegion: execution.fromRegion,
         toRegion: execution.toRegion,
         mode: 'live',
     }
+}
+
+/**
+ * Read the pre-switch route snapshot persisted in the switch step output so the
+ * rollback/relinquish can converge back to the exact original routing (not a
+ * guess), including weighted weights.
+ */
+function restoreRoutesOfOutput(
+    output: Record<string, unknown>
+): readonly FailoverTrafficRoute[] | undefined {
+    const traffic = output.traffic
+    if (typeof traffic !== 'object' || traffic === null) return undefined
+    const previous = (traffic as Record<string, unknown>).previous
+    if (!Array.isArray(previous)) return undefined
+    const routes: FailoverTrafficRoute[] = []
+    for (const entry of previous) {
+        if (typeof entry !== 'object' || entry === null) continue
+        const record = entry as Record<string, unknown>
+        if (
+            typeof record.id !== 'string' ||
+            (record.kind !== 'dns' && record.kind !== 'edge') ||
+            typeof record.provider !== 'string' ||
+            (record.accountId !== null &&
+                typeof record.accountId !== 'string') ||
+            (record.zoneId !== null && typeof record.zoneId !== 'string') ||
+            typeof record.name !== 'string' ||
+            typeof record.type !== 'string' ||
+            typeof record.value !== 'string' ||
+            (record.weight !== null && typeof record.weight !== 'number')
+        ) {
+            continue
+        }
+        routes.push(record as unknown as FailoverTrafficRoute)
+    }
+    return routes.length > 0 ? routes : undefined
 }
 
 class FailoverExecutionServiceImpl implements FailoverExecutionServiceShape {
@@ -437,7 +481,10 @@ class FailoverExecutionServiceImpl implements FailoverExecutionServiceShape {
     }): Effect.Effect<
         StepOutcome,
         never,
-        FailoverFactsPort | FailoverSwitchPort | DockerEngine
+        | FailoverFactsPort
+        | FailoverSwitchPort
+        | FailoverTrafficTransportEnv
+        | DockerEngine
     > {
         const { step, execution } = input
         const drill = execution.mode === 'drill'
@@ -540,6 +587,7 @@ class FailoverExecutionServiceImpl implements FailoverExecutionServiceShape {
                                             liveSwitchCalled: true,
                                             fromRegion: execution.fromRegion,
                                             toRegion: execution.toRegion,
+                                            ...(result.output ?? {}),
                                         },
                                     }) satisfies StepOutcome,
                             })
@@ -581,6 +629,7 @@ class FailoverExecutionServiceImpl implements FailoverExecutionServiceShape {
                                             simulation: false,
                                             liveSwitchCalled: true,
                                             verified: true,
+                                            ...(result.output ?? {}),
                                         },
                                     }) satisfies StepOutcome,
                             })
@@ -626,6 +675,14 @@ class FailoverExecutionServiceImpl implements FailoverExecutionServiceShape {
                     .filter((step) => step.kind === 'compensation')
                     .map((step) => [step.stepKey, step] as const)
             )
+            const switchStep = allSteps.find(
+                (step) =>
+                    step.kind === 'execution' &&
+                    step.stepKey === 'switch-traffic'
+            )
+            const restore = switchStep
+                ? restoreRoutesOfOutput(switchStep.output)
+                : undefined
             const failures: CompensateFailure[] = []
             let current = execution
             const drill = execution.mode === 'drill'
@@ -696,7 +753,10 @@ class FailoverExecutionServiceImpl implements FailoverExecutionServiceShape {
                     }
                 } else if (original.stepKey === 'switch-traffic') {
                     outcome = yield* switchPort
-                        .rollbackTraffic(switchInput(execution))
+                        .rollbackTraffic({
+                            ...switchInput(execution),
+                            ...(restore === undefined ? {} : { restore }),
+                        })
                         .pipe(
                             Effect.match({
                                 onFailure: (error) => ({
@@ -713,6 +773,7 @@ class FailoverExecutionServiceImpl implements FailoverExecutionServiceShape {
                                     output: {
                                         simulation: false,
                                         rolledBackTraffic: true,
+                                        ...(result.output ?? {}),
                                     },
                                 }),
                             })
@@ -1051,22 +1112,32 @@ class FailoverExecutionServiceImpl implements FailoverExecutionServiceShape {
             let switchAvailability: FailoverSwitchAvailability | null = null
             if (mode === 'live') {
                 const switchPort = yield* FailoverSwitchPort
-                switchAvailability = yield* switchPort.availability().pipe(
-                    Effect.catch((error) => {
-                        const refusal = refusalFromError(error, {
-                            code: 'dns_switch_unavailable',
-                            dependency: 'global-dns-switch',
-                            reason: 'No real global DNS/entry traffic switch capability is configured for live failover.',
-                        })
-                        return Effect.succeed({
-                            available: false,
-                            code: refusal.code,
-                            dependency: refusal.dependency,
-                            reason: refusal.reason,
-                            manualPath: refusal.manualPath,
-                        } satisfies FailoverSwitchAvailability)
+                switchAvailability = yield* switchPort
+                    .availability({
+                        organizationId: principal.organizationId,
+                        environmentId: normalized.environmentId,
+                        projectId: normalized.projectId,
+                        fromRegion: input.fromRegion,
+                        toRegion: input.toRegion,
+                        facts,
+                        maxReplicationLagSeconds,
                     })
-                )
+                    .pipe(
+                        Effect.catch((error) => {
+                            const refusal = refusalFromError(error, {
+                                code: 'dns_switch_unavailable',
+                                dependency: 'global-dns-switch',
+                                reason: 'No real global DNS/entry traffic switch capability is configured for live failover.',
+                            })
+                            return Effect.succeed({
+                                available: false,
+                                code: refusal.code,
+                                dependency: refusal.dependency,
+                                reason: refusal.reason,
+                                manualPath: refusal.manualPath,
+                            } satisfies FailoverSwitchAvailability)
+                        })
+                    )
             }
             const checkedAt = this.now().toISOString()
             const preflight = evaluatePreflight({

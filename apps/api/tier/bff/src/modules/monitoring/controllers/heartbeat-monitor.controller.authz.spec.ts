@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { auditModules } from '@deployer/shared/server'
 
 import { HeartbeatMonitorController } from './heartbeat-monitor.controller'
+import { HeartbeatNotificationController } from './heartbeat-notification.controller'
 import { HeartbeatPingController } from './heartbeat-ping.controller'
 
 const pingHost = {
@@ -24,6 +25,10 @@ const mounted = {
             {
                 instance: new HeartbeatPingController(pingHost as never),
                 metatype: HeartbeatPingController,
+            },
+            {
+                instance: new HeartbeatNotificationController(),
+                metatype: HeartbeatNotificationController,
             },
         ],
     },
@@ -62,7 +67,17 @@ describe('HeartbeatMonitorController access declarations', () => {
                 `missing declared access for ${method}`
             ).toBe(true)
         }
-        expect(audit.declared).toHaveLength(12)
+        expect(audit.declared).toHaveLength(14)
+        for (const method of ['listDeliveries', 'testSend']) {
+            expect(
+                audit.declared.some(
+                    (path) =>
+                        path.startsWith('HeartbeatNotificationController.') &&
+                        path.includes(method)
+                ),
+                `missing declared access for ${method}`
+            ).toBe(true)
+        }
         expect(
             audit.declared.some((path) =>
                 path.startsWith('HeartbeatPingController.')

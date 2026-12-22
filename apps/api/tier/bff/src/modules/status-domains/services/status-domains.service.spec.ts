@@ -20,23 +20,39 @@ import {
     StatusDomainHostnameTakenError,
     StatusDomainNotFoundError,
     StatusDomainNotVerifiedError,
+    StatusDomainPageInactiveError,
     StatusDomainRecordRefusedError,
+    StatusDomainRenewalNotDueError,
+    StatusDomainRollbackImpossibleError,
     StatusDomainRootNotFoundError,
+    StatusDomainRoutePublishError,
 } from '../status-domains.errors'
 import {
     AcmeCertificateSolverPort,
     DomainResolverPort,
     StatusDomainRepositoryPort,
+    StatusDomainRoutePort,
     type AcmeCertificateSolverInput,
     type AcmeCertificateSolverResult,
     type AcmeCertificateSolverShape,
+    type ActivateStatusDomainCertificateVersionInput,
     type DomainResolverLookup,
     type DomainResolverShape,
+    type NewStatusDomainCertificateVersionInput,
     type NewStatusDomainInput,
+    type StatusDomainCertificateVersionRecord,
     type StatusDomainPageRecord,
+    type StatusDomainPageState,
     type StatusDomainPatch,
     type StatusDomainRecord,
     type StatusDomainRepositoryShape,
+    type StatusDomainRouteBindingInput,
+    type StatusDomainRouteBindingRecord,
+    type StatusDomainRoutePortShape,
+    type StatusDomainRoutePublishInput,
+    type StatusDomainRoutePublishResult,
+    type StatusDomainRouteWithdrawInput,
+    type StatusDomainRouteWithdrawResult,
     type StatusDomainVerificationRecord,
 } from '../status-domains.port'
 
@@ -182,11 +198,67 @@ type SolverMock = {
     >
 }
 
-function makeWorld(options: { readonly solver?: 'none' } = {}) {
+type RoutePortMock = {
+    readonly shape: StatusDomainRoutePortShape
+    readonly publishRoute: Mock<
+        (
+            input: StatusDomainRoutePublishInput
+        ) => Effect.Effect<StatusDomainRoutePublishResult>
+    >
+    readonly withdrawRoute: Mock<
+        (
+            input: StatusDomainRouteWithdrawInput
+        ) => Effect.Effect<StatusDomainRouteWithdrawResult>
+    >
+}
+
+function makeRoutePort(): RoutePortMock {
+    const publishRoute = vi.fn(
+        (
+            input: StatusDomainRoutePublishInput
+        ): Effect.Effect<StatusDomainRoutePublishResult> =>
+            Effect.succeed({
+                ok: true,
+                provider: 'platform-routes',
+                routeRef: `status-${input.hostname.replace(/[^a-z0-9]+/g, '-')}`,
+                target: {
+                    kind: 'container',
+                    name: 'deployer-managed-web',
+                    port: 3000,
+                },
+                tlsLane: 'public-tls',
+                tlsMode: 'acme',
+            })
+    )
+    const withdrawRoute = vi.fn(
+        (
+            _input: StatusDomainRouteWithdrawInput
+        ): Effect.Effect<StatusDomainRouteWithdrawResult> =>
+            Effect.succeed({ ok: true })
+    )
+    return {
+        publishRoute,
+        withdrawRoute,
+        shape: { publishRoute, withdrawRoute },
+    }
+}
+
+function makeWorld(
+    options: {
+        readonly solver?: 'none'
+        readonly routePort?: 'none' | 'ok'
+    } = {}
+) {
     let now = new Date(NOW)
     const pages = new Map<string, StatusDomainPageRecord>()
+    const disabledPages = new Set<string>()
     const domains = new Map<string, StatusDomainRecord>()
     const verifications: StatusDomainVerificationRecord[] = []
+    const bindings = new Map<string, StatusDomainRouteBindingRecord>()
+    const certificateVersions = new Map<
+        string,
+        StatusDomainCertificateVersionRecord[]
+    >()
     const auditEvents: Record<string, unknown>[] = []
     let txtLookup: DomainResolverLookup = { ok: true, values: [] }
     let cnameLookup: DomainResolverLookup = { ok: true, values: [] }
@@ -360,6 +432,8 @@ function makeWorld(options: { readonly solver?: 'none' } = {}) {
                 return Effect.succeed(false)
             }
             domains.delete(domainId)
+            bindings.delete(domainId)
+            certificateVersions.delete(domainId)
             for (let index = verifications.length - 1; index >= 0; index -= 1) {
                 if (verifications[index]?.domainId === domainId) {
                     verifications.splice(index, 1)
@@ -406,6 +480,164 @@ function makeWorld(options: { readonly solver?: 'none' } = {}) {
                     })
                     .slice(0, limit)
             ),
+        findStatusPageState: (statusPageId, organizationId) => {
+            const page = pages.get(statusPageId)
+            if (page === undefined) return Effect.succeed(null)
+            if (page.organizationId !== organizationId) {
+                return Effect.succeed(null)
+            }
+            const state: StatusDomainPageState = {
+                id: page.id,
+                slug: page.slug,
+                isEnabled: !disabledPages.has(page.id),
+            }
+            return Effect.succeed(state)
+        },
+        findRouteBinding: (domainId) =>
+            Effect.succeed(bindings.get(domainId) ?? null),
+        upsertRouteBinding: (input: StatusDomainRouteBindingInput) => {
+            const existing = bindings.get(input.domainId)
+            const record: StatusDomainRouteBindingRecord = {
+                id: existing?.id ?? randomUUID(),
+                domainId: input.domainId,
+                organizationId: input.organizationId,
+                hostname: input.hostname,
+                routeName: input.routeName,
+                provider: input.provider,
+                routeRef: input.routeRef,
+                target: input.target,
+                tlsLane: input.tlsLane,
+                tlsMode: input.tlsMode,
+                status: input.status,
+                refusal: input.refusal,
+                publishedAt: input.publishedAt,
+                withdrawnAt: input.withdrawnAt,
+                createdAt: existing?.createdAt ?? input.updatedAt,
+                updatedAt: input.updatedAt,
+            }
+            bindings.set(input.domainId, record)
+            return Effect.succeed(record)
+        },
+        listCertificateVersions: (domainId) =>
+            Effect.succeed(
+                [...(certificateVersions.get(domainId) ?? [])].sort(
+                    (left, right) => right.version - left.version
+                )
+            ),
+        recordCertificateVersion: (
+            input: NewStatusDomainCertificateVersionInput
+        ) => {
+            const current = domains.get(input.domainId)
+            if (current === undefined) return Effect.succeed(null)
+            if (
+                current.organizationId !== input.organizationId ||
+                current.statusPageId !== input.statusPageId ||
+                current.rowVersion !== input.expectedRowVersion
+            ) {
+                return Effect.succeed(null)
+            }
+            const domain = applyPatch(current, input.patch, input.at)
+            domains.set(input.domainId, domain)
+            const versions = certificateVersions.get(input.domainId) ?? []
+            const active = versions.find((entry) => entry.status === 'active')
+            if (
+                active !== undefined &&
+                active.fingerprintSha256 ===
+                    input.certificate.fingerprintSha256 &&
+                active.serial === input.certificate.serial &&
+                active.notAfter.getTime() ===
+                    input.certificate.notAfter.getTime()
+            ) {
+                certificateVersions.set(input.domainId, versions)
+                return Effect.succeed({ domain, version: active })
+            }
+            if (active !== undefined) {
+                const superseded: StatusDomainCertificateVersionRecord = {
+                    ...active,
+                    status: 'superseded',
+                    supersededAt: input.at,
+                }
+                const index = versions.indexOf(active)
+                if (index >= 0) versions[index] = superseded
+            }
+            const nextVersion =
+                versions.reduce(
+                    (max, entry) => Math.max(max, entry.version),
+                    0
+                ) + 1
+            const inserted: StatusDomainCertificateVersionRecord = {
+                id: randomUUID(),
+                domainId: input.domainId,
+                organizationId: input.organizationId,
+                version: nextVersion,
+                status: 'active',
+                source: input.source,
+                subject: input.certificate.subject,
+                issuer: input.certificate.issuer,
+                serial: input.certificate.serial,
+                fingerprintSha256: input.certificate.fingerprintSha256,
+                notBefore: input.certificate.notBefore,
+                notAfter: input.certificate.notAfter,
+                sans: [...input.certificate.sans],
+                nextRenewalAt: input.certificate.nextRenewalAt,
+                requestedAt: input.requestedAt,
+                issuedAt: input.issuedAt,
+                createdBy: input.createdBy,
+                supersededAt: null,
+                createdAt: input.at,
+            }
+            certificateVersions.set(input.domainId, [...versions, inserted])
+            return Effect.succeed({ domain, version: inserted })
+        },
+        activateCertificateVersion: (
+            input: ActivateStatusDomainCertificateVersionInput
+        ) => {
+            const current = domains.get(input.domainId)
+            if (current === undefined) return Effect.succeed(null)
+            if (
+                current.organizationId !== input.organizationId ||
+                current.statusPageId !== input.statusPageId ||
+                current.rowVersion !== input.expectedRowVersion
+            ) {
+                return Effect.succeed(null)
+            }
+            const versions = certificateVersions.get(input.domainId) ?? []
+            const target = versions.find(
+                (entry) =>
+                    entry.id === input.versionId &&
+                    entry.domainId === input.domainId &&
+                    entry.organizationId === input.organizationId
+            )
+            if (target === undefined) return Effect.succeed(null)
+            const domain = applyPatch(current, input.patch, input.at)
+            domains.set(input.domainId, domain)
+            if (target.status !== 'active') {
+                for (let index = 0; index < versions.length; index += 1) {
+                    const entry = versions[index]
+                    if (entry !== undefined && entry.status === 'active') {
+                        versions[index] = {
+                            ...entry,
+                            status: 'superseded',
+                            supersededAt: input.at,
+                        }
+                    }
+                }
+                const targetIndex = versions.findIndex(
+                    (entry) => entry.id === target.id
+                )
+                if (targetIndex >= 0) {
+                    versions[targetIndex] = {
+                        ...target,
+                        status: 'active',
+                        supersededAt: null,
+                    }
+                }
+            }
+            certificateVersions.set(input.domainId, versions)
+            const activeTarget =
+                versions.find((entry) => entry.id === target.id) ?? target
+            return Effect.succeed({ domain, version: activeTarget })
+        },
     }
 
     const audit = {
@@ -445,6 +677,8 @@ function makeWorld(options: { readonly solver?: 'none' } = {}) {
         }
     }
 
+    const routePort = options.routePort === 'ok' ? makeRoutePort() : null
+
     const service = new StatusDomainsService.live({
         now: () => new Date(now),
         token: () => TOKEN_HEX,
@@ -453,7 +687,10 @@ function makeWorld(options: { readonly solver?: 'none' } = {}) {
     async function run<A, E, R>(
         org: string,
         effect: Effect.Effect<A, E, R>,
-        runOptions: { readonly withSolver?: boolean } = {}
+        runOptions: {
+            readonly withSolver?: boolean
+            readonly withRoutePort?: boolean
+        } = {}
     ): Promise<A> {
         activeOrg = org
         let piped = effect.pipe(
@@ -474,13 +711,24 @@ function makeWorld(options: { readonly solver?: 'none' } = {}) {
                 )
             )
         }
+        if (routePort !== null && runOptions.withRoutePort !== false) {
+            piped = piped.pipe(
+                Effect.provideService(
+                    StatusDomainRoutePort,
+                    routePort.shape as never
+                )
+            )
+        }
         return runWithTenant(org, () => Effect.runPromise(piped as never))
     }
 
     async function failure<A, E, R>(
         org: string,
         effect: Effect.Effect<A, E, R>,
-        runOptions: { readonly withSolver?: boolean } = {}
+        runOptions: {
+            readonly withSolver?: boolean
+            readonly withRoutePort?: boolean
+        } = {}
     ): Promise<E> {
         return run(
             org,
@@ -498,11 +746,19 @@ function makeWorld(options: { readonly solver?: 'none' } = {}) {
         audit,
         auditEvents,
         pages,
+        disabledPages,
         domains,
         verifications,
+        bindings,
+        certificateVersions,
         solver,
+        routePort,
         run,
         failure,
+        setPageEnabled: (pageId: string, enabled: boolean) => {
+            if (enabled) disabledPages.delete(pageId)
+            else disabledPages.add(pageId)
+        },
         setTxtLookup: (next: DomainResolverLookup) => {
             txtLookup = next
         },
@@ -1355,6 +1611,19 @@ describe('status domains service: cross-tenant negatives on every procedure', ()
                 ) as never,
             ],
             ['remove', world.service.remove(target, ACTOR) as never],
+            ['routeBinding', world.service.routeBinding(target) as never],
+            [
+                'publishRoute',
+                world.service.publishRoute(target, ACTOR) as never,
+            ],
+            [
+                'renewCertificate',
+                world.service.renewCertificate(target, ACTOR) as never,
+            ],
+            [
+                'rollbackCertificate',
+                world.service.rollbackCertificate(target, ACTOR) as never,
+            ],
         ]
         for (const [name, effect] of calls) {
             const error = await world.failure(ORG, effect)
@@ -1367,5 +1636,576 @@ describe('status domains service: cross-tenant negatives on every procedure', ()
             rowVersion: 1,
         })
         expect(world.verifications).toHaveLength(0)
+    })
+})
+
+describe('status domains service: route publication and TLS lane binding', () => {
+    it('publishes a verified domain route binding with TLS lane and auto-publishes on verify', async () => {
+        const world = makeWorld({ routePort: 'ok' })
+        const domain = await addVerified(world)
+        const binding = world.bindings.get(domain.id)
+        expect(binding).toMatchObject({
+            domainId: domain.id,
+            hostname: 'status.example.test',
+            routeName: 'status-status-example-test',
+            provider: 'platform-routes',
+            status: 'published',
+            target: {
+                kind: 'container',
+                name: 'deployer-managed-web',
+                port: 3000,
+            },
+            tlsLane: 'public-tls',
+            tlsMode: 'acme',
+            refusal: null,
+        })
+        expect(
+            world.auditEvents.some(
+                (event) =>
+                    (event as { action?: string }).action ===
+                    'status-domain.route.publish'
+            )
+        ).toBe(true)
+
+        const read = await world.run(
+            ORG,
+            world.service.routeBinding({ rootId: ROOT, domainId: domain.id })
+        )
+        expect(read.binding).toMatchObject({
+            domainId: domain.id,
+            status: 'published',
+            tlsLane: 'public-tls',
+            tlsMode: 'acme',
+        })
+
+        const republished = await world.run(
+            ORG,
+            world.service.publishRoute(
+                { rootId: ROOT, domainId: domain.id },
+                ACTOR
+            )
+        )
+        expect(republished.status).toBe('published')
+        expect(world.bindings.size).toBe(1)
+    })
+
+    it('refuses route publish with a typed dependency error and persists the refusal', async () => {
+        const world = makeWorld({ routePort: 'ok' })
+        const domain = await addVerified(world)
+        world.routePort?.publishRoute.mockReturnValueOnce(
+            Effect.succeed({
+                ok: false,
+                code: 'route_publish_failed',
+                dependency: 'ingress-lanes',
+                manualPath: 'Enable the public lane, then retry.',
+                message: 'The public ingress lane is paused.',
+            })
+        )
+        const error = await world.failure(
+            ORG,
+            world.service.publishRoute(
+                { rootId: ROOT, domainId: domain.id },
+                ACTOR
+            )
+        )
+        expect(error).toBeInstanceOf(StatusDomainRoutePublishError)
+        expect(
+            (error as StatusDomainRoutePublishError).publicData()
+        ).toMatchObject({
+            code: 'route_publish_failed',
+            dependency: 'ingress-lanes',
+            hostname: 'status.example.test',
+        })
+        expect(world.bindings.get(domain.id)).toMatchObject({
+            status: 'refused',
+            target: null,
+            tlsLane: null,
+            tlsMode: null,
+            refusal: {
+                code: 'route_publish_failed',
+                dependency: 'ingress-lanes',
+                manualPath: 'Enable the public lane, then retry.',
+            },
+        })
+    })
+
+    it('refuses route publish when no route publisher is wired or the page is inactive', async () => {
+        const missing = makeWorld({ routePort: 'none' })
+        const missingDomain = await addVerified(missing)
+        const missingError = await missing.failure(
+            ORG,
+            missing.service.publishRoute(
+                { rootId: ROOT, domainId: missingDomain.id },
+                ACTOR
+            ),
+            { withRoutePort: false }
+        )
+        expect(missingError).toBeInstanceOf(StatusDomainRoutePublishError)
+        expect(
+            (missingError as StatusDomainRoutePublishError).publicData()
+        ).toMatchObject({
+            code: 'route_publish_failed',
+            dependency: 'status-domain-route-publisher',
+            manualPath: expect.stringContaining('Enable the public lane'),
+        })
+
+        const inactive = makeWorld({ routePort: 'ok' })
+        const inactiveDomain = await addVerified(inactive)
+        inactive.setPageEnabled(inactiveDomain.id, false)
+        const pageId = [...inactive.pages.keys()][0]
+        if (pageId !== undefined) inactive.setPageEnabled(pageId, false)
+        const inactiveError = await inactive.failure(
+            ORG,
+            inactive.service.publishRoute(
+                { rootId: ROOT, domainId: inactiveDomain.id },
+                ACTOR
+            )
+        )
+        expect(inactiveError).toBeInstanceOf(StatusDomainPageInactiveError)
+        expect(
+            (inactiveError as StatusDomainPageInactiveError).publicData()
+        ).toMatchObject({
+            code: 'status_page_inactive',
+            hostname: 'status.example.test',
+        })
+        expect(inactive.bindings.get(inactiveDomain.id)).toMatchObject({
+            status: 'refused',
+            refusal: { code: 'status_page_inactive' },
+        })
+    })
+
+    it('refuses route publish for an unverified domain and hides route binding from another tenant', async () => {
+        const world = makeWorld({ routePort: 'ok' })
+        const domain = await addDomain(world)
+        const unverified = await world.failure(
+            ORG,
+            world.service.publishRoute(
+                { rootId: ROOT, domainId: domain.id },
+                ACTOR
+            )
+        )
+        expect(unverified).toBeInstanceOf(StatusDomainNotVerifiedError)
+        expect(world.bindings.get(domain.id)).toMatchObject({
+            status: 'refused',
+            refusal: { code: 'domain_not_verified' },
+        })
+
+        const foreign = await addDomain(
+            world,
+            { rootId: FOREIGN_ROOT, hostname: 'foreign.example.test' },
+            OTHER_ORG,
+            { userId: 'user-b', label: 'Bea' }
+        )
+        const foreignRead = await world.failure(
+            ORG,
+            world.service.routeBinding({
+                rootId: ROOT,
+                domainId: foreign.id,
+            })
+        )
+        expect(foreignRead).toBeInstanceOf(StatusDomainNotFoundError)
+        const foreignPublish = await world.failure(
+            ORG,
+            world.service.publishRoute(
+                { rootId: ROOT, domainId: foreign.id },
+                ACTOR
+            )
+        )
+        expect(foreignPublish).toBeInstanceOf(StatusDomainNotFoundError)
+    })
+
+    it('withdraws the route binding when verification fails or the domain is removed', async () => {
+        const world = makeWorld({ routePort: 'ok' })
+        const domain = await addVerified(world)
+        expect(world.bindings.get(domain.id)?.status).toBe('published')
+        world.setTxtLookup({ ok: true, values: ['wrong-value'] })
+        const refused = await world.failure(
+            ORG,
+            world.service.verify({ rootId: ROOT, domainId: domain.id }, ACTOR)
+        )
+        expect(refused).toBeInstanceOf(StatusDomainRecordRefusedError)
+        expect(world.bindings.get(domain.id)?.status).toBe('withdrawn')
+        expect(world.routePort?.withdrawRoute).toHaveBeenCalled()
+
+        const second = makeWorld({ routePort: 'ok' })
+        const secondDomain = await addVerified(second, {
+            hostname: 'second.example.test',
+        })
+        expect(second.bindings.get(secondDomain.id)?.status).toBe('published')
+        await second.run(
+            ORG,
+            second.service.remove(
+                { rootId: ROOT, domainId: secondDomain.id },
+                ACTOR
+            )
+        )
+        expect(second.bindings.has(secondDomain.id)).toBe(false)
+        expect(second.routePort?.withdrawRoute).toHaveBeenCalled()
+    })
+})
+
+describe('status domains service: renewal and rollback', () => {
+    const expiringMetadata = (overrides: Record<string, unknown> = {}) =>
+        validMetadata({
+            notBefore: '2026-12-01T00:00:00.000Z',
+            notAfter: '2027-01-10T00:00:00.000Z',
+            serial: 'OLD-SERIAL',
+            fingerprintSha256: 'c'.repeat(64),
+            ...overrides,
+        })
+
+    it('renews an expiring certificate, keeps history, and restores the previous metadata on rollback', async () => {
+        const world = makeWorld()
+        const domain = await addVerified(world)
+        world.solver?.requestCertificate.mockReturnValueOnce(
+            Effect.succeed({
+                status: 'issued',
+                certificate: expiringMetadata(),
+            })
+        )
+        const first = await world.run(
+            ORG,
+            world.service.requestCertificate(
+                { rootId: ROOT, domainId: domain.id },
+                ACTOR
+            )
+        )
+        expect(first.tlsStatus).toBe('expiring')
+        expect(first.certificate?.serial).toBe('OLD-SERIAL')
+        const oldVersion = world.certificateVersions.get(domain.id)?.[0]
+        expect(oldVersion?.version).toBe(1)
+
+        world.setNow(new Date('2026-12-20T00:00:00.000Z'))
+        world.solver?.requestCertificate.mockReturnValueOnce(
+            Effect.succeed({
+                status: 'issued',
+                certificate: validMetadata({
+                    serial: 'NEW-SERIAL',
+                    fingerprintSha256: 'd'.repeat(64),
+                    notBefore: '2026-12-20T00:00:00.000Z',
+                    notAfter: '2027-12-20T00:00:00.000Z',
+                }),
+            })
+        )
+        const renewed = await world.run(
+            ORG,
+            world.service.renewCertificate(
+                { rootId: ROOT, domainId: domain.id },
+                ACTOR
+            )
+        )
+        expect(renewed.tlsStatus).toBe('issued')
+        expect(renewed.certificate?.serial).toBe('NEW-SERIAL')
+        expect(
+            world.certificateVersions
+                .get(domain.id)
+                ?.map((v) => [v.version, v.status, v.serial])
+        ).toEqual([
+            [1, 'superseded', 'OLD-SERIAL'],
+            [2, 'active', 'NEW-SERIAL'],
+        ])
+        expect(world.auditEvents.at(-1)).toMatchObject({
+            action: 'status-domain.certificate.renew',
+            summary: expect.stringContaining('Renewed TLS certificate'),
+        })
+
+        const rolledBack = await world.run(
+            ORG,
+            world.service.rollbackCertificate(
+                { rootId: ROOT, domainId: domain.id },
+                ACTOR
+            )
+        )
+        expect(rolledBack.tlsStatus).toBe('expiring')
+        expect(rolledBack.renewalStatus).toBe('expiring')
+        expect(rolledBack.certificate?.serial).toBe('OLD-SERIAL')
+        expect(rolledBack.certificate?.fingerprintSha256).toBe('c'.repeat(64))
+        expect(
+            world.certificateVersions
+                .get(domain.id)
+                ?.map((v) => [v.version, v.status])
+        ).toEqual([
+            [1, 'active'],
+            [2, 'superseded'],
+        ])
+        expect(world.auditEvents.at(-1)).toMatchObject({
+            action: 'status-domain.certificate.rollback',
+            summary: expect.stringContaining('Rolled back TLS certificate'),
+        })
+
+        // Explicit retry of the same rollback target is idempotent.
+        const retried = await world.run(
+            ORG,
+            world.service.rollbackCertificate(
+                {
+                    rootId: ROOT,
+                    domainId: domain.id,
+                    toVersionId: oldVersion?.id,
+                },
+                ACTOR
+            )
+        )
+        expect(retried.certificate?.serial).toBe('OLD-SERIAL')
+        expect(world.certificateVersions.get(domain.id)?.length).toBe(2)
+    })
+
+    it('renews an expired certificate and transitions through the derived expired state', async () => {
+        const world = makeWorld()
+        const domain = await addVerified(world)
+        world.solver?.requestCertificate.mockReturnValueOnce(
+            Effect.succeed({
+                status: 'issued',
+                certificate: expiringMetadata(),
+            })
+        )
+        await world.run(
+            ORG,
+            world.service.requestCertificate(
+                { rootId: ROOT, domainId: domain.id },
+                ACTOR
+            )
+        )
+        world.setNow(new Date('2027-01-15T00:00:00.000Z'))
+        const expired = await world.run(
+            ORG,
+            world.service.get({ rootId: ROOT, domainId: domain.id })
+        )
+        expect(expired.tlsStatus).toBe('expired')
+        expect(expired.renewalStatus).toBe('expired')
+
+        world.solver?.requestCertificate.mockReturnValueOnce(
+            Effect.succeed({
+                status: 'issued',
+                certificate: validMetadata({
+                    notBefore: '2027-01-15T00:00:00.000Z',
+                    notAfter: '2028-01-15T00:00:00.000Z',
+                    serial: 'RENEWED-AFTER-EXPIRY',
+                    fingerprintSha256: 'e'.repeat(64),
+                }),
+            })
+        )
+        const renewed = await world.run(
+            ORG,
+            world.service.renewCertificate(
+                { rootId: ROOT, domainId: domain.id },
+                ACTOR
+            )
+        )
+        expect(renewed.tlsStatus).toBe('issued')
+        expect(renewed.renewalStatus).toBe('valid')
+        expect(renewed.certificate?.serial).toBe('RENEWED-AFTER-EXPIRY')
+        expect(world.certificateVersions.get(domain.id)).toHaveLength(2)
+    })
+
+    it('refuses renewal when it is not due and when no certificate exists', async () => {
+        const fresh = makeWorld()
+        const noCert = await addVerified(fresh)
+        const noCertError = await fresh.failure(
+            ORG,
+            fresh.service.renewCertificate(
+                { rootId: ROOT, domainId: noCert.id },
+                ACTOR
+            )
+        )
+        expect(noCertError).toBeInstanceOf(StatusDomainRenewalNotDueError)
+        expect(
+            (noCertError as StatusDomainRenewalNotDueError).publicData()
+        ).toMatchObject({
+            code: 'renewal_not_due',
+            hostname: 'status.example.test',
+        })
+        expect(fresh.solver?.requestCertificate).not.toHaveBeenCalled()
+
+        const world = makeWorld()
+        const domain = await addVerified(world)
+        world.solver?.requestCertificate.mockReturnValueOnce(
+            Effect.succeed({
+                status: 'issued',
+                certificate: validMetadata(),
+            })
+        )
+        await world.run(
+            ORG,
+            world.service.requestCertificate(
+                { rootId: ROOT, domainId: domain.id },
+                ACTOR
+            )
+        )
+        const error = await world.failure(
+            ORG,
+            world.service.renewCertificate(
+                { rootId: ROOT, domainId: domain.id },
+                ACTOR
+            )
+        )
+        expect(error).toBeInstanceOf(StatusDomainRenewalNotDueError)
+        const refused = error as StatusDomainRenewalNotDueError
+        expect(refused.publicData()).toMatchObject({
+            code: 'renewal_not_due',
+            nextRenewalAt: '2027-11-01T00:00:00.000Z',
+        })
+        expect(world.auditEvents.at(-1)).toMatchObject({
+            action: 'status-domain.certificate.renew',
+            summary: expect.stringContaining('renewal_not_due'),
+        })
+    })
+
+    it('persists pending renewal retry without duplicate certificate versions and maps missing solver honestly', async () => {
+        const world = makeWorld()
+        const domain = await addVerified(world)
+        world.solver?.requestCertificate.mockReturnValueOnce(
+            Effect.succeed({
+                status: 'issued',
+                certificate: expiringMetadata(),
+            })
+        )
+        await world.run(
+            ORG,
+            world.service.requestCertificate(
+                { rootId: ROOT, domainId: domain.id },
+                ACTOR
+            )
+        )
+        world.solver?.requestCertificate.mockReturnValueOnce(
+            Effect.succeed({ status: 'pending', detail: 'awaiting challenge' })
+        )
+        const pending = await world.run(
+            ORG,
+            world.service.renewCertificate(
+                { rootId: ROOT, domainId: domain.id },
+                ACTOR
+            )
+        )
+        expect(pending.tlsStatus).toBe('pending')
+        expect(world.certificateVersions.get(domain.id)).toHaveLength(1)
+
+        world.solver?.requestCertificate.mockReturnValueOnce(
+            Effect.succeed({
+                status: 'issued',
+                certificate: expiringMetadata(),
+            })
+        )
+        const idempotent = await world.run(
+            ORG,
+            world.service.renewCertificate(
+                { rootId: ROOT, domainId: domain.id },
+                ACTOR
+            )
+        )
+        expect(idempotent.tlsStatus).toBe('expiring')
+        expect(world.certificateVersions.get(domain.id)).toHaveLength(1)
+
+        const noSolverWorld = makeWorld({ solver: 'none' })
+        const noSolverDomain = await addVerified(noSolverWorld)
+        noSolverWorld.setNow(new Date('2026-12-20T00:00:00.000Z'))
+        await noSolverWorld.run(
+            ORG,
+            noSolverWorld.service.installCertificate(
+                {
+                    rootId: ROOT,
+                    domainId: noSolverDomain.id,
+                    certificatePem: LEAF_CERT,
+                },
+                ACTOR
+            )
+        )
+        noSolverWorld.setNow(new Date('2046-11-20T00:00:00.000Z'))
+        const missingError = await noSolverWorld.failure(
+            ORG,
+            noSolverWorld.service.renewCertificate(
+                { rootId: ROOT, domainId: noSolverDomain.id },
+                ACTOR
+            ),
+            { withSolver: false }
+        )
+        expect(missingError).toBeInstanceOf(
+            StatusDomainAcmeSolverUnavailableError
+        )
+        expect(noSolverWorld.domains.get(noSolverDomain.id)).toMatchObject({
+            tlsStatus: 'failed',
+            certificateSerial: expect.any(String),
+        })
+    })
+
+    it('refuses rollback when no previous metadata exists or it is expired, and hides foreign domains', async () => {
+        const world = makeWorld()
+        const domain = await addVerified(world)
+        world.solver?.requestCertificate.mockReturnValueOnce(
+            Effect.succeed({
+                status: 'issued',
+                certificate: expiringMetadata(),
+            })
+        )
+        await world.run(
+            ORG,
+            world.service.requestCertificate(
+                { rootId: ROOT, domainId: domain.id },
+                ACTOR
+            )
+        )
+        const noPrevious = await world.failure(
+            ORG,
+            world.service.rollbackCertificate(
+                { rootId: ROOT, domainId: domain.id },
+                ACTOR
+            )
+        )
+        expect(noPrevious).toBeInstanceOf(StatusDomainRollbackImpossibleError)
+        expect(
+            (noPrevious as StatusDomainRollbackImpossibleError).publicData()
+        ).toMatchObject({
+            code: 'rollback_impossible',
+            reason: 'no_previous_certificate',
+        })
+
+        // Add a newer cert, then move past the old cert's expiry.
+        world.solver?.requestCertificate.mockReturnValueOnce(
+            Effect.succeed({
+                status: 'issued',
+                certificate: validMetadata({
+                    notBefore: '2026-12-20T00:00:00.000Z',
+                    notAfter: '2027-12-20T00:00:00.000Z',
+                    serial: 'NEW-SERIAL',
+                    fingerprintSha256: 'd'.repeat(64),
+                }),
+            })
+        )
+        world.setNow(new Date('2026-12-20T00:00:00.000Z'))
+        await world.run(
+            ORG,
+            world.service.renewCertificate(
+                { rootId: ROOT, domainId: domain.id },
+                ACTOR
+            )
+        )
+        world.setNow(new Date('2027-02-01T00:00:00.000Z'))
+        const expired = await world.failure(
+            ORG,
+            world.service.rollbackCertificate(
+                { rootId: ROOT, domainId: domain.id },
+                ACTOR
+            )
+        )
+        expect(expired).toBeInstanceOf(StatusDomainRollbackImpossibleError)
+        expect(
+            (expired as StatusDomainRollbackImpossibleError).publicData()
+        ).toMatchObject({
+            reason: 'previous_certificate_expired',
+        })
+
+        const foreign = await addDomain(
+            world,
+            { rootId: FOREIGN_ROOT, hostname: 'foreign.example.test' },
+            OTHER_ORG,
+            { userId: 'user-b', label: 'Bea' }
+        )
+        const foreignRollback = await world.failure(
+            ORG,
+            world.service.rollbackCertificate(
+                { rootId: ROOT, domainId: foreign.id },
+                ACTOR
+            )
+        )
+        expect(foreignRollback).toBeInstanceOf(StatusDomainNotFoundError)
     })
 })

@@ -1,14 +1,25 @@
+import { createHash } from 'node:crypto'
 import { hostname } from 'node:os'
 
-import { Context, Effect, Result, Schedule } from 'effect'
+import { Context, Effect, Option, Result, Schedule } from 'effect'
 
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
+import {
+    backupDestinationAdapterContract,
+    type BackupDestinationAdapterInput,
+} from '@deployer/runtime-contracts/modules/backup-destinations'
 import {
     platformDbBackupContract,
     type PlatformDbBackup,
 } from '@deployer/runtime-contracts'
 import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
+import { BackupDestinationRepository } from '../../backup-destinations.port'
+import type { BackupDestinationCredentialRecord } from '../../backup-destinations.port'
+import {
+    sanitizeBackupDestinationReason,
+    secretsOfCredentials,
+} from '../../backup-destinations.rules'
 import { BackupsClientsPort } from '../../backups.clients.port'
 import { BackupRunRepository } from '../../repositories/backup-run.repository'
 import {
@@ -46,6 +57,27 @@ export const SCHEDULER_CREDENTIAL_REFUSED =
     'The runtime refused the scheduler’s background credential. Check that OBSERVABILITY_BACKGROUND_API_KEY belongs to a platform administrator or operator; manual backups use the operator session.'
 
 const SAFE_MESSAGE_MAX_LENGTH = 1_000
+
+function adapterInputOf(
+    record: BackupDestinationCredentialRecord
+): BackupDestinationAdapterInput {
+    return {
+        kind: record.kind,
+        endpoint: record.endpoint,
+        region: record.region,
+        bucket: record.bucket,
+        prefix: record.prefix,
+        forcePathStyle: record.forcePathStyle,
+        accessKeyId: record.accessKeyId,
+        mountPath: record.mountPath,
+        host: record.host,
+        port: record.port,
+        username: record.username,
+        remotePath: record.remotePath,
+        options: { ...record.options },
+        credentials: record.credentials ?? {},
+    }
+}
 
 /**
  * Parse the tick interval.
@@ -336,6 +368,79 @@ export class PlatformBackupScheduler extends Context.Service<
                     'runtime',
                     platformDbBackupContract
                 )
+                const adapterRuntime = clients.effectFor(
+                    'runtime',
+                    backupDestinationAdapterContract
+                )
+                const bindingOption = yield* Effect.serviceOption(
+                    BackupDestinationRepository
+                )
+                const bound =
+                    Option.isSome(bindingOption) &&
+                    bindingOption.value.readScheduleDestinationCredential !==
+                        undefined
+                        ? yield* bindingOption.value.readScheduleDestinationCredential()
+                        : null
+                const boundDestination =
+                    bound !== null &&
+                    bound.binding.destinationId !== null &&
+                    bound.destination !== null
+                        ? bound.destination
+                        : null
+                if (
+                    bound !== null &&
+                    bound.binding.destinationId !== null &&
+                    bound.destination === null
+                ) {
+                    yield* this.failRun(
+                        run.id,
+                        'backup_destination_dependency_missing: the bound backup destination no longer exists in its organization; manual path: rebind or clear the schedule destination in Backup destinations and retry.',
+                        this.now()
+                    )
+                    return
+                }
+                if (boundDestination !== null) {
+                    const secrets = secretsOfCredentials(
+                        boundDestination.credentials
+                    )
+                    const probe = yield* Effect.result(
+                        adapterRuntime.test(adapterInputOf(boundDestination))
+                    )
+                    if (Result.isFailure(probe)) {
+                        const reason = sanitizeBackupDestinationReason(
+                            messageOf(probe.failure),
+                            secrets
+                        )
+                        yield* this.failRun(
+                            run.id,
+                            `backup_destination_test_failed: ${reason}`,
+                            this.now()
+                        )
+                        return
+                    }
+                    if (probe.success.status === 'dependency_missing') {
+                        yield* this.failRun(
+                            run.id,
+                            `backup_destination_dependency_missing: ${probe.success.dependency ?? 'external dependency'} is unavailable; manual path: ${probe.success.manualPath ?? 'perform the destination check manually'}`,
+                            this.now()
+                        )
+                        return
+                    }
+                    if (probe.success.status === 'failed') {
+                        const reason = sanitizeBackupDestinationReason(
+                            probe.success.reason ??
+                                'the adapter reported failure without a reason',
+                            secrets
+                        )
+                        yield* this.failRun(
+                            run.id,
+                            `backup_destination_test_failed: ${reason}`,
+                            this.now()
+                        )
+                        return
+                    }
+                }
+
                 const attempted = yield* Effect.result(runtime.create({}))
                 if (Result.isFailure(attempted)) {
                     const message = isCredentialRefusal(attempted.failure)
@@ -346,6 +451,50 @@ export class PlatformBackupScheduler extends Context.Service<
                 }
 
                 const backup = attempted.success
+                if (boundDestination !== null) {
+                    const fileAttempt = yield* Effect.result(
+                        runtime.download({ params: { backupId: backup.id } })
+                    )
+                    if (Result.isFailure(fileAttempt)) {
+                        yield* this.failRunAfterArchive(
+                            run.id,
+                            backup,
+                            `The local backup ${backup.id} completed, but its archive could not be read for the bound destination: ${safeSchedulerMessage(fileAttempt.failure)}`,
+                            this.now()
+                        )
+                        return
+                    }
+                    const file = fileAttempt.success
+                    const body = Buffer.from(file.content, 'base64')
+                    const sha256 =
+                        backup.sha256 ??
+                        createHash('sha256').update(body).digest('hex')
+                    const uploadAttempt = yield* Effect.result(
+                        adapterRuntime.upload({
+                            destination: adapterInputOf(boundDestination),
+                            objectKey: `platform-db/${backup.id}.dump`,
+                            bodyBase64: file.content,
+                            sha256,
+                        })
+                    )
+                    const uploadMessage = Result.isFailure(uploadAttempt)
+                        ? `backup_destination_upload_failed: ${safeSchedulerMessage(uploadAttempt.failure)}`
+                        : uploadAttempt.success.status === 'ok'
+                          ? null
+                          : uploadAttempt.success.status ===
+                              'dependency_missing'
+                            ? `backup_destination_dependency_missing: ${uploadAttempt.success.dependency ?? 'external dependency'} is unavailable; manual path: ${uploadAttempt.success.manualPath ?? 'upload the archive manually'}`
+                            : `backup_destination_upload_failed: ${sanitizeBackupDestinationReason(uploadAttempt.success.reason ?? 'the adapter reported failure without a reason', secretsOfCredentials(boundDestination.credentials))}`
+                    if (uploadMessage !== null) {
+                        yield* this.failRunAfterArchive(
+                            run.id,
+                            backup,
+                            `The local backup ${backup.id} completed, but the bound destination upload failed: ${uploadMessage}`,
+                            this.now()
+                        )
+                        return
+                    }
+                }
                 const finishedAt = this.now()
                 yield* this.completeRun(run.id, backup, finishedAt)
                 yield* schedules.markSuccess({
@@ -398,6 +547,39 @@ export class PlatformBackupScheduler extends Context.Service<
                     error: null,
                     finishedAt,
                 })
+            })
+        }
+
+        private failRunAfterArchive(
+            runId: string,
+            backup: PlatformDbBackup,
+            message: string,
+            finishedAt: Date
+        ): Effect.Effect<
+            void,
+            unknown,
+            BackupRunRepository | BackupScheduleRepository | DatabasePort
+        > {
+            return Effect.gen(function* () {
+                const runs = yield* BackupRunRepository
+                const schedules = yield* BackupScheduleRepository
+                const bounded = message.slice(0, SAFE_MESSAGE_MAX_LENGTH)
+                yield* runs.finishRun({
+                    id: runId,
+                    status: 'failed',
+                    backupId: backup.id,
+                    sizeBytes: backup.sizeBytes,
+                    sha256: backup.sha256,
+                    drillStatus: 'not-requested',
+                    drillMessage: null,
+                    pruned: 0,
+                    error: bounded,
+                    finishedAt,
+                })
+                yield* schedules.markError(bounded)
+                yield* Effect.logWarning(
+                    `Scheduled platform database backup destination upload failed: ${bounded}`
+                )
             })
         }
 

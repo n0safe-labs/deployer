@@ -1,22 +1,36 @@
 import { Context, Effect } from 'effect'
 
 import type { HeartbeatMonitorEventKind } from '@deployer/bff-contracts/modules/monitors'
+import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import type {
+    NotificationDispatcher,
+    NotificationRepository,
+} from '@deployer/shared/core/modules/notifications/index'
+
+import type { PlatformAuditRepository } from '../../platform-audit/repositories/platform-audit.repository'
+import type { PlatformAuditService } from '../../platform-audit/services/platform-audit.service'
+import type { HeartbeatNotificationLedgerRepository } from './repositories/heartbeat-notification.repository'
+
+import { HEARTBEAT_NOTIFICATION_DEPENDENCY } from './rules/heartbeat-notification.rules'
+
+export {
+    HEARTBEAT_NOTIFICATION_DEPENDENCY,
+    HEARTBEAT_NOTIFICATION_MANUAL_PATH,
+} from './rules/heartbeat-notification.rules'
 
 /**
  * Outbound notification hook for heartbeat transitions.
  *
  * The hook is deliberately secret-free: it carries monitor identity, state
  * boundary facts and the transition kind, never the ping token, its hash or a
- * raw request header. It returns an honest outcome; the caller persists that
- * outcome on the transition event (`detail.notification`) instead of pretending
- * a delivery happened.
+ * raw request header. The live implementation persists a per-channel delivery
+ * ledger and an audit outcome; the caller also records the returned outcome on
+ * the transition event (`detail.notification`).
  */
-export const HEARTBEAT_NOTIFICATION_DEPENDENCY =
-    'heartbeat-notification-transport'
-export const HEARTBEAT_NOTIFICATION_MANUAL_PATH =
-    'Configure a notification/webhook transport for heartbeat transitions; the timeline and ping history are persisted and visible in the monitors panel meanwhile.'
 
 export type HeartbeatNotificationEvent = {
+    /** The persisted heartbeat timeline event id (`heartbeat_monitor_events.id`). */
+    readonly eventId: string
     readonly monitorId: string
     readonly organizationId: string
     readonly name: string
@@ -32,18 +46,41 @@ export type HeartbeatNotificationEvent = {
     readonly expectedIntervalSeconds: number
     readonly graceSeconds: number
     readonly lastPingAt: Date | null
+    /** Which producer wrote the transition; drives the system audit actor label. */
+    readonly source: 'heartbeat-evaluator' | 'heartbeat-ping'
+}
+
+export type HeartbeatNotificationOutcomeStatus =
+    'delivered' | 'partial' | 'suppressed' | 'not_called' | 'refused'
+
+export type HeartbeatNotificationOutcomeCounts = {
+    readonly delivered: number
+    readonly failed: number
+    readonly pending: number
+    readonly suppressed: number
+    readonly notConfigured: number
 }
 
 export type HeartbeatNotificationOutcome = {
-    readonly status: 'delivered' | 'not_called' | 'refused'
+    readonly status: HeartbeatNotificationOutcomeStatus
     readonly dependency: string | null
     readonly reason: string | null
+    readonly counts?: HeartbeatNotificationOutcomeCounts
 }
 
 export type HeartbeatNotificationPortShape = {
     readonly notify: (
         event: HeartbeatNotificationEvent
-    ) => Effect.Effect<HeartbeatNotificationOutcome>
+    ) => Effect.Effect<
+        HeartbeatNotificationOutcome,
+        never,
+        | HeartbeatNotificationLedgerRepository
+        | NotificationRepository
+        | NotificationDispatcher
+        | PlatformAuditService
+        | PlatformAuditRepository
+        | DatabasePort
+    >
 }
 
 export class HeartbeatNotificationPort extends Context.Service<
@@ -51,38 +88,26 @@ export class HeartbeatNotificationPort extends Context.Service<
     HeartbeatNotificationPortShape
 >()('bff/HeartbeatNotificationPort') {}
 
-/**
- * Default implementation: no transport is wired in this BFF build.
- *
- * It returns `not_called` naming the missing dependency and manual path instead
- * of claiming a notification was sent. A real transport (webhook/channel
- * dispatcher) replaces this provider without changing the service/evaluator.
- */
-export function createUnconfiguredHeartbeatNotificationPort(): HeartbeatNotificationPortShape {
-    return {
-        notify: () =>
-            Effect.succeed({
-                status: 'not_called',
-                dependency: HEARTBEAT_NOTIFICATION_DEPENDENCY,
-                reason: `No heartbeat notification transport is configured. ${HEARTBEAT_NOTIFICATION_MANUAL_PATH}`,
-            }),
-    }
-}
-
 export function normalizeHeartbeatNotificationOutcome(input: {
-    readonly status: HeartbeatNotificationOutcome['status']
+    readonly status: HeartbeatNotificationOutcomeStatus
     readonly dependency?: string | null
     readonly reason?: string | null
+    readonly counts?: HeartbeatNotificationOutcomeCounts
 }): HeartbeatNotificationOutcome {
+    const settled =
+        input.status === 'delivered' || input.status === 'suppressed'
     return {
         status: input.status,
-        dependency:
-            input.status === 'delivered'
-                ? null
-                : (input.dependency ?? HEARTBEAT_NOTIFICATION_DEPENDENCY),
+        dependency: settled
+            ? null
+            : (input.dependency ?? HEARTBEAT_NOTIFICATION_DEPENDENCY),
         reason:
             input.status === 'delivered'
                 ? null
-                : (input.reason ?? 'Notification transport refused the event.'),
+                : (input.reason ??
+                  (settled
+                      ? 'Notification was suppressed.'
+                      : 'Notification transport refused the event.')),
+        ...(input.counts === undefined ? {} : { counts: input.counts }),
     }
 }

@@ -189,6 +189,102 @@ export class StatusDomainCertificateFailedError extends domainError(
     }
 }
 
+/** The status page behind a custom domain is not published. */
+export class StatusDomainPageInactiveError extends domainError(
+    'StatusDomainPageInactiveError',
+    'conflict'
+)<{
+    readonly hostname: string
+    readonly pageId: string
+    readonly manualPath: string
+}>() {
+    override publicMessage(): string {
+        return `status_page_inactive: publish the status page for ${this.hostname} before publishing its custom-domain route; manual path: ${this.manualPath}`
+    }
+
+    override publicData(): Record<string, unknown> {
+        return {
+            code: 'status_page_inactive',
+            hostname: this.hostname,
+            pageId: this.pageId,
+            manualPath: this.manualPath,
+        }
+    }
+}
+
+/** A renewal was requested outside the renewal window (or without a certificate). */
+export class StatusDomainRenewalNotDueError extends domainError(
+    'StatusDomainRenewalNotDueError',
+    'conflict'
+)<{
+    readonly hostname: string
+    readonly tlsStatus: string
+    readonly nextRenewalAt: string | null
+    readonly reason: string
+}>() {
+    override publicMessage(): string {
+        return `renewal_not_due: ${this.reason} for ${this.hostname}${this.nextRenewalAt === null ? '' : ` (next renewal window starts ${this.nextRenewalAt})`}`
+    }
+
+    override publicData(): Record<string, unknown> {
+        return {
+            code: 'renewal_not_due',
+            hostname: this.hostname,
+            tlsStatus: this.tlsStatus,
+            nextRenewalAt: this.nextRenewalAt,
+            reason: this.reason,
+        }
+    }
+}
+
+/** No usable previous certificate metadata exists to roll back to. */
+export class StatusDomainRollbackImpossibleError extends domainError(
+    'StatusDomainRollbackImpossibleError',
+    'conflict'
+)<{
+    readonly hostname: string
+    readonly reason: string
+    readonly manualPath: string
+}>() {
+    override publicMessage(): string {
+        return `rollback_impossible: ${this.reason} for ${this.hostname}; manual path: ${this.manualPath}`
+    }
+
+    override publicData(): Record<string, unknown> {
+        return {
+            code: 'rollback_impossible',
+            hostname: this.hostname,
+            reason: this.reason,
+            manualPath: this.manualPath,
+        }
+    }
+}
+
+/** The ingress route/TLS-lane publication for a verified domain was refused. */
+export class StatusDomainRoutePublishError extends domainError(
+    'StatusDomainRoutePublishError',
+    'dependency_missing'
+)<{
+    readonly hostname: string
+    readonly dependency: string
+    readonly manualPath: string
+    readonly reason: string
+}>() {
+    override publicMessage(): string {
+        return `route_publish_failed: ${this.dependency} could not publish the route for ${this.hostname} (${this.reason}); manual path: ${this.manualPath}`
+    }
+
+    override publicData(): Record<string, unknown> {
+        return {
+            code: 'route_publish_failed',
+            hostname: this.hostname,
+            dependency: this.dependency,
+            manualPath: this.manualPath,
+            reason: this.reason,
+        }
+    }
+}
+
 /**
  * The supplied or solver-returned certificate is unusable: malformed PEM,
  * private key material, expired/not-yet-valid, missing SAN, or SAN mismatch.

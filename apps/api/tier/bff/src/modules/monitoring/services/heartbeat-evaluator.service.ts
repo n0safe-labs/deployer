@@ -4,7 +4,13 @@ import { Cause, Context, Effect, Schedule } from 'effect'
 
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import type {
+    NotificationDispatcher,
+    NotificationRepository,
+} from '@deployer/shared/core/modules/notifications/index'
 
+import type { PlatformAuditRepository } from '../../platform-audit/repositories/platform-audit.repository'
+import type { PlatformAuditService } from '../../platform-audit/services/platform-audit.service'
 import {
     HeartbeatNotificationPort,
     normalizeHeartbeatNotificationOutcome,
@@ -12,6 +18,7 @@ import {
     type HeartbeatNotificationOutcome,
     type HeartbeatNotificationPortShape,
 } from '../heartbeat-notification.port'
+import type { HeartbeatNotificationLedgerRepository } from '../repositories/heartbeat-notification.repository'
 import { HeartbeatMonitorRepository } from '../repositories/heartbeat-monitor.repository'
 import { evaluateHeartbeatState } from '../rules/heartbeat.rules'
 
@@ -28,7 +35,14 @@ export type HeartbeatEvaluatorOptions = {
 }
 
 export type HeartbeatEvaluatorRequirements =
-    HeartbeatMonitorRepository | HeartbeatNotificationPort | DatabasePort
+    | HeartbeatMonitorRepository
+    | HeartbeatNotificationPort
+    | HeartbeatNotificationLedgerRepository
+    | NotificationRepository
+    | NotificationDispatcher
+    | PlatformAuditService
+    | PlatformAuditRepository
+    | DatabasePort
 
 export type HeartbeatEvaluatorTickResult = {
     /** True when this replica acquired the singleton lease and evaluated. */
@@ -232,6 +246,7 @@ export class HeartbeatEvaluatorService extends Context.Service<
                             transitions += 1
                             if (applied.eventId === null) continue
                             const outcome = yield* notifySafely(notifications, {
+                                eventId: applied.eventId,
                                 monitorId: monitor.id,
                                 organizationId: monitor.organizationId,
                                 name: monitor.name,
@@ -245,6 +260,7 @@ export class HeartbeatEvaluatorService extends Context.Service<
                                     monitor.expectedIntervalSeconds,
                                 graceSeconds: monitor.graceSeconds,
                                 lastPingAt: monitor.lastPingAt,
+                                source: 'heartbeat-evaluator',
                             })
                             yield* repository
                                 .attachNotificationOutcome(

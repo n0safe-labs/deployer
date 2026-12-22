@@ -127,6 +127,16 @@ import {
     CloudflareTunnelEdge,
     edgeProviderOver,
 } from './edge/cloudflare-tunnel/cloudflare-tunnel.edge-provider'
+import {
+    MeshGatewayEdge,
+    MeshGatewayEdgeProvider,
+} from './edge/mesh-gateway/mesh-gateway.edge-provider'
+import {
+    MeshGatewayAgentPort,
+    MeshGatewayDnsPort,
+    MeshGatewayMembersPort,
+    MeshGatewayRoutesPort,
+} from './edge/mesh-gateway/mesh-gateway.ports'
 import { RegistriesController } from './registry/controllers/registries.controller'
 import { RegistriesStore } from './registry/repositories/registries.repository'
 import { RegistriesService } from './registry/services/registries.service'
@@ -140,6 +150,9 @@ import { RegistriesService } from './registry/services/registries.service'
 const CLOUDFLARE_TUNNEL_EDGE_REGISTRATION = Symbol(
     'CLOUDFLARE_TUNNEL_EDGE_REGISTRATION'
 )
+
+/** The DI token of the registered mesh-gateway edge. */
+const MESH_GATEWAY_EDGE_REGISTRATION = Symbol('MESH_GATEWAY_EDGE_REGISTRATION')
 
 export class ProvidersModule extends createModuleContext(
     {
@@ -270,6 +283,34 @@ export class ProvidersModule extends createModuleContext(
                 ) => {
                     const provider = edgeProviderOver(host)
                     Effect.runSync(registry.register(provider)) // a duplicate id is a wiring mistake at boot
+                    return provider
+                },
+                inject: [EdgeProviderRegistry, EffectHost],
+            },
+            { provide: MeshGatewayEdge, useClass: MeshGatewayEdge.live },
+            {
+                provide: MeshGatewayMembersPort,
+                useClass: MeshGatewayMembersPort.live,
+            },
+            {
+                provide: MeshGatewayAgentPort,
+                useFactory: (env: EnvService) =>
+                    new MeshGatewayAgentPort.live(env),
+                inject: [EnvService],
+            },
+            { provide: MeshGatewayDnsPort, useClass: MeshGatewayDnsPort.live },
+            {
+                provide: MeshGatewayRoutesPort,
+                useClass: MeshGatewayRoutesPort.live,
+            },
+            {
+                provide: MESH_GATEWAY_EDGE_REGISTRATION,
+                useFactory: (
+                    registry: EdgeProviderRegistryShape,
+                    host: EffectHostShape
+                ) => {
+                    const provider = new MeshGatewayEdgeProvider.live(host)
+                    Effect.runSync(registry.register(provider))
                     return provider
                 },
                 inject: [EdgeProviderRegistry, EffectHost],

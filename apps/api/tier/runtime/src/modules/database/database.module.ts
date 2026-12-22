@@ -19,6 +19,8 @@ import { BackupEncryptionModule } from '../../core/backup/backup-encryption.modu
 import { RuntimeDb } from '../../core/database/runtime-db'
 
 import { DatabaseImportController } from './controllers/database-import.controller'
+import { BackupDestinationAdapterController } from './backup-destination/backup-destination-adapter.controller'
+import { BackupDestinationAdapter } from './backup-destination/backup-destination-adapter.service'
 import { DatabaseController } from './controllers/database.controller'
 import { HaController } from './controllers/ha.controller'
 import { PitrController } from './controllers/pitr.controller'
@@ -87,6 +89,7 @@ export class DatabaseDomainModule extends createModuleContext({
         PitrController,
         HaController,
         PlatformDbBackupController,
+        BackupDestinationAdapterController,
     ],
     providers: [
         effectHostProvider(),
@@ -138,6 +141,10 @@ export class DatabaseDomainModule extends createModuleContext({
         {
             provide: ManagedDatabaseNonDockerLifecycleService,
             useClass: ManagedDatabaseNonDockerLifecycleService.live,
+        },
+        {
+            provide: BackupDestinationAdapter,
+            useClass: BackupDestinationAdapter.live,
         },
         {
             provide: HaService,

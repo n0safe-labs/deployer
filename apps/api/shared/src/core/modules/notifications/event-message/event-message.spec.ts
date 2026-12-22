@@ -41,6 +41,7 @@ describe('EVENT_REGISTRY', () => {
             'mesh.link.up',
             'certificate.renewed',
             'platform.health.up',
+            'heartbeat.recovered',
         ])
     })
 

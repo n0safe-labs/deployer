@@ -25,6 +25,11 @@
  *   3. PREVIEWS  — active preview environments (`preview_environments` +
  *      their successful deployment + service port) → the deployment's
  *      container.
+ *   4. STATUS PAGE CUSTOM DOMAINS — a verified, active custom domain on a
+ *      published status page whose route binding is `published` → the bound
+ *      backend on the public lane, with the persisted TLS lane (public-tls for
+ *      ACME, public for an edge that terminates TLS). Refused/withdrawn bindings
+ *      and unverified/inactive domains never produce a route.
  *
  * The supervisor re-reads this on every convergence (boot, entry-port change,
  * and on demand via the ingress-routes-refresher when a deployment completes
@@ -50,6 +55,9 @@ import {
     services,
 } from '@deployer/schema/global'
 import { nodeNetworkConfig } from '@deployer/schema/global'
+import { statusPageCustomDomains } from '@deployer/schema/global/platform/status-custom-domain'
+import { statusPageDomainRouteBindings } from '@deployer/schema/global/platform/status-domain-routing'
+import { statusPages } from '@deployer/schema/global/platform/status-page'
 
 import {
     storage,
@@ -65,6 +73,7 @@ export const supervisedRouteSourceSchema = z.enum([
     'deployment',
     'preview',
     'custom-domain',
+    'status-page',
 ])
 export type SupervisedRouteSource = z.infer<typeof supervisedRouteSourceSchema>
 
@@ -101,6 +110,13 @@ export const supervisedRouteTargetSchema = z.discriminatedUnion('kind', [
 ])
 export type SupervisedRouteTarget = z.infer<typeof supervisedRouteTargetSchema>
 
+/** Which TLS lane a public host is bound to (public-tls uses the ACME resolver). */
+export const supervisedRouteTlsSchema = z.object({
+    lane: z.enum(['public', 'public-tls']),
+    mode: z.enum(['acme', 'edge', 'none']),
+})
+export type SupervisedRouteTls = z.output<typeof supervisedRouteTlsSchema>
+
 /** One dynamic route the platform ingress must publish. */
 export const supervisedRouteSchema = z
     .object({
@@ -120,6 +136,8 @@ export const supervisedRouteSchema = z
          * PathPrefix rule plus a strip-prefix middleware: the container sees the path without the public prefix.
          */
         basePath: z.string().min(1).max(255).nullable().default(null),
+        /** TLS lane binding recorded for a status-page custom-domain route. */
+        tls: supervisedRouteTlsSchema.optional(),
         target: supervisedRouteTargetSchema,
     })
     .refine((route) => route.label !== null || route.hosts.length > 0, {
@@ -269,6 +287,22 @@ export function routeNameFromHost(host: string): string {
 }
 
 /**
+ * Stable router key for a status-page custom-domain route (`status-<slug>`).
+ * Prefixing with `status-` keeps it clear of `deploy-` service routes while the
+ * length cap keeps the key inside the supervised-route grammar.
+ */
+export function statusPageRouteName(host: string): string {
+    const slug = host
+        .toLowerCase()
+        .replace(/[*]+/g, 'wildcard')
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 72)
+        .replace(/-+$/g, '')
+    return `status-${slug === '' ? 'page' : slug}`
+}
+
+/**
  * A mapping's `basePath` as a Traefik rule can carry it: one leading slash, no trailing one, and only path-safe
  * characters. Null means "the whole host" (empty or `/`), or a path unsafe to interpolate — the host still routes,
  * just without a prefix.
@@ -299,6 +333,31 @@ export function hostnameOf(urlOrHost: string): string | null {
         return host !== '' ? host : null
     } catch {
         return null
+    }
+}
+
+/** Route target stored in a status-page domain route binding, or null when unusable. */
+function routeTargetOfBinding(binding: {
+    readonly targetKind: string | null
+    readonly targetName: string | null
+    readonly targetPort: number | null
+    readonly targetUrl: string | null
+}): SupervisedRoute['target'] | null {
+    switch (binding.targetKind) {
+        case 'api':
+            return { kind: 'api' }
+        case 'container': {
+            const name = binding.targetName?.trim() ?? ''
+            const port = binding.targetPort
+            if (name === '' || port === null || port < 1) return null
+            return { kind: 'container', name, port }
+        }
+        case 'url': {
+            const url = parseRouteUrl(binding.targetUrl)
+            return url === null ? null : { kind: 'url', url }
+        }
+        default:
+            return null
     }
 }
 
@@ -758,6 +817,104 @@ export class PlatformRoutesSource extends Context.Service<
             })
         }
 
+        /**
+         * Verified active status-page custom domains → the published status-page
+         * route binding (public lane, stored TLS lane).
+         *
+         * The binding is the publication fact: a domain without a `published`
+         * binding routes nothing, an inactive page/unverified/disabled domain
+         * drops out even if an old binding row survived, and a refused/withdrawn
+         * binding never produces a route (no fake success). The binding carries
+         * the backend target resolved by the status-domain route publisher.
+         */
+        private statusPageDomainRoutes(): Effect.Effect<
+            SupervisedRoute[],
+            StorageFailure
+        > {
+            return Effect.gen({ self: this }, function* () {
+                const rows = yield* storage(this.database, (db) =>
+                    db
+                        .select({
+                            domain: statusPageCustomDomains,
+                            page: statusPages,
+                            binding: statusPageDomainRouteBindings,
+                        })
+                        .from(statusPageDomainRouteBindings)
+                        .innerJoin(
+                            statusPageCustomDomains,
+                            eq(
+                                statusPageDomainRouteBindings.domainId,
+                                statusPageCustomDomains.id
+                            )
+                        )
+                        .innerJoin(
+                            statusPages,
+                            eq(
+                                statusPageCustomDomains.statusPageId,
+                                statusPages.id
+                            )
+                        )
+                        .where(
+                            and(
+                                eq(
+                                    statusPageDomainRouteBindings.status,
+                                    'published'
+                                ),
+                                eq(
+                                    statusPageCustomDomains.verificationStatus,
+                                    'verified'
+                                ),
+                                eq(statusPageCustomDomains.isActive, true),
+                                eq(statusPages.isEnabled, true),
+                                eq(
+                                    statusPages.organizationId,
+                                    statusPageCustomDomains.organizationId
+                                ),
+                                eq(
+                                    statusPageDomainRouteBindings.organizationId,
+                                    statusPageCustomDomains.organizationId
+                                )
+                            )
+                        )
+                        .orderBy(desc(statusPageCustomDomains.createdAt))
+                )
+
+                const routes: SupervisedRoute[] = []
+                for (const { domain, page, binding } of rows) {
+                    if (domain.verificationStatus !== 'verified') continue
+                    if (!domain.isActive) continue
+                    if (!page.isEnabled) continue
+                    if (page.organizationId !== domain.organizationId) continue
+                    if (binding.status !== 'published') continue
+                    if (binding.organizationId !== domain.organizationId)
+                        continue
+                    if (binding.hostname !== domain.hostname) continue
+                    const target = routeTargetOfBinding(binding)
+                    if (target === null) continue
+                    if (binding.tlsLane === null || binding.tlsMode === null) {
+                        continue
+                    }
+                    const name = /^[a-z0-9-]{1,80}$/.test(binding.routeName)
+                        ? binding.routeName
+                        : statusPageRouteName(domain.hostname)
+                    routes.push({
+                        name,
+                        label: null,
+                        hosts: [domain.hostname],
+                        basePath: null,
+                        visibility: 'public',
+                        source: 'status-page',
+                        tls: {
+                            lane: binding.tlsLane,
+                            mode: binding.tlsMode,
+                        },
+                        target,
+                    })
+                }
+                return routes
+            })
+        }
+
         listSupervisedRoutes(): ReturnType<
             PlatformRoutesSourceShape['listSupervisedRoutes']
         > {
@@ -768,6 +925,7 @@ export class PlatformRoutesSource extends Context.Service<
                     ...(yield* this.deploymentAccessRoutes()),
                     ...(yield* this.serviceDomainRoutes()),
                     ...(yield* this.previewRoutes()),
+                    ...(yield* this.statusPageDomainRoutes()),
                 ]
                 return yield* Effect.try({
                     try: () =>

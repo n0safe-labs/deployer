@@ -466,3 +466,55 @@ export function deriveStatusDomainTlsView(input: {
 export function boundStatusDomainError(value: string, max = 1000): string {
     return boundText(value, max)
 }
+
+export type StatusDomainRenewalDueDecision = {
+    readonly due: boolean
+    readonly nextRenewalAt: Date | null
+    readonly reason: 'due' | 'no_certificate' | 'not_due'
+}
+
+/**
+ * Decide whether a renewal may run now.
+ *
+ * A renewal is due when an issued certificate is inside the 30-day window
+ * (derived expiring/expired), when the persisted next-renewal instant has
+ * passed, or when a prior renewal attempt is still requested/pending/failed
+ * (idempotent retry of the same ACME order). A domain with no certificate yet
+ * must use the initial certificate request instead.
+ */
+export function statusDomainRenewalDue(input: {
+    readonly tlsStatus: StatusDomainTlsStatus
+    readonly certificateNotAfter: Date | null
+    readonly tlsNextRenewalAt: Date | null
+    readonly now: Date
+}): StatusDomainRenewalDueDecision {
+    if (input.certificateNotAfter === null) {
+        return {
+            due: false,
+            nextRenewalAt: input.tlsNextRenewalAt,
+            reason: 'no_certificate',
+        }
+    }
+    const nextRenewalAt =
+        input.tlsNextRenewalAt ??
+        statusDomainNextRenewalAt(input.certificateNotAfter)
+    const derived = deriveStatusDomainTlsView({
+        storedStatus: input.tlsStatus,
+        notAfter: input.certificateNotAfter,
+        now: input.now,
+    })
+    const retrying =
+        input.tlsStatus === 'requested' ||
+        input.tlsStatus === 'pending' ||
+        input.tlsStatus === 'failed'
+    const due =
+        retrying ||
+        derived.renewalStatus === 'expiring' ||
+        derived.renewalStatus === 'expired' ||
+        input.now.getTime() >= nextRenewalAt.getTime()
+    return {
+        due,
+        nextRenewalAt,
+        reason: due ? 'due' : 'not_due',
+    }
+}

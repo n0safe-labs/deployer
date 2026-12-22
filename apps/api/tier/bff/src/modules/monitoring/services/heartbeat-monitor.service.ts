@@ -17,7 +17,13 @@ import type {
 } from '@deployer/bff-contracts/modules/monitors'
 import type { HeartbeatMonitorCreate } from '@deployer/bff-contracts/modules/monitors'
 import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import type {
+    NotificationDispatcher,
+    NotificationRepository,
+} from '@deployer/shared/core/modules/notifications/index'
 
+import type { PlatformAuditRepository } from '../../platform-audit/repositories/platform-audit.repository'
+import type { PlatformAuditService } from '../../platform-audit/services/platform-audit.service'
 import {
     HeartbeatNotificationPort,
     normalizeHeartbeatNotificationOutcome,
@@ -31,6 +37,7 @@ import {
     HeartbeatMonitorNotFoundError,
     HeartbeatMonitorStateConflictError,
 } from '../monitoring.errors'
+import type { HeartbeatNotificationLedgerRepository } from '../repositories/heartbeat-notification.repository'
 import {
     HeartbeatMonitorRepository,
     type HeartbeatMonitorEventRecord,
@@ -49,7 +56,14 @@ import {
 } from '../rules/heartbeat.rules'
 
 export type HeartbeatMonitorRequirements =
-    HeartbeatMonitorRepository | HeartbeatNotificationPort | DatabasePort
+    | HeartbeatMonitorRepository
+    | HeartbeatNotificationPort
+    | HeartbeatNotificationLedgerRepository
+    | NotificationRepository
+    | NotificationDispatcher
+    | PlatformAuditService
+    | PlatformAuditRepository
+    | DatabasePort
 
 export type HeartbeatMonitorServiceOptions = {
     readonly now?: () => Date
@@ -820,6 +834,7 @@ export class HeartbeatMonitorService extends Context.Service<
                     result.eventId !== null
                 ) {
                     const outcome = yield* this.notify(notifications, {
+                        eventId: result.eventId,
                         monitorId: result.monitor.id,
                         organizationId: result.monitor.organizationId,
                         name: result.monitor.name,
@@ -833,6 +848,7 @@ export class HeartbeatMonitorService extends Context.Service<
                             result.monitor.expectedIntervalSeconds,
                         graceSeconds: result.monitor.graceSeconds,
                         lastPingAt: result.monitor.lastPingAt,
+                        source: 'heartbeat-ping',
                     })
                     yield* repository
                         .attachNotificationOutcome(

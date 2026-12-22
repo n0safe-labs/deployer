@@ -5,13 +5,20 @@ import {
     DatabasePort,
     StorageFailure,
 } from '@deployer/shared/core/modules/database/storage'
+import {
+    NotificationDispatcher,
+    NotificationRepository,
+} from '@deployer/shared/core/modules/notifications/index'
 
+import { PlatformAuditRepository } from '../../platform-audit/repositories/platform-audit.repository'
+import { PlatformAuditService } from '../../platform-audit/services/platform-audit.service'
 import {
     HeartbeatNotificationPort,
     type HeartbeatNotificationEvent,
     type HeartbeatNotificationOutcome,
     type HeartbeatNotificationPortShape,
 } from '../heartbeat-notification.port'
+import { HeartbeatNotificationLedgerRepository } from '../repositories/heartbeat-notification.repository'
 import { HeartbeatMonitorRepository } from '../repositories/heartbeat-monitor.repository'
 
 import {
@@ -20,6 +27,7 @@ import {
     type HeartbeatEvaluatorTickResult,
 } from './heartbeat-evaluator.service'
 
+import type { HeartbeatEvaluatorRequirements } from './heartbeat-evaluator.service'
 import type {
     HeartbeatEvaluatorStateRecord,
     HeartbeatMonitorEventRecord,
@@ -258,9 +266,7 @@ function makeService(
         effect: Effect.Effect<
             HeartbeatEvaluatorTickResult,
             never,
-            | HeartbeatMonitorRepository
-            | HeartbeatNotificationPort
-            | DatabasePort
+            HeartbeatEvaluatorRequirements
         >
     ) =>
         Effect.runPromise(
@@ -273,7 +279,15 @@ function makeService(
                     HeartbeatNotificationPort,
                     world.notifications as never
                 ),
-                Effect.provideService(DatabasePort, {} as never)
+                Effect.provideService(DatabasePort, {} as never),
+                Effect.provideService(
+                    HeartbeatNotificationLedgerRepository,
+                    {} as never
+                ),
+                Effect.provideService(NotificationRepository, {} as never),
+                Effect.provideService(NotificationDispatcher, {} as never),
+                Effect.provideService(PlatformAuditService, {} as never),
+                Effect.provideService(PlatformAuditRepository, {} as never)
             )
         )
     return { service, run }
@@ -348,6 +362,14 @@ describe('HeartbeatEvaluatorService state transitions', () => {
             expect(JSON.stringify(payload)).not.toContain('pingToken')
             expect(payload).not.toHaveProperty('tokenHash')
             expect(payload).not.toHaveProperty('pingToken')
+            expect(payload.source).toBe('heartbeat-evaluator')
+            expect(payload.eventId).toBe(
+                world.events.find(
+                    (event) =>
+                        event.kind === payload.kind &&
+                        event.monitorId === payload.monitorId
+                )?.id
+            )
         }
         for (const event of world.events) {
             expect(event.detail).toMatchObject({

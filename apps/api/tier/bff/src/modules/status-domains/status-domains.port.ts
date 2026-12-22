@@ -10,6 +10,10 @@ import type {
     DatabasePort,
     StorageFailure,
 } from '@deployer/shared/core/modules/database/storage'
+import type { EdgeProviderRegistry } from '@deployer/shared/core/modules/edge/edge-provider.registry'
+import type { IngressLanesService } from '@deployer/shared/core/modules/platform-ingress/services/ingress-lanes/ingress-lanes.service'
+import type { PlatformConfigService } from '@deployer/shared/core/modules/platform-ingress/services/platform-config.service'
+import type { PlatformWebTargetService } from '@deployer/shared/core/modules/platform-ingress/services/platform-web-target/platform-web-target.service'
 
 /** The canonical `status_pages` row for a root group and tenant. */
 export type StatusDomainPageRecord = {
@@ -17,6 +21,131 @@ export type StatusDomainPageRecord = {
     readonly organizationId: string
     readonly rootGroupId: string
     readonly slug: string
+}
+
+/** Publication state of the status page a domain belongs to. */
+export type StatusDomainPageState = {
+    readonly id: string
+    readonly slug: string
+    readonly isEnabled: boolean
+}
+
+export type StatusDomainRouteTarget =
+    | { readonly kind: 'api' }
+    | {
+          readonly kind: 'container'
+          readonly name: string
+          readonly port: number
+      }
+    | { readonly kind: 'url'; readonly url: string }
+
+export type StatusDomainRouteBindingStatus =
+    'published' | 'refused' | 'withdrawn'
+
+export type StatusDomainRouteTlsLane = 'public' | 'public-tls'
+export type StatusDomainRouteTlsMode = 'acme' | 'edge' | 'none'
+
+export type StatusDomainRouteRefusal = {
+    readonly code: string
+    readonly dependency: string
+    readonly manualPath: string
+    readonly message: string
+}
+
+export type StatusDomainRouteBindingRecord = {
+    readonly id: string
+    readonly domainId: string
+    readonly organizationId: string
+    readonly hostname: string
+    readonly routeName: string
+    readonly provider: string
+    readonly routeRef: string | null
+    readonly target: StatusDomainRouteTarget | null
+    readonly tlsLane: StatusDomainRouteTlsLane | null
+    readonly tlsMode: StatusDomainRouteTlsMode | null
+    readonly status: StatusDomainRouteBindingStatus
+    readonly refusal: StatusDomainRouteRefusal | null
+    readonly publishedAt: Date | null
+    readonly withdrawnAt: Date | null
+    readonly createdAt: Date
+    readonly updatedAt: Date
+}
+
+export type StatusDomainRouteBindingInput = {
+    readonly domainId: string
+    readonly organizationId: string
+    readonly hostname: string
+    readonly routeName: string
+    readonly provider: string
+    readonly routeRef: string | null
+    readonly target: StatusDomainRouteTarget | null
+    readonly tlsLane: StatusDomainRouteTlsLane | null
+    readonly tlsMode: StatusDomainRouteTlsMode | null
+    readonly status: StatusDomainRouteBindingStatus
+    readonly refusal: StatusDomainRouteRefusal | null
+    readonly publishedAt: Date | null
+    readonly withdrawnAt: Date | null
+    readonly updatedAt: Date
+}
+
+export type StatusDomainCertificateVersionStatus =
+    'active' | 'superseded' | 'revoked'
+
+export type StatusDomainCertificateVersionSource = 'acme' | 'manual'
+
+export type StatusDomainCertificateVersionRecord = {
+    readonly id: string
+    readonly domainId: string
+    readonly organizationId: string
+    readonly version: number
+    readonly status: StatusDomainCertificateVersionStatus
+    readonly source: StatusDomainCertificateVersionSource
+    readonly subject: string
+    readonly issuer: string
+    readonly serial: string
+    readonly fingerprintSha256: string
+    readonly notBefore: Date
+    readonly notAfter: Date
+    readonly sans: readonly string[]
+    readonly nextRenewalAt: Date | null
+    readonly requestedAt: Date | null
+    readonly issuedAt: Date
+    readonly createdBy: string | null
+    readonly supersededAt: Date | null
+    readonly createdAt: Date
+}
+
+export type NewStatusDomainCertificateVersionInput = {
+    readonly domainId: string
+    readonly organizationId: string
+    readonly statusPageId: string
+    readonly expectedRowVersion: number
+    readonly patch: StatusDomainPatch
+    readonly source: StatusDomainCertificateVersionSource
+    readonly certificate: {
+        readonly subject: string
+        readonly issuer: string
+        readonly serial: string
+        readonly fingerprintSha256: string
+        readonly notBefore: Date
+        readonly notAfter: Date
+        readonly sans: readonly string[]
+        readonly nextRenewalAt: Date | null
+    }
+    readonly requestedAt: Date | null
+    readonly issuedAt: Date
+    readonly createdBy: string | null
+    readonly at: Date
+}
+
+export type ActivateStatusDomainCertificateVersionInput = {
+    readonly domainId: string
+    readonly organizationId: string
+    readonly statusPageId: string
+    readonly expectedRowVersion: number
+    readonly versionId: string
+    readonly patch: StatusDomainPatch
+    readonly at: Date
 }
 
 /** Internal domain row; the service maps it to the secret-free contract view. */
@@ -181,6 +310,55 @@ export type StatusDomainRepositoryShape = {
         StorageFailure,
         DatabasePort
     >
+    readonly findStatusPageState: (
+        statusPageId: string,
+        organizationId: string
+    ) => Effect.Effect<
+        StatusDomainPageState | null,
+        StorageFailure,
+        DatabasePort
+    >
+    readonly findRouteBinding: (
+        domainId: string
+    ) => Effect.Effect<
+        StatusDomainRouteBindingRecord | null,
+        StorageFailure,
+        DatabasePort
+    >
+    readonly upsertRouteBinding: (
+        input: StatusDomainRouteBindingInput
+    ) => Effect.Effect<
+        StatusDomainRouteBindingRecord,
+        StorageFailure,
+        DatabasePort
+    >
+    readonly listCertificateVersions: (
+        domainId: string
+    ) => Effect.Effect<
+        readonly StatusDomainCertificateVersionRecord[],
+        StorageFailure,
+        DatabasePort
+    >
+    readonly recordCertificateVersion: (
+        input: NewStatusDomainCertificateVersionInput
+    ) => Effect.Effect<
+        {
+            readonly domain: StatusDomainRecord
+            readonly version: StatusDomainCertificateVersionRecord
+        } | null,
+        StorageFailure,
+        DatabasePort
+    >
+    readonly activateCertificateVersion: (
+        input: ActivateStatusDomainCertificateVersionInput
+    ) => Effect.Effect<
+        {
+            readonly domain: StatusDomainRecord
+            readonly version: StatusDomainCertificateVersionRecord
+        } | null,
+        StorageFailure,
+        DatabasePort
+    >
 }
 
 export class StatusDomainRepositoryPort extends Context.Service<
@@ -248,3 +426,68 @@ export class AcmeCertificateSolverPort extends Context.Service<
     AcmeCertificateSolverPort,
     AcmeCertificateSolverShape
 >()('bff/AcmeCertificateSolverPort') {}
+
+/** Route publication outcome for a verified active custom domain. */
+export type StatusDomainRoutePublishInput = {
+    readonly domainId: string
+    readonly hostname: string
+    readonly pageSlug: string
+}
+
+export type StatusDomainRoutePublishResult =
+    | {
+          readonly ok: true
+          readonly provider: string
+          readonly routeRef: string
+          readonly target: StatusDomainRouteTarget
+          readonly tlsLane: StatusDomainRouteTlsLane
+          readonly tlsMode: StatusDomainRouteTlsMode
+      }
+    | {
+          readonly ok: false
+          readonly code: string
+          readonly dependency: string
+          readonly manualPath: string
+          readonly message: string
+      }
+
+export type StatusDomainRouteWithdrawInput = {
+    readonly domainId: string
+    readonly hostname: string
+    readonly provider: string | null
+    readonly routeRef: string | null
+}
+
+export type StatusDomainRouteWithdrawResult =
+    | { readonly ok: true }
+    | {
+          readonly ok: false
+          readonly code: string
+          readonly dependency: string
+          readonly manualPath: string
+          readonly message: string
+      }
+
+export type StatusDomainRoutePublishServices =
+    | IngressLanesService
+    | EdgeProviderRegistry
+    | PlatformWebTargetService
+    | PlatformConfigService
+
+export type StatusDomainRoutePortShape = {
+    readonly publishRoute: (
+        input: StatusDomainRoutePublishInput
+    ) => Effect.Effect<
+        StatusDomainRoutePublishResult,
+        unknown,
+        StatusDomainRoutePublishServices
+    >
+    readonly withdrawRoute: (
+        input: StatusDomainRouteWithdrawInput
+    ) => Effect.Effect<StatusDomainRouteWithdrawResult, unknown>
+}
+
+export class StatusDomainRoutePort extends Context.Service<
+    StatusDomainRoutePort,
+    StatusDomainRoutePortShape
+>()('bff/StatusDomainRoutePort') {}
