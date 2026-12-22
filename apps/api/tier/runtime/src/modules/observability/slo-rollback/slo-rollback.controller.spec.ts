@@ -92,7 +92,7 @@ function call<T>(
                 Context.add(CurrentActor, Actor.user('user-1', 'user', 's1')),
                 Context.add(SloRollbackService, service as never),
                 Context.add(DeploymentRepositoryPort, {
-                    getServiceProjectId: () => PROJECT,
+                    getServiceProjectId: () => Promise.resolve(PROJECT),
                 } as never),
                 Context.add(ProjectAccessService, {
                     assertProjectAccess: () => Effect.succeed({ id: PROJECT }),

@@ -95,22 +95,17 @@ function repository(
     options: { fail?: string } = {}
 ) {
     const listReconcileCandidates = vi.fn((input: { limit: number }) => {
-        if (options.fail !== undefined) throw new Error(options.fail)
-        return candidates.slice(0, input.limit)
+        if (options.fail !== undefined)
+            return Promise.reject(new Error(options.fail))
+        return Promise.resolve(candidates.slice(0, input.limit))
     })
     return {
         listReconcileCandidates,
-        beginOperation: () => {
-            throw new Error('not used')
-        },
-        finishOperation: () => {
-            throw new Error('not used')
-        },
-        upsertResource: () => {
-            throw new Error('not used')
-        },
-        getResource: () => null,
-        listResources: () => [],
+        beginOperation: () => Promise.reject(new Error('not used')),
+        finishOperation: () => Promise.reject(new Error('not used')),
+        upsertResource: () => Promise.reject(new Error('not used')),
+        getResource: () => Promise.resolve(null),
+        listResources: () => Promise.resolve([]),
     }
 }
 

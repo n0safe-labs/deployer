@@ -10,6 +10,7 @@ import {
     type AccessLogEvent,
     type AccessLogQuery,
     type AccessLogResponse,
+    type AccessLogSource,
     type AccessLogSourcesResponse,
     type AccessLogStatusClass,
 } from '@deployer/runtime-app-contracts/modules/access-log/index'
@@ -443,18 +444,18 @@ export class RuntimeAppAccessLogService extends Context.Service<
                           })
                         : null
                 const aggregates = aggregate(sample)
-                const listSourceStates = repository.listSourceStates
-                const states =
-                    typeof listSourceStates === 'function'
-                        ? yield* this.db(() => listSourceStates())
-                        : []
-                const countEventsBySource = repository.countEventsBySource
-                const eventCounts =
-                    typeof countEventsBySource === 'function'
-                        ? yield* this.db(() =>
-                              countEventsBySource(from, to)
-                          )
-                        : {}
+                const states = yield* this.db(
+                    () =>
+                        repository.listSourceStates?.() ??
+                        Promise.resolve([])
+                )
+                const eventCounts = yield* this.db(
+                    () =>
+                        repository.countEventsBySource?.(from, to) ??
+                        Promise.resolve<
+                            Partial<Record<AccessLogSource, number>>
+                        >({})
+                )
                 const sources = buildAccessLogSourceInfos({
                     states,
                     eventCounts,
@@ -493,18 +494,18 @@ export class RuntimeAppAccessLogService extends Context.Service<
                 const from = new Date(
                     now.getTime() - ACCESS_LOG_WINDOW_MS['7d']
                 )
-                const listSourceStates = repository.listSourceStates
-                const states =
-                    typeof listSourceStates === 'function'
-                        ? yield* this.db(() => listSourceStates())
-                        : []
-                const countEventsBySource = repository.countEventsBySource
-                const eventCounts =
-                    typeof countEventsBySource === 'function'
-                        ? yield* this.db(() =>
-                              countEventsBySource(from, now)
-                          )
-                        : {}
+                const states = yield* this.db(
+                    () =>
+                        repository.listSourceStates?.() ??
+                        Promise.resolve([])
+                )
+                const eventCounts = yield* this.db(
+                    () =>
+                        repository.countEventsBySource?.(from, now) ??
+                        Promise.resolve<
+                            Partial<Record<AccessLogSource, number>>
+                        >({})
+                )
                 return {
                     sources: buildAccessLogSourceInfos({
                         states,

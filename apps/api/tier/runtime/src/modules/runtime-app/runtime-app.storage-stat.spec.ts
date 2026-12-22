@@ -81,21 +81,25 @@ function g03Repository(
 ): RuntimeAppG03Repository['Service'] {
     return {
         workloadStorageSource: () =>
-            options.source === undefined
-                ? sourceWithBinding({
-                      storageType: 'volume',
-                      volumeName: 'data',
-                      mountPath: '/workspace/data',
-                  })
-                : options.source,
+            Promise.resolve(
+                options.source === undefined
+                    ? sourceWithBinding({
+                          storageType: 'volume',
+                          volumeName: 'data',
+                          mountPath: '/workspace/data',
+                      })
+                    : options.source
+            ),
         findProjectBucket: () =>
-            options.bucket === undefined ? null : options.bucket,
-        countAllowedPresigns: () => 0,
-        recordAudit: () => undefined,
-        activeLeasesForWorkloadBucket: () => [],
-        markLeaseStatus: () => undefined,
-        insertLease: () => ({ id: 'lease' }),
-        managedDatabasesForWorkload: () => [],
+            Promise.resolve(
+                options.bucket === undefined ? null : options.bucket
+            ),
+        countAllowedPresigns: () => Promise.resolve(0),
+        recordAudit: () => Promise.resolve(),
+        activeLeasesForWorkloadBucket: () => Promise.resolve([]),
+        markLeaseStatus: () => Promise.resolve(),
+        insertLease: () => Promise.resolve({ id: 'lease' }),
+        managedDatabasesForWorkload: () => Promise.resolve([]),
     } as never
 }
 

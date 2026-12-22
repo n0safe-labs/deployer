@@ -407,7 +407,8 @@ describe('RuntimeAppPeerController peer assertion mint/verify', () => {
         const fake = fakeState()
         const minted = await mint(fake)
         const [payload, signature] = minted.assertion.split('.')
-        const forged = `${payload ?? ''}.${(signature ?? '').slice(0, -1)}A`
+        const last = signature?.at(-1) ?? ''
+        const forged = `${payload ?? ''}.${(signature ?? '').slice(0, -1)}${last === 'A' ? 'B' : 'A'}`
         const error = await callProcedure(
             controller.verify(),
             { assertion: forged, audience: 'peer' },

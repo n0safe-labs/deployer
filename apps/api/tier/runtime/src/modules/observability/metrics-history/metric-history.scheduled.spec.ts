@@ -27,11 +27,11 @@ class FakeRepo {
         updatedAt: new Date(0),
     }
     runs: Record<string, unknown>[] = []
-    collectSamples = vi.fn(() => 2)
-    recomputeRollups = vi.fn(() => 1)
-    prune = vi.fn(() => ({ raw: 1, rollups: 1 }))
-    readRollupBuckets = vi.fn(() => [])
-    readRawBuckets = vi.fn(() => [])
+    collectSamples = vi.fn(() => Promise.resolve(2))
+    recomputeRollups = vi.fn(() => Promise.resolve(1))
+    prune = vi.fn(() => Promise.resolve({ raw: 1, rollups: 1 }))
+    readRollupBuckets = vi.fn(() => Promise.resolve([]))
+    readRawBuckets = vi.fn(() => Promise.resolve([]))
     claimCalls: { owner: string; now: Date; leaseMs: number }[] = []
     releaseCalls: { owner: string; now: Date }[] = []
     beginCalls: { owner: string; startedAt: Date }[] = []
@@ -45,31 +45,32 @@ class FakeRepo {
             this.state.leaseExpiresAt !== null &&
             this.state.leaseExpiresAt.getTime() > input.now.getTime()
         ) {
-            return false
+            return Promise.resolve(false)
         }
         this.state.leaseOwner = input.owner
         this.state.leaseExpiresAt = new Date(
             input.now.getTime() + input.leaseMs
         )
-        return true
+        return Promise.resolve(true)
     }
 
     releaseLease(input: { owner: string; now: Date }) {
         this.releaseCalls.push(input)
-        if (this.state.leaseOwner !== input.owner) return false
+        if (this.state.leaseOwner !== input.owner)
+            return Promise.resolve(false)
         this.state.leaseOwner = null
         this.state.leaseExpiresAt = null
-        return true
+        return Promise.resolve(true)
     }
 
     beginRun(input: { owner: string; startedAt: Date }) {
         this.beginCalls.push(input)
         this.state.lastStartedAt = input.startedAt
-        return true
+        return Promise.resolve(true)
     }
 
     getState() {
-        return { ...this.state }
+        return Promise.resolve({ ...this.state })
     }
 
     saveCheckpoint(input: {
@@ -79,7 +80,7 @@ class FakeRepo {
     }) {
         this.checkpointCalls.push(input)
         this.state.checkpoint = input.checkpoint
-        return true
+        return Promise.resolve(true)
     }
 
     finishRun(
@@ -101,7 +102,7 @@ class FakeRepo {
                 (input.error as string | null | undefined) ??
                 (input.status)
         }
-        return run
+        return Promise.resolve(run)
     }
 }
 

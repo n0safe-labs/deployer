@@ -33,6 +33,7 @@ function makeLink(options: {
         },
         closeAll: () => {
             closes += 1
+            return Promise.resolve()
         },
     }
     return {

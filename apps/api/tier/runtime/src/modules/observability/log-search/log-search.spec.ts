@@ -199,12 +199,14 @@ describe('LogSearchRepository', () => {
     })
 
     it('service maps malformed search to typed failure and empty page honestly', async () => {
-        const search = vi.fn(() => ({
-            lines: [],
-            truncated: false,
-            nextCursor: null,
-            nextCursorId: null,
-        }))
+        const search = vi.fn(() =>
+            Promise.resolve({
+                lines: [],
+                truncated: false,
+                nextCursor: null,
+                nextCursorId: null,
+            })
+        )
         const service = new LogSearchService.live({ search } as never, {
             now: () => new Date('2026-12-15T12:00:00.000Z'),
         })

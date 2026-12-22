@@ -244,8 +244,79 @@ const contractModules = readdirSync(CONTRACT_DIR, { withFileTypes: true })
         source: readFileSync(path.join(CONTRACT_DIR, entry.name), 'utf8'),
     }))
 
-const occurrences = (source: string, pattern: RegExp): number =>
-    [...source.matchAll(pattern)].length
+/** Extracts the balanced argument text of every `.errors(...)` call. */
+function errorListArguments(source: string): string[] {
+    const args: string[] = []
+    const marker = '.errors('
+    for (
+        let at = source.indexOf(marker);
+        at >= 0;
+        at = source.indexOf(marker, at + marker.length)
+    ) {
+        let depth = 1
+        let end = at + marker.length
+        while (end < source.length && depth > 0) {
+            if (source[end] === '(') depth++
+            else if (source[end] === ')') depth--
+            end++
+        }
+        args.push(source.slice(at + marker.length, end - 1))
+    }
+    return args
+}
+
+/**
+ * True when `name` is a helper in the same file whose body spreads
+ * `standardDomainErrorContracts(e...)` — named error lists are declared through
+ * helpers (release-gate.ts), so their body is the declaration anchor.
+ */
+function helperStartsFromStandard(source: string, name: string): boolean {
+    const at = source.indexOf(`const ${name} =`)
+    if (at < 0) return false
+    const paramsStart = source.indexOf('(', at)
+    const arrowFrom = source.indexOf('=', at) + 1
+    const lineEnd = source.indexOf('\n', at)
+    let arrowAt: number
+    if (paramsStart >= 0 && (lineEnd < 0 || paramsStart < lineEnd)) {
+        let depth = 0
+        let cursor = paramsStart
+        for (; cursor < source.length; cursor++) {
+            if (source[cursor] === '(') depth++
+            else if (source[cursor] === ')' && --depth === 0) break
+        }
+        arrowAt = source.indexOf('=>', cursor + 1)
+    } else {
+        arrowAt = source.indexOf('=>', arrowFrom)
+    }
+    if (arrowAt < 0) return false
+    const bodyStart = arrowAt + 2 + source.slice(arrowAt + 2).search(/\S/)
+    if (bodyStart < arrowAt + 2) return false
+    const open = source[bodyStart]
+    let body: string
+    if (open === '[' || open === '{') {
+        const close = open === '[' ? ']' : '}'
+        let depth = 0
+        let end = bodyStart
+        for (; end < source.length; end++) {
+            if (source[end] === open) depth++
+            else if (source[end] === close && --depth === 0) {
+                end++
+                break
+            }
+        }
+        body = source.slice(bodyStart, end)
+    } else {
+        const lineEnd = source.indexOf('\n', bodyStart)
+        body = source.slice(bodyStart, lineEnd < 0 ? undefined : lineEnd)
+    }
+    return /standardDomainErrorContracts\(e[,)]/.test(body)
+}
+
+function errorListStartsFromStandard(source: string, arg: string): boolean {
+    if (/standardDomainErrorContracts\(e[,)]/.test(arg)) return true
+    const helper = /^\s*([A-Za-z_$][\w$]*)\s*$/.exec(arg)
+    return helper !== null && helperStartsFromStandard(source, helper[1]!)
+}
 
 const STANDARD_CODES = Object.values(STANDARD_DOMAIN_ORPC_CODE).sort()
 
@@ -360,14 +431,13 @@ describe('contract error reachability (DEPLOY-123)', () => {
         // `{ without: ['conflict'] }`), so a declared code is one the mapper knows and
         // a bespoke code (deploy-hook's 429) can only be added NEXT TO the spread.
         const offenders = contractModules
-            .map(({ file, source }) => ({
-                file,
-                lists: occurrences(source, /\.errors\(\(e\)/g),
-                standard: occurrences(
-                    source,
-                    /standardDomainErrorContracts\(e[,)]/g
-                ),
-            }))
+            .map(({ file, source }) => {
+                const lists = errorListArguments(source)
+                const standard = lists.filter((arg) =>
+                    errorListStartsFromStandard(source, arg)
+                ).length
+                return { file, lists: lists.length, standard }
+            })
             .filter(({ lists, standard }) => lists !== standard)
 
         expect(

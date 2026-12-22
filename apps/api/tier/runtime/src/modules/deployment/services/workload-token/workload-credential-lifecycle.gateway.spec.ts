@@ -98,11 +98,11 @@ describe('MultiNodeWorkloadCredentialGateway target resolution', () => {
                 return {
                     call: (path: readonly string[]) => {
                         if (path[0] === 'node' && path[1] === 'statePublic') {
-                            return { agentId: 'node-local' }
+                            return Promise.resolve({ agentId: 'node-local' })
                         }
                         throw new Error(`unexpected ${path.join('.')}`)
                     },
-                    closeAll: () => undefined,
+                    closeAll: () => Promise.resolve(),
                 } as unknown as ClientLink<ClientContext>
             }),
         })
@@ -140,11 +140,11 @@ describe('MultiNodeWorkloadCredentialGateway target resolution', () => {
                 return {
                     call: (path: readonly string[]) => {
                         if (path[0] === 'node' && path[1] === 'statePublic') {
-                            return { agentId: 'node-local' }
+                            return Promise.resolve({ agentId: 'node-local' })
                         }
                         throw new Error(`unexpected ${path.join('.')}`)
                     },
-                    closeAll: () => undefined,
+                    closeAll: () => Promise.resolve(),
                 } as unknown as ClientLink<ClientContext>
             }),
         })

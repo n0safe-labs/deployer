@@ -761,6 +761,9 @@ describe('DeploymentService', () => {
                 tokenFileBaseDir: () => tokenRootDir,
                 tokenFileUid: process.getuid?.() ?? null,
                 tokenFileGid: process.getgid?.() ?? null,
+                // This suite never exercises fleet placement; skip the default
+                // resolver's RuntimeDb admission lookup.
+                resolveCredentialPlacement: () => Promise.resolve(null),
             }
         )
         // Test-only construction: `live` takes its collaborators positionally, exactly as the module wires them.

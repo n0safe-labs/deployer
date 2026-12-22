@@ -38,7 +38,7 @@ describe('deployer-runtime Helm chart (static template checks)', () => {
             values.indexOf('runtime:'),
             values.indexOf('deployment:')
         )
-        expect(runtimeBlock).toContain('enabled: false')
+        expect(runtimeBlock).toContain('enabled: true')
         expect(values).toContain('volumeName: deployer-node-runtime')
         expect(values).toContain('uid: 1001')
         expect(values).toContain('gid: 1001')
