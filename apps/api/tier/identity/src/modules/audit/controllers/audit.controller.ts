@@ -7,9 +7,14 @@ import { CurrentActor } from '@n0safe-labs/effect-core'
 import {
     auditExportContract,
     auditListContract,
+    auditOrgFeedContract,
     auditRetentionEnforceContract,
 } from '@deployer/identity-contracts'
-import { accessRequired, procedure } from '@deployer/nest-effect'
+import {
+    accessDeferred,
+    accessRequired,
+    procedure,
+} from '@deployer/nest-effect'
 import type { RetentionEnforcementRunRow } from '@deployer/schema/global/platform/retention'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
@@ -63,6 +68,21 @@ export class AuditController {
             .effect(function* ({ input }) {
                 const audit = yield* AuditService
                 return yield* audit.export(input.query)
+            })
+    }
+
+    @Implement(auditOrgFeedContract)
+    orgFeed() {
+        return procedure(auditOrgFeedContract)
+            .use(requireAuth())
+            .use(
+                accessDeferred(
+                    'organization membership for the target organization is verified in AuditService.orgFeed; this org-scoped feed does not require the platform audit:read capability'
+                )
+            )
+            .effect(function* ({ input }) {
+                const audit = yield* AuditService
+                return yield* audit.orgFeed(input.query)
             })
     }
 

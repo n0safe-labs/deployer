@@ -9,6 +9,8 @@ export * from './modules/api-key'
 export * from './modules/approval'
 export * from './modules/audit'
 export * from './modules/authz-catalogue'
+export * from './modules/elevation'
+export * from './modules/guardrail'
 export * from './modules/invitation'
 export * from './modules/organization'
 export * from './modules/role'
@@ -27,6 +29,8 @@ import { analyticsContract } from './modules/analytics'
 import { apiKeyContract } from './modules/api-key'
 import { approvalContract } from './modules/approval'
 import { auditContract } from './modules/audit'
+import { elevationContract } from './modules/elevation'
+import { guardrailContract } from './modules/guardrail'
 import { invitationContract } from './modules/invitation'
 import { organizationContract } from './modules/organization'
 import { pushContract } from './modules/push'
@@ -53,6 +57,8 @@ export const identityContract = oc.router({
     apiKey: apiKeyContract,
     approval: approvalContract,
     audit: auditContract,
+    elevation: elevationContract,
+    guardrail: guardrailContract,
     invitation: invitationContract,
     organization: organizationContract,
     role: roleContract,

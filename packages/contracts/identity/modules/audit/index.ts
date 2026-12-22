@@ -8,6 +8,8 @@ import { route } from '@deployer/orpc-utils/builder'
 export const authAuditEventRowSchema = z.object({
     id: z.number().int(),
     action: z.string(),
+    /** The tenant the event is attributed to; null for platform-wide or unattributed rows. */
+    organizationId: z.string().nullable(),
     actorId: z.string().nullable(),
     targetId: z.string().nullable(),
     /** `success` unless the producer recorded a refusal. */
@@ -72,6 +74,55 @@ export const auditFiltersSchema = z
     })
 
 export type AuditFilters = z.infer<typeof auditFiltersSchema>
+
+/** The tenant id shape accepted from a request header or an org-scoped feed query. */
+export const auditOrganizationIdSchema = z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/)
+
+/**
+ * Org-scoped SIEM feed query.
+ *
+ * `organizationId` only selects which tenant to read when the caller is a member;
+ * the service still falls back to the trusted active-organization header and
+ * always verifies membership before any row is returned.
+ */
+export const auditOrgFeedQuerySchema = z
+    .object({
+        organizationId: auditOrganizationIdSchema.optional(),
+        /** Ascending cursor: return rows with id strictly greater than this (backfill from 0). */
+        afterId: z.coerce.number().int().nonnegative().optional(),
+        limit: z.coerce.number().int().min(1).max(500).default(100),
+        actionPrefix: z.string().trim().min(1).max(100).optional(),
+        outcome: auditOutcomeSchema.optional(),
+        from: z.iso.datetime().optional(),
+        to: z.iso.datetime().optional(),
+    })
+    .superRefine((value, context) => {
+        if (
+            value.from !== undefined &&
+            value.to !== undefined &&
+            new Date(value.to).getTime() < new Date(value.from).getTime()
+        ) {
+            context.addIssue({
+                code: 'custom',
+                message: 'to must be on or after from',
+                path: ['to'],
+            })
+        }
+    })
+
+export type AuditOrgFeedQuery = z.infer<typeof auditOrgFeedQuerySchema>
+
+/** One page of the ascending org-scoped feed, with the cursor to continue from. */
+export const auditOrgFeedPageSchema = z.object({
+    data: z.array(authAuditEventRowSchema),
+    nextCursor: z.number().int().nonnegative().nullable(),
+    hasMore: z.boolean(),
+})
+
+export type AuditOrgFeedPage = z.infer<typeof auditOrgFeedPageSchema>
 
 const auditOps = standard.zod(authAuditEventRowSchema, 'auditEvent')
 
@@ -152,11 +203,25 @@ export const auditRetentionEnforceContract = route({
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+/** Org-scoped ascending audit feed: membership is the authorization, never a platform capability. */
+export const auditOrgFeedContract = route({
+    method: 'GET',
+    path: '/audit/org-feed',
+    summary:
+        'Read the org-attributed audit feed for SIEM filtering and backfill',
+})
+    .input((b) => b.query(auditOrgFeedQuerySchema))
+    .output(auditOrgFeedPageSchema)
+    .tags('Audit')
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 /** The audit namespace the BFF delegates to `identity`. */
 export const auditContract = oc.router({
     list: auditListContract,
     export: auditExportContract,
     retentionEnforce: auditRetentionEnforceContract,
+    orgFeed: auditOrgFeedContract,
 })
 
 export type AuditContract = typeof auditContract

@@ -61,6 +61,11 @@ export const PLATFORM_AUDIT_ACTIONS = [
     'sso-sign-in',
     'api-key-used',
     'access-denied',
+    // Access-elevation lifecycle vocabulary recorded explicitly by the elevation worker.
+    'access-elevation-requested',
+    'access-elevation-activated',
+    'access-elevation-revoked',
+    'access-elevation-expired',
 ] as const
 
 export type PlatformAuditAction = (typeof PLATFORM_AUDIT_ACTIONS)[number]
@@ -74,6 +79,24 @@ const actorOf = (payload: Record<string, unknown>): string | undefined => {
     for (const key of ['actorId', 'triggeredBy', 'userId']) {
         const value = payload[key]
         if (typeof value === 'string' && value.length > 0) return value
+    }
+    return undefined
+}
+
+const nonEmptyText = (value: unknown): string | undefined => {
+    if (typeof value !== 'string') return undefined
+    const trimmed = value.trim()
+    return trimmed === '' ? undefined : trimmed
+}
+
+const organizationOf = (
+    payload: Record<string, unknown>
+): string | undefined => {
+    const direct = nonEmptyText(payload.organizationId)
+    if (direct !== undefined) return direct
+    const nested = payload.detail
+    if (nested !== null && typeof nested === 'object') {
+        return nonEmptyText((nested as Record<string, unknown>).organizationId)
     }
     return undefined
 }
@@ -104,7 +127,10 @@ export function platformAuditEventFromDomainEvent(
 ): (NewAuditEvent & { readonly action: PlatformAuditAction }) | null {
     const payload = payloadOf(event)
     const actorId = actorOf(payload)
+    const organizationId = organizationOf(payload)
     const detail: Record<string, unknown> = { source: 'event' }
+    if (organizationId !== undefined) detail.organizationId = organizationId
+    const attribution = organizationId === undefined ? {} : { organizationId }
 
     const projectId = payload.projectId
     if (typeof projectId === 'string') detail.projectId = projectId
@@ -135,6 +161,7 @@ export function platformAuditEventFromDomainEvent(
                 actorId,
                 targetId: event.aggregateId,
                 detail,
+                ...attribution,
             }
         case 'deployment.status.updated': {
             const action = deploymentAction(status)
@@ -145,6 +172,7 @@ export function platformAuditEventFromDomainEvent(
                       actorId,
                       targetId: event.aggregateId,
                       detail,
+                      ...attribution,
                   }
         }
         case 'deployment.deleted':
@@ -153,6 +181,7 @@ export function platformAuditEventFromDomainEvent(
                 actorId,
                 targetId: event.aggregateId,
                 detail,
+                ...attribution,
             }
         case 'deployment.break_glass':
             return {
@@ -160,6 +189,7 @@ export function platformAuditEventFromDomainEvent(
                 actorId,
                 targetId: event.aggregateId,
                 detail,
+                ...attribution,
             }
         case 'service.created':
             return {
@@ -167,6 +197,7 @@ export function platformAuditEventFromDomainEvent(
                 actorId,
                 targetId: event.aggregateId,
                 detail,
+                ...attribution,
             }
         case 'service.updated':
             return {
@@ -174,6 +205,7 @@ export function platformAuditEventFromDomainEvent(
                 actorId,
                 targetId: event.aggregateId,
                 detail,
+                ...attribution,
             }
         case 'service.deleted':
             return {
@@ -181,6 +213,7 @@ export function platformAuditEventFromDomainEvent(
                 actorId,
                 targetId: event.aggregateId,
                 detail,
+                ...attribution,
             }
         case 'node.down':
             return {
@@ -188,6 +221,7 @@ export function platformAuditEventFromDomainEvent(
                 actorId,
                 targetId: event.aggregateId,
                 detail,
+                ...attribution,
             }
         case 'node.up':
             return {
@@ -195,6 +229,7 @@ export function platformAuditEventFromDomainEvent(
                 actorId,
                 targetId: event.aggregateId,
                 detail,
+                ...attribution,
             }
         case 'plan.changed':
         case 'plan.updated':
@@ -203,6 +238,7 @@ export function platformAuditEventFromDomainEvent(
                 actorId,
                 targetId: event.aggregateId,
                 detail,
+                ...attribution,
             }
         case 'quota.exceeded':
             return {
@@ -210,6 +246,7 @@ export function platformAuditEventFromDomainEvent(
                 actorId,
                 targetId: event.aggregateId,
                 detail,
+                ...attribution,
             }
         default:
             return null

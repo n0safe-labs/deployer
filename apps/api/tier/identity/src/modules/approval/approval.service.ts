@@ -1,4 +1,4 @@
-import { Context, Effect } from 'effect'
+import { Context, Effect, Option } from 'effect'
 
 import { CurrentActor, HttpRequest } from '@n0safe-labs/effect-core'
 
@@ -11,6 +11,7 @@ import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { actionHash } from '@identity/core/utils/action-hash'
 import { AuditService } from '@identity/modules/audit/audit.service'
+import { GuardrailPolicyService } from '@identity/modules/guardrail/guardrail.service'
 import { StepUpService } from '@identity/modules/step-up/step-up.service'
 
 import { approvalActionHash } from './approval.action'
@@ -88,6 +89,71 @@ const ACTION_TYPE_MAX = 128
 const ACTION_ID_MAX = 512
 const RESOURCE_HASH_MAX = 256
 const REASON_MAX = 2_000
+
+/**
+ * Optional guardrail enforcement on the request path.
+ *
+ * The service is resolved with `serviceOption` so approval specs and deployments that do not
+ * wire the guardrail module keep their existing behaviour. Only an enforced guardrail deny
+ * blocks the guard; shadow verdicts are reported by the evaluator and never change it.
+ */
+function enforceGuardrail(
+    requesterId: string,
+    input: {
+        readonly permission: string
+        readonly actionType?: string
+        readonly actionId?: string
+        readonly resourceHash?: string
+        readonly facts?: Readonly<Record<string, unknown>>
+    }
+): Effect.Effect<string | null, ApprovalForbidden> {
+    return Effect.gen(function* () {
+        const guardrails = yield* Effect.serviceOption(GuardrailPolicyService)
+        if (!Option.isSome(guardrails)) return null
+        const actor = yield* Effect.serviceOption(CurrentActor)
+        if (
+            !Option.isSome(actor) ||
+            actor.value.kind !== 'user' ||
+            actor.value.id !== requesterId
+        ) {
+            return null
+        }
+        const evaluation = yield* (
+            guardrails.value.evaluate({
+                permission: input.permission,
+                scope: { kind: 'platform' },
+                ...(input.facts === undefined ? {} : { facts: input.facts }),
+                ...(input.actionType === undefined
+                    ? {}
+                    : { actionType: input.actionType }),
+                ...(input.actionId === undefined
+                    ? {}
+                    : { actionId: input.actionId }),
+                ...(input.resourceHash === undefined
+                    ? {}
+                    : { resourceHash: input.resourceHash }),
+            }) as unknown as Effect.Effect<
+                import('@deployer/identity-contracts/modules/guardrail/index').GuardrailActionDecision,
+                unknown
+            >
+        ).pipe(
+            Effect.catch((cause) =>
+                Effect.fail(
+                    new ApprovalForbidden({
+                        reason:
+                            cause instanceof Error
+                                ? cause.message
+                                : 'guardrail evaluation failed',
+                    })
+                )
+            )
+        )
+        return evaluation.mode === 'enforce' &&
+            evaluation.guardrail.verdict.kind === 'deny'
+            ? evaluation.guardrail.verdict.reason
+            : null
+    })
+}
 
 type Normalized =
     | { readonly ok: true; readonly value: ApprovalActionBinding }
@@ -345,6 +411,16 @@ export class ApprovalService extends Context.Service<
                     )
                 }
 
+                const deniedByGuardrail = yield* enforceGuardrail(requesterId, {
+                    permission,
+                    facts: { actionHash },
+                })
+                if (deniedByGuardrail !== null) {
+                    return yield* Effect.fail(
+                        new ApprovalForbidden({ reason: deniedByGuardrail })
+                    )
+                }
+
                 const repository = yield* ApprovalRepository
 
                 // Holding the capability is the normal path: an approval is only for what the caller cannot do alone.
@@ -415,6 +491,18 @@ export class ApprovalService extends Context.Service<
                         new ApprovalInvalid({
                             reason: `"${input.permission}" does not match policy permission "${policy.permission}" for action type "${binding.actionType}"`,
                         })
+                    )
+                }
+
+                const deniedByGuardrail = yield* enforceGuardrail(requesterId, {
+                    permission: policy.permission,
+                    actionType: binding.actionType,
+                    actionId: binding.actionId,
+                    resourceHash: binding.resourceHash,
+                })
+                if (deniedByGuardrail !== null) {
+                    return yield* Effect.fail(
+                        new ApprovalForbidden({ reason: deniedByGuardrail })
                     )
                 }
 

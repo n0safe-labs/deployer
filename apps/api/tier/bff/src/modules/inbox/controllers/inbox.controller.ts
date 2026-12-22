@@ -142,4 +142,32 @@ export class InboxController {
                 )
             })
     }
+
+    @Implement(bffContract.inbox.approvalRequestAction)
+    approvalRequestAction() {
+        return procedure(bffContract.inbox.approvalRequestAction)
+            .use(requireAuth())
+            .use(accessSelf(SELF_REASON, ({ context }) => context.auth.user.id))
+            .effect(function* ({ context, input }) {
+                const inbox = yield* InboxService
+                return yield* inbox.requestApprovalAction(
+                    context.auth.requireAuth().user.id,
+                    input.body
+                )
+            })
+    }
+
+    @Implement(bffContract.inbox.approvalRequireAction)
+    approvalRequireAction() {
+        return procedure(bffContract.inbox.approvalRequireAction)
+            .use(requireAuth())
+            .use(accessSelf(SELF_REASON, ({ context }) => context.auth.user.id))
+            .effect(function* ({ context, input }) {
+                const inbox = yield* InboxService
+                return yield* inbox.requireApprovalAction(
+                    context.auth.requireAuth().user.id,
+                    input.body
+                )
+            })
+    }
 }

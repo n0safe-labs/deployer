@@ -88,6 +88,7 @@ export type PlatformAuditEventInput = {
     readonly action: string
     readonly resourceType: string
     readonly resourceId?: string | null
+    readonly organizationId?: string | null
     readonly projectId?: string | null
     readonly serviceId?: string | null
     readonly summary: string
@@ -567,6 +568,7 @@ class PlatformAuditServiceImpl implements PlatformAuditServiceShape {
             const summary = text(input.summary, 2000) ?? action
             const actorUserId = text(input.actorUserId, 300)
             const resourceId = text(input.resourceId, 300)
+            const organizationId = text(input.organizationId, 300)
             const projectId = text(input.projectId, 300)
             const serviceId = text(input.serviceId, 300)
             const ip = text(input.ip, 100)
@@ -589,6 +591,7 @@ class PlatformAuditServiceImpl implements PlatformAuditServiceShape {
                     action,
                     resourceType,
                     resourceId,
+                    organizationId,
                     projectId,
                     serviceId,
                     summary,

@@ -1,7 +1,18 @@
 import { lstatSync, readFileSync } from 'node:fs'
 import { request as httpRequest } from 'node:http'
 
-import { requiredString } from './args'
+import {
+    approvalBindingFor,
+    sameApprovalBinding,
+} from '../lib/approval-binding'
+import {
+    APPROVAL_PATH,
+    requestActionApproval,
+    requireActionApproval,
+} from '../lib/approval-flow'
+import { planHashFor, type BffWrite } from '../lib/plans'
+
+import { optionalBoolean, optionalId, requiredString } from './args'
 import { ToolExecutionError, ToolInputError } from './types'
 
 import type { McpConfig } from '../config/config'
@@ -263,9 +274,9 @@ export const runtimeWhoamiTool: ToolDefinition = {
 
 export const runtimeCallTool: ToolDefinition = {
     name: 'runtime.call',
-    title: 'Call a local runtime debug procedure',
+    title: 'Plan or call a local runtime debug procedure',
     description:
-        'Call one runtime protocol procedure over the local node-agent Unix socket. Supports GET, POST and DELETE under /api/v1/ (or /v1/). Returns typed unavailable errors when the runtime socket/token is absent.',
+        'Call one runtime protocol procedure over the local node-agent Unix socket. GET stays a direct read. POST and DELETE are two-phase and action-bound-approved: without approve the call returns a plan (no runtime request is sent) and asks the BFF to create a pending approval request; a different human must approve that exact action with their passkey in the dashboard (the MCP server has no approve/decide tool). After they approve, call again with approve: true and the same planHash to consume the approval and run the call once. approve: true alone does not call the runtime. Supports GET, POST and DELETE under /api/v1/ (or /v1/). Returns typed unavailable errors when the runtime socket/token is absent.',
     inputSchema: {
         type: 'object',
         properties: {
@@ -285,17 +296,29 @@ export const runtimeCallTool: ToolDefinition = {
                 description: 'Optional JSON request body',
                 additionalProperties: true,
             },
+            approve: {
+                type: 'boolean',
+                description:
+                    'For POST/DELETE: set true only to execute the plan named by planHash after a different human approved it. Omit it (or set false) to receive a plan.',
+            },
+            planHash: {
+                type: 'string',
+                description:
+                    'For POST/DELETE: the planHash returned by the plan call. Required with approve: true; no runtime call is made without it.',
+                minLength: 1,
+                maxLength: 128,
+            },
         },
         required: ['method', 'path'],
         additionalProperties: false,
     },
     annotations: {
         readOnlyHint: false,
-        destructiveHint: false,
+        destructiveHint: true,
         idempotentHint: false,
         openWorldHint: false,
     },
-    handler(args, { config }) {
+    async handler(args, context) {
         const method = requiredString(args, 'method').toUpperCase()
         if (!['GET', 'POST', 'DELETE'].includes(method)) {
             throw new ToolInputError('method must be GET, POST or DELETE.')
@@ -305,7 +328,150 @@ export const runtimeCallTool: ToolDefinition = {
         if (!/^\/api\/v1\/[^\s]*$/u.test(path)) {
             throw new ToolInputError('path must start with /api/v1/ or /v1/.')
         }
-        const body = args.body
-        return runtimeToolRequest(config, method, path, body)
+        const rawBody = args.body
+        if (
+            rawBody !== undefined &&
+            (typeof rawBody !== 'object' ||
+                rawBody === null ||
+                Array.isArray(rawBody))
+        ) {
+            throw new ToolInputError('body must be a JSON object.')
+        }
+        const approve = optionalBoolean(args, 'approve')
+        const suppliedHash = optionalId(args, 'planHash')
+
+        if (method === 'GET') {
+            if (approve === true || suppliedHash !== undefined) {
+                throw new ToolInputError(
+                    'approve and planHash only apply to POST or DELETE runtime calls. GET is a direct read.'
+                )
+            }
+            return runtimeToolRequest(context.config, method, path, rawBody)
+        }
+
+        const action: Record<string, unknown> = {
+            method,
+            path,
+            ...(rawBody === undefined ? {} : { body: rawBody }),
+        }
+
+        if (approve === true) {
+            if (suppliedHash === undefined) {
+                throw new ToolInputError(
+                    'approve: true requires the planHash returned by the plan call. No runtime call was made.'
+                )
+            }
+            const expected = planHashFor('runtime.call', action)
+            const peek = context.plans.peek(
+                suppliedHash,
+                expected,
+                'runtime.call'
+            )
+            if (!peek.ok) {
+                throw new ToolExecutionError(runtimePlanRefusal(peek.reason))
+            }
+            const binding = approvalBindingFor('runtime.call', action)
+            if (!sameApprovalBinding(peek.plan.approval, binding)) {
+                throw new ToolExecutionError(
+                    'The stored plan approval binding does not match the current action. Re-run the plan and execute with the exact original arguments. No runtime call was made.'
+                )
+            }
+            await requireActionApproval(context, binding)
+            const lookup = context.plans.take(
+                suppliedHash,
+                expected,
+                'runtime.call'
+            )
+            if (!lookup.ok) {
+                throw new ToolExecutionError(runtimePlanRefusal(lookup.reason))
+            }
+            const result = await runtimeToolRequest(
+                context.config,
+                method,
+                path,
+                rawBody
+            )
+            return {
+                mode: 'executed',
+                tool: 'runtime.call',
+                planHash: lookup.plan.planHash,
+                summary: lookup.plan.summary,
+                target: lookup.plan.target,
+                request: lookup.plan.request,
+                result,
+            }
+        }
+
+        if (suppliedHash !== undefined) {
+            throw new ToolInputError(
+                'planHash is only accepted with approve: true. Call without approve to create a plan, or pass approve: true and the planHash to execute it. No runtime call was made.'
+            )
+        }
+
+        const summary = `Call runtime ${method} ${path}.`
+        const target = {
+            method,
+            path,
+            hasBody: rawBody !== undefined,
+        }
+        const request: BffWrite = {
+            procedure: 'runtime.call',
+            method: method === 'DELETE' ? 'DELETE' : 'POST',
+            path,
+            body:
+                rawBody === undefined
+                    ? {}
+                    : (rawBody as Readonly<Record<string, unknown>>),
+        }
+        const approval = await requestActionApproval(context, {
+            tool: 'runtime.call',
+            action,
+            summary,
+        })
+        const plan = context.plans.create({
+            tool: 'runtime.call',
+            action,
+            summary,
+            target,
+            request,
+            approval,
+        })
+        const expiresAt = new Date(plan.expiresAt).toISOString()
+        return {
+            mode: 'plan',
+            tool: 'runtime.call',
+            summary: plan.summary,
+            target: plan.target,
+            request: plan.request,
+            planHash: plan.planHash,
+            approval: {
+                actionType: plan.approval.actionType,
+                actionId: plan.approval.actionId,
+                resourceHash: plan.approval.resourceHash,
+                actionHash: plan.approval.actionHash,
+                requestId: plan.approval.requestId,
+                status: 'pending',
+                approvalPath: APPROVAL_PATH,
+            },
+            createdAt: new Date(plan.createdAt).toISOString(),
+            expiresAt,
+            expiresInSeconds: Math.round(
+                (plan.expiresAt - plan.createdAt) / 1_000
+            ),
+            next: `No runtime call was made. This action needs approval by a different human in the dashboard (${APPROVAL_PATH}); the MCP server has no approve/decide tool. After they approve the exact action with their passkey, call runtime.call again with approve: true and planHash: "${plan.planHash}" before ${expiresAt}. approve: true alone does not call the runtime.`,
+        }
     },
+}
+
+function runtimePlanRefusal(
+    reason: 'missing' | 'expired' | 'mismatch'
+): string {
+    switch (reason) {
+        case 'expired':
+            return 'This runtime call plan expired. Call runtime.call without approve to create a new plan. No runtime call was made.'
+        case 'mismatch':
+            return 'This planHash does not match the runtime call and arguments. Re-run the plan and execute with the exact original arguments. No runtime call was made.'
+        case 'missing':
+            return 'No active runtime call plan matches this planHash. Plans are kept in memory only, are single-use and expire quickly; call runtime.call without approve to create a new plan. No runtime call was made.'
+    }
 }

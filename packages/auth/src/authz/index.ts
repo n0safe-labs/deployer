@@ -151,6 +151,13 @@ export {
     type StepUpMethod,
 } from './step-up'
 export {
+    signElevationGrant,
+    verifyElevationGrant,
+    type ElevationGrantInput,
+    type ElevationGrantPayload,
+    type VerifyElevationGrantOptions,
+} from './elevation-grant'
+export {
     allCeiling,
     actorFromSession,
     anonymousActor,

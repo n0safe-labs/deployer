@@ -121,12 +121,14 @@ export class PlatformAuditInterceptor extends Context.Service<
                 if (draft === null) return
                 const actor = await this.actorFor(headers)
                 const correlation = extractAuditCorrelationHeaders(headers)
+                const organizationId = organizationIdOf(headers)
                 await Effect.runPromise(
                     this.audit
                         .recordQuietly({
                             ...draft,
                             ...actor,
                             ...correlation,
+                            organizationId,
                             // Setup runs before any account exists: the event is still a
                             // platform change, and naming it "Setup" is truer than "Anonymous".
                             ...(actor.actorUserId === null &&
@@ -271,6 +273,20 @@ export function extractAuditCorrelationHeaders(
         correlationHeader(requestHeaders, 'traceparent')
     )
     return { correlationId, requestId, traceparent }
+}
+
+const ORGANIZATION_HEADER_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/
+
+/** Trusted active organization header, validated; never defaulted to a tenant. */
+function organizationIdOf(
+    requestHeaders: Readonly<
+        Record<string, string | readonly string[] | undefined>
+    >
+): string | null {
+    const raw = correlationHeader(requestHeaders, 'x-organization-id')
+    if (raw === null) return null
+    const trimmed = raw.trim()
+    return ORGANIZATION_HEADER_PATTERN.test(trimmed) ? trimmed : null
 }
 
 /** The status the caller actually saw, for a request that failed before a response was encoded. */

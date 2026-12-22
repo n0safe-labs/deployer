@@ -71,6 +71,7 @@ export {
     ssoProviderRuntimeState,
 } from '../../global/identity/sso'
 export { stepUpEvents } from '../../global/identity/step-up'
+export { accessElevations } from '../../global/identity/elevation'
 export {
     alertRuleStates,
     alertRules,

@@ -128,6 +128,48 @@ describe('platformAuditEventFromDomainEvent', () => {
             )
         ).toBeNull()
     })
+
+    it('carries organization attribution from the payload when present', () => {
+        expect(
+            platformAuditEventFromDomainEvent(
+                event({
+                    eventType: 'deployment.created',
+                    payload: { organizationId: 'org-1', projectId: 'p-1' },
+                })
+            )
+        ).toEqual({
+            action: 'deployment-created',
+            actorId: undefined,
+            targetId: 'deployment-1',
+            organizationId: 'org-1',
+            detail: {
+                source: 'event',
+                organizationId: 'org-1',
+                projectId: 'p-1',
+            },
+        })
+    })
+
+    it('reads organization attribution nested in payload detail', () => {
+        expect(
+            platformAuditEventFromDomainEvent(
+                event({
+                    eventType: 'service.updated',
+                    payload: { detail: { organizationId: 'org-2' } },
+                })
+            )
+        ).toMatchObject({
+            action: 'service-updated',
+            organizationId: 'org-2',
+            detail: { source: 'event', organizationId: 'org-2' },
+        })
+    })
+
+    it('leaves organization attribution absent when the event names none', () => {
+        const mapped = platformAuditEventFromDomainEvent(event())
+        expect(mapped).not.toHaveProperty('organizationId')
+        expect(mapped?.detail).not.toHaveProperty('organizationId')
+    })
 })
 
 describe('B07 governance vocabulary', () => {
@@ -153,6 +195,17 @@ describe('B07 governance vocabulary', () => {
 
     it('includes every governance action in the closed union', () => {
         for (const action of governanceActions) {
+            expect(PLATFORM_AUDIT_ACTIONS).toContain(action)
+        }
+    })
+
+    it('includes the access-elevation lifecycle actions', () => {
+        for (const action of [
+            'access-elevation-requested',
+            'access-elevation-activated',
+            'access-elevation-revoked',
+            'access-elevation-expired',
+        ]) {
             expect(PLATFORM_AUDIT_ACTIONS).toContain(action)
         }
     })

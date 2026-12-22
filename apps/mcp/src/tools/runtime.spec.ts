@@ -9,6 +9,9 @@ import { join } from 'node:path'
 
 import { afterEach, describe, expect, it } from 'vitest'
 
+import { BffClient, type FetchLike } from '../client/bff-client'
+import { approvalBindingFor } from '../lib/approval-binding'
+import { PlanStore } from '../lib/plans'
 import { tools, toolsByName } from './index'
 import { resolveRuntimeTarget } from './runtime'
 
@@ -29,13 +32,81 @@ function buildConfig(overrides: Partial<McpConfig> = {}): McpConfig {
     }
 }
 
-function contextFor(config: McpConfig): ToolContext {
+type BffCall = {
+    readonly url: URL
+    readonly init: RequestInit
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+    return new Response(JSON.stringify(body), {
+        status,
+        headers: { 'content-type': 'application/json' },
+    })
+}
+
+function bodyOf(init: RequestInit): Record<string, unknown> {
+    if (typeof init.body !== 'string') {
+        throw new Error('expected a JSON string body')
+    }
+    return JSON.parse(init.body) as Record<string, unknown>
+}
+
+function fakeBff(
+    options: {
+        readonly requireAction?: (body: Record<string, unknown>) => Response
+    } = {}
+): { readonly fetchImpl: FetchLike; readonly calls: BffCall[] } {
+    const calls: BffCall[] = []
+    const fetchImpl: FetchLike = (input, init) => {
+        const url = new URL(input)
+        calls.push({ url, init })
+        if (init.method === 'POST' && url.pathname === '/approvals/action') {
+            return Promise.resolve(
+                jsonResponse(
+                    {
+                        id: 'appr-runtime-1',
+                        status: 'pending',
+                        ...bodyOf(init),
+                    },
+                    201
+                )
+            )
+        }
+        if (
+            init.method === 'POST' &&
+            url.pathname === '/approvals/require-action'
+        ) {
+            return Promise.resolve(
+                options.requireAction?.(bodyOf(init)) ??
+                    jsonResponse({ allowed: true })
+            )
+        }
+        return Promise.resolve(jsonResponse({ message: 'not found' }, 404))
+    }
+    return { fetchImpl, calls }
+}
+
+function contextFor(config: McpConfig, fetchImpl?: FetchLike): ToolContext {
     return {
         config,
-        bff: {} as ToolContext['bff'],
+        bff: new BffClient({
+            apiUrl: config.apiUrl,
+            token: config.token,
+            ...(fetchImpl === undefined ? {} : { fetchImpl }),
+        }),
         sdk: {} as ToolContext['sdk'],
-        plans: {} as ToolContext['plans'],
+        plans: new PlanStore(),
     }
+}
+
+async function invokeOn(
+    context: ToolContext,
+    name: string,
+    args: Record<string, unknown>
+): Promise<unknown> {
+    const tool = toolsByName.get(name)
+    if (tool === undefined) throw new Error(`missing tool ${name}`)
+    return await tool.handler(args, context)
 }
 
 async function invoke(
@@ -43,9 +114,7 @@ async function invoke(
     args: Record<string, unknown>,
     config: McpConfig
 ): Promise<unknown> {
-    const tool = toolsByName.get(name)
-    if (tool === undefined) throw new Error(`missing tool ${name}`)
-    return await tool.handler(args, contextFor(config))
+    return await invokeOn(contextFor(config), name, args)
 }
 
 async function invokeError(
@@ -55,6 +124,19 @@ async function invokeError(
 ): Promise<string> {
     try {
         await invoke(name, args, config)
+    } catch (error) {
+        return error instanceof Error ? error.message : String(error)
+    }
+    throw new Error(`expected ${name} to fail`)
+}
+
+async function invokeErrorOn(
+    context: ToolContext,
+    name: string,
+    args: Record<string, unknown>
+): Promise<string> {
+    try {
+        await invokeOn(context, name, args)
     } catch (error) {
         return error instanceof Error ? error.message : String(error)
     }
@@ -209,12 +291,15 @@ describe('runtime debug tools', () => {
         expect(names).toContain('runtime.call')
         const callTool = toolsByName.get('runtime.call')
         expect(callTool?.annotations.readOnlyHint).toBe(false)
+        expect(callTool?.annotations.destructiveHint).toBe(true)
+        expect(callTool?.inputSchema.properties?.approve?.type).toBe('boolean')
+        expect(callTool?.inputSchema.properties?.planHash?.type).toBe('string')
         expect(toolsByName.get('runtime.info')?.annotations.readOnlyHint).toBe(
             true
         )
     })
 
-    it('calls info/whoami/call over the runtime socket with bearer auth', async () => {
+    it('calls info/whoami directly and plans then executes a POST with approval', async () => {
         const runtime = await startRuntimeServer()
         const config = buildConfig({
             runtimeSocketPath: runtime.socketPath,
@@ -230,25 +315,161 @@ describe('runtime debug tools', () => {
             workloadId: 'wl_mcp',
             serviceId: 'svc_mcp',
         })
-        const emit = await invoke(
-            'runtime.call',
-            {
-                method: 'POST',
-                path: '/v1/logs/emit',
-                body: { message: 'hola' },
-            },
-            config
-        )
-        expect(emit).toEqual({
-            accepted: 1,
-            echo: { message: 'hola' },
+        const bff = fakeBff()
+        const context = contextFor(config, bff.fetchImpl)
+        const plan = (await invokeOn(context, 'runtime.call', {
+            method: 'POST',
+            path: '/v1/logs/emit',
+            body: { message: 'hola' },
+        })) as Record<string, unknown>
+        const binding = approvalBindingFor('runtime.call', {
+            method: 'POST',
+            path: '/api/v1/logs/emit',
+            body: { message: 'hola' },
         })
+        expect(plan).toMatchObject({
+            mode: 'plan',
+            tool: 'runtime.call',
+            approval: {
+                actionType: 'mcp.runtime.call',
+                actionId: 'runtime',
+                resourceHash: binding.resourceHash,
+                actionHash: binding.actionHash,
+                requestId: 'appr-runtime-1',
+                status: 'pending',
+                approvalPath: '/inbox/approvals',
+            },
+        })
+        expect(plan.planHash).toMatch(/^[a-f0-9]{64}$/u)
+        expect(runtime.requests).toHaveLength(2)
+        expect(bff.calls[0]?.url.pathname).toBe('/approvals/action')
+        expect(bodyOf(bff.calls[0]?.init ?? {})).toEqual({
+            actionType: 'mcp.runtime.call',
+            actionId: 'runtime',
+            resourceHash: binding.resourceHash,
+            scope: { tool: 'runtime.call' },
+            reason: expect.stringContaining('MCP write plan: runtime.call — '),
+        })
+
+        const emit = await invokeOn(context, 'runtime.call', {
+            method: 'POST',
+            path: '/v1/logs/emit',
+            body: { message: 'hola' },
+            approve: true,
+            planHash: plan.planHash,
+        })
+        expect(emit).toMatchObject({
+            mode: 'executed',
+            tool: 'runtime.call',
+            result: {
+                accepted: 1,
+                echo: { message: 'hola' },
+            },
+        })
+        expect(runtime.requests).toHaveLength(3)
         expect(runtime.requests[0]?.headers.authorization).toBe(
             'Bearer test-token'
         )
         expect(runtime.requests[0]?.headers['x-deployer-runtime-version']).toBe(
             '1'
         )
+        expect(runtime.requests[2]?.url).toBe('/api/v1/logs/emit')
+        expect(runtime.requests[2]?.headers.authorization).toBe(
+            'Bearer test-token'
+        )
+        expect(bff.calls[1]?.url.pathname).toBe('/approvals/require-action')
+        expect(bodyOf(bff.calls[1]?.init ?? {})).toEqual(binding)
+    })
+
+    it('refuses runtime POST/DELETE until a different human approves', async () => {
+        const runtime = await startRuntimeServer()
+        const config = buildConfig({
+            runtimeSocketPath: runtime.socketPath,
+            runtimeToken: 'test-token',
+        })
+        let allow = false
+        const bff = fakeBff({
+            requireAction: () =>
+                allow
+                    ? jsonResponse({ allowed: true })
+                    : jsonResponse(
+                          {
+                              code: 'approval_required',
+                              message:
+                                  'approval_required: Authorization: Bearer leaked-token',
+                          },
+                          403
+                      ),
+        })
+        const context = contextFor(config, bff.fetchImpl)
+        const plan = (await invokeOn(context, 'runtime.call', {
+            method: 'DELETE',
+            path: '/v1/logs/emit',
+            body: { message: 'bye' },
+        })) as Record<string, unknown>
+        expect(plan.mode).toBe('plan')
+        expect(runtime.requests).toHaveLength(0)
+        const binding = approvalBindingFor('runtime.call', {
+            method: 'DELETE',
+            path: '/api/v1/logs/emit',
+            body: { message: 'bye' },
+        })
+        expect(plan.approval).toMatchObject(binding)
+
+        const approveOnly = await invokeErrorOn(context, 'runtime.call', {
+            method: 'DELETE',
+            path: '/v1/logs/emit',
+            body: { message: 'bye' },
+            approve: true,
+        })
+        expect(approveOnly).toContain('requires the planHash')
+        expect(runtime.requests).toHaveLength(0)
+
+        const refused = await invokeErrorOn(context, 'runtime.call', {
+            method: 'DELETE',
+            path: '/v1/logs/emit',
+            body: { message: 'bye' },
+            approve: true,
+            planHash: plan.planHash,
+        })
+        expect(refused).toContain('approval_required')
+        expect(refused).toContain('different human')
+        expect(refused).toContain('No write was made')
+        expect(refused).not.toContain('leaked-token')
+        expect(refused).not.toContain('test-token')
+        expect(runtime.requests).toHaveLength(0)
+
+        allow = true
+        const executed = await invokeOn(context, 'runtime.call', {
+            method: 'DELETE',
+            path: '/v1/logs/emit',
+            body: { message: 'bye' },
+            approve: true,
+            planHash: plan.planHash,
+        })
+        expect(executed).toMatchObject({
+            mode: 'executed',
+            tool: 'runtime.call',
+            result: {
+                accepted: 1,
+                echo: { message: 'bye' },
+            },
+        })
+        expect(runtime.requests).toHaveLength(1)
+        expect(runtime.requests[0]?.url).toBe('/api/v1/logs/emit')
+        expect(bff.calls).toHaveLength(3)
+        expect(bff.calls[2]?.url.pathname).toBe('/approvals/require-action')
+        expect(bodyOf(bff.calls[2]?.init ?? {})).toEqual(binding)
+
+        const replay = await invokeErrorOn(context, 'runtime.call', {
+            method: 'DELETE',
+            path: '/v1/logs/emit',
+            body: { message: 'bye' },
+            approve: true,
+            planHash: plan.planHash,
+        })
+        expect(replay).toContain('No active runtime call plan')
+        expect(runtime.requests).toHaveLength(1)
     })
 
     it('returns typed unavailable errors for absent socket and token', async () => {

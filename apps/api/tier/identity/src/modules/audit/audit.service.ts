@@ -27,9 +27,43 @@ export type AuditExport = {
     readonly truncated: boolean
 }
 
+/** Input to the org-scoped SIEM feed; `organizationId` is optional only when the active org header is present. */
+export type AuditOrgFeedInput = {
+    readonly organizationId?: string | undefined
+    readonly afterId?: number | undefined
+    readonly limit: number
+    readonly actionPrefix?: string | undefined
+    readonly outcome?: AuditQuery['outcome']
+    readonly from?: AuditQuery['from']
+    readonly to?: AuditQuery['to']
+}
+
+/** One ascending org-attributed page plus the cursor for the next page. */
+export type AuditOrgFeedResult = {
+    readonly data: AuditRow[]
+    readonly nextCursor: number | null
+    readonly hasMore: boolean
+}
+
 const MAX_CORRELATION_HEADER_LENGTH = 200
 const TRACEPARENT_PATTERN =
     /^[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$/
+/** Same opaque-id shape the tenant context accepts (`x-organization-id`). */
+const ORGANIZATION_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/
+
+/** Trim a tenant id and keep it only when it has the accepted opaque-id shape. */
+export function normalizeOrganizationId(value: unknown): string | null {
+    if (typeof value !== 'string') return null
+    const trimmed = value.trim()
+    return ORGANIZATION_ID_PATTERN.test(trimmed) ? trimmed : null
+}
+
+/** A non-empty string, trimmed; non-strings and blank text are absent. */
+function nonEmptyText(value: unknown): string | null {
+    if (typeof value !== 'string') return null
+    const trimmed = value.trim()
+    return trimmed === '' ? null : trimmed
+}
 
 function boundHeader(value: string | null | undefined): string | null {
     if (value === null || value === undefined) return null
@@ -83,12 +117,26 @@ export type AuditServiceShape = {
         ForbiddenError,
         AuditRepository | CurrentActor | DatabasePort
     >
+    /**
+     * The org-scoped ascending audit feed (SIEM filter/backfill).
+     *
+     * The organization comes from the trusted active-organization header or an explicit id
+     * the caller is a member of; membership is the authorization, not a platform capability.
+     */
+    readonly orgFeed: (
+        input: AuditOrgFeedInput
+    ) => Effect.Effect<
+        AuditOrgFeedResult,
+        ForbiddenError,
+        AuditRepository | CurrentActor | DatabasePort | HttpRequest
+    >
 }
 
 const CSV_HEADER = [
     'id',
     'createdAt',
     'action',
+    'organizationId',
     'actorId',
     'targetId',
     'result',
@@ -165,6 +213,7 @@ export function auditRowsToCsv(rows: readonly AuditRow[]): string {
             row.id,
             row.createdAt,
             row.action,
+            row.organizationId,
             row.actorId,
             row.targetId,
             row.result,
@@ -230,6 +279,12 @@ export class AuditService extends Context.Service<
                             : normalizeTraceparent(
                                   safeHeader(request, 'traceparent')
                               ),
+                    organizationId:
+                        nonEmptyText(event.organizationId) ??
+                        nonEmptyText(event.detail?.organizationId) ??
+                        normalizeOrganizationId(
+                            safeHeader(request, 'x-organization-id')
+                        ),
                 }
                 return yield* repository.append({ ...event, ...source }).pipe(
                     // Fire-and-forget: the row is best effort, the decision it describes is not. A write
@@ -277,6 +332,79 @@ export class AuditService extends Context.Service<
                     csv: auditRowsToCsv(capped),
                     rows: capped.length,
                     truncated: rows.length > AUDIT_EXPORT_ROW_LIMIT,
+                }
+            })
+        }
+
+        orgFeed(
+            input: AuditOrgFeedInput
+        ): ReturnType<AuditServiceShape['orgFeed']> {
+            const repository = this.repository
+            return Effect.gen(function* () {
+                const actor = yield* CurrentActor
+                if (actor.kind !== 'user') {
+                    return yield* Effect.fail(
+                        new ForbiddenError(
+                            'organization audit feed requires a user actor'
+                        )
+                    )
+                }
+                const request = Option.getOrUndefined(
+                    yield* Effect.serviceOption(HttpRequest)
+                )
+                const headerOrg = normalizeOrganizationId(
+                    safeHeader(request, 'x-organization-id')
+                )
+                const organizationId =
+                    input.organizationId === undefined
+                        ? headerOrg
+                        : normalizeOrganizationId(input.organizationId)
+                if (organizationId === null) {
+                    return yield* Effect.fail(
+                        new ForbiddenError(
+                            'organization context is required for the audit feed'
+                        )
+                    )
+                }
+                const membership = yield* repository.membershipOf(
+                    organizationId,
+                    actor.id
+                )
+                if (membership === null) {
+                    return yield* Effect.fail(
+                        new ForbiddenError(
+                            'actor is not a member of the organization'
+                        )
+                    )
+                }
+                const rows = yield* repository.orgFeed({
+                    organizationId,
+                    ...(input.afterId === undefined
+                        ? {}
+                        : { afterId: input.afterId }),
+                    limit: input.limit,
+                    ...(input.actionPrefix === undefined
+                        ? {}
+                        : { actionPrefix: input.actionPrefix }),
+                    ...(input.outcome === undefined
+                        ? {}
+                        : { outcome: input.outcome }),
+                    ...(input.from === undefined ? {} : { from: input.from }),
+                    ...(input.to === undefined ? {} : { to: input.to }),
+                })
+                // Defense in depth: even a misbehaving repository cannot leak NULL or another org's rows.
+                const attributed = rows.filter(
+                    (row) => row.organizationId === organizationId
+                )
+                const hasMore = attributed.length > input.limit
+                const data = hasMore
+                    ? attributed.slice(0, input.limit)
+                    : attributed
+                const last = data[data.length - 1]
+                return {
+                    data,
+                    nextCursor: last === undefined ? null : last.id,
+                    hasMore,
                 }
             })
         }

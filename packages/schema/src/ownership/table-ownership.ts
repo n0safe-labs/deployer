@@ -125,6 +125,7 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     authz_roles: 'identity',
     authz_grants: 'identity',
     authz_policies: 'identity',
+    access_elevations: 'identity',
     authz_grant_conditions: 'identity',
     authz_role_templates: 'identity',
     authz_decisions: 'identity',

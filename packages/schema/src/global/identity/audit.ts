@@ -26,6 +26,8 @@ export const authAuditEvents = pgTable(
         id: bigserial('id', { mode: 'number' }).primaryKey(),
         /** The action, from the catalog in `@deployer/auth/audit` (`sign-in`, `role-change`, …). */
         action: text('action').notNull(),
+        /** The tenant the event is attributed to; null for platform-wide or unattributed rows. */
+        organizationId: text('organization_id'),
         /** Who caused it, when the request was authenticated. */
         actorId: text('actor_id'),
         /** Who it happened to, when the action names a subject (the user a role was granted to). */
@@ -48,6 +50,14 @@ export const authAuditEvents = pgTable(
     },
     (table) => [
         index('auth_audit_events_action_idx').on(table.action),
+        index('auth_audit_events_organization_id_idx').on(
+            table.organizationId,
+            table.id
+        ),
+        index('auth_audit_events_organization_created_idx').on(
+            table.organizationId,
+            table.createdAt
+        ),
         index('auth_audit_events_actor_idx').on(table.actorId),
         index('auth_audit_events_target_idx').on(table.targetId),
         index('auth_audit_events_created_at_idx').on(table.createdAt),

@@ -1,6 +1,7 @@
 import { Effect } from 'effect'
 
 import { createModuleContext } from '@deployer/nest-effect'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { ServiceClientRegistry } from '@/clients/service-registry'
@@ -142,5 +143,6 @@ export class InboxModule extends createModuleContext(
             IncidentPostmortemService,
         ],
     },
-    DatabasePort
+    DatabasePort,
+    PlatformSecret
 ) {}
