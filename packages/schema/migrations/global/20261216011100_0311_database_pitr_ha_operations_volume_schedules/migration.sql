@@ -1,4 +1,5 @@
 -- 0311_database_pitr_ha_operations_volume_schedules.sql
+-- expand-contract: contract
 -- G09 F3/F4:
 --   * PITR restore history / rollback metadata on database_restore_points
 --   * durable claim/lease/heartbeat state on database_operations
