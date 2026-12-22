@@ -1,4 +1,5 @@
 -- 0373_runtime_app_step_up_write_action.sql
+-- expand-contract: contract
 -- I02 feature 3: allow step-up proofs for the app-owned secret-write action
 -- alongside resolve, bind and reveal. Idempotent: drop the old check before
 -- adding the widened one so restored volumes can re-run the migration.
