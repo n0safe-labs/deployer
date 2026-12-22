@@ -3,7 +3,7 @@
 import { defineInvalidations } from '@/lib/query/invalidation/invalidation'
 import { orpc } from '@/lib/orpc'
 
-import { registriesEndpoints } from './endpoints'
+import { registriesEndpoints, registryMutationsEndpoints } from './endpoints'
 
 /**
  * Every registry write refreshes the one registries scope: the saved
@@ -22,5 +22,26 @@ export const registriesInvalidations = defineInvalidations(
         embeddedEnable: ({ keys }) => [keys.list(), orpc.registries.key()],
         embeddedDisable: ({ keys }) => [keys.list(), orpc.registries.key()],
         embeddedRotate: ({ keys }) => [keys.list(), orpc.registries.key()],
+    }
+)
+
+/**
+ * Registry tag/manifest writes refresh the mutations namespace (tags, manifests,
+ * policies and the operations ledger) and the registries scope. Policy writes
+ * stay inside the mutations namespace. Neither list touches the whole cache.
+ */
+export const registryMutationsInvalidations = defineInvalidations(
+    registryMutationsEndpoints,
+    {
+        deleteTag: () => [orpc.registryMutations.key(), orpc.registries.key()],
+        deleteManifest: () => [
+            orpc.registryMutations.key(),
+            orpc.registries.key(),
+        ],
+        retag: () => [orpc.registryMutations.key(), orpc.registries.key()],
+        copy: () => [orpc.registryMutations.key(), orpc.registries.key()],
+        createPolicy: () => [orpc.registryMutations.key()],
+        updatePolicy: () => [orpc.registryMutations.key()],
+        deletePolicy: () => [orpc.registryMutations.key()],
     }
 )

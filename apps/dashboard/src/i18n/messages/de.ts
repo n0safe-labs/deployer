@@ -25,6 +25,9 @@ export const de: Record<MessageKey, string> = {
     'nav.databases': 'Datenbanken',
     'nav.databases.description':
         'Verwaltete Postgres-, MySQL-, MariaDB-, MongoDB- und Redis-Instanzen',
+    'nav.connectors': 'Konnektoren',
+    'nav.connectors.description':
+        'Externe PostgreSQL-, MySQL- und SQLite-Datenbanken mit schreibgeschützter Abfragekonsole',
     'nav.storage': 'Speicher',
     'nav.storage.description':
         'Objektspeicher-Buckets, Zugangsdaten, Lebenszyklus und Nutzung',
@@ -74,6 +77,9 @@ export const de: Record<MessageKey, string> = {
     'nav.platformHealth': 'Plattformzustand',
     'nav.platformHealth.description':
         'Das Gesamturteil: Dienste, Ingress, Engine und Artefakte',
+    'nav.heartbeats': 'Heartbeats',
+    'nav.heartbeats.description':
+        'Dead-Man-Schalter für Cron-Jobs, Sidecars und Backups',
     'nav.backups': 'Backups',
     'nav.backups.description':
         'Snapshots, Downloads und Wiederherstellungen der Plattformdatenbank',

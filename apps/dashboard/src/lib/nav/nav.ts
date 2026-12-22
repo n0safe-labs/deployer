@@ -54,6 +54,7 @@ import {
     Audit,
     Backups,
     Builds,
+    Connectors,
     Databases,
     Edge,
     Fleet,
@@ -70,6 +71,7 @@ import {
     Metrics,
     MetricsDashboards,
     MetricsTraces,
+    MonitoringHeartbeats,
     Network,
     NetworkCertificates,
     NetworkMiddlewares,
@@ -178,6 +180,12 @@ export const WORK: readonly NavItem[] = [
         icon: Database,
         key: 't',
         descriptionKey: 'nav.databases.description',
+    },
+    {
+        href: Connectors(),
+        labelKey: 'nav.connectors',
+        icon: Database,
+        descriptionKey: 'nav.connectors.description',
     },
     {
         href: Storage(),
@@ -302,6 +310,12 @@ export const ADMIN: readonly NavItem[] = [
         labelKey: 'nav.platformHealth',
         icon: Gauge,
         descriptionKey: 'nav.platformHealth.description',
+    },
+    {
+        href: MonitoringHeartbeats(),
+        labelKey: 'nav.heartbeats',
+        icon: Activity,
+        descriptionKey: 'nav.heartbeats.description',
     },
     {
         href: Backups(),

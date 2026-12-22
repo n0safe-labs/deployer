@@ -32,6 +32,7 @@ import {
     shortDigest,
     tagManifestNote,
 } from '../models/browse-model'
+import { mutationsCopy } from '../models/mutations-copy'
 
 /**
  * FEAT-042 — browse one registry without pulling or mutating anything.
@@ -43,19 +44,23 @@ import {
  *
  * ── WHAT IT DOES NOT DO ─────────────────────────────────────────────────────
  * It lists repositories and tags, resolves a manifest, and prefills an image reference. It has
- * no push, delete, retag or visibility action, and no control here calls a mutating procedure.
+ * no push, delete, retag or visibility action itself; when the caller passes
+ * `onManageMutations`, the footer opens the separate mutations sheet instead.
  */
 export function RegistryBrowserSheet({
     registry,
     open,
     onOpenChange,
     onUseImage,
+    onManageMutations,
 }: {
     registry: RegistryBrowserTarget
     open: boolean
     onOpenChange: (open: boolean) => void
     /** Prefills the caller's image source; absent when the browser is read-only. */
     onUseImage?: (image: string) => void
+    /** Opens the sibling mutations sheet for this registry; absent without write access. */
+    onManageMutations?: (registry: RegistryBrowserTarget) => void
 }) {
     const [search, setSearch] = useState('')
     const [typedRepository, setTypedRepository] = useState('')
@@ -116,6 +121,17 @@ export function RegistryBrowserSheet({
                 size="xl"
                 footer={
                     <>
+                        {onManageMutations === undefined ? null : (
+                            <Button
+                                variant="secondary"
+                                onClick={() => {
+                                    onOpenChange(false)
+                                    onManageMutations(registry)
+                                }}
+                            >
+                                {mutationsCopy.manageActionLabel}
+                            </Button>
+                        )}
                         <Button
                             onClick={() => {
                                 onOpenChange(false)

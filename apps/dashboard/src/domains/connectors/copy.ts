@@ -7,6 +7,14 @@ export const CONNECTORS_COPY = {
     panelTitle: 'External databases',
     panelDescription:
         'Connect to external PostgreSQL, MySQL or SQLite databases and run read-only queries. Passwords are sealed at rest and never returned by a read.',
+    loadingLabel: 'Loading external database connectors',
+    errorArea: 'external database connectors',
+    noReadTitle: 'External databases are not available to your role',
+    noReadHint:
+        'Reading connectors requires the registry:write capability, which platform operators and administrators hold.',
+    readOnlyTitle: 'Read-only access',
+    readOnlyHint:
+        'Creating and deleting connectors requires the settings:manage capability. You can inspect connectors, test connectivity, run read-only queries and read history.',
     listTitle: 'Connectors',
     listDescription:
         'Connector definitions are scoped to the current organization. Project scope is optional.',

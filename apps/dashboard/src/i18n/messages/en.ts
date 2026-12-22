@@ -29,6 +29,9 @@ export const en = {
     'nav.databases': 'Databases',
     'nav.databases.description':
         'Managed Postgres, MySQL, MariaDB, MongoDB and Redis',
+    'nav.connectors': 'Connectors',
+    'nav.connectors.description':
+        'External PostgreSQL, MySQL and SQLite databases with a read-only query console',
     'nav.storage': 'Storage',
     'nav.storage.description':
         'Object-storage buckets, credentials, lifecycle and usage',
@@ -75,6 +78,9 @@ export const en = {
     'nav.platformHealth': 'Platform health',
     'nav.platformHealth.description':
         'The overall verdict: services, ingress, engine and artifacts',
+    'nav.heartbeats': 'Heartbeats',
+    'nav.heartbeats.description':
+        'Dead-man switches for cron jobs, sidecars and backups',
     'nav.backups': 'Backups',
     'nav.backups.description':
         'Platform database snapshots, downloads and restores',

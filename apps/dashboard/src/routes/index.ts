@@ -22,6 +22,7 @@ import * as AssistantRoute from '@/app/(app)/assistant/route.info'
 import * as AuditRoute from '@/app/(app)/audit/route.info'
 import * as BackupsRoute from '@/app/(app)/backups/route.info'
 import * as BuildsRoute from '@/app/(app)/builds/route.info'
+import * as ConnectorsRoute from '@/app/(app)/connectors/route.info'
 import * as DatabasesRoute from '@/app/(app)/databases/route.info'
 import * as DatabasesDatabaseIdRoute from '@/app/(app)/databases/[databaseId]/route.info'
 import * as EdgeRoute from '@/app/(app)/edge/route.info'
@@ -58,6 +59,7 @@ import * as LogsRoute from '@/app/(app)/logs/route.info'
 import * as MetricsRoute from '@/app/(app)/metrics/route.info'
 import * as MetricsDashboardsRoute from '@/app/(app)/metrics/dashboards/route.info'
 import * as MetricsTracesRoute from '@/app/(app)/metrics/traces/route.info'
+import * as MonitoringHeartbeatsRoute from '@/app/(app)/monitoring/heartbeats/route.info'
 import * as NetworkRoute from '@/app/(app)/network/route.info'
 import * as NetworkCertificatesRoute from '@/app/(app)/network/certificates/route.info'
 import * as NetworkDnsRoute from '@/app/(app)/network/dns/route.info'
@@ -291,6 +293,14 @@ export const Builds = makeRoute(
         ...BuildsRoute.Route,
     },
     { page: BuildsRoute.page, layout: BuildsRoute.layout }
+)
+export const Connectors = makeRoute(
+    '/connectors',
+    {
+        ...defaultInfo,
+        ...ConnectorsRoute.Route,
+    },
+    { page: ConnectorsRoute.page, layout: ConnectorsRoute.layout }
 )
 export const Databases = makeRoute(
     '/databases',
@@ -562,6 +572,17 @@ export const MetricsTraces = makeRoute(
         ...MetricsTracesRoute.Route,
     },
     { page: MetricsTracesRoute.page, layout: MetricsTracesRoute.layout }
+)
+export const MonitoringHeartbeats = makeRoute(
+    '/monitoring/heartbeats',
+    {
+        ...defaultInfo,
+        ...MonitoringHeartbeatsRoute.Route,
+    },
+    {
+        page: MonitoringHeartbeatsRoute.page,
+        layout: MonitoringHeartbeatsRoute.layout,
+    }
 )
 export const Network = makeRoute(
     '/network',

@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 
+import type { TracesSearchQuery } from '@deployer/bff-contracts/modules/traces/traces'
 import {
     Button,
     EmptyState,
@@ -12,7 +13,9 @@ import {
     TextInput,
 } from '@deployer/ui/dashboard'
 
-import type { TracesSearchQuery } from '@deployer/bff-contracts/modules/traces/traces'
+import { isForbiddenError } from '@/lib/errors/http-errors'
+import { readErrorFacts } from '@/domains/platform-metrics/model'
+import { AppLink } from '@/lib/nav/app-link'
 
 import { tracesCopy } from '../copy'
 import { useTraceDetail, useTracesSearch, useTracesStatus } from '../hooks'
@@ -20,11 +23,15 @@ import {
     defaultTraceSearchQuery,
     filterTraceAttributes,
     formatTraceDuration,
+    hasTraceLinks,
+    mergedSpanAttributes,
     spanKindLabel,
     spanStatusView,
-    traceDetailState,
+    traceAttributeLinks,
     traceDetailMeta,
+    traceDetailState,
     traceListState,
+    traceServiceSearchHref,
     traceStoreView,
     traceSummaryMeta,
     traceWaterfallRows,
@@ -34,7 +41,8 @@ import {
  * Persisted OTLP trace explorer panel (H08 feature 1).
  *
  * All copy comes from `copy.ts`. A missing/unavailable persisted store is
- * rendered as unavailable, never as an empty trace list.
+ * rendered as unavailable, never as an empty trace list. Search is disabled
+ * when the store is unavailable or the status read failed.
  */
 export function TraceExplorerPanel() {
     const [service, setService] = useState('')
@@ -45,6 +53,26 @@ export function TraceExplorerPanel() {
     const [attributeFilter, setAttributeFilter] = useState('')
 
     const statusQuery = useTracesStatus()
+    const statusRefused =
+        statusQuery.isError && isForbiddenError(statusQuery.error)
+    const statusFailed = statusQuery.isError && !statusRefused
+    const storeAvailable =
+        statusQuery.data?.available === true && !statusQuery.isError
+
+    const storeView = statusRefused
+        ? {
+              tone: 'fault' as const,
+              word: tracesCopy.storeRefused,
+              hint: tracesCopy.storeRefusedHint,
+          }
+        : statusFailed
+          ? {
+                tone: 'fault' as const,
+                word: tracesCopy.storeError,
+                hint: tracesCopy.storeErrorHint,
+            }
+          : traceStoreView(statusQuery.data)
+
     const query: TracesSearchQuery = {
         ...defaultTraceSearchQuery,
         service: service.trim() === '' ? null : service.trim(),
@@ -54,14 +82,13 @@ export function TraceExplorerPanel() {
                 ? null
                 : attributeValue.trim(),
     }
-    const searchQuery = useTracesSearch(query)
+    const searchQuery = useTracesSearch(storeAvailable ? query : null)
     const detailQuery = useTraceDetail(selectedTraceId)
 
-    const storeView = traceStoreView(statusQuery.data)
     const list = traceListState({
         status: statusQuery.data,
-        result: searchQuery.data,
-        failed: searchQuery.isError,
+        result: storeAvailable ? searchQuery.data : null,
+        failed: storeAvailable && searchQuery.isError,
     })
     const detail = traceDetailState({
         detail: detailQuery.data,
@@ -70,7 +97,7 @@ export function TraceExplorerPanel() {
 
     const refresh = () => {
         void statusQuery.refetch()
-        void searchQuery.refetch()
+        if (storeAvailable) void searchQuery.refetch()
         if (selectedTraceId !== null) void detailQuery.refetch()
     }
     const clear = () => {
@@ -91,6 +118,10 @@ export function TraceExplorerPanel() {
             : filterTraceAttributes(selectedSpan.attributes, {
                   key: attributeFilter,
               })
+    const links =
+        detail.kind === 'ready'
+            ? traceAttributeLinks(mergedSpanAttributes(detail.detail.spans))
+            : null
 
     return (
         <div className="space-y-4">
@@ -118,10 +149,24 @@ export function TraceExplorerPanel() {
                 </p>
             </Panel>
 
+            {statusRefused ? (
+                <EmptyState
+                    title={tracesCopy.storeRefusedTitle}
+                    hint={tracesCopy.storeRefusedHint}
+                />
+            ) : statusFailed ? (
+                <ReadError
+                    what={tracesCopy.where.status}
+                    onRetry={refresh}
+                    {...readErrorFacts(statusQuery.error)}
+                />
+            ) : null}
+
             <Panel title={tracesCopy.searchTitle} padded>
                 <div className="grid gap-3 sm:grid-cols-3">
                     <TextInput
                         value={service}
+                        disabled={!storeAvailable}
                         onChange={(event) => {
                             setService(event.target.value)
                         }}
@@ -130,6 +175,7 @@ export function TraceExplorerPanel() {
                     />
                     <TextInput
                         value={attributeKey}
+                        disabled={!storeAvailable}
                         onChange={(event) => {
                             setAttributeKey(event.target.value)
                         }}
@@ -138,6 +184,7 @@ export function TraceExplorerPanel() {
                     />
                     <TextInput
                         value={attributeValue}
+                        disabled={!storeAvailable}
                         onChange={(event) => {
                             setAttributeValue(event.target.value)
                         }}
@@ -146,12 +193,17 @@ export function TraceExplorerPanel() {
                     />
                 </div>
                 <div className="mt-3">
-                    <Button variant="quiet" onClick={clear}>
+                    <Button
+                        variant="quiet"
+                        onClick={clear}
+                        disabled={!storeAvailable}
+                    >
                         {tracesCopy.clearFilters}
                     </Button>
                 </div>
                 <div className="mt-4">
-                    {list.kind === 'loading' ? (
+                    {statusRefused || statusFailed ? null : list.kind ===
+                      'loading' ? (
                         <Skeleton className="h-32 w-full" />
                     ) : null}
                     {list.kind === 'store_unavailable' ? (
@@ -160,11 +212,21 @@ export function TraceExplorerPanel() {
                             hint={list.message}
                         />
                     ) : null}
-                    {list.kind === 'error' ? (
-                        <ReadError
-                            what={tracesCopy.readWhat}
-                            onRetry={refresh}
-                        />
+                    {statusRefused || statusFailed ? null : list.kind ===
+                      'error' ? (
+                        searchQuery.isError &&
+                        isForbiddenError(searchQuery.error) ? (
+                            <EmptyState
+                                title={tracesCopy.readForbiddenTitle}
+                                hint={tracesCopy.readForbiddenHint}
+                            />
+                        ) : (
+                            <ReadError
+                                what={tracesCopy.where.list}
+                                onRetry={refresh}
+                                {...readErrorFacts(searchQuery.error)}
+                            />
+                        )
                     ) : null}
                     {list.kind === 'empty' ? (
                         <EmptyState
@@ -182,10 +244,13 @@ export function TraceExplorerPanel() {
                             </p>
                             <ol className="space-y-1">
                                 {list.traces.map((trace) => (
-                                    <li key={trace.traceId}>
+                                    <li
+                                        key={trace.traceId}
+                                        className="hover:bg-muted flex w-full flex-wrap items-center justify-between gap-2 rounded-md px-2 py-1.5"
+                                    >
                                         <button
                                             type="button"
-                                            className="hover:bg-muted flex w-full flex-wrap items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left"
+                                            className="min-w-0 text-left"
                                             aria-pressed={
                                                 trace.traceId ===
                                                 selectedTraceId
@@ -198,28 +263,30 @@ export function TraceExplorerPanel() {
                                                 setAttributeFilter('')
                                             }}
                                         >
-                                            <span className="min-w-0">
-                                                <span className="block truncate font-medium">
-                                                    {trace.rootName}
-                                                </span>
-                                                <span className="text-muted-foreground block truncate font-mono text-xs">
-                                                    {trace.traceId}
-                                                </span>
+                                            <span className="block truncate font-medium">
+                                                {trace.rootName}
                                             </span>
-                                            <span className="text-muted-foreground flex flex-wrap items-center gap-2 text-xs">
-                                                <span>
-                                                    {trace.rootServiceName}
-                                                </span>
-                                                <span className="tabular-nums">
-                                                    {formatTraceDuration(
-                                                        trace.durationMs
-                                                    )}
-                                                </span>
-                                                <span className="tabular-nums">
-                                                    {traceSummaryMeta(trace)}
-                                                </span>
+                                            <span className="text-muted-foreground block truncate font-mono text-xs">
+                                                {trace.traceId}
                                             </span>
                                         </button>
+                                        <span className="text-muted-foreground flex flex-wrap items-center gap-2 text-xs">
+                                            <AppLink
+                                                href={traceServiceSearchHref(
+                                                    trace.rootServiceName
+                                                )}
+                                            >
+                                                {trace.rootServiceName}
+                                            </AppLink>
+                                            <span className="tabular-nums">
+                                                {formatTraceDuration(
+                                                    trace.durationMs
+                                                )}
+                                            </span>
+                                            <span className="tabular-nums">
+                                                {traceSummaryMeta(trace)}
+                                            </span>
+                                        </span>
                                     </li>
                                 ))}
                             </ol>
@@ -246,12 +313,21 @@ export function TraceExplorerPanel() {
                     />
                 ) : null}
                 {selectedTraceId !== null && detail.kind === 'error' ? (
-                    <ReadError
-                        what={tracesCopy.readWhat}
-                        onRetry={() => {
-                            void detailQuery.refetch()
-                        }}
-                    />
+                    detailQuery.isError &&
+                    isForbiddenError(detailQuery.error) ? (
+                        <EmptyState
+                            title={tracesCopy.readForbiddenTitle}
+                            hint={tracesCopy.readForbiddenHint}
+                        />
+                    ) : (
+                        <ReadError
+                            what={tracesCopy.where.detail}
+                            onRetry={() => {
+                                void detailQuery.refetch()
+                            }}
+                            {...readErrorFacts(detailQuery.error)}
+                        />
+                    )
                 ) : null}
                 {selectedTraceId !== null && detail.kind === 'not_found' ? (
                     <EmptyState
@@ -261,11 +337,38 @@ export function TraceExplorerPanel() {
                 ) : null}
                 {selectedTraceId !== null && detail.kind === 'ready' ? (
                     <div className="space-y-4">
-                        <p className="text-muted-foreground text-sm">
-                            {traceDetailMeta(detail.detail)}
-                            {detail.detail.services.length === 0
-                                ? null
-                                : ` · ${tracesCopy.servicesLine(detail.detail.services)}`}
+                        <p className="text-muted-foreground flex flex-wrap items-center gap-2 text-sm">
+                            <span>{traceDetailMeta(detail.detail)}</span>
+                            {detail.detail.services.length === 0 ? null : (
+                                <>
+                                    <span>{tracesCopy.metaSeparator}</span>
+                                    <span className="flex flex-wrap items-center gap-2">
+                                        {detail.detail.services.map(
+                                            (service, index) => (
+                                                <span
+                                                    key={`${service}-${String(index)}`}
+                                                    className="inline-flex items-center gap-2"
+                                                >
+                                                    {index === 0 ? null : (
+                                                        <span>
+                                                            {
+                                                                tracesCopy.listSeparator
+                                                            }
+                                                        </span>
+                                                    )}
+                                                    <AppLink
+                                                        href={traceServiceSearchHref(
+                                                            service
+                                                        )}
+                                                    >
+                                                        {service}
+                                                    </AppLink>
+                                                </span>
+                                            )
+                                        )}
+                                    </span>
+                                </>
+                            )}
                         </p>
                         <section>
                             <h3 className="mb-2 text-sm font-medium">
@@ -345,8 +448,97 @@ export function TraceExplorerPanel() {
                         </section>
                         <section>
                             <h3 className="mb-2 text-sm font-medium">
+                                {tracesCopy.linksTitle}
+                            </h3>
+                            {links !== null && hasTraceLinks(links) ? (
+                                <div className="space-y-2">
+                                    <div className="flex flex-wrap gap-2">
+                                        {links.serviceHref ===
+                                        undefined ? null : (
+                                            <Button
+                                                asChild
+                                                variant="secondary"
+                                                size="sm"
+                                            >
+                                                <AppLink
+                                                    href={links.serviceHref}
+                                                >
+                                                    {tracesCopy.linksService}
+                                                </AppLink>
+                                            </Button>
+                                        )}
+                                        {links.deploymentHref ===
+                                        undefined ? null : (
+                                            <Button
+                                                asChild
+                                                variant="secondary"
+                                                size="sm"
+                                            >
+                                                <AppLink
+                                                    href={links.deploymentHref}
+                                                >
+                                                    {tracesCopy.linksDeployment}
+                                                </AppLink>
+                                            </Button>
+                                        )}
+                                        {links.requestsHref ===
+                                        undefined ? null : (
+                                            <Button
+                                                asChild
+                                                variant="secondary"
+                                                size="sm"
+                                            >
+                                                <AppLink
+                                                    href={links.requestsHref}
+                                                >
+                                                    {tracesCopy.linksRequests}
+                                                </AppLink>
+                                            </Button>
+                                        )}
+                                        {links.alertsHref ===
+                                        undefined ? null : (
+                                            <Button
+                                                asChild
+                                                variant="secondary"
+                                                size="sm"
+                                            >
+                                                <AppLink
+                                                    href={links.alertsHref}
+                                                >
+                                                    {tracesCopy.linksAlerts}
+                                                </AppLink>
+                                            </Button>
+                                        )}
+                                    </div>
+                                    {links.requestsHref === undefined ? null : (
+                                        <p className="text-muted-foreground text-xs">
+                                            {tracesCopy.linksRequestsNote}
+                                        </p>
+                                    )}
+                                </div>
+                            ) : (
+                                <p className="text-muted-foreground text-sm">
+                                    {tracesCopy.linksEmpty}
+                                </p>
+                            )}
+                        </section>
+                        <section>
+                            <h3 className="mb-2 text-sm font-medium">
                                 {tracesCopy.attributesTitle}
                             </h3>
+                            {selectedSpan === undefined ? null : (
+                                <p className="text-muted-foreground mb-2 flex flex-wrap items-center gap-2 text-xs">
+                                    <span>{selectedSpan.name}</span>
+                                    <span>{tracesCopy.spanServiceLabel}</span>
+                                    <AppLink
+                                        href={traceServiceSearchHref(
+                                            selectedSpan.serviceName
+                                        )}
+                                    >
+                                        {selectedSpan.serviceName}
+                                    </AppLink>
+                                </p>
+                            )}
                             <TextInput
                                 value={attributeFilter}
                                 onChange={(event) => {

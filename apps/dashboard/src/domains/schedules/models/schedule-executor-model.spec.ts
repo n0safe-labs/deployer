@@ -3,7 +3,11 @@ import { describe, expect, it } from 'vitest'
 import {
     buildScheduleExecutorModel,
     clientRefusalOf,
+    scheduleExecutorActionBody,
     scheduleExecutorConfigDraftOf,
+    scheduleExecutorConfigureBody,
+    scheduleExecutorDeleteQuery,
+    scheduleExecutorUpdateBody,
 } from './schedule-executor-model'
 
 import type { BffScheduleExecutorMapping } from '@deployer/bff-contracts/modules/schedule-executors/schedule-executors'
@@ -296,5 +300,73 @@ describe('schedule executor render model', () => {
                 placement: { provider: 'docker' },
             })
         ).toBeNull()
+    })
+})
+
+describe('schedule executor request bodies', () => {
+    it('builds configure bodies while stripping blank optional fields', () => {
+        const body = scheduleExecutorConfigureBody(
+            {
+                provider: 'kubernetes',
+                clusterId: ' cluster-a ',
+                namespace: '',
+                datacenter: '',
+                jobName: ' nightly ',
+            },
+            'key-1'
+        )
+        expect(body).toEqual({
+            provider: 'kubernetes',
+            clusterId: 'cluster-a',
+            jobName: 'nightly',
+            idempotencyKey: 'key-1',
+        })
+        expect('namespace' in body).toBe(false)
+        expect('datacenter' in body).toBe(false)
+        expect(
+            scheduleExecutorConfigureBody(
+                {
+                    provider: 'nomad',
+                    clusterId: '',
+                    namespace: ' batch ',
+                    datacenter: '',
+                    jobName: '',
+                },
+                'key-2'
+            )
+        ).toEqual({
+            provider: 'nomad',
+            namespace: 'batch',
+            idempotencyKey: 'key-2',
+        })
+    })
+
+    it('takes rowVersion and provider from the mapping for update, action and delete', () => {
+        const draft = {
+            provider: 'kubernetes' as const,
+            clusterId: 'cluster-a',
+            namespace: 'jobs',
+            datacenter: '',
+            jobName: 'nightly',
+        }
+        const mapped = mapping({ provider: 'nomad', rowVersion: 7 })
+        expect(scheduleExecutorUpdateBody(draft, mapped, 'key-3')).toEqual({
+            provider: 'nomad',
+            clusterId: 'cluster-a',
+            namespace: 'jobs',
+            jobName: 'nightly',
+            expectedRowVersion: 7,
+            idempotencyKey: 'key-3',
+        })
+        expect(scheduleExecutorActionBody(mapped, 'key-4')).toEqual({
+            provider: 'nomad',
+            expectedRowVersion: 7,
+            idempotencyKey: 'key-4',
+        })
+        expect(scheduleExecutorDeleteQuery(mapped, 'key-5')).toEqual({
+            provider: 'nomad',
+            expectedRowVersion: 7,
+            idempotencyKey: 'key-5',
+        })
     })
 })
