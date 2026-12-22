@@ -18,6 +18,10 @@ import {
 
 import { databaseConnectionString } from '../database/managed-database/managed-database.rules'
 import {
+    DatabaseConnectionDeliveryError,
+    DatabaseConnectionDeliveryWriter,
+} from '../deployment/services/database-connection-delivery/database-connection-delivery.writer'
+import {
     RuntimeAppG03ConflictError,
     RuntimeAppG03InvalidArgumentError,
     RuntimeAppG03NotFoundError,
@@ -1008,6 +1012,7 @@ export class RuntimeAppDatabaseCredentialsService extends Context.Service<
         > {
             return Effect.gen({ self: this }, function* () {
                 const now = this.now()
+                const action = 'database.credential.connection_delivery'
                 const rows = yield* this.loadRows(claims)
                 const selected = yield* selectDatabase(rows, query.databaseId)
                 yield* ensureDatabaseRunning(selected)
@@ -1100,7 +1105,65 @@ export class RuntimeAppDatabaseCredentialsService extends Context.Service<
                         )
                     )
                 }
-                return buildDatabaseConnectionDeliveryPlan({
+                const envelope = parseCredentialEnvelope(
+                    lease.credentialCiphertext
+                )
+                if (envelope === null) {
+                    yield* this.audit(claims, {
+                        action,
+                        outcome: 'failed',
+                        leaseId: lease.id,
+                        reason: 'connection_delivery_unavailable',
+                        metadata: {
+                            databaseId: selected.id,
+                            generation: lease.generation,
+                        },
+                        now,
+                    })
+                    return yield* Effect.fail(credentialUnavailable())
+                }
+                const written = yield* Effect.tryPromise({
+                    try: async (signal) => {
+                        signal.throwIfAborted()
+                        const result =
+                            await new DatabaseConnectionDeliveryWriter({
+                                now: () => now,
+                            }).write({
+                                sourceDir: mount.value,
+                                targetDir: target.value,
+                                databaseId: selected.id,
+                                engine: envelope.engine,
+                                host: envelope.host,
+                                port: envelope.port,
+                                databaseName: envelope.databaseName,
+                                username: envelope.username,
+                                password: envelope.password,
+                            })
+                        signal.throwIfAborted()
+                        return result
+                    },
+                    catch: (cause) =>
+                        cause instanceof DatabaseConnectionDeliveryError
+                            ? new RuntimeAppG03PreconditionError(
+                                  'connection_delivery_unavailable',
+                                  cause.message,
+                                  {
+                                      dependency: cause.dependency,
+                                      manualPath: cause.manualPath,
+                                  }
+                              )
+                            : new RuntimeAppG03PreconditionError(
+                                  'connection_delivery_unavailable',
+                                  'The database connection files could not be delivered',
+                                  {
+                                      dependency:
+                                          DATABASE_CREDENTIAL_MOUNT_DEPENDENCY,
+                                      manualPath:
+                                          DATABASE_CREDENTIAL_MOUNT_MANUAL_PATH,
+                                  }
+                              ),
+                })
+                const plan = buildDatabaseConnectionDeliveryPlan({
                     databaseId: selected.id,
                     engine: selected.engine,
                     host: databaseHostForRow(selected),
@@ -1112,6 +1175,19 @@ export class RuntimeAppDatabaseCredentialsService extends Context.Service<
                     targetDir: target.value,
                     generatedAt: now,
                 })
+                yield* this.audit(claims, {
+                    action,
+                    outcome: 'allowed',
+                    leaseId: lease.id,
+                    metadata: {
+                        databaseId: selected.id,
+                        generation: lease.generation,
+                        fileCount: written.files.length,
+                        previousPreserved: written.previousPreserved,
+                    },
+                    now,
+                })
+                return plan
             })
         }
     }

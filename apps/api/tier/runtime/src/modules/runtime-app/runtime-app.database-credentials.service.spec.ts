@@ -1,4 +1,7 @@
 import { randomUUID } from 'node:crypto'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 import { Context, Effect, Result } from 'effect'
 import { describe, expect, it } from 'vitest'
@@ -1052,88 +1055,110 @@ describe('RuntimeAppDatabaseCredentialsService', () => {
     })
 
     it('delivers a password-free connection plan only with an active lease and mount', async () => {
-        const h = harness()
-        const noLease = await h.either(h.service.connectionDelivery(claims, {}))
-        expect(Result.isFailure(noLease)).toBe(true)
-        if (Result.isFailure(noLease)) {
-            expect(noLease.failure).toMatchObject({
-                statusCode: 412,
-                reason: 'database_credential_lease_required',
-                details: { dependency: 'managed-database' },
-            })
-        }
-        const leased = await h.run(h.service.lease(claims, {}))
-        await h.run(h.service.redeem(claims, { leaseId: leased.id }))
-        const delivery = await h.run(h.service.connectionDelivery(claims, {}))
-        expect(delivery).toMatchObject({
-            databaseId: DB_ID,
-            engine: 'postgres',
-            credentialRef: `managed-database:${DB_ID}`,
-            source: 'managed_database_binding',
-            leaseRequired: true,
-            mount: {
-                source: '/var/lib/deployer/secrets',
-                target: '/run/deployer-secrets/database',
-                readOnly: true,
-            },
-        })
-        expect(delivery.files).toEqual([
-            {
-                id: 'env',
-                path: `/run/deployer-secrets/database/${DB_ID}.env`,
-                mode: '0400',
-                previousPath: `/run/deployer-secrets/database/${DB_ID}.env.previous`,
-            },
-            {
-                id: 'dsn',
-                path: `/run/deployer-secrets/database/${DB_ID}.dsn`,
-                mode: '0400',
-                previousPath: `/run/deployer-secrets/database/${DB_ID}.dsn.previous`,
-            },
-        ])
-        expect(delivery.env).toEqual({
-            DEPLOYER_DB_HOST: 'db-33333333-shop-db',
-            DEPLOYER_DB_PORT: '5432',
-            DEPLOYER_DB_NAME: 'shop',
-            DEPLOYER_DB_USER: 'app',
-            DEPLOYER_DB_ENV_FILE: `/run/deployer-secrets/database/${DB_ID}.env`,
-            DEPLOYER_DB_DSN_FILE: `/run/deployer-secrets/database/${DB_ID}.dsn`,
-            DEPLOYER_DB_PREVIOUS_ENV_FILE: `/run/deployer-secrets/database/${DB_ID}.env.previous`,
-            DEPLOYER_DB_PREVIOUS_DSN_FILE: `/run/deployer-secrets/database/${DB_ID}.dsn.previous`,
-        })
-        expect(
-            Object.keys(delivery.env).some((key) => /password/i.test(key))
-        ).toBe(false)
-        expect(JSON.stringify(delivery)).not.toContain(ACTUAL_PASSWORD)
-
-        const noMount = harness({ deliveryConfig: { mountDir: null } })
-        await noMount.run(noMount.service.lease(claims, {}))
-        const refused = await noMount.either(
-            noMount.service.connectionDelivery(claims, {})
-        )
-        expect(Result.isFailure(refused)).toBe(true)
-        if (Result.isFailure(refused)) {
-            expect(refused.failure).toMatchObject({
-                statusCode: 412,
-                reason: 'connection_delivery_unavailable',
-                details: {
-                    dependency: 'database-credential-mount',
-                    manualPath:
-                        'Mount a writable secrets directory into the workload',
+        const mountDir = mkdtempSync(join(tmpdir(), 'deployer-conn-delivery-'))
+        try {
+            const h = harness({ deliveryConfig: { mountDir, targetDir: null } })
+            const noLease = await h.either(
+                h.service.connectionDelivery(claims, {})
+            )
+            expect(Result.isFailure(noLease)).toBe(true)
+            if (Result.isFailure(noLease)) {
+                expect(noLease.failure).toMatchObject({
+                    statusCode: 412,
+                    reason: 'database_credential_lease_required',
+                    details: { dependency: 'managed-database' },
+                })
+            }
+            const leased = await h.run(h.service.lease(claims, {}))
+            await h.run(h.service.redeem(claims, { leaseId: leased.id }))
+            const delivery = await h.run(
+                h.service.connectionDelivery(claims, {})
+            )
+            expect(delivery).toMatchObject({
+                databaseId: DB_ID,
+                engine: 'postgres',
+                credentialRef: `managed-database:${DB_ID}`,
+                source: 'managed_database_binding',
+                leaseRequired: true,
+                mount: {
+                    source: mountDir,
+                    target: '/run/deployer-secrets/database',
+                    readOnly: true,
                 },
             })
-        }
-        const noConfig = harness({ deliveryConfig: null })
-        await noConfig.run(noConfig.service.lease(claims, {}))
-        const noHelper = await noConfig.either(
-            noConfig.service.connectionDelivery(claims, {})
-        )
-        expect(Result.isFailure(noHelper)).toBe(true)
-        if (Result.isFailure(noHelper)) {
-            expect(noHelper.failure).toMatchObject({
-                statusCode: 503,
-                details: { dependency: 'database-connection-helper' },
+            expect(existsSync(join(mountDir, `${DB_ID}.env`))).toBe(true)
+            expect(existsSync(join(mountDir, `${DB_ID}.dsn`))).toBe(true)
+            expect(
+                readFileSync(join(mountDir, `${DB_ID}.env`), 'utf8')
+            ).toContain(ACTUAL_PASSWORD)
+            expect(
+                h.audits.some(
+                    (audit) =>
+                        audit.action ===
+                            'database.credential.connection_delivery' &&
+                        audit.outcome === 'allowed'
+                )
+            ).toBe(true)
+            expect(delivery.files).toEqual([
+                {
+                    id: 'env',
+                    path: `/run/deployer-secrets/database/${DB_ID}.env`,
+                    mode: '0400',
+                    previousPath: `/run/deployer-secrets/database/${DB_ID}.env.previous`,
+                },
+                {
+                    id: 'dsn',
+                    path: `/run/deployer-secrets/database/${DB_ID}.dsn`,
+                    mode: '0400',
+                    previousPath: `/run/deployer-secrets/database/${DB_ID}.dsn.previous`,
+                },
+            ])
+            expect(delivery.env).toEqual({
+                DEPLOYER_DB_HOST: 'db-33333333-shop-db',
+                DEPLOYER_DB_PORT: '5432',
+                DEPLOYER_DB_NAME: 'shop',
+                DEPLOYER_DB_USER: 'app',
+                DEPLOYER_DB_ENV_FILE: `/run/deployer-secrets/database/${DB_ID}.env`,
+                DEPLOYER_DB_DSN_FILE: `/run/deployer-secrets/database/${DB_ID}.dsn`,
+                DEPLOYER_DB_PREVIOUS_ENV_FILE: `/run/deployer-secrets/database/${DB_ID}.env.previous`,
+                DEPLOYER_DB_PREVIOUS_DSN_FILE: `/run/deployer-secrets/database/${DB_ID}.dsn.previous`,
             })
+            expect(
+                Object.keys(delivery.env).some((key) => /password/i.test(key))
+            ).toBe(false)
+            expect(JSON.stringify(delivery)).not.toContain(ACTUAL_PASSWORD)
+
+            const noMount = harness({ deliveryConfig: { mountDir: null } })
+            await noMount.run(noMount.service.lease(claims, {}))
+            const refused = await noMount.either(
+                noMount.service.connectionDelivery(claims, {})
+            )
+            expect(Result.isFailure(refused)).toBe(true)
+            if (Result.isFailure(refused)) {
+                expect(refused.failure).toMatchObject({
+                    statusCode: 412,
+                    reason: 'connection_delivery_unavailable',
+                    details: {
+                        dependency: 'database-credential-mount',
+                        manualPath:
+                            'Mount a writable secrets directory into the workload',
+                    },
+                })
+            }
+            const noConfig = harness({ deliveryConfig: null })
+            await noConfig.run(noConfig.service.lease(claims, {}))
+            const noHelper = await noConfig.either(
+                noConfig.service.connectionDelivery(claims, {})
+            )
+            expect(Result.isFailure(noHelper)).toBe(true)
+            if (Result.isFailure(noHelper)) {
+                expect(noHelper.failure).toMatchObject({
+                    statusCode: 503,
+                    details: { dependency: 'database-connection-helper' },
+                })
+            }
+        } finally {
+            rmSync(mountDir, { recursive: true, force: true })
         }
     })
 })
