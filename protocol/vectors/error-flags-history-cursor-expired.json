@@ -1,0 +1,21 @@
+{
+    "name": "error-flags-history-cursor-expired",
+    "category": "error",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/flags/history?after=wcur_flags_0000",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 412,
+        "errorCode": "FAILED_PRECONDITION",
+        "json": {
+            "code": "FAILED_PRECONDITION",
+            "reason": "cursor_expired"
+        }
+    },
+    "requires": "fake-agent"
+}

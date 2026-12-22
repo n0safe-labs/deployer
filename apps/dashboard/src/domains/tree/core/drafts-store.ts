@@ -51,6 +51,11 @@ function parseDrafts(raw: unknown): ServiceDrafts {
     return out
 }
 
+/** H07 legacy parser: kept so existing localStorage entries survive migration. */
+export function parseLegacyServiceDrafts(raw: unknown): ServiceDrafts {
+    return parseDrafts(raw)
+}
+
 export const serviceDraftsStore = createBrowserStore<ServiceDrafts>(
     DRAFTS_KEY,
     NONE,

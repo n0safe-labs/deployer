@@ -16,8 +16,8 @@ import { ServicesCommandService } from './services.service'
 
 import type { BffClient } from '../../../client/bff-client'
 import type { CredentialStore } from '../../../client/credential-store'
-import type { CommandResult } from '../../../runtime/output-errors/cli-output'
 import type { CommandError } from '../../../runtime/command/effect-command'
+import type { CommandResult } from '../../../runtime/output-errors/cli-output'
 
 const listInput = z.object({
     args: z.array(z.string()).max(0),

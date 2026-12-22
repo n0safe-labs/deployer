@@ -1,0 +1,27 @@
+{
+    "name": "error-processes-policy-update-weakening",
+    "category": "error",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/processes/policy",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json"
+        },
+        "body": "{\"privileged\":true}"
+    },
+    "expect": {
+        "status": 412,
+        "errorCode": "FAILED_PRECONDITION",
+        "json": {
+            "code": "FAILED_PRECONDITION",
+            "reason": "hardening_policy_weakening_forbidden",
+            "details": {
+                "field": "privileged",
+                "dependency": "process-policy"
+            }
+        }
+    },
+    "requires": "fake-agent"
+}

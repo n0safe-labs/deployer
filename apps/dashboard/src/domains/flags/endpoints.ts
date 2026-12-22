@@ -18,6 +18,15 @@ export const flagsEndpoints = {
     delete: flagsOrpc.delete,
     evaluate: flagsOrpc.evaluate,
     events: flagsOrpc.events,
+    schedule: flagsOrpc.schedule,
+    schedules: flagsOrpc.schedules,
+    approve: flagsOrpc.approve,
+    reject: flagsOrpc.reject,
+    cancel: flagsOrpc.cancel,
+    listDue: flagsOrpc.listDue,
+    listDelegations: flagsOrpc.listDelegations,
+    createDelegation: flagsOrpc.createDelegation,
+    revokeDelegation: flagsOrpc.revokeDelegation,
 } as const
 
 export type FlagsEndpoints = typeof flagsEndpoints

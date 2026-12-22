@@ -13,6 +13,7 @@ import {
     type MatrixRowInput,
     type MatrixSaveInput,
 } from '@deployer/project-contracts/modules/declarative/index'
+import type { Actor } from '@deployer/shared/core/utils/actor.utils'
 
 import {
     ProjectConflict,
@@ -25,7 +26,6 @@ import { EnvironmentVariableStore } from '@/modules/project/repositories/environ
 import { ProjectStore } from '@/modules/project/repositories/project.repository'
 
 import { ProjectDb } from '@project/core/database/project-db'
-import type { Actor } from '@deployer/shared/core/utils/actor.utils'
 
 import {
     buildMatrixView,

@@ -2,10 +2,28 @@ import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 import { Effect } from 'effect'
 
-import { authzCatalogueSnapshotContract } from '@deployer/identity-contracts'
+import type { Condition } from '@deployer/auth/authz'
+import {
+    authzCatalogueSnapshotContract,
+    type AuthzCatalogueSnapshot,
+} from '@deployer/identity-contracts'
 import { accessDelegated, procedure } from '@deployer/nest-effect'
 import { PermissionStoreService } from '@deployer/shared/core/authz/permission-store.service'
 import { requireSystemActor } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
+
+type WireAssignment = NonNullable<AuthzCatalogueSnapshot['assignments']>[number]
+
+/** The shared condition type carries readonly arrays; the wire schema carries mutable ones. */
+function wireCondition(condition: Condition): WireAssignment['condition'] {
+    if ('ownerOnly' in condition) return { ownerOnly: true }
+    if ('kind' in condition) {
+        return { kind: condition.kind, params: { ...condition.params } }
+    }
+    const notEnvironment = condition.notEnvironment
+    return notEnvironment === undefined
+        ? {}
+        : { notEnvironment: [...notEnvironment] }
+}
 
 /**
  * Serves the role catalogue to the other services (database-per-service).
@@ -50,7 +68,24 @@ export class AuthzCatalogueController {
                             : { scope: role.scope }),
                         resourceId: role.resourceId ?? null,
                     })),
-                    assignments: [...(catalogue.assignments ?? [])],
+                    assignments: (catalogue.assignments ?? []).map(
+                        (assignment) => {
+                            const { condition, scopeSelector, ...rest } =
+                                assignment
+                            return {
+                                ...rest,
+                                scope: { ...assignment.scope },
+                                ...(condition === undefined
+                                    ? {}
+                                    : { condition: wireCondition(condition) }),
+                                ...(scopeSelector === undefined
+                                    ? {}
+                                    : {
+                                          scopeSelector: { ...scopeSelector },
+                                      }),
+                            }
+                        }
+                    ),
                     modes: catalogue.modes,
                     killSwitch: catalogue.killSwitch,
                     mfaPolicy:
@@ -62,6 +97,30 @@ export class AuthzCatalogueController {
                                   roles: [...catalogue.mfaPolicy.roles],
                                   projects: [...catalogue.mfaPolicy.projects],
                               },
+                    ...(catalogue.mfaOrganizationPolicies === undefined
+                        ? {}
+                        : {
+                              mfaOrganizationPolicies: Object.fromEntries(
+                                  Object.entries(
+                                      catalogue.mfaOrganizationPolicies
+                                  ).map(([organizationId, policy]) => [
+                                      organizationId,
+                                      {
+                                          ...policy,
+                                          roles: [...policy.roles],
+                                          projects: [...policy.projects],
+                                      },
+                                  ])
+                              ),
+                          }),
+                    ...(catalogue.violations === undefined ||
+                    catalogue.violations.length === 0
+                        ? {}
+                        : {
+                              violations: catalogue.violations.map(
+                                  (violation) => ({ ...violation })
+                              ),
+                          }),
                 }
             })
     }

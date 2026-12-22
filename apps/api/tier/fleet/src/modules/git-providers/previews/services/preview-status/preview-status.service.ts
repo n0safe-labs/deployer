@@ -204,8 +204,7 @@ export class PreviewStatusService extends Context.Service<
                 // The same delivery writing the same state is a retry: the
                 // provider already answered it, so answer with the stored row.
                 if (
-                    written.previous !== null &&
-                    written.previous.state === state &&
+                    written.previous?.state === state &&
                     written.previous.deliveryId === input.deliveryId
                 ) {
                     return {

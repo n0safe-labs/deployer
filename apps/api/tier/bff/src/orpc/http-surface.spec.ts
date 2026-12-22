@@ -82,6 +82,12 @@ const NON_CONTRACT_ROUTES: readonly string[] = [
     // body and is idempotent on the provider event id, so it deliberately has
     // no contract shape a browser could call.
     'POST /billing/webhooks/stripe',
+    // Generic inbound webhook receiver (H10 F5): endpoint id + shared secret authenticate
+    // the exact raw request bytes; no browser session or oRPC contract procedure.
+    'POST /inbound-webhooks/{}',
+    // H08 heartbeat dead-man ping receiver: token in path is the credential.
+    'GET /monitors/heartbeat/{}',
+    'POST /monitors/heartbeat/{}',
 ]
 
 const srcRoot = path.resolve(import.meta.dirname, '..')

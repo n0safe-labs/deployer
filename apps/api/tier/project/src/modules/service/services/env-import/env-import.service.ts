@@ -1,5 +1,6 @@
-import { domainError } from '@n0safe-labs/effect-core'
 import { Context, Effect } from 'effect'
+
+import { domainError } from '@n0safe-labs/effect-core'
 
 import {
     classifyEnvImportItems,
@@ -12,11 +13,11 @@ import {
     type SecretFinding,
 } from '@deployer/shared/core/modules/secrets/scan'
 
+import { templateTokens } from '@/modules/project/domain/dynamic-variable-template/dynamic-variable-template'
 import {
     ProjectInvalid,
     ResourceNotFound,
 } from '@/modules/project/domain/project/project.errors'
-import { templateTokens } from '@/modules/project/domain/dynamic-variable-template/dynamic-variable-template'
 import { refuse } from '@/modules/project/project-effects'
 
 import {

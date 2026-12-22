@@ -1,0 +1,21 @@
+{
+    "name": "error-webhooks-outbound-deliveries-invalid-query",
+    "category": "error",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/webhooks/outbound/deliveries?status=bogus",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 400,
+        "errorCode": "INVALID_ARGUMENT",
+        "json": {
+            "code": "INVALID_ARGUMENT",
+            "reason": "invalid_query"
+        }
+    },
+    "requires": "fake-agent"
+}

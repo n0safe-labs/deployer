@@ -4,20 +4,22 @@ import { getTableConfig } from 'drizzle-orm/pg-core'
 import { describe, expect, it } from 'vitest'
 
 import { GLOBAL_MIGRATIONS_DIR, listGlobalMigrations } from '../../migrations'
-import { authAuditEvents } from '../identity/audit'
 import { accessReviewReminder } from '../identity/access-review'
+import { authAuditEvents } from '../identity/audit'
 import { authzGrantConditions } from '../identity/authz-grant-conditions'
-import type { AuthzGrantConditionKind } from '../identity/authz-grant-conditions'
-import type {
-    AccessReviewReminderInsert,
-    AccessReviewReminderRow,
-} from '../identity/access-review'
+
 import { platformAuditEvents } from './platform-audit'
 import { auditLegalHolds, retentionEnforcementRuns } from './retention'
+
 import type {
     AuditLegalHoldStatus,
     RetentionEnforcementTrigger,
 } from './retention'
+import type {
+    AccessReviewReminderInsert,
+    AccessReviewReminderRow,
+} from '../identity/access-review'
+import type { AuthzGrantConditionKind } from '../identity/authz-grant-conditions'
 
 const migrations = listGlobalMigrations(GLOBAL_MIGRATIONS_DIR)
 const sqlOf = (suffix: string) => {

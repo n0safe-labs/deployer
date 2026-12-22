@@ -1,9 +1,9 @@
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { ProjectForbidden } from '@/modules/project/domain/project/project.errors'
-
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+
+import { ProjectForbidden } from '@/modules/project/domain/project/project.errors'
 
 import { ServiceSettingsRepository } from '../../repositories/service-settings.repository'
 

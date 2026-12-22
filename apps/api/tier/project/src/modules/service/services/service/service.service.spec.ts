@@ -6,12 +6,13 @@ import { HttpRequest } from '@n0safe-labs/effect-core'
 import type { Service } from '@deployer/contracts-entities'
 import { projectPlanById } from '@deployer/contracts-entities'
 import { defaultServiceDependencyTargetConfig } from '@deployer/project-contracts/modules/service/dependencies/shared'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ProjectAccessRepository } from '@deployer/shared/core/modules/project/repositories/project-access.repository'
 import type { ProjectAccessShape } from '@deployer/shared/core/modules/project/services/project-access.service'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 
-import { ConfigRevisionStore } from '@/modules/config-history/repositories/config-history.repository'
 import { ActivityStore } from '@/modules/activity/repositories/activity.repository'
+import { ConfigRevisionStore } from '@/modules/config-history/repositories/config-history.repository'
 import { ConfigHistoryService } from '@/modules/config-history/services/config-history.service'
 import {
     ProjectArchived,
@@ -21,18 +22,16 @@ import {
     ResourceNotFound,
 } from '@/modules/project/domain/project/project.errors'
 
-import { ActivityRecorder } from '../../../activity/services/activity-recorder.service'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-import { CoreEventSync } from '@project/core/ports/core-event-sync.port'
 import { ProjectDb } from '@project/core/database/project-db'
+import { CoreEventSync } from '@project/core/ports/core-event-sync.port'
 import { DnsProvider } from '@project/core/ports/dns-provider.port'
 import type { RuntimeConfigurationAccessorShape } from '@project/core/ports/runtime-configuration-accessor.port'
 import { RuntimeConfigurationAccessor } from '@project/core/ports/runtime-configuration-accessor.port'
 import type { ServiceEventServiceShape } from '@project/modules/service/services/service-event.service'
 
+import { ActivityRecorder } from '../../../activity/services/activity-recorder.service'
 import { ProjectStore } from '../../../project/repositories/project.repository'
 import { ServiceStore } from '../../repositories/service.repository'
-
 import { PreviewTopologyService } from '../preview-topology/preview-topology.service'
 import {
     defaultProviderConfig,
@@ -40,11 +39,12 @@ import {
 } from '../service-config-defaults'
 import { DEFAULT_HEALTH_CHECK } from '../service-effective-config/service-effective-config'
 import { ServiceEventService } from '../service-event.service'
+
 import { ServiceServiceImpl } from './service.service'
 
-import type { PreviewTopologyServiceShape } from '../preview-topology/preview-topology.service'
 import type { ProjectStoreShape } from '../../../project/repositories/project.repository'
 import type { ServiceStoreShape } from '../../repositories/service.repository'
+import type { PreviewTopologyServiceShape } from '../preview-topology/preview-topology.service'
 
 type Fn = ReturnType<typeof vi.fn>
 type Fakes<T> = { -readonly [K in keyof T]: Fn }
@@ -211,6 +211,18 @@ describe('ServiceService', () => {
                 })
             ),
             clearDeployHook: vi.fn(() => Effect.succeed(true)),
+            // H07: persisted drafts store surface (unused by the cases below).
+            listDrafts: vi.fn(() => Effect.succeed({ data: [], total: 0 })),
+            updateDraft: vi.fn(() => Effect.succeed(mockService())),
+            publishDraft: vi.fn(() =>
+                Effect.succeed({ kind: 'not_found' as const })
+            ),
+            discardDraft: vi.fn(() =>
+                Effect.succeed({ kind: 'not_found' as const })
+            ),
+            adoptLegacyDraft: vi.fn(() =>
+                Effect.succeed({ kind: 'not_found' as const })
+            ),
         }
 
         projects = {

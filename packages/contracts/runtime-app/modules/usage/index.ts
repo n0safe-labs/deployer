@@ -3,7 +3,10 @@ import z from 'zod/v4'
 
 import { standard } from '@deployer/orpc-utils'
 
-import { runtimeErrorContracts } from '../meta/protocol'
+import {
+    runtimeErrorContracts,
+    runtimeQuotaSummarySchema,
+} from '../meta/protocol'
 
 export const RUNTIME_USAGE_QUOTA_DEFAULTS = {
     source: 'runtime_defaults' as const,
@@ -49,14 +52,7 @@ export const runtimeUsageReadSchema = z.object({
     generatedAt: z.iso.datetime(),
 })
 
-export const runtimeUsageQuotaSchema = z.object({
-    source: z.literal('runtime_defaults'),
-    requestWindowMs: z.number().int().positive(),
-    requestMax: z.number().int().positive(),
-    mutationWindowMs: z.number().int().positive(),
-    mutationMax: z.number().int().positive(),
-    maxConcurrency: z.number().int().positive(),
-    maxStreams: z.number().int().positive(),
+export const runtimeUsageQuotaSchema = runtimeQuotaSummarySchema.extend({
     used: z.object({
         requests: z.number().int().nonnegative().nullable(),
         mutations: z.number().int().nonnegative().nullable(),
@@ -67,9 +63,13 @@ export const runtimeUsageQuotaSchema = z.object({
     }),
 })
 
+export type RuntimeUsageQuota = z.infer<typeof runtimeUsageQuotaSchema>
+
 export const runtimeUsageSchema = runtimeUsageReadSchema.extend({
     quota: runtimeUsageQuotaSchema,
 })
+
+export type RuntimeUsage = z.infer<typeof runtimeUsageSchema>
 
 export const runtimeUsageQuerySchema = z.object({
     range: runtimeUsageRangeSchema.default('24h'),

@@ -14,6 +14,13 @@ export const RUNTIME_DATABASE_BRANCH_TTL_MAX_SECONDS = 30 * 24 * 60 * 60
 export const RUNTIME_DATABASE_BRANCH_QUOTA_PER_WORKLOAD = 5
 export const RUNTIME_DATABASE_BRANCH_SUFFIX_MAX_LENGTH = 40
 
+export const RUNTIME_DATABASE_CREDENTIAL_TTL_DEFAULT_SECONDS = 900
+export const RUNTIME_DATABASE_CREDENTIAL_TTL_MIN_SECONDS = 60
+export const RUNTIME_DATABASE_CREDENTIAL_TTL_MAX_SECONDS = 86400
+export const RUNTIME_DATABASE_CREDENTIAL_OVERLAP_DEFAULT_SECONDS = 300
+export const RUNTIME_DATABASE_CREDENTIAL_OVERLAP_MAX_SECONDS = 3600
+export const RUNTIME_DATABASE_CREDENTIAL_QUOTA_PER_DATABASE = 5
+
 export const runtimeDatabaseEngineSchema = z.enum([
     'postgres',
     'mysql',
@@ -307,10 +314,288 @@ export const runtimeDatabaseBranchDeleteContract = new RouteBuilder({
     .errors((e) => [...runtimeErrorContracts(e)])
     .build()
 
+// ─── H03 database credential leases and connection delivery ─────────────────
+
+export const runtimeDatabaseCredentialLeaseStatusSchema = z.enum([
+    'active',
+    'overlap',
+    'used',
+    'expired',
+    'revoked',
+    'failed',
+])
+
+export type RuntimeDatabaseCredentialLeaseStatus = z.infer<
+    typeof runtimeDatabaseCredentialLeaseStatusSchema
+>
+
+export const runtimeDatabaseCredentialLeaseSchema = z.object({
+    id: z.uuid(),
+    databaseId: z.uuid(),
+    engine: runtimeDatabaseEngineSchema,
+    databaseName: z.string(),
+    username: z.string(),
+    role: z.string().nullable(),
+    secretRef: z.string(),
+    generation: z.number().int().positive(),
+    status: runtimeDatabaseCredentialLeaseStatusSchema,
+    issuedAt: z.iso.datetime(),
+    expiresAt: z.iso.datetime(),
+    overlapExpiresAt: z.iso.datetime().nullable(),
+    redeemedAt: z.iso.datetime().nullable(),
+    revokedAt: z.iso.datetime().nullable(),
+})
+
+export type RuntimeDatabaseCredentialLease = z.infer<
+    typeof runtimeDatabaseCredentialLeaseSchema
+>
+
+export const runtimeDatabaseCredentialLeaseInputSchema = z
+    .object({
+        databaseId: z.uuid().optional(),
+        ttlSeconds: z
+            .number()
+            .int()
+            .min(RUNTIME_DATABASE_CREDENTIAL_TTL_MIN_SECONDS)
+            .max(RUNTIME_DATABASE_CREDENTIAL_TTL_MAX_SECONDS)
+            .optional(),
+        overlapSeconds: z
+            .number()
+            .int()
+            .min(0)
+            .max(RUNTIME_DATABASE_CREDENTIAL_OVERLAP_MAX_SECONDS)
+            .optional(),
+        role: z.string().trim().min(1).max(64).optional(),
+    })
+    .strict()
+
+export type RuntimeDatabaseCredentialLeaseInput = z.input<
+    typeof runtimeDatabaseCredentialLeaseInputSchema
+>
+
+export const runtimeDatabaseCredentialRedeemInputSchema = z
+    .object({
+        leaseId: z.uuid(),
+    })
+    .strict()
+
+export type RuntimeDatabaseCredentialRedeemInput = z.infer<
+    typeof runtimeDatabaseCredentialRedeemInputSchema
+>
+
+export const runtimeDatabaseCredentialRedeemSchema = z.object({
+    leaseId: z.uuid(),
+    databaseId: z.uuid(),
+    engine: runtimeDatabaseEngineSchema,
+    host: z.string(),
+    port: z.number().int(),
+    databaseName: z.string(),
+    username: z.string(),
+    password: z.string(),
+    url: z.string(),
+    generation: z.number().int().positive(),
+    expiresAt: z.iso.datetime(),
+    status: z.enum(['active', 'overlap']),
+})
+
+export type RuntimeDatabaseCredentialRedeem = z.infer<
+    typeof runtimeDatabaseCredentialRedeemSchema
+>
+
+export const runtimeDatabaseCredentialRevokeInputSchema = z
+    .object({
+        leaseId: z.uuid(),
+        reason: z.string().trim().max(200).optional(),
+    })
+    .strict()
+
+export type RuntimeDatabaseCredentialRevokeInput = z.infer<
+    typeof runtimeDatabaseCredentialRevokeInputSchema
+>
+
+export const runtimeDatabaseCredentialRevokeSchema = z.object({
+    leaseId: z.uuid(),
+    revoked: z.literal(true),
+    revokedAt: z.iso.datetime(),
+})
+
+export type RuntimeDatabaseCredentialRevoke = z.infer<
+    typeof runtimeDatabaseCredentialRevokeSchema
+>
+
+export const runtimeDatabaseCredentialsListQuerySchema = z.object({
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+    cursor: z.string().optional(),
+    status: runtimeDatabaseCredentialLeaseStatusSchema.optional(),
+})
+
+export type RuntimeDatabaseCredentialsListQuery = z.infer<
+    typeof runtimeDatabaseCredentialsListQuerySchema
+>
+
+export const runtimeDatabaseCredentialsListSchema = z.object({
+    leases: z.array(runtimeDatabaseCredentialLeaseSchema),
+    nextCursor: z.string().nullable(),
+    generatedAt: z.iso.datetime(),
+})
+
+export type RuntimeDatabaseCredentialsList = z.infer<
+    typeof runtimeDatabaseCredentialsListSchema
+>
+
+export const runtimeDatabaseConnectionDeliveryQuerySchema = z.object({
+    databaseId: z.uuid().optional(),
+})
+
+export type RuntimeDatabaseConnectionDeliveryQuery = z.infer<
+    typeof runtimeDatabaseConnectionDeliveryQuerySchema
+>
+
+export const runtimeDatabaseConnectionDeliveryFileSchema = z.object({
+    id: z.enum(['env', 'dsn']),
+    path: z.string(),
+    mode: z.literal('0400'),
+    previousPath: z.string(),
+})
+
+export type RuntimeDatabaseConnectionDeliveryFile = z.infer<
+    typeof runtimeDatabaseConnectionDeliveryFileSchema
+>
+
+export const runtimeDatabaseConnectionDeliverySchema = z.object({
+    databaseId: z.uuid(),
+    engine: runtimeDatabaseEngineSchema,
+    credentialRef: z.string(),
+    source: z.literal('managed_database_binding'),
+    files: z.array(runtimeDatabaseConnectionDeliveryFileSchema),
+    env: z.record(z.string(), z.string()),
+    mount: z.object({
+        source: z.string(),
+        target: z.string(),
+        readOnly: z.literal(true),
+    }),
+    leaseRequired: z.literal(true),
+    generatedAt: z.iso.datetime(),
+})
+
+export type RuntimeDatabaseConnectionDelivery = z.infer<
+    typeof runtimeDatabaseConnectionDeliverySchema
+>
+
+export const runtimeDatabasesCredentialsListContract = standard
+    .zod(
+        runtimeDatabaseCredentialsListSchema,
+        'runtimeDatabasesCredentialsList'
+    )
+    .list()
+    .path('/v1/databases/credentials')
+    .input((b) => b.query(runtimeDatabaseCredentialsListQuerySchema))
+    .output(runtimeDatabaseCredentialsListSchema)
+    .errors((e) => [...runtimeErrorContracts(e)])
+    .build()
+
+export const runtimeDatabasesCredentialLeaseContract = new RouteBuilder({
+    method: 'POST',
+    path: '/v1/databases/credentials/lease',
+})
+    .input((b) => b.body(runtimeDatabaseCredentialLeaseInputSchema))
+    .output(runtimeDatabaseCredentialLeaseSchema)
+    .errors((e) => [...runtimeErrorContracts(e)])
+    .build()
+
+export const runtimeDatabasesCredentialRedeemContract = new RouteBuilder({
+    method: 'POST',
+    path: '/v1/databases/credentials/redeem',
+})
+    .input((b) => b.body(runtimeDatabaseCredentialRedeemInputSchema))
+    .output(runtimeDatabaseCredentialRedeemSchema)
+    .errors((e) => [...runtimeErrorContracts(e)])
+    .build()
+
+export const runtimeDatabasesCredentialRevokeContract = new RouteBuilder({
+    method: 'POST',
+    path: '/v1/databases/credentials/revoke',
+})
+    .input((b) => b.body(runtimeDatabaseCredentialRevokeInputSchema))
+    .output(runtimeDatabaseCredentialRevokeSchema)
+    .errors((e) => [...runtimeErrorContracts(e)])
+    .build()
+
+export const runtimeDatabaseConnectionDeliveryContract = standard
+    .zod(
+        runtimeDatabaseConnectionDeliverySchema,
+        'runtimeDatabaseConnectionDelivery'
+    )
+    .list()
+    .path('/v1/databases/connection-delivery')
+    .input((b) => b.query(runtimeDatabaseConnectionDeliveryQuerySchema))
+    .output(runtimeDatabaseConnectionDeliverySchema)
+    .errors((e) => [...runtimeErrorContracts(e)])
+    .build()
+
+// Domain app route contracts for integration into `runtimeDomainAppContract`.
+export const domainAppDatabasesCredentialsListContract = standard
+    .zod(
+        runtimeDatabaseCredentialsListSchema,
+        'domainAppDatabasesCredentialsList'
+    )
+    .list()
+    .path('/app/v1/runtime/databases/credentials')
+    .input((b) => b.query(runtimeDatabaseCredentialsListQuerySchema))
+    .output(runtimeDatabaseCredentialsListSchema)
+    .errors((e) => [...runtimeErrorContracts(e)])
+    .build()
+
+export const domainAppDatabaseCredentialLeaseContract = new RouteBuilder({
+    method: 'POST',
+    path: '/app/v1/runtime/databases/credentials/lease',
+})
+    .input((b) => b.body(runtimeDatabaseCredentialLeaseInputSchema))
+    .output(runtimeDatabaseCredentialLeaseSchema)
+    .errors((e) => [...runtimeErrorContracts(e)])
+    .build()
+
+export const domainAppDatabaseCredentialRedeemContract = new RouteBuilder({
+    method: 'POST',
+    path: '/app/v1/runtime/databases/credentials/redeem',
+})
+    .input((b) => b.body(runtimeDatabaseCredentialRedeemInputSchema))
+    .output(runtimeDatabaseCredentialRedeemSchema)
+    .errors((e) => [...runtimeErrorContracts(e)])
+    .build()
+
+export const domainAppDatabaseCredentialRevokeContract = new RouteBuilder({
+    method: 'POST',
+    path: '/app/v1/runtime/databases/credentials/revoke',
+})
+    .input((b) => b.body(runtimeDatabaseCredentialRevokeInputSchema))
+    .output(runtimeDatabaseCredentialRevokeSchema)
+    .errors((e) => [...runtimeErrorContracts(e)])
+    .build()
+
+export const domainAppDatabaseConnectionDeliveryContract = standard
+    .zod(
+        runtimeDatabaseConnectionDeliverySchema,
+        'domainAppDatabaseConnectionDelivery'
+    )
+    .list()
+    .path('/app/v1/runtime/databases/connection-delivery')
+    .input((b) => b.query(runtimeDatabaseConnectionDeliveryQuerySchema))
+    .output(runtimeDatabaseConnectionDeliverySchema)
+    .errors((e) => [...runtimeErrorContracts(e)])
+    .build()
+
 export const runtimeDatabasesContract = oc.router({
     list: runtimeDatabasesListContract,
     connectionHelper: runtimeDatabaseConnectionHelperContract,
     rotateCredentials: runtimeDatabaseRotateContract,
+    credentials: oc.router({
+        list: runtimeDatabasesCredentialsListContract,
+        lease: runtimeDatabasesCredentialLeaseContract,
+        redeem: runtimeDatabasesCredentialRedeemContract,
+        revoke: runtimeDatabasesCredentialRevokeContract,
+    }),
+    connectionDelivery: runtimeDatabaseConnectionDeliveryContract,
     branches: oc.router({
         list: runtimeDatabaseBranchesListContract,
         create: runtimeDatabaseBranchCreateContract,
@@ -319,3 +604,5 @@ export const runtimeDatabasesContract = oc.router({
 })
 
 export type RuntimeDatabasesContract = typeof runtimeDatabasesContract
+
+export { DATABASE_CREDENTIAL_PROCEDURE_REGISTRY_ADDITIONS } from './registry'

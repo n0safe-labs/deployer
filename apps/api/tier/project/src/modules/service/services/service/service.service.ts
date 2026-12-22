@@ -14,11 +14,17 @@ import {
     resolveSavedServiceVolumes,
     type PlanEntitlements,
 } from '@deployer/contracts-entities'
+import { serviceDraftSetupSchema } from '@deployer/contracts-entities/entities/service/index'
+import type { ServiceDraftUpdateInput } from '@deployer/project-contracts'
 import type { ServiceCatalogQuery } from '@deployer/project-contracts/modules/service/catalog'
 import type { ServiceCreateInput } from '@deployer/project-contracts/modules/service/crud/create'
 import type { ServiceUpdateInput } from '@deployer/project-contracts/modules/service/crud/update'
 import type { ServiceDependencyTargetConfig } from '@deployer/project-contracts/modules/service/dependencies/shared'
 import { defaultServiceDependencyTargetConfig } from '@deployer/project-contracts/modules/service/dependencies/shared'
+import type {
+    ServiceDraftAdoptLegacyBody,
+    ServiceDraftListQuery,
+} from '@deployer/project-contracts/modules/service/drafts/shared'
 import type { ServiceListInput } from '@deployer/project-contracts/modules/service/list'
 import type {
     ServiceStreamEvent,
@@ -28,12 +34,17 @@ import type {
     ConfigurationProviderType,
     ConfigurationRunnerType,
 } from '@deployer/shared/core/modules/configuration/schemas/runtime-configuration.schema'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 import {
     deployHookTokenDisplayPrefix,
     generateDeployHookToken,
     hashDeployHookToken,
 } from '@deployer/shared/core/modules/secrets/deploy-hook-token'
+import {
+    type Actor,
+    isPlatformAdmin,
+} from '@deployer/shared/core/utils/actor.utils'
 
 import { ActivityRecorder } from '@/modules/activity/services/activity-recorder.service'
 import { recordConfigRevision } from '@/modules/config-history/record'
@@ -59,20 +70,18 @@ import {
 } from '@/modules/project/domain/project/project.errors'
 import { configurationRule } from '@/modules/project/project-effects'
 import { ProjectStore } from '@/modules/project/repositories/project.repository'
+import {
+    draftConflictError,
+    draftNotReadyError,
+} from '@/modules/service/domain/service-draft.errors'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { CoreEventSync } from '@project/core/ports/core-event-sync.port'
 import { RuntimeConfigurationAccessor } from '@project/core/ports/runtime-configuration-accessor.port'
-import {
-    type Actor,
-    isPlatformAdmin,
-} from '@deployer/shared/core/utils/actor.utils'
 
 import {
     ServiceStore,
     type ServiceStoreShape,
 } from '../../repositories/service.repository'
-
 import { PreviewTopologyService } from '../preview-topology/preview-topology.service'
 import {
     defaultProviderConfig,
@@ -885,7 +894,7 @@ export function toStreamQueryInput(
  * `createService`/`deleteService` call it, and `replayEvents` is read-only.
  */
 function recordServiceActivity(input: {
-    readonly kind: 'service_created' | 'service_deleted'
+    readonly kind: 'service_created' | 'service_deleted' | 'config_applied'
     readonly projectId: string
     readonly serviceId: string
     readonly serviceName: string
@@ -2258,6 +2267,470 @@ export class ServiceServiceImpl {
                     }))
                 )
         )
+    }
+    /** H07: tenant/access-scoped page of server-persisted drafts. */
+    listDrafts(query: ServiceDraftListQuery, actor: Actor) {
+        return Effect.gen(function* () {
+            const services = yield* ServiceStore
+            if (query.projectId !== undefined && !isPlatformAdmin(actor.role)) {
+                yield* assertProjectAccess(
+                    query.projectId,
+                    actor.userId,
+                    'read'
+                )
+            }
+            if (isPlatformAdmin(actor.role)) {
+                const page = yield* services.listDrafts(query)
+                return { items: page.data, total: page.total }
+            }
+            const projects = yield* ProjectStore
+            const accessible = yield* projects.findAccessibleProjectIds(
+                actor.userId
+            )
+            const projectIds =
+                query.projectId === undefined
+                    ? accessible
+                    : accessible.includes(query.projectId)
+                      ? [query.projectId]
+                      : []
+            const page = yield* services.listDrafts({ ...query, projectIds })
+            return { items: page.data, total: page.total }
+        })
+    }
+
+    /**
+     * H07: update a persisted draft at an expected revision. Active rows are
+     * refused; the revision guard is in the repository UPDATE itself.
+     */
+    updateDraft(
+        draftId: string,
+        input: ServiceDraftUpdateInput,
+        requesterId: string
+    ) {
+        return Effect.gen(function* () {
+            const services = yield* ServiceStore
+            const events = yield* ServiceEventService
+            const existing = yield* assertServiceAccess(
+                draftId,
+                requesterId,
+                'deploy'
+            )
+            yield* assertServiceWritable(existing, 'ui')
+            if (existing.state !== 'draft') {
+                return yield* Effect.fail(
+                    draftConflictError({
+                        draftId,
+                        currentRevision: existing.revision,
+                        reason: 'service is not a draft',
+                    })
+                )
+            }
+            if (existing.revision !== input.expectedRevision) {
+                return yield* Effect.fail(
+                    draftConflictError({
+                        draftId,
+                        currentRevision: existing.revision,
+                        reason: 'revision is stale',
+                    })
+                )
+            }
+            if (
+                input.setup !== undefined &&
+                input.setup !== null &&
+                !serviceDraftSetupSchema.safeParse(input.setup).success
+            ) {
+                return yield* Effect.fail(
+                    new ProjectInvalid({
+                        reason: 'draft setup is invalid',
+                    })
+                )
+            }
+            if (input.name !== undefined && input.name !== existing.name) {
+                const duplicate = yield* services.findByNameInProject(
+                    existing.projectId,
+                    input.name
+                )
+                if (duplicate && duplicate !== existing.id) {
+                    return yield* Effect.fail(
+                        new ProjectConflict({
+                            reason: `A service named "${input.name}" already exists in this project`,
+                        })
+                    )
+                }
+            }
+            const { expectedRevision: _expectedRevision, ...patch } = input
+            if (
+                patch.resourceLimits !== undefined ||
+                patch.traefikConfig !== undefined
+            ) {
+                const refused = refusedServiceConfigFields(patch, {
+                    resourceLimits: existing.resourceLimits,
+                    traefikConfig: existing.traefikConfig,
+                })
+                if (refused.length > 0) {
+                    return yield* Effect.fail(
+                        new ProjectInvalid({
+                            reason: refused.join(' | '),
+                        })
+                    )
+                }
+            }
+            const providerId = patch.providerId ?? existing.providerId
+            const builderId = patch.builderId ?? existing.builderId
+            const issues = serviceConfigIssues({
+                providerId,
+                providerConfig:
+                    patch.providerConfig !== undefined
+                        ? patch.providerConfig
+                        : existing.providerConfig,
+                builderId,
+                builderConfig:
+                    patch.builderConfig !== undefined
+                        ? patch.builderConfig
+                        : existing.builderConfig,
+                processes:
+                    patch.processes !== undefined
+                        ? patch.processes
+                        : existing.processes,
+                portMappings:
+                    patch.portMappings !== undefined
+                        ? patch.portMappings
+                        : existing.portMappings,
+                sidecars:
+                    patch.sidecars !== undefined
+                        ? patch.sidecars
+                        : existing.sidecars,
+                configFiles:
+                    patch.configFiles !== undefined
+                        ? patch.configFiles
+                        : existing.configFiles,
+                patches:
+                    patch.patches !== undefined
+                        ? patch.patches
+                        : existing.patches,
+            })
+            if (issues.length > 0) {
+                return yield* Effect.fail(
+                    new ProjectInvalid({
+                        reason: describeServiceConfigIssues(issues),
+                    })
+                )
+            }
+            const updated = yield* services.updateDraft(
+                draftId,
+                patch,
+                input.expectedRevision,
+                requesterId
+            )
+            if (!updated) {
+                const latest = yield* services.findById(draftId)
+                if (!latest) {
+                    return yield* Effect.fail(
+                        new ResourceNotFound({ entity: 'Service', id: draftId })
+                    )
+                }
+                return yield* Effect.fail(
+                    draftConflictError({
+                        draftId,
+                        currentRevision: latest.revision,
+                        reason:
+                            latest.state === 'draft'
+                                ? 'revision is stale'
+                                : 'service is not a draft',
+                    })
+                )
+            }
+            yield* events.emitEffect(
+                'serviceUpdated',
+                { serviceId: draftId },
+                {
+                    serviceId: draftId,
+                    projectId: updated.projectId,
+                    changedFields: Object.keys(patch).filter(
+                        (key) => patch[key as keyof typeof patch] !== undefined
+                    ),
+                    timestamp: new Date().toISOString(),
+                }
+            )
+            yield* recordConfigRevision('service', draftId, requesterId)
+            return updated
+        })
+    }
+
+    /**
+     * H07: publish a ready draft atomically. Refuses non-empty unmet blockers
+     * with typed DRAFT_NOT_READY and config/source problems with ProjectInvalid;
+     * the state transition is guarded by expectedRevision in the database.
+     */
+    publishDraft(
+        draftId: string,
+        expectedRevision: number,
+        requesterId: string
+    ) {
+        return Effect.gen(function* () {
+            const services = yield* ServiceStore
+            const events = yield* ServiceEventService
+            const existing = yield* assertServiceAccess(
+                draftId,
+                requesterId,
+                'deploy'
+            )
+            yield* assertServiceWritable(existing, 'ui')
+            if (existing.state !== 'draft') {
+                return yield* Effect.fail(
+                    draftConflictError({
+                        draftId,
+                        currentRevision: existing.revision,
+                        reason: 'service is not a draft',
+                    })
+                )
+            }
+            if (existing.revision !== expectedRevision) {
+                return yield* Effect.fail(
+                    draftConflictError({
+                        draftId,
+                        currentRevision: existing.revision,
+                        reason: 'revision is stale',
+                    })
+                )
+            }
+            const setup = existing.setup ?? null
+            const unmet = setup?.unmet ?? []
+            if (unmet.length > 0) {
+                return yield* Effect.fail(
+                    draftNotReadyError({
+                        draftId,
+                        unmet,
+                        reason: `draft still has unmet requirements: ${unmet.join(', ')}`,
+                    })
+                )
+            }
+            const issues = serviceConfigIssues({
+                providerId: existing.providerId,
+                providerConfig: existing.providerConfig,
+                builderId: existing.builderId,
+                builderConfig: existing.builderConfig,
+                processes: existing.processes,
+                portMappings: existing.portMappings,
+                sidecars: existing.sidecars,
+                configFiles: existing.configFiles,
+                patches: existing.patches,
+            })
+            if (issues.length > 0) {
+                return yield* Effect.fail(
+                    new ProjectInvalid({
+                        reason: describeServiceConfigIssues(issues),
+                    })
+                )
+            }
+            const intent = setup?.intent
+            if (intent?.kind === 'service' && intent.source === 'git') {
+                const sourceUrl = (
+                    existing.providerConfig as Record<string, unknown> | null
+                )?.sourceUrl
+                if (typeof sourceUrl !== 'string' || sourceUrl.trim() === '') {
+                    return yield* Effect.fail(
+                        new ProjectInvalid({
+                            reason: 'A git service needs a repository URL before it can be published',
+                        })
+                    )
+                }
+            }
+            if (intent?.kind === 'service' && intent.source === 'image') {
+                const image = (
+                    existing.providerConfig as Record<string, unknown> | null
+                )?.image
+                if (typeof image !== 'string' || image.trim() === '') {
+                    return yield* Effect.fail(
+                        new ProjectInvalid({
+                            reason: 'An image service needs a container image before it can be published',
+                        })
+                    )
+                }
+            }
+            const outcome = yield* services.publishDraft(
+                draftId,
+                expectedRevision
+            )
+            if (outcome.kind === 'not_found') {
+                return yield* Effect.fail(
+                    new ResourceNotFound({ entity: 'Service', id: draftId })
+                )
+            }
+            if (outcome.kind === 'conflict') {
+                return yield* Effect.fail(
+                    draftConflictError({
+                        draftId,
+                        currentRevision: outcome.currentRevision,
+                        reason: outcome.reason,
+                    })
+                )
+            }
+            yield* events.emitEffect(
+                'serviceUpdated',
+                { serviceId: draftId },
+                {
+                    serviceId: draftId,
+                    projectId: outcome.row.projectId,
+                    changedFields: ['state'],
+                    timestamp: new Date().toISOString(),
+                }
+            )
+            yield* recordConfigRevision('service', draftId, requesterId)
+            yield* recordServiceActivity({
+                kind: 'config_applied',
+                projectId: outcome.row.projectId,
+                serviceId: draftId,
+                serviceName: outcome.row.name,
+                requesterId,
+            })
+            return outcome.row
+        })
+    }
+
+    /** H07: discard a draft at an expected revision; active rows are refused. */
+    discardDraft(
+        draftId: string,
+        expectedRevision: number,
+        requesterId: string
+    ) {
+        return Effect.gen(function* () {
+            const services = yield* ServiceStore
+            const events = yield* ServiceEventService
+            const existing = yield* assertServiceAccess(
+                draftId,
+                requesterId,
+                'deploy'
+            )
+            yield* assertServiceWritable(existing, 'ui')
+            if (existing.state !== 'draft') {
+                return yield* Effect.fail(
+                    draftConflictError({
+                        draftId,
+                        currentRevision: existing.revision,
+                        reason: 'service is not a draft',
+                    })
+                )
+            }
+            if (existing.revision !== expectedRevision) {
+                return yield* Effect.fail(
+                    draftConflictError({
+                        draftId,
+                        currentRevision: existing.revision,
+                        reason: 'revision is stale',
+                    })
+                )
+            }
+            const outcome = yield* services.discardDraft(
+                draftId,
+                expectedRevision
+            )
+            if (outcome.kind === 'not_found') {
+                return yield* Effect.fail(
+                    new ResourceNotFound({ entity: 'Service', id: draftId })
+                )
+            }
+            if (outcome.kind === 'conflict') {
+                return yield* Effect.fail(
+                    draftConflictError({
+                        draftId,
+                        currentRevision: outcome.currentRevision,
+                        reason: outcome.reason,
+                    })
+                )
+            }
+            yield* events.emitEffect(
+                'serviceDeleted',
+                { serviceId: draftId },
+                {
+                    serviceId: draftId,
+                    projectId: existing.projectId,
+                    timestamp: new Date().toISOString(),
+                }
+            )
+            yield* recordServiceActivity({
+                kind: 'service_deleted',
+                projectId: existing.projectId,
+                serviceId: draftId,
+                serviceName: existing.name,
+                requesterId,
+            })
+            return { success: true }
+        })
+    }
+
+    /** H07: migrate a legacy active row + browser draft into a persisted draft. */
+    adoptLegacyDraft(input: ServiceDraftAdoptLegacyBody, requesterId: string) {
+        return Effect.gen(function* () {
+            const services = yield* ServiceStore
+            const events = yield* ServiceEventService
+            const existing = yield* assertServiceAccess(
+                input.serviceId,
+                requesterId,
+                'deploy'
+            )
+            yield* assertServiceWritable(existing, 'ui')
+            if (existing.state === 'draft') {
+                return yield* Effect.fail(
+                    draftConflictError({
+                        draftId: input.serviceId,
+                        currentRevision: existing.revision,
+                        reason: 'service is already a draft',
+                    })
+                )
+            }
+            if (existing.revision !== input.expectedRevision) {
+                return yield* Effect.fail(
+                    draftConflictError({
+                        draftId: input.serviceId,
+                        currentRevision: existing.revision,
+                        reason: 'revision is stale',
+                    })
+                )
+            }
+            const parsedSetup = serviceDraftSetupSchema.safeParse(input.setup)
+            if (!parsedSetup.success) {
+                return yield* Effect.fail(
+                    new ProjectInvalid({
+                        reason: 'legacy draft setup is invalid',
+                    })
+                )
+            }
+            const outcome = yield* services.adoptLegacyDraft(
+                input.serviceId,
+                input.expectedRevision,
+                parsedSetup.data
+            )
+            if (outcome.kind === 'not_found') {
+                return yield* Effect.fail(
+                    new ResourceNotFound({
+                        entity: 'Service',
+                        id: input.serviceId,
+                    })
+                )
+            }
+            if (outcome.kind === 'conflict') {
+                return yield* Effect.fail(
+                    draftConflictError({
+                        draftId: input.serviceId,
+                        currentRevision: outcome.currentRevision,
+                        reason: outcome.reason,
+                    })
+                )
+            }
+            yield* events.emitEffect(
+                'serviceUpdated',
+                { serviceId: input.serviceId },
+                {
+                    serviceId: input.serviceId,
+                    projectId: outcome.row.projectId,
+                    changedFields: ['state', 'setup'],
+                    timestamp: new Date().toISOString(),
+                }
+            )
+            yield* recordConfigRevision('service', input.serviceId, requesterId)
+            return outcome.row
+        })
     }
 }
 

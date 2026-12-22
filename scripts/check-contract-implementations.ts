@@ -285,7 +285,7 @@ function pairsOf(body: string): Pair[] {
 }
 
 const DECLARATION =
-    /(?:^|\n)[ \t]*(export\s+)?const\s+([A-Za-z_$][\w$]*)\s*(?::[^=\n]+)?=\s*/g
+    /(?:^|\n)[ \t]*(export\s+)?const\s+([A-Za-z_$][\w$]*)\s*(?::[^=\n]*(?:\n[^=\n]*)*)?=\s*/g
 
 /** Every `const` in a file that could be a contract node. */
 function parseDecls(file: string, pkg: string, source: string): Decl[] {

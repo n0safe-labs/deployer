@@ -2,11 +2,10 @@ import { Effect } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { EnvironmentMatrixView } from '@deployer/project-contracts/modules/project/environments/matrix'
-
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+
 import { ProjectDb } from '@project/core/database/project-db'
 
-import type { EnvironmentVariableRecord } from '../../repositories/environment-variable.repository'
 import { EnvironmentVariableStore } from '../../repositories/environment-variable.repository'
 import { ProjectStore } from '../../repositories/project.repository'
 
@@ -17,6 +16,8 @@ import {
     EnvironmentOverrideValueKindMismatch,
 } from './environment-matrix.errors'
 import { EnvironmentMatrixServiceImpl } from './environment-matrix.service'
+
+import type { EnvironmentVariableRecord } from '../../repositories/environment-variable.repository'
 
 type Fn = ReturnType<typeof vi.fn>
 

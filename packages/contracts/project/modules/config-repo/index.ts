@@ -167,6 +167,8 @@ export type ConfigCommit = z.infer<typeof configCommitSchema>
 export const configRepoStatusSchema = z.object({
     head: configCommitSchema.nullable(),
     remoteUrl: z.string().nullable(),
+    /** The checked-out branch (or the configured branch on detached HEAD). */
+    branch: z.string(),
     /** Uncommitted or untracked files: a plan from a dirty tree is refused. */
     dirty: z.boolean(),
     policy: z.object({
@@ -434,6 +436,82 @@ export const configSyncResultSchema = z.object({
 })
 export type ConfigSyncResult = z.infer<typeof configSyncResultSchema>
 
+// ─── Connections (H07 feature 1) ────────────────────────────────────────────
+// A tenant-scoped git remote. The access token is write-only: it may appear on
+// the connect body and is NEVER mapped back in a view (`hasAccessToken` says
+// whether one was stored). `remoteUrl` is validated credential-free and
+// redacted again on output.
+
+export const configRepoConnectionProviderSchema = z.enum([
+    'github',
+    'gitlab',
+    'bitbucket',
+    'gitea',
+    'generic',
+])
+export type ConfigRepoConnectionProvider = z.infer<
+    typeof configRepoConnectionProviderSchema
+>
+
+export const configRepoConnectionSchema = z.object({
+    id: z.uuid(),
+    organizationId: z.string(),
+    name: z.string(),
+    provider: configRepoConnectionProviderSchema,
+    /** Credential-free / redacted remote URL; never includes a token. */
+    remoteUrl: z.string(),
+    branch: z.string(),
+    /** True when a sealed token is stored. The token itself never leaves the service. */
+    hasAccessToken: z.boolean(),
+    isActive: z.boolean(),
+    createdBy: z.string().nullable(),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+})
+export type ConfigRepoConnection = z.infer<typeof configRepoConnectionSchema>
+
+export const configRepoConnectionsSchema = z.object({
+    connections: z.array(configRepoConnectionSchema),
+})
+export type ConfigRepoConnections = z.infer<typeof configRepoConnectionsSchema>
+
+export const configRepoConnectionConnectSchema = z.object({
+    name: z.string().trim().min(1).max(100),
+    provider: configRepoConnectionProviderSchema.optional(),
+    remoteUrl: z.string().trim().min(1).max(2000),
+    branch: z.string().trim().min(1).max(200).default('main'),
+    /** Write-only token; omitted/blank leaves the connection on ambient git credentials. */
+    accessToken: z.string().min(1).max(4096).optional(),
+})
+export type ConfigRepoConnectionConnect = z.input<
+    typeof configRepoConnectionConnectSchema
+>
+export type ConfigRepoConnectionConnectInput = z.output<
+    typeof configRepoConnectionConnectSchema
+>
+
+export const configRepoConnectionConnectResultSchema = z.object({
+    connection: configRepoConnectionSchema,
+})
+export type ConfigRepoConnectionConnectResult = z.infer<
+    typeof configRepoConnectionConnectResultSchema
+>
+
+export const configRepoConnectionDisconnectSchema = z.object({
+    connectionId: z.uuid(),
+})
+export type ConfigRepoConnectionDisconnect = z.infer<
+    typeof configRepoConnectionDisconnectSchema
+>
+
+export const configRepoConnectionDisconnectResultSchema = z.object({
+    disconnected: z.literal(true),
+    connectionId: z.uuid(),
+})
+export type ConfigRepoConnectionDisconnectResult = z.infer<
+    typeof configRepoConnectionDisconnectResultSchema
+>
+
 // ─── Publish (write / push / pull request) ──────────────────────────────────
 // `apply` reads a commit; it never writes one. The publish path is the explicit
 // other half: the server renders the documents it would write, the caller
@@ -513,6 +591,57 @@ export const configPublishResultSchema = z.object({
 })
 export type ConfigPublishResult = z.infer<typeof configPublishResultSchema>
 
+// ─── Input schemas shared with the BFF slice ─────────────────────────────────
+// Declared once so the project service and the BFF screen contract validate the
+// exact same body; the BFF imports these instead of forking shapes.
+
+export const configRepoCommitShaSchema = commitShaSchema
+
+export const configRepoPlanInputSchema = z.object({
+    commit: commitShaSchema.optional(),
+})
+export const configRepoApplyInputSchema = z.object({
+    commit: commitShaSchema,
+    planHash: z.string().min(1),
+})
+export const configRepoRollbackInputSchema = z.object({
+    toCommit: commitShaSchema,
+    planHash: z.string().min(1).optional(),
+})
+export const configRepoDriftInputSchema = z.object({
+    commit: commitShaSchema.optional(),
+})
+export const configRepoHistorySchema = z.object({
+    revisions: z.array(configRevisionSchema),
+})
+export type ConfigRepoHistory = z.infer<typeof configRepoHistorySchema>
+export const configRepoHistoryInputSchema = z.object({
+    limit: z.number().int().min(1).max(200).default(50),
+})
+export const configRepoManagedInputSchema = z.object({
+    project: z.string().optional(),
+    service: z.string().optional(),
+})
+export const configRepoSyncInputSchema = z.object({
+    branch: z.string().min(1).optional(),
+})
+export const configRepoPublishPreviewInputSchema = z.object({
+    files: z.array(configRepoFileDraftSchema).min(1).max(1000),
+    mode: configPublishModeSchema.default('push'),
+    branch: z.string().min(1).max(200).optional(),
+    message: z.string().min(1).max(500).default('Update config'),
+})
+export const configRepoPublishInputSchema = z.object({
+    files: z.array(configRepoFileDraftSchema).min(1).max(1000),
+    mode: configPublishModeSchema.default('push'),
+    branch: z.string().min(1).max(200).optional(),
+    message: z.string().min(1).max(500),
+    /** The preview the caller approved; a different file set is refused. */
+    previewHash: z.string().min(1),
+    /** The commit the preview was rendered from. */
+    baseCommit: commitShaSchema.nullable().optional(),
+})
+
 // ─── Procedures ─────────────────────────────────────────────────────────────
 // POST throughout: plan/apply are commands (apply writes state), and a proxy
 // that cached a GET must never be able to replay one.
@@ -527,12 +656,51 @@ export const configRepoStatusContract = statusOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+const connectionsOps = standard.zod(
+    configRepoConnectionsSchema,
+    'configRepoConnections'
+)
+export const configRepoConnectionsContract = connectionsOps
+    .create()
+    .summary('Active configuration repository connections for this tenant')
+    .path('/config-repo/connections')
+    .input((b) => b.body(z.object({})))
+    .output(configRepoConnectionsSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const connectOps = standard.zod(
+    configRepoConnectionConnectResultSchema,
+    'configRepoConnect'
+)
+export const configRepoConnectContract = connectOps
+    .create()
+    .summary('Connect and prove a tenant configuration repository (admin)')
+    .path('/config-repo/connections/connect')
+    .input((b) => b.body(configRepoConnectionConnectSchema))
+    .output(configRepoConnectionConnectResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const disconnectOps = standard.zod(
+    configRepoConnectionDisconnectResultSchema,
+    'configRepoDisconnect'
+)
+export const configRepoDisconnectContract = disconnectOps
+    .create()
+    .summary('Disconnect a tenant configuration repository (admin)')
+    .path('/config-repo/connections/disconnect')
+    .input((b) => b.body(configRepoConnectionDisconnectSchema))
+    .output(configRepoConnectionDisconnectResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 const planOps = standard.zod(configPlanSchema, 'configPlan')
 export const configRepoPlanContract = planOps
     .create()
     .summary('Diff a repository commit against live state (no effects)')
     .path('/config-repo/plan')
-    .input((b) => b.body(z.object({ commit: commitShaSchema.optional() })))
+    .input((b) => b.body(configRepoPlanInputSchema))
     .output(configPlanSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
@@ -542,14 +710,7 @@ export const configRepoApplyContract = applyOps
     .create()
     .summary('Apply a repository commit (idempotent, ledgered)')
     .path('/config-repo/apply')
-    .input((b) =>
-        b.body(
-            z.object({
-                commit: commitShaSchema,
-                planHash: z.string().min(1),
-            })
-        )
-    )
+    .input((b) => b.body(configRepoApplyInputSchema))
     .output(configApplyResultSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
@@ -559,14 +720,7 @@ export const configRepoRollbackContract = rollbackOps
     .create()
     .summary('Roll back by applying a prior commit')
     .path('/config-repo/rollback')
-    .input((b) =>
-        b.body(
-            z.object({
-                toCommit: commitShaSchema,
-                planHash: z.string().min(1).optional(),
-            })
-        )
-    )
+    .input((b) => b.body(configRepoRollbackInputSchema))
     .output(configRollbackResultSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
@@ -576,27 +730,18 @@ export const configRepoDriftContract = driftOps
     .create()
     .summary('Compare the repository with live state')
     .path('/config-repo/drift')
-    .input((b) => b.body(z.object({ commit: commitShaSchema.optional() })))
+    .input((b) => b.body(configRepoDriftInputSchema))
     .output(configDriftSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-const historyOps = standard.zod(
-    z.object({ revisions: z.array(configRevisionSchema) }),
-    'configHistory'
-)
+const historyOps = standard.zod(configRepoHistorySchema, 'configHistory')
 export const configRepoHistoryContract = historyOps
     .create()
     .summary('The config revision ledger')
     .path('/config-repo/history')
-    .input((b) =>
-        b.body(
-            z.object({
-                limit: z.number().int().min(1).max(200).default(50),
-            })
-        )
-    )
-    .output(z.object({ revisions: z.array(configRevisionSchema) }))
+    .input((b) => b.body(configRepoHistoryInputSchema))
+    .output(configRepoHistorySchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
@@ -605,14 +750,7 @@ export const configRepoManagedContract = managedOps
     .create()
     .summary('Fields the applied files own (the UI write lock)')
     .path('/config-repo/managed')
-    .input((b) =>
-        b.body(
-            z.object({
-                project: z.string().optional(),
-                service: z.string().optional(),
-            })
-        )
-    )
+    .input((b) => b.body(configRepoManagedInputSchema))
     .output(configManagedSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
@@ -622,7 +760,7 @@ export const configRepoSyncContract = syncOps
     .create()
     .summary('Fast-forward the local repository from its remote')
     .path('/config-repo/sync')
-    .input((b) => b.body(z.object({ branch: z.string().min(1).optional() })))
+    .input((b) => b.body(configRepoSyncInputSchema))
     .output(configSyncResultSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
@@ -701,16 +839,7 @@ export const configRepoPublishPreviewContract = publishPreviewOps
     .create()
     .summary('Preview the files a publish would write (no effects)')
     .path('/config-repo/publish/preview')
-    .input((b) =>
-        b.body(
-            z.object({
-                files: z.array(configRepoFileDraftSchema).min(1).max(1000),
-                mode: configPublishModeSchema.default('push'),
-                branch: z.string().min(1).max(200).optional(),
-                message: z.string().min(1).max(500).default('Update config'),
-            })
-        )
-    )
+    .input((b) => b.body(configRepoPublishPreviewInputSchema))
     .output(configPublishPreviewSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
@@ -722,26 +851,16 @@ export const configRepoPublishContract = publishOps
     .create()
     .summary('Commit and push approved config files (never silent)')
     .path('/config-repo/publish')
-    .input((b) =>
-        b.body(
-            z.object({
-                files: z.array(configRepoFileDraftSchema).min(1).max(1000),
-                mode: configPublishModeSchema.default('push'),
-                branch: z.string().min(1).max(200).optional(),
-                message: z.string().min(1).max(500),
-                /** The preview the caller approved; a different file set is refused. */
-                previewHash: z.string().min(1),
-                /** The commit the preview was rendered from. */
-                baseCommit: commitShaSchema.nullable().optional(),
-            })
-        )
-    )
+    .input((b) => b.body(configRepoPublishInputSchema))
     .output(configPublishResultSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
 export const configRepoContract = oc.router({
     status: configRepoStatusContract,
+    connections: configRepoConnectionsContract,
+    connect: configRepoConnectContract,
+    disconnect: configRepoDisconnectContract,
     plan: configRepoPlanContract,
     apply: configRepoApplyContract,
     rollback: configRepoRollbackContract,

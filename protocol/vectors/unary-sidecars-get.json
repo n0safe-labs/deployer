@@ -1,0 +1,71 @@
+{
+    "name": "unary-sidecars-get",
+    "category": "unary",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/sidecars/00000000-0000-4000-8000-0000000009a1",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "json": {
+            "id": "00000000-0000-4000-8000-0000000009a1",
+            "serviceId": "svc_conformance",
+            "deploymentId": "dep_conformance",
+            "environment": "test",
+            "workloadId": "wl_conformance",
+            "nodeId": "node_conformance",
+            "parentProcessId": "00000000-0000-4000-8000-0000000000f1",
+            "name": "conformance-sidecar",
+            "image": "ghcr.io/deployer/conformance@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "imageDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "command": [
+                "node",
+                "sidecar.js"
+            ],
+            "status": "running",
+            "containerId": "ctr_0000000009a1",
+            "exitCode": null,
+            "restartCount": 0,
+            "pidsLimit": 256,
+            "memoryBytes": 268435456,
+            "nanoCpus": 500000000,
+            "diskBytes": 1073741824,
+            "spec": {
+                "env": {
+                    "LOG_LEVEL": "info"
+                },
+                "ports": [
+                    {
+                        "port": 3000,
+                        "protocol": "tcp"
+                    }
+                ],
+                "restartPolicy": "no",
+                "ttlSeconds": 3600
+            },
+            "ownershipLabels": {
+                "deployer.managed-by": "runtime",
+                "deployer.service-id": "svc_conformance",
+                "deployer.deployment-id": "dep_conformance",
+                "deployer.environment": "test",
+                "deployer.workload-id": "wl_conformance"
+            },
+            "expiresAt": "2026-01-02T01:00:00.000Z",
+            "stoppedAt": null,
+            "removedAt": null,
+            "lastError": null,
+            "health": {
+                "status": "healthy",
+                "source": "engine",
+                "reason": null
+            },
+            "createdAt": "2026-01-02T00:00:00.000Z",
+            "updatedAt": "2026-01-02T00:00:00.000Z"
+        }
+    },
+    "requires": "fake-agent"
+}

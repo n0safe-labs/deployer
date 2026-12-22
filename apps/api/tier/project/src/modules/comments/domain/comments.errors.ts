@@ -1,6 +1,6 @@
-import { domainError } from '@n0safe-labs/effect-core'
-
 import { ORPCError } from '@orpc/server'
+
+import { domainError } from '@n0safe-labs/effect-core'
 
 /** The comment id names no live comment (missing, or already soft-deleted). */
 export class CommentNotFound extends domainError(

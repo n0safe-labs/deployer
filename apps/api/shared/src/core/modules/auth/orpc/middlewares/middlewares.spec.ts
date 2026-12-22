@@ -1,27 +1,37 @@
 import { oc } from '@orpc/contract'
 import { call } from '@orpc/server'
 import { Context, Effect } from 'effect'
-import { describe, expect, expectTypeOf, it } from 'vitest'
+import { describe, expect, expectTypeOf, it, vi } from 'vitest'
 import z from 'zod/v4'
 
 import { CurrentActor } from '@n0safe-labs/effect-core'
 
+import {
+    claimKeyPairFromSecret,
+    signActorClaim,
+    signServiceToken,
+    type ActorClaimSubject,
+} from '@deployer/auth/server/actor-claim'
+import { CLAIM_HEADER } from '@deployer/auth/server/claim-header'
 import { procedure, type RequiredBy } from '@deployer/nest-effect'
 
 import { signSystemActorClaim, SYSTEM_ACTOR_HEADER } from '../../system-actor'
 import { AuthUtils, AuthUtilsEmpty } from '../auth-utils/auth-utils'
 import { PlatformSecret, type PlatformSecretShape } from '../secrets'
 import {
+    SessionIpRefused,
     SessionResolver,
+    SessionServiceAccountRefused,
     type SessionResolverShape,
 } from '../session-resolver/session-resolver'
-import { assertAuthenticated } from '../types/types'
+import { assertAuthenticated, type ORPCAuthContext } from '../types/types'
 
 import {
     publicAccess,
     requireAuth,
     requirePlatformRole,
     requireSystemActor,
+    serviceAudienceFromEnv,
 } from './middlewares'
 
 import type { UserSession } from '../auth-utils/auth-utils'
@@ -145,6 +155,332 @@ describe('requireAuth', () => {
         }
         await expect(call(whoAmI(), {}, { context })).rejects.toMatchObject({
             code: 'UNAUTHORIZED',
+        })
+    })
+
+    it('answers a typed 403 Forbidden when a service-account token is refused', async () => {
+        for (const code of [
+            'service_account_forbidden',
+            'service_account_revoked',
+            'service_account_expired',
+            'service_account_not_found',
+        ] as const) {
+            const refusing: SessionResolverShape = {
+                resolve: () =>
+                    Effect.fail(
+                        new SessionServiceAccountRefused({
+                            code,
+                            reason: `refused for ${code}`,
+                        })
+                    ),
+            }
+            const context = {
+                ...request(),
+                'effect/context': Context.make(SessionResolver, refusing),
+            }
+            await expect(call(whoAmI(), {}, { context })).rejects.toMatchObject(
+                {
+                    code: 'FORBIDDEN',
+                    message: expect.stringContaining(`${code}: refused`),
+                }
+            )
+        }
+    })
+
+    it('answers a typed 403 Forbidden when the key IP allowlist refuses the request', async () => {
+        for (const code of [
+            'client_ip_unavailable',
+            'ip_not_allowed',
+        ] as const) {
+            const refusing: SessionResolverShape = {
+                resolve: () =>
+                    Effect.fail(
+                        new SessionIpRefused({
+                            code,
+                            reason: `refused for ${code}`,
+                        })
+                    ),
+            }
+            const context = {
+                ...request(),
+                'effect/context': Context.make(SessionResolver, refusing),
+            }
+            await expect(call(whoAmI(), {}, { context })).rejects.toMatchObject(
+                {
+                    code: 'FORBIDDEN',
+                    message: expect.stringContaining(code),
+                }
+            )
+        }
+    })
+})
+
+describe('requireAuth actor claims', () => {
+    const CLAIM_SECRET = 'actor-claim-platform-secret'
+    const subject: ActorClaimSubject = {
+        id: 'u-claimed',
+        role: 'admin',
+        sessionId: 's-claimed',
+        credential: 'session',
+        aal: 2,
+        mfa: { totp: true, passkey: false },
+    }
+    const signFor = (
+        audience: string,
+        options: {
+            readonly secret?: string
+            readonly subject?: ActorClaimSubject
+            readonly now?: Date
+        } = {}
+    ) =>
+        signActorClaim(
+            options.subject ?? subject,
+            audience,
+            claimKeyPairFromSecret(options.secret ?? CLAIM_SECRET),
+            options.now
+        )
+
+    const withAudience = async <T>(
+        serviceName: string | undefined,
+        run: () => Promise<T>
+    ): Promise<T> => {
+        const previousService = process.env.SERVICE_NAME
+        const previousOtel = process.env.OTEL_SERVICE_NAME
+        // eslint-disable-next-line turbo/no-undeclared-env-vars -- spec isolates the actor-claim fallback env
+        const previousClaim = process.env.ACTOR_CLAIM_SECRET
+        try {
+            if (serviceName === undefined) delete process.env.SERVICE_NAME
+            else process.env.SERVICE_NAME = serviceName
+            delete process.env.OTEL_SERVICE_NAME
+            // eslint-disable-next-line turbo/no-undeclared-env-vars -- spec isolates the actor-claim fallback env
+            delete process.env.ACTOR_CLAIM_SECRET
+            return await run()
+        } finally {
+            if (previousService === undefined) delete process.env.SERVICE_NAME
+            else process.env.SERVICE_NAME = previousService
+            if (previousOtel === undefined) delete process.env.OTEL_SERVICE_NAME
+            else process.env.OTEL_SERVICE_NAME = previousOtel
+            if (previousClaim === undefined)
+                // eslint-disable-next-line turbo/no-undeclared-env-vars -- spec restores the actor-claim fallback env
+                delete process.env.ACTOR_CLAIM_SECRET
+            else
+                // eslint-disable-next-line turbo/no-undeclared-env-vars -- spec restores the actor-claim fallback env
+                process.env.ACTOR_CLAIM_SECRET = previousClaim
+        }
+    }
+
+    const claimContext = (
+        token: string,
+        options: {
+            readonly ringSecrets?: readonly string[]
+            readonly existingAuth?: ORPCAuthContext
+            readonly resolver?: SessionResolverShape
+        } = {}
+    ) => ({
+        request: new Request('http://svc-runtime.test/rpc', {
+            headers: {
+                cookie: 'session=cookie-session',
+                [CLAIM_HEADER]: token,
+            },
+        }),
+        auth: options.existingAuth ?? new AuthUtilsEmpty(),
+        'effect/context': Context.make(
+            SessionResolver,
+            options.resolver ?? {
+                resolve: vi.fn(() =>
+                    Effect.succeed(sessionOf('u-cookie', 'viewer'))
+                ),
+            }
+        ).pipe(
+            Context.add(
+                PlatformSecret,
+                ring(
+                    options.ringSecrets?.[0] ?? CLAIM_SECRET,
+                    ...(options.ringSecrets?.slice(1) ?? [])
+                )
+            )
+        ),
+    })
+
+    const whoAmI = () =>
+        procedure(contract)
+            .use(requireAuth())
+            .effect(function* ({ context }) {
+                const actor = yield* CurrentActor
+                return {
+                    actor,
+                    user: context.auth.user,
+                    sessionId: context.auth.session.id,
+                }
+            })
+
+    it('derives the service audience from SERVICE_NAME/OTEL_SERVICE_NAME and strips svc-', () => {
+        expect(serviceAudienceFromEnv({ SERVICE_NAME: 'svc-runtime' })).toBe(
+            'runtime'
+        )
+        expect(serviceAudienceFromEnv({ OTEL_SERVICE_NAME: 'svc-fleet' })).toBe(
+            'fleet'
+        )
+        expect(serviceAudienceFromEnv({ SERVICE_NAME: 'identity' })).toBe(
+            'identity'
+        )
+        expect(serviceAudienceFromEnv({ SERVICE_NAME: '   ' })).toBeNull()
+        expect(serviceAudienceFromEnv({})).toBeNull()
+    })
+
+    it('accepts a valid actor claim without calling SessionResolver and preserves credential ceiling and mfa', async () => {
+        const resolve = vi.fn(() =>
+            Effect.succeed(sessionOf('u-cookie', 'viewer'))
+        )
+        const ceilingSubject: ActorClaimSubject = {
+            ...subject,
+            role: 'viewer',
+            credential: 'api_token',
+            credentialCeiling: {
+                role: 'viewer',
+                scope: { type: 'project', projectId: 'project-1' },
+                permissions: ['project:read'],
+            },
+        }
+        const token = signFor('runtime', { subject: ceilingSubject })
+        const result = await withAudience('svc-runtime', () =>
+            call(
+                whoAmI(),
+                {},
+                {
+                    context: claimContext(token, {
+                        resolver: { resolve },
+                    }),
+                }
+            )
+        )
+        expect(resolve).not.toHaveBeenCalled()
+        expect(result).toMatchObject({
+            actor: {
+                kind: 'user',
+                id: 'u-claimed',
+                role: 'viewer',
+                sessionId: 's-claimed',
+                credential: {
+                    role: 'viewer',
+                    scope: { type: 'project', projectId: 'project-1' },
+                    permissions: ['project:read'],
+                },
+                mfa: { totp: true, passkey: false },
+            },
+            user: {
+                id: 'u-claimed',
+                role: 'viewer',
+                credential: {
+                    role: 'viewer',
+                    scope: { type: 'project', projectId: 'project-1' },
+                    permissions: ['project:read'],
+                },
+                mfa: { totp: true, passkey: false },
+            },
+            sessionId: 's-claimed',
+        })
+    })
+
+    it('accepts a claim signed under an earlier platform secret still in the ring', async () => {
+        const token = signFor('runtime', { secret: 'older-platform-secret' })
+        const result = await withAudience('svc-runtime', () =>
+            call(
+                whoAmI(),
+                {},
+                {
+                    context: claimContext(token, {
+                        ringSecrets: [CLAIM_SECRET, 'older-platform-secret'],
+                    }),
+                }
+            )
+        )
+        expect(result).toMatchObject({ actor: { id: 'u-claimed' } })
+    })
+
+    it('rejects tampered, expired, wrong-audience, replayed and service claims with 401 and never falls back to cookies or existing auth', async () => {
+        await withAudience('svc-runtime', async () => {
+            const existing = assertAuthenticated(
+                new AuthUtils(sessionOf('u-existing', 'admin'))
+            )
+            const token = signFor('runtime')
+            const [header = '', payload = '', signature = ''] = token.split('.')
+            const last = signature.slice(-1)
+            const tampered = `${header}.${payload}.${signature.slice(0, -1)}${last === 'A' ? 'B' : 'A'}`
+            const wrongAudience = signFor('project')
+            const expired = signFor('runtime', {
+                now: new Date(Date.now() - 120_000),
+            })
+            const serviceToken = signServiceToken(
+                { subject: 'svc-bff' },
+                'runtime',
+                claimKeyPairFromSecret(CLAIM_SECRET)
+            )
+            for (const claim of [
+                tampered,
+                wrongAudience,
+                expired,
+                serviceToken,
+            ]) {
+                const resolve = vi.fn(() =>
+                    Effect.succeed(sessionOf('u-cookie', 'viewer'))
+                )
+                await expect(
+                    call(
+                        whoAmI(),
+                        {},
+                        {
+                            context: claimContext(claim, {
+                                existingAuth: existing,
+                                resolver: { resolve },
+                            }),
+                        }
+                    )
+                ).rejects.toMatchObject({ code: 'UNAUTHORIZED' })
+                expect(resolve).not.toHaveBeenCalled()
+            }
+
+            const replayed = signFor('runtime')
+            const replayContext = claimContext(replayed)
+            await expect(
+                call(whoAmI(), {}, { context: replayContext })
+            ).resolves.toMatchObject({ actor: { id: 'u-claimed' } })
+            await expect(
+                call(whoAmI(), {}, { context: replayContext })
+            ).rejects.toMatchObject({ code: 'UNAUTHORIZED' })
+        })
+    })
+
+    it('fails closed when the service audience cannot be resolved', async () => {
+        const token = signFor('runtime')
+        await withAudience(undefined, async () => {
+            const resolve = vi.fn(() =>
+                Effect.succeed(sessionOf('u-cookie', 'viewer'))
+            )
+            await expect(
+                call(
+                    whoAmI(),
+                    {},
+                    { context: claimContext(token, { resolver: { resolve } }) }
+                )
+            ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+            expect(resolve).not.toHaveBeenCalled()
+        })
+    })
+
+    it('keeps cookie/API-key session resolution when the claim header is absent', async () => {
+        const context = {
+            request: new Request('http://svc-runtime.test/rpc', {
+                headers: { cookie: 'session=cookie-session' },
+            }),
+            auth: new AuthUtilsEmpty(),
+            'effect/context': world({
+                session: sessionOf('u-cookie', 'viewer'),
+            }),
+        }
+        await expect(call(whoAmI(), {}, { context })).resolves.toMatchObject({
+            actor: { kind: 'user', id: 'u-cookie', role: 'viewer' },
+            user: { id: 'u-cookie', role: 'viewer' },
         })
     })
 })

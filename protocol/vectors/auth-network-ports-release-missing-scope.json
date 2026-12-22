@@ -1,0 +1,20 @@
+{
+    "name": "auth-network-ports-release-missing-scope",
+    "category": "auth",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/network/ports/00000000-0000-4000-8000-000000000922/release",
+        "headers": {
+            "authorization": "Bearer tok_limited",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 403,
+        "errorCode": "PERMISSION_DENIED",
+        "json": {
+            "code": "PERMISSION_DENIED"
+        }
+    },
+    "requires": "fake-agent"
+}

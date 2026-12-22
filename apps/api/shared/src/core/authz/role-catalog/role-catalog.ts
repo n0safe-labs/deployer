@@ -2,8 +2,12 @@ import {
     SYSTEM_ROLES_TABLE,
     capabilitiesOfRole,
     effectivePermissions,
+    evaluateCondition,
     roleGrants,
+    type Condition,
+    type Facts,
     type Permission,
+    type PermissionViolation,
     type Scope,
     type ScopeKind,
     type ScopedRoleGrant,
@@ -46,6 +50,7 @@ type Snapshot = {
     readonly epoch: number
     readonly roles: ReadonlyMap<string, SnapshotRole>
     readonly assignments: readonly CatalogueAssignment[]
+    readonly violations: readonly PermissionViolation[]
 }
 
 let snapshot: Snapshot | null = null
@@ -60,7 +65,8 @@ let snapshot: Snapshot | null = null
 export function installRoleSnapshot(
     epoch: number,
     roles: readonly CatalogueRole[],
-    assignments: readonly CatalogueAssignment[] = []
+    assignments: readonly CatalogueAssignment[] = [],
+    violations: readonly PermissionViolation[] = []
 ): void {
     snapshot = {
         epoch,
@@ -75,6 +81,7 @@ export function installRoleSnapshot(
             ])
         ),
         assignments,
+        violations,
     }
 }
 
@@ -105,6 +112,9 @@ export function roleCatalogueSnapshot(): PermissionCatalogue {
             resourceId: role.resourceId ?? null,
         })),
         assignments: snapshot.assignments,
+        ...(snapshot.violations.length === 0
+            ? {}
+            : { violations: snapshot.violations }),
     }
 }
 
@@ -169,9 +179,19 @@ export function permissionsOfRole(
  * nothing (a deleted role fails closed), and a deny is carried explicitly so the merge can
  * subtract it.
  */
-export function scopedRoleGrants(actorId: string): readonly ScopedRoleGrant[] {
+export function scopedRoleGrants(
+    actorId: string,
+    facts?: Partial<Pick<Facts, 'ownerId' | 'environmentKind' | 'ip' | 'now'>>
+): readonly ScopedRoleGrant[] {
     const current = snapshot
     if (current === null) return []
+    const resolvedFacts: Facts = {
+        actorId,
+        ownerId: facts?.ownerId ?? null,
+        environmentKind: facts?.environmentKind ?? null,
+        ...(facts?.ip === undefined ? {} : { ip: facts.ip }),
+        now: facts?.now ?? Date.now(),
+    }
     return current.assignments
         .filter(
             (assignment) =>
@@ -181,6 +201,14 @@ export function scopedRoleGrants(actorId: string): readonly ScopedRoleGrant[] {
         .flatMap((assignment) => {
             const role = current.roles.get(assignment.role)
             if (role === undefined) return []
+            if (
+                !conditionApplies(
+                    assignment.condition,
+                    assignment.effect,
+                    resolvedFacts
+                )
+            )
+                return []
             const roleScope =
                 role.scope === undefined
                     ? undefined
@@ -203,18 +231,44 @@ export function scopedRoleGrants(actorId: string): readonly ScopedRoleGrant[] {
 }
 
 /**
+ * A conditioned allow whose condition cannot be evaluated is omitted (fail closed);
+ * a deny whose condition evaluates cleanly to "not met" does not apply, while a
+ * deny with an unknown/unevaluable condition stays a fail-closed deny.
+ */
+function conditionApplies(
+    condition: Condition | undefined,
+    effect: 'allow' | 'deny',
+    facts: Facts
+): boolean {
+    if (condition === undefined) return true
+    // The synchronous gate has no environment fact: a legacy notEnvironment
+    // condition cannot prove the environment is outside the list, so it fails
+    // closed rather than optimistically allowing.
+    if (
+        'notEnvironment' in condition &&
+        (facts.environmentKind === undefined || facts.environmentKind === null)
+    )
+        return false
+    const verdict = evaluateCondition(condition, facts)
+    if (verdict.ok) return true
+    if (effect === 'allow') return false
+    return verdict.refusal !== 'condition-not-met'
+}
+
+/**
  * The least-privilege merge at one scope: built-in capabilities the caller resolved, plus the
  * custom assignments that apply here, intersected with what the scope may hold.
  */
 export function effectivePermissionsAtScope(
     actorId: string,
     scope: Scope,
-    builtIn: readonly Permission[] = []
+    builtIn: readonly Permission[] = [],
+    facts?: Partial<Pick<Facts, 'ownerId' | 'environmentKind' | 'ip' | 'now'>>
 ) {
     return effectivePermissions({
         requested: scope,
         builtIn,
-        grants: scopedRoleGrants(actorId),
+        grants: scopedRoleGrants(actorId, facts),
     })
 }
 

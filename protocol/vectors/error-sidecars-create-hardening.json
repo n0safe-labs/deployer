@@ -1,0 +1,23 @@
+{
+    "name": "error-sidecars-create-hardening",
+    "category": "error",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/sidecars",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json"
+        },
+        "body": "{\"image\":\"ghcr.io/deployer/conformance@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"command\":[\"true\"],\"hardening\":{\"privileged\":true}}"
+    },
+    "expect": {
+        "status": 400,
+        "errorCode": "INVALID_ARGUMENT",
+        "json": {
+            "code": "INVALID_ARGUMENT",
+            "reason": "hardening_weakened"
+        }
+    },
+    "requires": "fake-agent"
+}

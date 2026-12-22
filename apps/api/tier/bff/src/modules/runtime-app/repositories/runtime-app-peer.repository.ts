@@ -1,9 +1,11 @@
-import { and, desc, eq, isNull } from 'drizzle-orm'
+import { and, desc, eq, gt, isNull, or } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import type {
     RuntimeAppPeerGrant,
     RuntimeAppPeerGrantListQuery,
+    RuntimeAppPeerKey,
+    RuntimeAppPeerKeyListQuery,
 } from '@deployer/bff-contracts/modules/runtime-app/peer'
 import { services } from '@deployer/schema/global/project/deployment'
 import { environments } from '@deployer/schema/global/project/environment'
@@ -14,8 +16,10 @@ import {
 import {
     runtimeAppPeerAudiences,
     runtimeAppPeerGrants,
+    runtimeAppPeerKeys,
     runtimeAppPeerRevocations,
     type RuntimeAppPeerGrantRow,
+    type RuntimeAppPeerKeyRow,
 } from '@deployer/schema/global/runtime/runtime-app-peer'
 import {
     DatabasePort,
@@ -43,6 +47,37 @@ export type RevokeRuntimeAppPeerGrantRecord = {
     readonly revokedBy: string
     readonly reason: string | null
 }
+
+export type NewRuntimeAppPeerKeyRecord = {
+    readonly organizationId: string
+    readonly grantId: string
+    readonly sourceServiceId: string
+    readonly targetServiceId: string
+    readonly keyId: string
+    readonly keyHash: string
+    readonly algorithm: 'hmac-sha256'
+    readonly status: 'active'
+    readonly generation: number
+    readonly notBefore: Date
+    readonly expiresAt: Date | null
+    readonly metadata: Record<string, unknown> | null
+    readonly createdAt: Date
+    readonly updatedAt: Date
+}
+
+export type RotateRuntimeAppPeerKeyRecord = {
+    readonly grantId: string
+    readonly expectedRevision: number
+    readonly overlapSeconds: number
+    readonly now: Date
+    readonly key: NewRuntimeAppPeerKeyRecord
+}
+
+export type RuntimeAppPeerKeyTransition =
+    | { readonly status: 'updated'; readonly key: RuntimeAppPeerKey }
+    | { readonly status: 'unchanged'; readonly key: RuntimeAppPeerKey }
+    | { readonly status: 'not_found'; readonly key: null }
+    | { readonly status: 'revoked'; readonly key: null }
 
 export type ServiceOwnerRecord = {
     readonly organizationId: string
@@ -77,6 +112,42 @@ export type RuntimeAppPeerRepositoryShape = {
     readonly revoke: (
         input: RevokeRuntimeAppPeerGrantRecord
     ) => Effect.Effect<RuntimeAppPeerGrant | null, StorageFailure, DatabasePort>
+    readonly listKeys: (
+        grantId: string,
+        filter?: RuntimeAppPeerKeyListQuery
+    ) => Effect.Effect<
+        readonly RuntimeAppPeerKey[],
+        StorageFailure,
+        DatabasePort
+    >
+    readonly rotateKey: (input: RotateRuntimeAppPeerKeyRecord) => Effect.Effect<
+        {
+            readonly grant: RuntimeAppPeerGrant
+            readonly key: RuntimeAppPeerKey
+        } | null,
+        StorageFailure,
+        DatabasePort
+    >
+    readonly retireKey: (input: {
+        readonly grantId: string
+        readonly keyId: string
+        readonly now: Date
+    }) => Effect.Effect<
+        RuntimeAppPeerKeyTransition,
+        StorageFailure,
+        DatabasePort
+    >
+    readonly revokeKey: (input: {
+        readonly grantId: string
+        readonly keyId: string
+        readonly actorId: string
+        readonly reason: string | null
+        readonly now: Date
+    }) => Effect.Effect<
+        RuntimeAppPeerKeyTransition,
+        StorageFailure,
+        DatabasePort
+    >
     readonly recordAudit: (
         event: RuntimeAppAuditEventInsert
     ) => Effect.Effect<void, StorageFailure, DatabasePort>
@@ -100,6 +171,60 @@ export function toRuntimeAppPeerGrantRecord(
         createdBy: row.createdBy,
         reason: row.reason,
         revision: row.revision,
+        createdAt: row.createdAt.toISOString(),
+        updatedAt: row.updatedAt.toISOString(),
+    }
+}
+
+/** What the previous active peer keys become during a rotation overlap window. */
+export function peerKeyOverlapUpdate(
+    now: Date,
+    overlapSeconds: number
+): {
+    readonly status?: 'retired'
+    readonly expiresAt: Date
+    readonly updatedAt: Date
+} {
+    if (overlapSeconds <= 0) {
+        return { status: 'retired', expiresAt: now, updatedAt: now }
+    }
+    return {
+        expiresAt: new Date(now.getTime() + overlapSeconds * 1_000),
+        updatedAt: now,
+    }
+}
+
+/**
+ * Previous keys the rotation overlap may touch: only active rows that are not
+ * already expired. Updating an expired row would extend its expiry and
+ * resurrect a key that had already lapsed.
+ */
+export function peerKeyOverlapWhere(now: Date) {
+    return and(
+        eq(runtimeAppPeerKeys.status, 'active'),
+        or(
+            isNull(runtimeAppPeerKeys.expiresAt),
+            gt(runtimeAppPeerKeys.expiresAt, now)
+        )
+    )
+}
+
+export function toRuntimeAppPeerKeyRecord(
+    row: RuntimeAppPeerKeyRow
+): RuntimeAppPeerKey {
+    return {
+        id: row.id,
+        organizationId: row.organizationId,
+        grantId: row.grantId,
+        sourceServiceId: row.sourceServiceId,
+        targetServiceId: row.targetServiceId,
+        keyId: row.keyId,
+        algorithm: row.algorithm,
+        status: row.status,
+        generation: row.generation,
+        notBefore: row.notBefore.toISOString(),
+        expiresAt: row.expiresAt === null ? null : row.expiresAt.toISOString(),
+        metadata: row.metadata,
         createdAt: row.createdAt.toISOString(),
         updatedAt: row.updatedAt.toISOString(),
     }
@@ -349,6 +474,260 @@ export class RuntimeAppPeerRepository extends Context.Service<
                             })
                             .onConflictDoNothing()
                         return toRuntimeAppPeerGrantRecord(row)
+                    })
+                })
+            })
+        }
+
+        listKeys(
+            grantId: string,
+            filter: RuntimeAppPeerKeyListQuery = {}
+        ): ReturnType<RuntimeAppPeerRepositoryShape['listKeys']> {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                const organizationId = currentOrganizationId()
+                return yield* storage(database, async (db) => {
+                    const rows = await db
+                        .select()
+                        .from(runtimeAppPeerKeys)
+                        .where(
+                            and(
+                                eq(
+                                    runtimeAppPeerKeys.organizationId,
+                                    organizationId
+                                ),
+                                eq(runtimeAppPeerKeys.grantId, grantId),
+                                ...(filter.status === undefined
+                                    ? []
+                                    : [
+                                          eq(
+                                              runtimeAppPeerKeys.status,
+                                              filter.status
+                                          ),
+                                      ])
+                            )
+                        )
+                        .orderBy(
+                            desc(runtimeAppPeerKeys.generation),
+                            desc(runtimeAppPeerKeys.createdAt)
+                        )
+                    return rows.map(toRuntimeAppPeerKeyRecord)
+                })
+            })
+        }
+
+        rotateKey(
+            input: RotateRuntimeAppPeerKeyRecord
+        ): ReturnType<RuntimeAppPeerRepositoryShape['rotateKey']> {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                const organizationId = currentOrganizationId()
+                const now = input.now
+                return yield* storage(database, async (db) => {
+                    return db.transaction(async (tx) => {
+                        const [grant] = await tx
+                            .update(runtimeAppPeerGrants)
+                            .set({
+                                revision: input.expectedRevision + 1,
+                                updatedAt: now,
+                            })
+                            .where(
+                                and(
+                                    eq(runtimeAppPeerGrants.id, input.grantId),
+                                    eq(
+                                        runtimeAppPeerGrants.organizationId,
+                                        organizationId
+                                    ),
+                                    eq(
+                                        runtimeAppPeerGrants.revision,
+                                        input.expectedRevision
+                                    ),
+                                    eq(runtimeAppPeerGrants.status, 'active')
+                                )
+                            )
+                            .returning()
+                        if (grant === undefined) return null
+
+                        await tx
+                            .update(runtimeAppPeerKeys)
+                            .set(
+                                peerKeyOverlapUpdate(now, input.overlapSeconds)
+                            )
+                            .where(
+                                and(
+                                    eq(
+                                        runtimeAppPeerKeys.organizationId,
+                                        organizationId
+                                    ),
+                                    eq(
+                                        runtimeAppPeerKeys.grantId,
+                                        input.grantId
+                                    ),
+                                    peerKeyOverlapWhere(now)
+                                )
+                            )
+
+                        const [key] = await tx
+                            .insert(runtimeAppPeerKeys)
+                            .values({
+                                ...input.key,
+                                createdAt: now,
+                                updatedAt: now,
+                            })
+                            .returning()
+                        if (key === undefined) {
+                            throw new Error('peer key insert returned no row')
+                        }
+                        return {
+                            grant: toRuntimeAppPeerGrantRecord(grant),
+                            key: toRuntimeAppPeerKeyRecord(key),
+                        }
+                    })
+                })
+            })
+        }
+
+        retireKey(input: {
+            readonly grantId: string
+            readonly keyId: string
+            readonly now: Date
+        }): ReturnType<RuntimeAppPeerRepositoryShape['retireKey']> {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                const organizationId = currentOrganizationId()
+                return yield* storage(database, async (db) => {
+                    return db.transaction(async (tx) => {
+                        const [row] = await tx
+                            .select()
+                            .from(runtimeAppPeerKeys)
+                            .where(
+                                and(
+                                    eq(
+                                        runtimeAppPeerKeys.organizationId,
+                                        organizationId
+                                    ),
+                                    eq(
+                                        runtimeAppPeerKeys.grantId,
+                                        input.grantId
+                                    ),
+                                    eq(runtimeAppPeerKeys.keyId, input.keyId)
+                                )
+                            )
+                            .limit(1)
+                        if (row === undefined) {
+                            return { status: 'not_found' as const, key: null }
+                        }
+                        if (row.status === 'revoked') {
+                            return { status: 'revoked' as const, key: null }
+                        }
+                        if (row.status === 'retired') {
+                            return {
+                                status: 'unchanged' as const,
+                                key: toRuntimeAppPeerKeyRecord(row),
+                            }
+                        }
+                        const [updated] = await tx
+                            .update(runtimeAppPeerKeys)
+                            .set({
+                                status: 'retired',
+                                expiresAt: input.now,
+                                updatedAt: input.now,
+                            })
+                            .where(
+                                and(
+                                    eq(
+                                        runtimeAppPeerKeys.organizationId,
+                                        organizationId
+                                    ),
+                                    eq(runtimeAppPeerKeys.id, row.id)
+                                )
+                            )
+                            .returning()
+                        if (updated === undefined) {
+                            return { status: 'not_found' as const, key: null }
+                        }
+                        return {
+                            status: 'updated' as const,
+                            key: toRuntimeAppPeerKeyRecord(updated),
+                        }
+                    })
+                })
+            })
+        }
+
+        revokeKey(input: {
+            readonly grantId: string
+            readonly keyId: string
+            readonly actorId: string
+            readonly reason: string | null
+            readonly now: Date
+        }): ReturnType<RuntimeAppPeerRepositoryShape['revokeKey']> {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                const organizationId = currentOrganizationId()
+                return yield* storage(database, async (db) => {
+                    return db.transaction(async (tx) => {
+                        const [row] = await tx
+                            .select()
+                            .from(runtimeAppPeerKeys)
+                            .where(
+                                and(
+                                    eq(
+                                        runtimeAppPeerKeys.organizationId,
+                                        organizationId
+                                    ),
+                                    eq(
+                                        runtimeAppPeerKeys.grantId,
+                                        input.grantId
+                                    ),
+                                    eq(runtimeAppPeerKeys.keyId, input.keyId)
+                                )
+                            )
+                            .limit(1)
+                        if (row === undefined) {
+                            return { status: 'not_found' as const, key: null }
+                        }
+                        if (row.status === 'revoked') {
+                            return {
+                                status: 'unchanged' as const,
+                                key: toRuntimeAppPeerKeyRecord(row),
+                            }
+                        }
+                        const [updated] = await tx
+                            .update(runtimeAppPeerKeys)
+                            .set({
+                                status: 'revoked',
+                                updatedAt: input.now,
+                            })
+                            .where(
+                                and(
+                                    eq(
+                                        runtimeAppPeerKeys.organizationId,
+                                        organizationId
+                                    ),
+                                    eq(runtimeAppPeerKeys.id, row.id)
+                                )
+                            )
+                            .returning()
+                        if (updated === undefined) {
+                            return { status: 'not_found' as const, key: null }
+                        }
+                        await tx
+                            .insert(runtimeAppPeerRevocations)
+                            .values({
+                                organizationId,
+                                grantId: input.grantId,
+                                keyId: row.keyId,
+                                revokedAt: input.now,
+                                revokedBy: input.actorId,
+                                reason: input.reason,
+                                createdAt: input.now,
+                            })
+                            .onConflictDoNothing()
+                        return {
+                            status: 'updated' as const,
+                            key: toRuntimeAppPeerKeyRecord(updated),
+                        }
                     })
                 })
             })

@@ -28,6 +28,10 @@ import {
     resolveCallOptions,
     resolveRuntimeOptions,
 } from './options'
+import {
+    RUNTIME_IF_MODIFIED_SINCE_HEADER,
+    RUNTIME_IF_NONE_MATCH_HEADER,
+} from './public-types'
 import { SseParser } from './transport/sse'
 import { unixSocketFetch } from './transport/unix-fetch'
 
@@ -69,6 +73,10 @@ import type {
     RuntimeProcessExecInput,
     RuntimeProcessList,
     RuntimeProcessLogLine,
+    RuntimeProcessPolicy,
+    RuntimeProcessPolicyUpdateInput,
+    RuntimeProcessSignal,
+    RuntimeProcessSignalName,
     RuntimeProcessTask,
     RuntimeProcessTaskInput,
     RuntimeSchedule,
@@ -78,6 +86,68 @@ import type {
     RuntimeScheduleRun,
     RuntimeScheduleRunsList,
     RuntimeScheduleUpdateInput,
+    RuntimeGatewayTokenExchangeInput,
+    RuntimeGatewayTokenExchange,
+    RuntimeGatewaySession,
+    RuntimeGatewayRevokeInput,
+    RuntimeGatewayRevoke,
+    RuntimeAppUrls,
+    RuntimeAppHostnameAddInput,
+    RuntimeAppHostnameAdd,
+    RuntimeAppHostnameVerify,
+    RuntimeAppHostnameRemove,
+    RuntimeAppPortPublication,
+    RuntimeAppPortsList,
+    RuntimeAppPortAllocateInput,
+    RuntimeAppPortExposeInput,
+    RuntimeWebhookEndpointCreateInput,
+    RuntimeWebhookEndpointCreate,
+    RuntimeWebhookEndpointRotateSecretInput,
+    RuntimeWebhookEndpointRotateSecret,
+    RuntimeWebhookEndpointDelete,
+    RuntimeWebhookEndpointsList,
+    RuntimeWebhookInboundDeliveriesQuery,
+    RuntimeWebhookInboundDeliveries,
+    RuntimeWebhookSubscriptionCreateInput,
+    RuntimeWebhookSubscriptionCreate,
+    RuntimeWebhookSubscriptionDelete,
+    RuntimeWebhookSubscriptionsList,
+    RuntimeWebhookOutboundDeliveriesQuery,
+    RuntimeWebhookOutboundDeliveries,
+    RuntimeCdnPurgeRequest,
+    RuntimeCdnPurgeCreateInput,
+    RuntimeCdnPurgeCreate,
+    RuntimeCdnPurgeListQuery,
+    RuntimeCdnPurgeList,
+    RuntimeSidecar,
+    RuntimeSidecarCreateInput,
+    RuntimeSidecarsList,
+    RuntimeSidecarLogsQuery,
+    RuntimeSidecarLogs,
+    RuntimeSidecarRemove,
+    RuntimeConfigHistoryQuery,
+    RuntimeConfigHistoryPage,
+    RuntimeConfigWatchPollQuery,
+    RuntimeConfigWatchPollResponse,
+    RuntimeFlagHistoryQuery,
+    RuntimeFlagHistoryPage,
+    RuntimeFlagWatchPollQuery,
+    RuntimeFlagWatchPollResponse,
+    RuntimeFlagEvaluateBatchInput,
+    RuntimeFlagEvaluateBatchOutput,
+    RuntimeLogTailQuery,
+    RuntimeLogTailEvent,
+    RuntimeMetricEmitInput,
+    RuntimeMetricEmitResult,
+    RuntimeMetricStreamQuery,
+    RuntimeMetricStreamEvent,
+    RuntimeMetricScrapeConfig,
+    RuntimeMetricScrapeConfigSetInput,
+    RuntimeMetricScrapeConfigDeleteResult,
+    RuntimeMetricCollectors,
+    RuntimeMetricCollectorRunInput,
+    RuntimeMetricCollectorRunResult,
+    AccessLogSourcesResponse,
 } from './public-types'
 import type { SseMessage } from './transport/sse'
 
@@ -102,6 +172,7 @@ export type {
     RuntimeEventCategory,
     RuntimeEventPublish,
     RuntimeEventPublishInput,
+    RuntimeEffectivePolicySummary,
     RuntimeFeature,
     RuntimeFlagEvaluateInput,
     RuntimeFlagEvaluation,
@@ -131,10 +202,20 @@ export type {
     RuntimeProcessCreateInput,
     RuntimeProcessExec,
     RuntimeProcessExecInput,
+    RuntimeProcessHealth,
+    RuntimeProcessHealthSource,
+    RuntimeProcessHealthStatus,
     RuntimeProcessList,
     RuntimeProcessLogLine,
+    RuntimeProcessPolicy,
+    RuntimeProcessPolicyUpdateInput,
+    RuntimeProcessSignal,
+    RuntimeProcessSignalName,
     RuntimeProcessTask,
     RuntimeProcessTaskInput,
+    RuntimeQuotaPolicySource,
+    RuntimeQuotaScopeKind,
+    RuntimeQuotaSummary,
     RuntimeSchedule,
     RuntimeScheduleActionInput,
     RuntimeScheduleCreateInput,
@@ -143,6 +224,142 @@ export type {
     RuntimeScheduleRunsList,
     RuntimeScheduleUpdateInput,
     RuntimeService,
+    RuntimeScope,
+    RuntimeGatewayPrincipalKind,
+    RuntimeGatewayTokenExchangeInput,
+    RuntimeGatewayTokenExchange,
+    RuntimeGatewaySession,
+    RuntimeGatewayRevokeInput,
+    RuntimeGatewayRevoke,
+    RuntimeAppUrlTls,
+    RuntimeAppUrl,
+    RuntimeAppUrlSource,
+    RuntimeAppUrls,
+    RuntimeAppHostnameRequestStatus,
+    RuntimeAppHostnameRefusal,
+    RuntimeAppHostnameRequest,
+    RuntimeAppHostnameAddInput,
+    RuntimeAppHostnameAdd,
+    RuntimeAppHostnameVerify,
+    RuntimeAppHostnameRemove,
+    RuntimeAppPortPublicationStatus,
+    RuntimeAppPortPublication,
+    RuntimeAppPortsList,
+    RuntimeAppPortAllocateInput,
+    RuntimeAppPortExposeInput,
+    RuntimeWebhookRefusal,
+    RuntimeWebhookEndpoint,
+    RuntimeWebhookEndpointCreateInput,
+    RuntimeWebhookEndpointCreate,
+    RuntimeWebhookEndpointRotateSecretInput,
+    RuntimeWebhookEndpointRotateSecret,
+    RuntimeWebhookEndpointDelete,
+    RuntimeWebhookEndpointsList,
+    RuntimeWebhookInboundDeliveryStatus,
+    RuntimeWebhookInboundDelivery,
+    RuntimeWebhookInboundDeliveriesQuery,
+    RuntimeWebhookInboundDeliveries,
+    RuntimeWebhookSubscription,
+    RuntimeWebhookSubscriptionCreateInput,
+    RuntimeWebhookSubscriptionCreate,
+    RuntimeWebhookSubscriptionDelete,
+    RuntimeWebhookSubscriptionsList,
+    RuntimeWebhookOutboundDeliveryStatus,
+    RuntimeWebhookOutboundDelivery,
+    RuntimeWebhookOutboundDeliveriesQuery,
+    RuntimeWebhookOutboundDeliveries,
+    RuntimeCdnPurgeKind,
+    RuntimeCdnPurgeStatus,
+    RuntimeCdnPurgeTargets,
+    RuntimeCdnPurgeHostResult,
+    RuntimeCdnPurgeRefusal,
+    RuntimeCdnPurgeRequest,
+    RuntimeCdnPurgeCreateInput,
+    RuntimeCdnPurgePlan,
+    RuntimeCdnPurgeCreate,
+    RuntimeCdnPurgeListQuery,
+    RuntimeCdnPurgeList,
+    RuntimeSidecarStatus,
+    RuntimeSidecarRestartPolicy,
+    RuntimeSidecarEnvRef,
+    RuntimeSidecarPort,
+    RuntimeSidecarVolume,
+    RuntimeSidecarResources,
+    RuntimeSidecarHardening,
+    RuntimeSidecarReadiness,
+    RuntimeSidecarSpec,
+    RuntimeSidecarHealth,
+    RuntimeSidecar,
+    RuntimeSidecarCreateInput,
+    RuntimeSidecarQuota,
+    RuntimeSidecarsList,
+    RuntimeSidecarLogsQuery,
+    RuntimeSidecarLogLine,
+    RuntimeSidecarLogs,
+    RuntimeSidecarRemove,
+    RuntimeConfigWatchHistoryEvent,
+    RuntimeConfigHistoryQuery,
+    RuntimeConfigHistoryPage,
+    RuntimeConfigWatchPollQuery,
+    RuntimeConfigWatchPollResponse,
+    RuntimeFlagWatchHistoryEvent,
+    RuntimeFlagHistoryQuery,
+    RuntimeFlagHistoryPage,
+    RuntimeFlagWatchPollQuery,
+    RuntimeFlagWatchPollResponse,
+    RuntimeFlagEvaluateBatchItem,
+    RuntimeFlagEvaluateBatchInput,
+    RuntimeFlagBatchItemErrorCode,
+    RuntimeFlagBatchItemErrorReason,
+    RuntimeFlagBatchItemError,
+    RuntimeFlagEvaluateBatchResult,
+    RuntimeFlagEvaluateBatchOutput,
+    RuntimeLogTailMode,
+    RuntimeLogTailLevel,
+    RuntimeLogTailSource,
+    RuntimeLogTailErrorCode,
+    RuntimeLogTailEndReason,
+    RuntimeLogTailQuery,
+    RuntimeLogTailLine,
+    RuntimeLogTailErrorEvent,
+    RuntimeLogTailEndEvent,
+    RuntimeLogTailEvent,
+    RuntimeMetricKind,
+    RuntimeMetricLabels,
+    RuntimeMetricEmitPoint,
+    RuntimeMetricEmitInput,
+    RuntimeMetricEmitResult,
+    RuntimeMetricStreamMode,
+    RuntimeMetricStreamQuery,
+    RuntimeMetricStreamSample,
+    RuntimeMetricStreamHistogram,
+    RuntimeMetricStreamErrorCode,
+    RuntimeMetricStreamEvent,
+    RuntimeMetricScrapeScheme,
+    RuntimeMetricScrapeProviderStatus,
+    RuntimeMetricScrapeProvider,
+    RuntimeMetricScrapeConfig,
+    RuntimeMetricScrapeConfigSetInput,
+    RuntimeMetricScrapeConfigDeleteResult,
+    RuntimeMetricCollectorId,
+    RuntimeMetricCollectorProvider,
+    RuntimeMetricCollectorKind,
+    RuntimeMetricCollectorAvailability,
+    RuntimeMetricCollectorRunStatus,
+    RuntimeMetricCollectorCounts,
+    RuntimeMetricCollectorLastRun,
+    RuntimeMetricCollectorRun,
+    RuntimeMetricCollectorState,
+    RuntimeMetricCollector,
+    RuntimeMetricCollectors,
+    RuntimeMetricCollectorParams,
+    RuntimeMetricCollectorRunInput,
+    RuntimeMetricCollectorRunResult,
+    AccessLogSource,
+    AccessLogSourceFilter,
+    AccessLogSourceStatus,
+    AccessLogSourceInfo,
+    AccessLogSourcesResponse,
 } from './public-types'
 // `index.ts` publishes the raw contract client under this name.
 export type { RuntimeContractClient } from './public-types'
@@ -271,6 +488,19 @@ export type RuntimeStorageCredentialRedeemInput = FirstArg<
 export type RuntimeStorageCredentialRedeem = Awaited<
     ReturnType<RuntimeContractClient['storage']['credentialRedeem']>
 >
+export type RuntimeStorageFreeSpaceQuery = QueryOf<
+    FirstArg<RuntimeContractClient['storage']['freeSpace']>
+>
+export type RuntimeStorageVolumeStats = Awaited<
+    ReturnType<RuntimeContractClient['storage']['freeSpace']>
+>
+export type RuntimeStorageVolumeStat =
+    RuntimeStorageVolumeStats['volumes'][number]
+export type RuntimeStorageFreeSpaceStatus = RuntimeStorageVolumeStat['status']
+export type RuntimeStorageFreeSpaceWarning =
+    RuntimeStorageVolumeStat['warnings'][number]
+export type RuntimeStorageFreeSpaceWarningCode =
+    RuntimeStorageFreeSpaceWarning['code']
 
 export type RuntimeDatabasesList = Awaited<
     ReturnType<RuntimeContractClient['databases']['list']>
@@ -302,6 +532,39 @@ export type RuntimeDatabaseBranch = Awaited<
 export type RuntimeDatabaseBranchDelete = Awaited<
     ReturnType<RuntimeContractClient['databases']['branches']['delete']>
 >
+export type RuntimeDatabaseCredentialsListQuery = QueryOf<
+    FirstArg<RuntimeContractClient['databases']['credentials']['list']>
+>
+export type RuntimeDatabaseCredentialsList = Awaited<
+    ReturnType<RuntimeContractClient['databases']['credentials']['list']>
+>
+export type RuntimeDatabaseCredentialLease =
+    RuntimeDatabaseCredentialsList['leases'][number]
+export type RuntimeDatabaseCredentialLeaseStatus =
+    RuntimeDatabaseCredentialLease['status']
+export type RuntimeDatabaseCredentialLeaseInput = FirstArg<
+    RuntimeContractClient['databases']['credentials']['lease']
+>
+export type RuntimeDatabaseCredentialRedeemInput = FirstArg<
+    RuntimeContractClient['databases']['credentials']['redeem']
+>
+export type RuntimeDatabaseCredentialRedeem = Awaited<
+    ReturnType<RuntimeContractClient['databases']['credentials']['redeem']>
+>
+export type RuntimeDatabaseCredentialRevokeInput = FirstArg<
+    RuntimeContractClient['databases']['credentials']['revoke']
+>
+export type RuntimeDatabaseCredentialRevoke = Awaited<
+    ReturnType<RuntimeContractClient['databases']['credentials']['revoke']>
+>
+export type RuntimeDatabaseConnectionDeliveryQuery = QueryOf<
+    FirstArg<RuntimeContractClient['databases']['connectionDelivery']>
+>
+export type RuntimeDatabaseConnectionDelivery = Awaited<
+    ReturnType<RuntimeContractClient['databases']['connectionDelivery']>
+>
+export type RuntimeDatabaseConnectionDeliveryFile =
+    RuntimeDatabaseConnectionDelivery['files'][number]
 
 export type RuntimeSecretsListQuery = QueryOf<
     FirstArg<RuntimeContractClient['secrets']['list']>
@@ -320,6 +583,115 @@ export type RuntimeSecretRotateInput = FirstArg<
 >
 export type RuntimeSecretRotate = Awaited<
     ReturnType<RuntimeContractClient['secrets']['rotate']>
+>
+export type RuntimeSecretWriteInput = FirstArg<
+    RuntimeContractClient['secrets']['write']
+>
+export type RuntimeSecretWrite = Awaited<
+    ReturnType<RuntimeContractClient['secrets']['write']>
+>
+export type RuntimeSecretBindInput = FirstArg<
+    RuntimeContractClient['secrets']['bind']
+>
+export type RuntimeSecretBind = Awaited<
+    ReturnType<RuntimeContractClient['secrets']['bind']>
+>
+export type RuntimeSecretBinding = RuntimeSecretBind['binding']
+export type RuntimeSecretRevokeInput = FirstArg<
+    RuntimeContractClient['secrets']['revoke']
+>
+export type RuntimeSecretRevoke = Awaited<
+    ReturnType<RuntimeContractClient['secrets']['revoke']>
+>
+
+export type RuntimeStepUpIssueInput = FirstArg<
+    RuntimeContractClient['secretBindings']['stepUp']['issue']
+>
+export type RuntimeStepUpProof = Awaited<
+    ReturnType<RuntimeContractClient['secretBindings']['stepUp']['issue']>
+>
+export type RuntimeStepUpAction = RuntimeStepUpProof['action']
+
+export type RuntimePlatformSecretBindingsListQuery = QueryOf<
+    FirstArg<RuntimeContractClient['secretBindings']['bindings']['list']>
+>
+export type RuntimePlatformSecretBindingsList = Awaited<
+    ReturnType<RuntimeContractClient['secretBindings']['bindings']['list']>
+>
+export type RuntimePlatformSecretBinding =
+    RuntimePlatformSecretBindingsList['bindings'][number]
+export type RuntimePlatformSecretBindingStatus =
+    RuntimePlatformSecretBinding['status']
+export type RuntimePlatformSecretBindingVersionMode =
+    RuntimePlatformSecretBinding['versionMode']
+export type RuntimeSecretBindingResolveInput = FirstArg<
+    RuntimeContractClient['secretBindings']['bindings']['resolve']
+>
+export type RuntimeSecretBindingResolve = Awaited<
+    ReturnType<RuntimeContractClient['secretBindings']['bindings']['resolve']>
+>
+
+export type RuntimeVolumeBackupListQuery = QueryOf<
+    FirstArg<RuntimeContractClient['volumeBackups']['list']>
+>
+export type RuntimeVolumeBackupList = Awaited<
+    ReturnType<RuntimeContractClient['volumeBackups']['list']>
+>
+export type RuntimeVolumeBackup = RuntimeVolumeBackupList['backups'][number]
+export type RuntimeVolumeBackupProvider = RuntimeVolumeBackup['provider']
+export type RuntimeVolumeBackupDestination = RuntimeVolumeBackup['destination']
+export type RuntimeVolumeBackupCompression = RuntimeVolumeBackup['compression']
+export type RuntimeVolumeBackupStatus = RuntimeVolumeBackup['status']
+export type RuntimeVolumeBackupManifest = RuntimeVolumeBackup['manifest']
+export type RuntimeVolumeBackupCreateInput = FirstArg<
+    RuntimeContractClient['volumeBackups']['create']
+>
+export type RuntimeVolumeBackupCreate = Awaited<
+    ReturnType<RuntimeContractClient['volumeBackups']['create']>
+>
+export type RuntimeVolumeBackupRun = RuntimeVolumeBackupCreate['run']
+export type RuntimeVolumeBackupRunKind = RuntimeVolumeBackupRun['kind']
+export type RuntimeVolumeBackupRunStatus = RuntimeVolumeBackupRun['status']
+export type RuntimeVolumeBackupRestoreInput = FirstArg<
+    RuntimeContractClient['volumeBackups']['restore']
+>['body']
+export type RuntimeVolumeBackupRestore = Awaited<
+    ReturnType<RuntimeContractClient['volumeBackups']['restore']>
+>
+export type RuntimeVolumeBackupDrill = Awaited<
+    ReturnType<RuntimeContractClient['volumeBackups']['drill']>
+>
+export type RuntimeVolumeBackupDelete = Awaited<
+    ReturnType<RuntimeContractClient['volumeBackups']['delete']>
+>
+
+export type RuntimeVolumeSnapshotsListQuery = QueryOf<
+    FirstArg<RuntimeContractClient['volumeSnapshots']['list']>
+>
+export type RuntimeVolumeSnapshotsList = Awaited<
+    ReturnType<RuntimeContractClient['volumeSnapshots']['list']>
+>
+export type RuntimeVolumeSnapshotOperation =
+    RuntimeVolumeSnapshotsList['operations'][number]
+export type RuntimeVolumeSnapshotProvider =
+    RuntimeVolumeSnapshotOperation['provider']
+export type RuntimeVolumeSnapshotStatus =
+    RuntimeVolumeSnapshotOperation['status']
+export type RuntimeVolumeSnapshotKind = RuntimeVolumeSnapshotOperation['kind']
+export type RuntimeVolumeSnapshotRefusal = NonNullable<
+    RuntimeVolumeSnapshotOperation['refusal']
+>
+export type RuntimeVolumeSnapshotOperationEnvelope = Awaited<
+    ReturnType<RuntimeContractClient['volumeSnapshots']['backup']>
+>
+export type RuntimeVolumeSnapshotBackupInput = FirstArg<
+    RuntimeContractClient['volumeSnapshots']['backup']
+>
+export type RuntimeVolumeSnapshotRestoreInput = FirstArg<
+    RuntimeContractClient['volumeSnapshots']['restore']
+>['body']
+export type RuntimeVolumeSnapshotDelete = Awaited<
+    ReturnType<RuntimeContractClient['volumeSnapshots']['delete']>
 >
 
 export type RuntimeProcessLogsQuery = QueryOf<
@@ -346,6 +718,14 @@ export type RuntimeProcessTasksApi = {
     ): Promise<RuntimeProcessTask>
 }
 
+export type RuntimeProcessesPolicyApi = {
+    get(options?: RuntimeCallOptions): Promise<RuntimeProcessPolicy>
+    update(
+        input: RuntimeProcessPolicyUpdateInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeProcessPolicy>
+}
+
 export type RuntimeProcessesApi = {
     list(options?: RuntimeCallOptions): Promise<RuntimeProcessList>
     get(
@@ -362,6 +742,16 @@ export type RuntimeProcessesApi = {
     ): Promise<RuntimeProcess>
     restart(
         processId: string,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeProcess>
+    policy: RuntimeProcessesPolicyApi
+    start(
+        processId: string,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeProcess>
+    signal(
+        processId: string,
+        signal: RuntimeProcessSignal | RuntimeProcessSignalName,
         options?: RuntimeCallOptions
     ): Promise<RuntimeProcess>
     logs(
@@ -467,6 +857,151 @@ export type RuntimeAccessLogApi = {
         input?: AccessLogQuery,
         options?: RuntimeCallOptions
     ): Promise<AccessLogResponse>
+    sources(options?: RuntimeCallOptions): Promise<AccessLogSourcesResponse>
+}
+
+export type RuntimeGatewayApi = {
+    tokenExchange(
+        input?: RuntimeGatewayTokenExchangeInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeGatewayTokenExchange>
+    session(options?: RuntimeCallOptions): Promise<RuntimeGatewaySession>
+    revoke(
+        input?: RuntimeGatewayRevokeInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeGatewayRevoke>
+}
+
+export type RuntimeNetworkUrlsApi = {
+    list(options?: RuntimeCallOptions): Promise<RuntimeAppUrls>
+}
+
+export type RuntimeNetworkHostnamesApi = {
+    add(
+        input: RuntimeAppHostnameAddInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeAppHostnameAdd>
+    verify(
+        requestId: string,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeAppHostnameVerify>
+    remove(
+        requestId: string,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeAppHostnameRemove>
+}
+
+export type RuntimeNetworkPortsApi = {
+    list(options?: RuntimeCallOptions): Promise<RuntimeAppPortsList>
+    allocate(
+        input: RuntimeAppPortAllocateInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeAppPortPublication>
+    expose(
+        publicationId: string,
+        input?: RuntimeAppPortExposeInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeAppPortPublication>
+    release(
+        publicationId: string,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeAppPortPublication>
+}
+
+export type RuntimeNetworkApi = {
+    urls: RuntimeNetworkUrlsApi
+    hostnames: RuntimeNetworkHostnamesApi
+    ports: RuntimeNetworkPortsApi
+}
+
+export type RuntimeWebhooksInboundApi = {
+    list(options?: RuntimeCallOptions): Promise<RuntimeWebhookEndpointsList>
+    create(
+        input: RuntimeWebhookEndpointCreateInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeWebhookEndpointCreate>
+    rotateSecret(
+        endpointId: string,
+        input?: RuntimeWebhookEndpointRotateSecretInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeWebhookEndpointRotateSecret>
+    delete(
+        endpointId: string,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeWebhookEndpointDelete>
+    deliveries(
+        query?: RuntimeWebhookInboundDeliveriesQuery,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeWebhookInboundDeliveries>
+}
+
+export type RuntimeWebhooksOutboundApi = {
+    list(options?: RuntimeCallOptions): Promise<RuntimeWebhookSubscriptionsList>
+    create(
+        input: RuntimeWebhookSubscriptionCreateInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeWebhookSubscriptionCreate>
+    delete(
+        subscriptionId: string,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeWebhookSubscriptionDelete>
+    deliveries(
+        query?: RuntimeWebhookOutboundDeliveriesQuery,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeWebhookOutboundDeliveries>
+}
+
+export type RuntimeWebhooksApi = {
+    inbound: RuntimeWebhooksInboundApi
+    outbound: RuntimeWebhooksOutboundApi
+}
+
+export type RuntimeCdnPurgesApi = {
+    create(
+        input: RuntimeCdnPurgeCreateInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeCdnPurgeCreate>
+    list(
+        query?: RuntimeCdnPurgeListQuery,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeCdnPurgeList>
+    get(
+        purgeId: string,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeCdnPurgeRequest>
+}
+
+export type RuntimeCdnApi = {
+    purges: RuntimeCdnPurgesApi
+}
+
+export type RuntimeSidecarsApi = {
+    list(options?: RuntimeCallOptions): Promise<RuntimeSidecarsList>
+    create(
+        input: RuntimeSidecarCreateInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeSidecar>
+    get(
+        sidecarId: string,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeSidecar>
+    start(
+        sidecarId: string,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeSidecar>
+    stop(
+        sidecarId: string,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeSidecar>
+    logs(
+        sidecarId: string,
+        query?: RuntimeSidecarLogsQuery,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeSidecarLogs>
+    remove(
+        sidecarId: string,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeSidecarRemove>
 }
 
 export type RuntimeLogStreamQuery = {
@@ -521,6 +1056,14 @@ export type RuntimeConfigApi = {
         input?: RuntimeConfigWatchInput,
         options?: RuntimeStreamOptions
     ): AsyncIterable<RuntimeConfigWatchEvent>
+    history(
+        input?: RuntimeConfigHistoryQuery,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeConfigHistoryPage>
+    watchPoll(
+        input?: RuntimeConfigWatchPollQuery,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeConfigWatchPollResponse>
 }
 
 export type RuntimeFlagsSnapshotInput = {
@@ -563,6 +1106,18 @@ export interface RuntimeFlagsApi {
         input?: RuntimeFlagsWatchInput,
         options?: RuntimeStreamOptions
     ): AsyncIterable<RuntimeFlagWatchEvent>
+    history(
+        input?: RuntimeFlagHistoryQuery,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeFlagHistoryPage>
+    watchPoll(
+        input?: RuntimeFlagWatchPollQuery,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeFlagWatchPollResponse>
+    evaluateBatch(
+        input: RuntimeFlagEvaluateBatchInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeFlagEvaluateBatchOutput>
 }
 
 export type RuntimeLogsApi = {
@@ -592,6 +1147,22 @@ export type RuntimeLogsApi = {
         input?: RuntimeLogHistoryStreamQuery,
         options?: RuntimeStreamOptions
     ): AsyncIterable<RuntimeLogHistoryLine>
+    /** Structured live tail stream; resume with `after` / Last-Event-ID. */
+    tail(
+        input?: RuntimeLogTailQuery,
+        options?: RuntimeStreamOptions
+    ): AsyncIterable<RuntimeLogTailEvent>
+}
+
+export type RuntimeMetricsScrapeConfigApi = {
+    get(options?: RuntimeCallOptions): Promise<RuntimeMetricScrapeConfig>
+    set(
+        input: RuntimeMetricScrapeConfigSetInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeMetricScrapeConfig>
+    delete(
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeMetricScrapeConfigDeleteResult>
 }
 
 export type RuntimeMetricsApi = {
@@ -601,6 +1172,24 @@ export type RuntimeMetricsApi = {
         options?: RuntimeCallOptions
     ): Promise<RuntimeMetricsSeries>
     scrape(options?: RuntimeCallOptions): Promise<RuntimeMetricsScrape>
+    emit(
+        input: RuntimeMetricEmitInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeMetricEmitResult>
+    stream(
+        input?: RuntimeMetricStreamQuery,
+        options?: RuntimeStreamOptions
+    ): AsyncIterable<RuntimeMetricStreamEvent>
+    scrapeConfig: RuntimeMetricsScrapeConfigApi
+}
+
+export type RuntimeMetricsCollectorsApi = {
+    list(options?: RuntimeCallOptions): Promise<RuntimeMetricCollectors>
+    run(
+        collectorId: string,
+        input?: RuntimeMetricCollectorRunInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeMetricCollectorRunResult>
 }
 
 export type RuntimeUsageApi = {
@@ -638,6 +1227,10 @@ export type RuntimeStorageApi = {
         input: RuntimeStorageCredentialRedeemInput,
         options?: RuntimeCallOptions
     ): Promise<RuntimeStorageCredentialRedeem>
+    freeSpace(
+        input?: RuntimeStorageFreeSpaceQuery,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeStorageVolumeStats>
 }
 
 export type RuntimeDatabaseBranchesApi = {
@@ -655,6 +1248,25 @@ export type RuntimeDatabaseBranchesApi = {
     ): Promise<RuntimeDatabaseBranchDelete>
 }
 
+export type RuntimeDatabaseCredentialsApi = {
+    list(
+        input?: RuntimeDatabaseCredentialsListQuery,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeDatabaseCredentialsList>
+    lease(
+        input?: RuntimeDatabaseCredentialLeaseInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeDatabaseCredentialLease>
+    redeem(
+        input: RuntimeDatabaseCredentialRedeemInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeDatabaseCredentialRedeem>
+    revoke(
+        input: RuntimeDatabaseCredentialRevokeInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeDatabaseCredentialRevoke>
+}
+
 export type RuntimeDatabasesApi = {
     list(options?: RuntimeCallOptions): Promise<RuntimeDatabasesList>
     connectionHelper(
@@ -665,6 +1277,11 @@ export type RuntimeDatabasesApi = {
         input?: RuntimeDatabaseRotateInput,
         options?: RuntimeCallOptions
     ): Promise<RuntimeDatabaseRotate>
+    credentials: RuntimeDatabaseCredentialsApi
+    connectionDelivery(
+        input?: RuntimeDatabaseConnectionDeliveryQuery,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeDatabaseConnectionDelivery>
     branches: RuntimeDatabaseBranchesApi
 }
 
@@ -681,6 +1298,85 @@ export type RuntimeSecretsApi = {
         input: RuntimeSecretRotateInput,
         options?: RuntimeCallOptions
     ): Promise<RuntimeSecretRotate>
+    write(
+        input: RuntimeSecretWriteInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeSecretWrite>
+    bind(
+        input: RuntimeSecretBindInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeSecretBind>
+    revoke(
+        input: RuntimeSecretRevokeInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeSecretRevoke>
+}
+
+export type RuntimeVolumeBackupsApi = {
+    list(
+        input?: RuntimeVolumeBackupListQuery,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeVolumeBackupList>
+    get(
+        backupId: string,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeVolumeBackup>
+    create(
+        input: RuntimeVolumeBackupCreateInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeVolumeBackupCreate>
+    restore(
+        backupId: string,
+        input: RuntimeVolumeBackupRestoreInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeVolumeBackupRestore>
+    drill(
+        backupId: string,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeVolumeBackupDrill>
+    delete(
+        backupId: string,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeVolumeBackupDelete>
+}
+
+export type RuntimeSecretBindingsApi = {
+    bindings: {
+        list(
+            input?: RuntimePlatformSecretBindingsListQuery,
+            options?: RuntimeCallOptions
+        ): Promise<RuntimePlatformSecretBindingsList>
+        resolve(
+            input: RuntimeSecretBindingResolveInput,
+            options?: RuntimeCallOptions
+        ): Promise<RuntimeSecretBindingResolve>
+    }
+    stepUp: {
+        issue(
+            input: RuntimeStepUpIssueInput,
+            options?: RuntimeCallOptions
+        ): Promise<RuntimeStepUpProof>
+    }
+}
+
+export type RuntimeVolumeSnapshotsApi = {
+    list(
+        input?: RuntimeVolumeSnapshotsListQuery,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeVolumeSnapshotsList>
+    backup(
+        input: RuntimeVolumeSnapshotBackupInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeVolumeSnapshotOperationEnvelope>
+    restore(
+        operationId: string,
+        input: RuntimeVolumeSnapshotRestoreInput,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeVolumeSnapshotOperationEnvelope>
+    delete(
+        operationId: string,
+        options?: RuntimeCallOptions
+    ): Promise<RuntimeVolumeSnapshotDelete>
 }
 
 type CallFeature =
@@ -701,6 +1397,11 @@ type CallFeature =
     | 'events'
     | 'auth'
     | 'access_log'
+    | 'gateway'
+    | 'network'
+    | 'webhooks'
+    | 'cdn'
+    | 'sidecars'
 
 type SseStreamSpec<T> = {
     readonly feature: CallFeature
@@ -712,6 +1413,7 @@ type SseStreamSpec<T> = {
         options: ResolvedStreamOptions
     ) => string | undefined
     readonly parse: (value: unknown) => T | undefined
+    readonly cursorOf?: (event: T) => string | undefined
 }
 
 /** The one transport shape with a lifetime the SDK can end. */
@@ -797,6 +1499,9 @@ type ResolvedStreamOptions = {
     readonly idempotencyKey: string | undefined
     readonly subjectId: string | undefined
     readonly traceparent: string | undefined
+    readonly ifNoneMatch: string | undefined
+    readonly ifModifiedSince: string | undefined
+    readonly headers: Readonly<Record<string, string>> | undefined
 }
 
 function streamQueryOf(
@@ -869,6 +1574,72 @@ function lifecycleStreamUrl(
     if (after !== undefined && after !== '') params.set('after', after)
     const search = params.toString()
     return `/api/v1/events/lifecycle${search === '' ? '' : `?${search}`}`
+}
+
+function isoQueryValue(value: Date | string): string {
+    return value instanceof Date ? value.toISOString() : value
+}
+
+function logTailStreamUrl(
+    query: RuntimeLogTailQuery,
+    cursor: string | undefined
+): string {
+    const params = new URLSearchParams()
+    if (query.mode !== undefined) params.set('mode', query.mode)
+    if (query.level !== undefined) params.set('level', query.level)
+    if (query.stream !== undefined) params.set('stream', query.stream)
+    if (query.text !== undefined) params.set('text', query.text)
+    if (query.fields !== undefined) params.set('fields', query.fields)
+    if (query.since !== undefined)
+        params.set('since', isoQueryValue(query.since))
+    if (query.until !== undefined)
+        params.set('until', isoQueryValue(query.until))
+    if (query.tail !== undefined) params.set('tail', String(query.tail))
+    if (query.follow !== undefined) params.set('follow', String(query.follow))
+    if (query.maxBuffer !== undefined)
+        params.set('maxBuffer', String(query.maxBuffer))
+    const after = cursor ?? query.after
+    if (after !== undefined && after !== '') params.set('after', after)
+    const search = params.toString()
+    return `/api/v1/logs/tail${search === '' ? '' : `?${search}`}`
+}
+
+function metricStreamUrl(
+    query: RuntimeMetricStreamQuery,
+    cursor: string | undefined
+): string {
+    const params = new URLSearchParams()
+    if (query.metric !== undefined) params.set('metric', query.metric)
+    if (query.labels !== undefined) params.set('labels', query.labels)
+    if (query.tail !== undefined) params.set('tail', String(query.tail))
+    if (query.follow !== undefined) params.set('follow', String(query.follow))
+    if (query.mode !== undefined) params.set('mode', query.mode)
+    if (query.bucketSeconds !== undefined)
+        params.set('bucketSeconds', String(query.bucketSeconds))
+    if (query.since !== undefined)
+        params.set('since', isoQueryValue(query.since))
+    if (query.until !== undefined)
+        params.set('until', isoQueryValue(query.until))
+    const after = cursor ?? query.after
+    if (after !== undefined && after !== '') params.set('after', after)
+    const search = params.toString()
+    return `/api/v1/metrics/stream${search === '' ? '' : `?${search}`}`
+}
+
+function metricStreamEventCursor(
+    event: RuntimeMetricStreamEvent
+): string | undefined {
+    if (event.type === 'end') return event.cursor
+    if (event.type === 'sample') {
+        return event.cursor
+    }
+    return undefined
+}
+
+function logTailEventCursor(event: RuntimeLogTailEvent): string | undefined {
+    if (event.type === 'line') return event.line.cursor
+    if (event.type === 'end') return event.cursor ?? undefined
+    return undefined
 }
 
 function abortError(noun = 'log'): RuntimeAbortError {
@@ -954,6 +1725,8 @@ export class RuntimeClient {
     readonly logs: RuntimeLogsApi
     /** The contract's metrics procedures, typed from the shared contract. */
     readonly metrics: RuntimeMetricsApi
+    /** The contract's metric collector procedures, typed from the shared contract. */
+    readonly metricsCollectors: RuntimeMetricsCollectorsApi
     /** The contract's usage procedures, typed from the shared contract. */
     readonly usage: RuntimeUsageApi
     /** The contract's health procedures, typed from the shared contract. */
@@ -964,6 +1737,12 @@ export class RuntimeClient {
     readonly databases: RuntimeDatabasesApi
     /** The contract's secrets procedures, typed from the shared contract. */
     readonly secrets: RuntimeSecretsApi
+    /** The contract's volume backup procedures, typed from the shared contract. */
+    readonly volumeBackups: RuntimeVolumeBackupsApi
+    /** The contract's platform secret binding procedures, typed from the shared contract. */
+    readonly secretBindings: RuntimeSecretBindingsApi
+    /** The contract's volume snapshot procedures, typed from the shared contract. */
+    readonly volumeSnapshots: RuntimeVolumeSnapshotsApi
     /** The contract's process procedures, typed from the shared contract. */
     readonly processes: RuntimeProcessesApi
     /** The contract's background job procedures, typed from the shared contract. */
@@ -976,6 +1755,16 @@ export class RuntimeClient {
     readonly peer: RuntimePeerApi
     /** The own-service access-log query procedure, typed from the shared contract. */
     readonly accessLog: RuntimeAccessLogApi
+    /** The remote gateway auth procedures, typed from the shared contract. */
+    readonly gateway: RuntimeGatewayApi
+    /** The app URL, hostname and public port procedures, typed from the shared contract. */
+    readonly network: RuntimeNetworkApi
+    /** The inbound and outbound webhook procedures, typed from the shared contract. */
+    readonly webhooks: RuntimeWebhooksApi
+    /** The CDN purge self-service procedures, typed from the shared contract. */
+    readonly cdn: RuntimeCdnApi
+    /** The dynamic sidecar procedures, typed from the shared contract. */
+    readonly sidecars: RuntimeSidecarsApi
 
     private readonly resolved: ResolvedRuntimeOptions
     private readonly api: RuntimeContractClient
@@ -1005,7 +1794,9 @@ export class RuntimeClient {
             options.fetch ??
             unixSocketFetch({
                 socketPath: resolved.socketPath,
-                token: resolved.token,
+                // Static redaction seeds only: the request helper resolves and
+                // redacts the per-call token (including a rotated file token).
+                token: resolved.token ?? resolved.environmentToken,
                 // Timeout is enforced per call by the client so per-call
                 // `timeoutMs` can override the default for unary calls, and
                 // streams are governed by heartbeat silence instead.
@@ -1058,6 +1849,14 @@ export class RuntimeClient {
 
         const api = createORPCClient<RuntimeContractClient>(link)
         this.api = api
+        // `bind` is reserved by oRPC's recursive client proxy (Function.bind),
+        // so reach the `secrets.bind` procedure through a path-scoped client.
+        const bindSecretProcedure = createORPCClient(link, {
+            path: ['secrets', 'bind'],
+        }) as unknown as (
+            input: RuntimeSecretBindInput,
+            options: FriendlyCallOptions
+        ) => Promise<RuntimeSecretBind>
 
         this.meta = {
             info: (options) => this.info(options),
@@ -1102,6 +1901,26 @@ export class RuntimeClient {
                         parse: jsonObjectParser,
                     },
                     streamOptions
+                ),
+            history: (input, options) =>
+                this.callProcedure<RuntimeConfigHistoryPage>(
+                    'config',
+                    options,
+                    (friendly) =>
+                        this.api.config.history(
+                            { query: input ?? {} },
+                            friendly
+                        )
+                ),
+            watchPoll: (input, options) =>
+                this.callProcedure<RuntimeConfigWatchPollResponse>(
+                    'config',
+                    options,
+                    (friendly) =>
+                        this.api.config.watchPoll(
+                            { query: input ?? {} },
+                            friendly
+                        )
                 ),
         }
         this.flags = {
@@ -1171,6 +1990,51 @@ export class RuntimeClient {
                         : { ...streamOptions, subjectId }
                 )
             },
+            history: (input, options) => {
+                const subjectId = input?.subjectId ?? options?.subjectId
+                const callOptions =
+                    subjectId === undefined
+                        ? options
+                        : { ...(options ?? {}), subjectId }
+                return this.callProcedure<RuntimeFlagHistoryPage>(
+                    'flags',
+                    callOptions,
+                    (friendly) =>
+                        this.api.flags.history({ query: input ?? {} }, friendly)
+                )
+            },
+            watchPoll: (input, options) => {
+                const subjectId = input?.subjectId ?? options?.subjectId
+                const callOptions =
+                    subjectId === undefined
+                        ? options
+                        : { ...(options ?? {}), subjectId }
+                return this.callProcedure<RuntimeFlagWatchPollResponse>(
+                    'flags',
+                    callOptions,
+                    (friendly) =>
+                        this.api.flags.watchPoll(
+                            { query: input ?? {} },
+                            friendly
+                        )
+                )
+            },
+            evaluateBatch: (input, options) => {
+                const subjectId = input.subjectId ?? options?.subjectId
+                const body =
+                    subjectId === undefined || input.subjectId === subjectId
+                        ? input
+                        : { ...input, subjectId }
+                const callOptions =
+                    subjectId === undefined
+                        ? options
+                        : { ...(options ?? {}), subjectId }
+                return this.callProcedure<RuntimeFlagEvaluateBatchOutput>(
+                    'flags',
+                    callOptions,
+                    (friendly) => this.api.flags.evaluateBatch(body, friendly)
+                )
+            },
         }
         this.logs = {
             query: (input, options) =>
@@ -1201,6 +2065,8 @@ export class RuntimeClient {
                     { ...(input ?? {}), after: cursor },
                     streamOptions
                 ),
+            tail: (input, streamOptions) =>
+                this.createLogTailStream(input, streamOptions),
         }
         this.metrics = {
             catalog: (options) =>
@@ -1230,6 +2096,58 @@ export class RuntimeClient {
                     'metrics',
                     options,
                     (friendly) => this.api.metrics.scrape({}, friendly)
+                ),
+            emit: (input, options) =>
+                this.callProcedure<RuntimeMetricEmitResult>(
+                    'metrics',
+                    options,
+                    (friendly) => this.api.metrics.emit(input, friendly)
+                ),
+            stream: (input, streamOptions) =>
+                this.createMetricStream(input, streamOptions),
+            scrapeConfig: {
+                get: (options) =>
+                    this.callProcedure<RuntimeMetricScrapeConfig>(
+                        'metrics',
+                        options,
+                        (friendly) =>
+                            this.api.metrics.scrapeConfig.get({}, friendly)
+                    ),
+                set: (input, options) =>
+                    this.callProcedure<RuntimeMetricScrapeConfig>(
+                        'metrics',
+                        options,
+                        (friendly) =>
+                            this.api.metrics.scrapeConfig.set(input, friendly)
+                    ),
+                delete: (options) =>
+                    this.callProcedure<RuntimeMetricScrapeConfigDeleteResult>(
+                        'metrics',
+                        options,
+                        (friendly) =>
+                            this.api.metrics.scrapeConfig.delete({}, friendly)
+                    ),
+            },
+        }
+        this.metricsCollectors = {
+            list: (options) =>
+                this.callProcedure<RuntimeMetricCollectors>(
+                    'metrics',
+                    options,
+                    (friendly) => this.api.metricsCollectors.list({}, friendly)
+                ),
+            run: (collectorId, input, options) =>
+                this.callProcedure<RuntimeMetricCollectorRunResult>(
+                    'metrics',
+                    options,
+                    (friendly) =>
+                        this.api.metricsCollectors.run(
+                            {
+                                params: { collectorId },
+                                body: input ?? {},
+                            },
+                            friendly
+                        )
                 ),
         }
         this.usage = {
@@ -1283,6 +2201,16 @@ export class RuntimeClient {
                     (friendly) =>
                         this.api.storage.credentialRedeem(input, friendly)
                 ),
+            freeSpace: (input, options) =>
+                this.callProcedure<RuntimeStorageVolumeStats>(
+                    'storage',
+                    options,
+                    (friendly) =>
+                        this.api.storage.freeSpace(
+                            { query: input ?? {} },
+                            friendly
+                        )
+                ),
         }
         this.databases = {
             list: (options) =>
@@ -1308,6 +2236,58 @@ export class RuntimeClient {
                     (friendly) =>
                         this.api.databases.rotateCredentials(
                             input ?? {},
+                            friendly
+                        )
+                ),
+            credentials: {
+                list: (input, options) =>
+                    this.callProcedure<RuntimeDatabaseCredentialsList>(
+                        'database',
+                        options,
+                        (friendly) =>
+                            this.api.databases.credentials.list(
+                                { query: input ?? {} },
+                                friendly
+                            )
+                    ),
+                lease: (input, options) =>
+                    this.callProcedure<RuntimeDatabaseCredentialLease>(
+                        'database',
+                        options,
+                        (friendly) =>
+                            this.api.databases.credentials.lease(
+                                input ?? {},
+                                friendly
+                            )
+                    ),
+                redeem: (input, options) =>
+                    this.callProcedure<RuntimeDatabaseCredentialRedeem>(
+                        'database',
+                        options,
+                        (friendly) =>
+                            this.api.databases.credentials.redeem(
+                                input,
+                                friendly
+                            )
+                    ),
+                revoke: (input, options) =>
+                    this.callProcedure<RuntimeDatabaseCredentialRevoke>(
+                        'database',
+                        options,
+                        (friendly) =>
+                            this.api.databases.credentials.revoke(
+                                input,
+                                friendly
+                            )
+                    ),
+            },
+            connectionDelivery: (input, options) =>
+                this.callProcedure<RuntimeDatabaseConnectionDelivery>(
+                    'database',
+                    options,
+                    (friendly) =>
+                        this.api.databases.connectionDelivery(
+                            { query: input ?? {} },
                             friendly
                         )
                 ),
@@ -1361,6 +2341,163 @@ export class RuntimeClient {
                     options,
                     (friendly) => this.api.secrets.rotate(input, friendly)
                 ),
+            write: (input, options) =>
+                this.callProcedure<RuntimeSecretWrite>(
+                    'secrets',
+                    options,
+                    (friendly) => this.api.secrets.write(input, friendly)
+                ),
+            bind: (input, options) =>
+                this.callProcedure<RuntimeSecretBind>(
+                    'secrets',
+                    options,
+                    (friendly) => bindSecretProcedure(input, friendly)
+                ),
+            revoke: (input, options) =>
+                this.callProcedure<RuntimeSecretRevoke>(
+                    'secrets',
+                    options,
+                    (friendly) => this.api.secrets.revoke(input, friendly)
+                ),
+        }
+        this.volumeBackups = {
+            list: (input, options) =>
+                this.callProcedure<RuntimeVolumeBackupList>(
+                    'storage',
+                    options,
+                    (friendly) =>
+                        this.api.volumeBackups.list(
+                            { query: input ?? {} },
+                            friendly
+                        )
+                ),
+            get: (backupId, options) =>
+                this.callProcedure<RuntimeVolumeBackup>(
+                    'storage',
+                    options,
+                    (friendly) =>
+                        this.api.volumeBackups.get(
+                            { params: { backupId } },
+                            friendly
+                        )
+                ),
+            create: (input, options) =>
+                this.callProcedure<RuntimeVolumeBackupCreate>(
+                    'storage',
+                    options,
+                    (friendly) => this.api.volumeBackups.create(input, friendly)
+                ),
+            restore: (backupId, input, options) =>
+                this.callProcedure<RuntimeVolumeBackupRestore>(
+                    'storage',
+                    options,
+                    (friendly) =>
+                        this.api.volumeBackups.restore(
+                            {
+                                params: { backupId },
+                                body: input,
+                            },
+                            friendly
+                        )
+                ),
+            drill: (backupId, options) =>
+                this.callProcedure<RuntimeVolumeBackupDrill>(
+                    'storage',
+                    options,
+                    (friendly) =>
+                        this.api.volumeBackups.drill(
+                            { params: { backupId } },
+                            friendly
+                        )
+                ),
+            delete: (backupId, options) =>
+                this.callProcedure<RuntimeVolumeBackupDelete>(
+                    'storage',
+                    options,
+                    (friendly) =>
+                        this.api.volumeBackups.delete(
+                            { params: { backupId } },
+                            friendly
+                        )
+                ),
+        }
+        this.secretBindings = {
+            bindings: {
+                list: (input, options) =>
+                    this.callProcedure<RuntimePlatformSecretBindingsList>(
+                        'secrets',
+                        options,
+                        (friendly) =>
+                            this.api.secretBindings.bindings.list(
+                                { query: input ?? {} },
+                                friendly
+                            )
+                    ),
+                resolve: (input, options) =>
+                    this.callProcedure<RuntimeSecretBindingResolve>(
+                        'secrets',
+                        options,
+                        (friendly) =>
+                            this.api.secretBindings.bindings.resolve(
+                                input,
+                                friendly
+                            )
+                    ),
+            },
+            stepUp: {
+                issue: (input, options) =>
+                    this.callProcedure<RuntimeStepUpProof>(
+                        'secrets',
+                        options,
+                        (friendly) =>
+                            this.api.secretBindings.stepUp.issue(
+                                input,
+                                friendly
+                            )
+                    ),
+            },
+        }
+        this.volumeSnapshots = {
+            list: (input, options) =>
+                this.callProcedure<RuntimeVolumeSnapshotsList>(
+                    'storage',
+                    options,
+                    (friendly) =>
+                        this.api.volumeSnapshots.list(
+                            { query: input ?? {} },
+                            friendly
+                        )
+                ),
+            backup: (input, options) =>
+                this.callProcedure<RuntimeVolumeSnapshotOperationEnvelope>(
+                    'storage',
+                    options,
+                    (friendly) =>
+                        this.api.volumeSnapshots.backup(input, friendly)
+                ),
+            restore: (operationId, input, options) =>
+                this.callProcedure<RuntimeVolumeSnapshotOperationEnvelope>(
+                    'storage',
+                    options,
+                    (friendly) =>
+                        this.api.volumeSnapshots.restore(
+                            {
+                                params: { operationId },
+                                body: input,
+                            },
+                            friendly
+                        )
+                ),
+            delete: (operationId, options) =>
+                this.callProcedure<RuntimeVolumeSnapshotDelete>(
+                    'storage',
+                    options,
+                    (friendly) =>
+                        this.api.volumeSnapshots.delete(
+                            { params: { operationId } },
+                            friendly
+                        )
+                ),
         }
         this.processes = {
             list: (options) =>
@@ -1402,6 +2539,48 @@ export class RuntimeClient {
                     (friendly) =>
                         this.api.processes.restart(
                             { params: { processId } },
+                            friendly
+                        )
+                ),
+            policy: {
+                get: (options) =>
+                    this.callProcedure<RuntimeProcessPolicy>(
+                        'processes',
+                        options,
+                        (friendly) =>
+                            this.api.processes.policy.get({}, friendly)
+                    ),
+                update: (input, options) =>
+                    this.callProcedure<RuntimeProcessPolicy>(
+                        'processes',
+                        options,
+                        (friendly) =>
+                            this.api.processes.policy.update(input, friendly)
+                    ),
+            },
+            start: (processId, options) =>
+                this.callProcedure<RuntimeProcess>(
+                    'processes',
+                    options,
+                    (friendly) =>
+                        this.api.processes.start(
+                            { params: { processId } },
+                            friendly
+                        )
+                ),
+            signal: (processId, signal, options) =>
+                this.callProcedure<RuntimeProcess>(
+                    'processes',
+                    options,
+                    (friendly) =>
+                        this.api.processes.signal(
+                            {
+                                params: { processId },
+                                body:
+                                    typeof signal === 'string'
+                                        ? { signal }
+                                        : signal,
+                            },
                             friendly
                         )
                 ),
@@ -1608,6 +2787,295 @@ export class RuntimeClient {
                             friendly
                         )
                 ),
+            sources: (options) =>
+                this.callProcedure<AccessLogSourcesResponse>(
+                    'access_log',
+                    options,
+                    (friendly) => this.api.accessLog.sources({}, friendly)
+                ),
+        }
+        this.gateway = {
+            tokenExchange: (input, options) =>
+                this.callProcedure<RuntimeGatewayTokenExchange>(
+                    'gateway',
+                    options,
+                    (friendly) =>
+                        this.api.gateway.tokenExchange(input ?? {}, friendly)
+                ),
+            session: (options) =>
+                this.callProcedure<RuntimeGatewaySession>(
+                    'gateway',
+                    options,
+                    (friendly) => this.api.gateway.session({}, friendly)
+                ),
+            revoke: (input, options) =>
+                this.callProcedure<RuntimeGatewayRevoke>(
+                    'gateway',
+                    options,
+                    (friendly) => this.api.gateway.revoke(input ?? {}, friendly)
+                ),
+        }
+        this.network = {
+            urls: {
+                list: (options) =>
+                    this.callProcedure<RuntimeAppUrls>(
+                        'network',
+                        options,
+                        (friendly) => this.api.network.urls.list({}, friendly)
+                    ),
+            },
+            hostnames: {
+                add: (input, options) =>
+                    this.callProcedure<RuntimeAppHostnameAdd>(
+                        'network',
+                        options,
+                        (friendly) =>
+                            this.api.network.hostnames.add(input, friendly)
+                    ),
+                verify: (requestId, options) =>
+                    this.callProcedure<RuntimeAppHostnameVerify>(
+                        'network',
+                        options,
+                        (friendly) =>
+                            this.api.network.hostnames.verify(
+                                { params: { requestId } },
+                                friendly
+                            )
+                    ),
+                remove: (requestId, options) =>
+                    this.callProcedure<RuntimeAppHostnameRemove>(
+                        'network',
+                        options,
+                        (friendly) =>
+                            this.api.network.hostnames.remove(
+                                { params: { requestId } },
+                                friendly
+                            )
+                    ),
+            },
+            ports: {
+                list: (options) =>
+                    this.callProcedure<RuntimeAppPortsList>(
+                        'network',
+                        options,
+                        (friendly) => this.api.network.ports.list({}, friendly)
+                    ),
+                allocate: (input, options) =>
+                    this.callProcedure<RuntimeAppPortPublication>(
+                        'network',
+                        options,
+                        (friendly) =>
+                            this.api.network.ports.allocate(input, friendly)
+                    ),
+                expose: (publicationId, input, options) =>
+                    this.callProcedure<RuntimeAppPortPublication>(
+                        'network',
+                        options,
+                        (friendly) =>
+                            this.api.network.ports.expose(
+                                {
+                                    params: { publicationId },
+                                    body: input ?? {},
+                                },
+                                friendly
+                            )
+                    ),
+                release: (publicationId, options) =>
+                    this.callProcedure<RuntimeAppPortPublication>(
+                        'network',
+                        options,
+                        (friendly) =>
+                            this.api.network.ports.release(
+                                { params: { publicationId } },
+                                friendly
+                            )
+                    ),
+            },
+        }
+        this.webhooks = {
+            inbound: {
+                list: (options) =>
+                    this.callProcedure<RuntimeWebhookEndpointsList>(
+                        'webhooks',
+                        options,
+                        (friendly) =>
+                            this.api.webhooks.inbound.list({}, friendly)
+                    ),
+                create: (input, options) =>
+                    this.callProcedure<RuntimeWebhookEndpointCreate>(
+                        'webhooks',
+                        options,
+                        (friendly) =>
+                            this.api.webhooks.inbound.create(input, friendly)
+                    ),
+                rotateSecret: (endpointId, input, options) =>
+                    this.callProcedure<RuntimeWebhookEndpointRotateSecret>(
+                        'webhooks',
+                        options,
+                        (friendly) =>
+                            this.api.webhooks.inbound.rotateSecret(
+                                {
+                                    params: { endpointId },
+                                    body: input ?? {},
+                                },
+                                friendly
+                            )
+                    ),
+                delete: (endpointId, options) =>
+                    this.callProcedure<RuntimeWebhookEndpointDelete>(
+                        'webhooks',
+                        options,
+                        (friendly) =>
+                            this.api.webhooks.inbound.delete(
+                                { params: { endpointId } },
+                                friendly
+                            )
+                    ),
+                deliveries: (query, options) =>
+                    this.callProcedure<RuntimeWebhookInboundDeliveries>(
+                        'webhooks',
+                        options,
+                        (friendly) =>
+                            this.api.webhooks.inbound.deliveries(
+                                { query: query ?? {} },
+                                friendly
+                            )
+                    ),
+            },
+            outbound: {
+                list: (options) =>
+                    this.callProcedure<RuntimeWebhookSubscriptionsList>(
+                        'webhooks',
+                        options,
+                        (friendly) =>
+                            this.api.webhooks.outbound.list({}, friendly)
+                    ),
+                create: (input, options) =>
+                    this.callProcedure<RuntimeWebhookSubscriptionCreate>(
+                        'webhooks',
+                        options,
+                        (friendly) =>
+                            this.api.webhooks.outbound.create(input, friendly)
+                    ),
+                delete: (subscriptionId, options) =>
+                    this.callProcedure<RuntimeWebhookSubscriptionDelete>(
+                        'webhooks',
+                        options,
+                        (friendly) =>
+                            this.api.webhooks.outbound.delete(
+                                { params: { subscriptionId } },
+                                friendly
+                            )
+                    ),
+                deliveries: (query, options) =>
+                    this.callProcedure<RuntimeWebhookOutboundDeliveries>(
+                        'webhooks',
+                        options,
+                        (friendly) =>
+                            this.api.webhooks.outbound.deliveries(
+                                { query: query ?? {} },
+                                friendly
+                            )
+                    ),
+            },
+        }
+        this.cdn = {
+            purges: {
+                create: (input, options) =>
+                    this.callProcedure<RuntimeCdnPurgeCreate>(
+                        'cdn',
+                        options,
+                        (friendly) =>
+                            this.api.cdn.purges.create(input, friendly)
+                    ),
+                list: (query, options) =>
+                    this.callProcedure<RuntimeCdnPurgeList>(
+                        'cdn',
+                        options,
+                        (friendly) =>
+                            this.api.cdn.purges.list(
+                                { query: query ?? {} },
+                                friendly
+                            )
+                    ),
+                get: (purgeId, options) =>
+                    this.callProcedure<RuntimeCdnPurgeRequest>(
+                        'cdn',
+                        options,
+                        (friendly) =>
+                            this.api.cdn.purges.get(
+                                { params: { purgeId } },
+                                friendly
+                            )
+                    ),
+            },
+        }
+        this.sidecars = {
+            list: (options) =>
+                this.callProcedure<RuntimeSidecarsList>(
+                    'sidecars',
+                    options,
+                    (friendly) => this.api.sidecars.list({}, friendly)
+                ),
+            create: (input, options) =>
+                this.callProcedure<RuntimeSidecar>(
+                    'sidecars',
+                    options,
+                    (friendly) => this.api.sidecars.create(input, friendly)
+                ),
+            get: (sidecarId, options) =>
+                this.callProcedure<RuntimeSidecar>(
+                    'sidecars',
+                    options,
+                    (friendly) =>
+                        this.api.sidecars.get(
+                            { params: { sidecarId } },
+                            friendly
+                        )
+                ),
+            start: (sidecarId, options) =>
+                this.callProcedure<RuntimeSidecar>(
+                    'sidecars',
+                    options,
+                    (friendly) =>
+                        this.api.sidecars.start(
+                            { params: { sidecarId } },
+                            friendly
+                        )
+                ),
+            stop: (sidecarId, options) =>
+                this.callProcedure<RuntimeSidecar>(
+                    'sidecars',
+                    options,
+                    (friendly) =>
+                        this.api.sidecars.stop(
+                            { params: { sidecarId } },
+                            friendly
+                        )
+                ),
+            logs: (sidecarId, query, options) =>
+                this.callProcedure<RuntimeSidecarLogs>(
+                    'sidecars',
+                    options,
+                    (friendly) =>
+                        this.api.sidecars.logs(
+                            {
+                                params: { sidecarId },
+                                query: query ?? {},
+                            },
+                            friendly
+                        )
+                ),
+            remove: (sidecarId, options) =>
+                this.callProcedure<RuntimeSidecarRemove>(
+                    'sidecars',
+                    options,
+                    (friendly) =>
+                        this.api.sidecars.remove(
+                            { params: { sidecarId } },
+                            friendly
+                        )
+                ),
         }
     }
 
@@ -1805,12 +3273,15 @@ export class RuntimeClient {
      * silently succeeds — it is the typed error the caller asked about.
      *
      * Token precedence, highest first:
-     *   1. `resolved.token` — the explicit `token` option, else
-     *      `DEPLOYER_RUNTIME_TOKEN`;
+     *   1. `resolved.token` — the explicit `token` option;
      *   2. `readTokenFile(resolved.tokenFile)` — the explicit `tokenFile`, else
-     *      `DEPLOYER_RUNTIME_TOKEN_FILE`, else `/run/deployer-runtime/token`.
+     *      `DEPLOYER_RUNTIME_TOKEN_FILE`, else
+     *      `/run/deployer-runtime-token/token`;
+     *   3. `resolved.environmentToken` — legacy `DEPLOYER_RUNTIME_TOKEN`, only
+     *      when the token file is unreadable or empty.
      * The file is read on every request so a rotated credential is picked up
-     * without rebuilding the client.
+     * without rebuilding the client. Rotation overlap (`_PREVIOUS`) stays a
+     * writer-side concern; this client reads only the current token file.
      */
     private ensureReady(): string {
         if (this.closed) {
@@ -1836,7 +3307,11 @@ export class RuntimeClient {
     }
 
     private currentToken(): string | undefined {
-        return this.resolved.token ?? readTokenFile(this.resolved.tokenFile)
+        return (
+            this.resolved.token ??
+            readTokenFile(this.resolved.tokenFile) ??
+            this.resolved.environmentToken
+        )
     }
 
     /**
@@ -1856,6 +3331,9 @@ export class RuntimeClient {
         const token = this.ensureReady()
 
         const headers = new Headers(init.headers)
+        for (const [name, value] of Object.entries(callOptions.headers ?? {})) {
+            headers.set(name, value)
+        }
         headers.set('authorization', `Bearer ${token}`)
         headers.set(
             'x-deployer-runtime-version',
@@ -1872,6 +3350,15 @@ export class RuntimeClient {
         }
         if (callOptions.timeoutMs !== undefined) {
             headers.set('x-deployer-timeout-ms', String(callOptions.timeoutMs))
+        }
+        if (callOptions.ifNoneMatch !== undefined) {
+            headers.set(RUNTIME_IF_NONE_MATCH_HEADER, callOptions.ifNoneMatch)
+        }
+        if (callOptions.ifModifiedSince !== undefined) {
+            headers.set(
+                RUNTIME_IF_MODIFIED_SINCE_HEADER,
+                callOptions.ifModifiedSince
+            )
         }
 
         const callerSignal = callOptions.signal ?? init.signal ?? undefined
@@ -1960,6 +3447,9 @@ export class RuntimeClient {
             idempotencyKey: options?.idempotencyKey,
             subjectId: options?.subjectId,
             traceparent: options?.traceparent,
+            ifNoneMatch: options?.ifNoneMatch,
+            ifModifiedSince: options?.ifModifiedSince,
+            headers: options?.headers,
         }
     }
 
@@ -2040,6 +3530,48 @@ export class RuntimeClient {
                 initialCursor: (resolved) =>
                     query.after ?? resolved.lastEventId,
                 parse: jsonObjectParser,
+            },
+            streamOptions
+        )
+    }
+
+    private createLogTailStream(
+        input: RuntimeLogTailQuery | undefined,
+        streamOptions: RuntimeStreamOptions | undefined
+    ): AsyncIterable<RuntimeLogTailEvent> {
+        const query = input ?? {}
+        return this.createSseStream<RuntimeLogTailEvent>(
+            {
+                feature: 'logs',
+                procedure: ['logs', 'tail'],
+                noun: 'log tail',
+                itemName: 'log tail event',
+                buildUrl: (cursor) => logTailStreamUrl(query, cursor),
+                initialCursor: (resolved) =>
+                    resolved.lastEventId ?? query.after,
+                parse: jsonObjectParser,
+                cursorOf: logTailEventCursor,
+            },
+            streamOptions
+        )
+    }
+
+    private createMetricStream(
+        input: RuntimeMetricStreamQuery | undefined,
+        streamOptions: RuntimeStreamOptions | undefined
+    ): AsyncIterable<RuntimeMetricStreamEvent> {
+        const query = input ?? {}
+        return this.createSseStream<RuntimeMetricStreamEvent>(
+            {
+                feature: 'metrics',
+                procedure: ['metrics', 'stream'],
+                noun: 'metric stream',
+                itemName: 'metric stream event',
+                buildUrl: (cursor) => metricStreamUrl(query, cursor),
+                initialCursor: (resolved) =>
+                    resolved.lastEventId ?? query.after,
+                parse: jsonObjectParser,
+                cursorOf: metricStreamEventCursor,
             },
             streamOptions
         )
@@ -2433,11 +3965,18 @@ export class RuntimeClient {
         }
 
         try {
-            const headers = new Headers({
-                authorization: `Bearer ${token}`,
-                'x-deployer-runtime-version': String(RUNTIME_PROTOCOL_VERSION),
-                accept: 'text/event-stream',
-            })
+            const headers = new Headers()
+            for (const [name, value] of Object.entries(
+                args.options.headers ?? {}
+            )) {
+                headers.set(name, value)
+            }
+            headers.set('authorization', `Bearer ${token}`)
+            headers.set(
+                'x-deployer-runtime-version',
+                String(RUNTIME_PROTOCOL_VERSION)
+            )
+            headers.set('accept', 'text/event-stream')
             if (args.cursor !== undefined && args.cursor !== '') {
                 headers.set('last-event-id', args.cursor)
             }
@@ -2449,6 +3988,18 @@ export class RuntimeClient {
             }
             if (args.options.traceparent !== undefined) {
                 headers.set('traceparent', args.options.traceparent)
+            }
+            if (args.options.ifNoneMatch !== undefined) {
+                headers.set(
+                    RUNTIME_IF_NONE_MATCH_HEADER,
+                    args.options.ifNoneMatch
+                )
+            }
+            if (args.options.ifModifiedSince !== undefined) {
+                headers.set(
+                    RUNTIME_IF_MODIFIED_SINCE_HEADER,
+                    args.options.ifModifiedSince
+                )
             }
             resetHeartbeat()
             let response: Response
@@ -2506,8 +4057,8 @@ export class RuntimeClient {
                             })
                         }
                         args.deliver(event)
-                        const id = message.id
-                        if (id !== undefined) {
+                        const id = message.id ?? spec.cursorOf?.(event)
+                        if (id !== undefined && id !== '') {
                             args.setCursor(id)
                             args.options.onEventId?.(id)
                         }

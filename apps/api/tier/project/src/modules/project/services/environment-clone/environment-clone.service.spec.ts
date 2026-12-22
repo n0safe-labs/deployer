@@ -8,24 +8,26 @@ vi.mock('@/modules/config-history/record', async () => {
     return { recordConfigRevision: () => MockEffect.void }
 })
 
+import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+
 import type { ConfigRevisionStore } from '@/modules/config-history/repositories/config-history.repository'
 import type { ConfigHistoryService } from '@/modules/config-history/services/config-history.service'
 
-import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import type { ProjectDb } from '@project/core/database/project-db'
 
-import type { EnvironmentVariableRecord } from '../../repositories/environment-variable.repository'
 import { EnvironmentVariableStore } from '../../repositories/environment-variable.repository'
 import { ProjectStore } from '../../repositories/project.repository'
-import type { ProjectEventService } from '../project-event.service'
 import { ProjectService } from '../project/project.service'
 
-import { EnvironmentCloneConflict } from './environment-clone.errors'
 import { EnvironmentCloneSecretReferenceRepository } from './environment-clone-secret-reference.repository'
+import { EnvironmentCloneConflict } from './environment-clone.errors'
 import {
     EnvironmentCloneService,
     EnvironmentCloneServiceImpl,
 } from './environment-clone.service'
+
+import type { EnvironmentVariableRecord } from '../../repositories/environment-variable.repository'
+import type { ProjectEventService } from '../project-event.service'
 
 /**
  * The clone manifest over stubbed stores: flags decide what is copied,

@@ -49,6 +49,11 @@ export const AUTH_AUDIT_ACTIONS = [
     'scim-user-provisioned',
     'scim-user-deactivated',
     'scim-group-synced',
+    'service-account-created',
+    'service-account-revoked',
+    'service-account-token-minted',
+    'service-account-token-rotated',
+    'service-account-token-revoked',
 ] as const
 
 export type AuthAuditAction = (typeof AUTH_AUDIT_ACTIONS)[number]

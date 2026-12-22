@@ -1,15 +1,19 @@
-import { Context, Effect, Result } from 'effect'
+import { Context, Effect, Option, Result } from 'effect'
 
 import {
     runtimeProcessCreateInputSchema,
     runtimeProcessExecInputSchema,
     runtimeProcessLogsQuerySchema,
+    runtimeProcessPolicyUpdateInputSchema,
+    runtimeProcessSignalSchema,
     runtimeProcessTaskInputSchema,
     RUNTIME_PROCESS_TTL_DEFAULT_SECONDS,
     type RuntimeProcess,
     type RuntimeProcessExec,
+    type RuntimeProcessHealth,
     type RuntimeProcessList,
     type RuntimeProcessLogLine,
+    type RuntimeProcessPolicy,
     type RuntimeProcessTask,
     type WorkloadAssertionClaims,
 } from '@deployer/runtime-app-contracts'
@@ -28,20 +32,38 @@ import { RuntimeAppG04Config } from './runtime-app.g04.config'
 import {
     ProcessEnginePort,
     processEngineErrorKind,
+    processEngineErrorReason,
     type ProcessEnginePortShape,
+    type ProcessInspectInfo,
 } from './runtime-app.g04.engine'
 import { emitInternalEvent } from './runtime-app.g04.events'
 import {
-    recordG04Audit,
+    recordG04Audit as recordG04AuditRaw,
     RuntimeAppG04Repository,
     type RuntimeAppG04RepositoryShape,
 } from './runtime-app.g04.repository'
 import {
-    RUNTIME_APP_PROCESS_DEFAULT_POLICY,
+    HARDENING_DEFAULTS,
+    PROCESS_ENGINE_HARDENING_MANUAL_PATH,
+    PROCESS_ENGINE_MANUAL_PATH,
+    applyProcessHardeningToSpec,
+    checkProcessPolicyUpdate,
+    evaluateProcessHardening,
+    normalizeHardeningPolicy,
+    verifyProcessInspectHardening,
+    type ProcessHardeningPolicy,
+} from './runtime-app.process-hardening'
+import {
+    RuntimeAppProcessPolicyRepository,
+    type RuntimeAppProcessPolicyAuditEvent,
+    type RuntimeAppProcessPolicyPatch,
+    type RuntimeAppProcessPolicyRepositoryShape,
+    type RuntimeAppProcessPolicyUpdateResult,
+} from './runtime-app.process-policy.repository'
+import {
     RUNTIME_PROCESS_CREATE_RATE_WINDOW_MS,
     RUNTIME_PROCESS_DEFAULT_DISK_BYTES,
     RUNTIME_PROCESS_DEFAULT_LOG_CONFIG,
-    RUNTIME_PROCESS_EXEC_USER,
     buildHardenedProcessSpec,
     canonicalCommandDigest,
     compareProcessLogPositions,
@@ -76,6 +98,21 @@ export type ProcessLogStreamItem = {
 }
 
 export type RuntimeAppProcessesServiceShape = {
+    readonly getPolicy: (
+        claims: WorkloadAssertionClaims
+    ) => Effect.Effect<
+        RuntimeProcessPolicy,
+        RuntimeAppG03ServiceError,
+        RuntimeAppProcessesRequirements
+    >
+    readonly updatePolicy: (
+        claims: WorkloadAssertionClaims,
+        input: unknown
+    ) => Effect.Effect<
+        RuntimeProcessPolicy,
+        RuntimeAppG03ServiceError,
+        RuntimeAppProcessesRequirements
+    >
     readonly listProcesses: (
         claims: WorkloadAssertionClaims
     ) => Effect.Effect<
@@ -121,6 +158,23 @@ export type RuntimeAppProcessesServiceShape = {
         query: unknown
     ) => Effect.Effect<
         AsyncIterableIterator<ProcessLogStreamItem>,
+        RuntimeAppG03ServiceError,
+        RuntimeAppProcessesRequirements
+    >
+    readonly startProcess: (
+        claims: WorkloadAssertionClaims,
+        processId: string
+    ) => Effect.Effect<
+        RuntimeProcess,
+        RuntimeAppG03ServiceError,
+        RuntimeAppProcessesRequirements
+    >
+    readonly signalProcess: (
+        claims: WorkloadAssertionClaims,
+        processId: string,
+        input: unknown
+    ) => Effect.Effect<
+        RuntimeProcess,
         RuntimeAppG03ServiceError,
         RuntimeAppProcessesRequirements
     >
@@ -176,8 +230,14 @@ function storeCall<T>(
     })
 }
 
+const ENGINE_UNAVAILABLE_DETAILS = {
+    dependency: 'process-engine',
+    manualPath: PROCESS_ENGINE_MANUAL_PATH,
+}
+
 function mapEngineFailure(cause: unknown): RuntimeAppG03ServiceError {
     const kind = processEngineErrorKind(cause)
+    const explicitReason = processEngineErrorReason(cause)
     if (kind === 'not_found') {
         return new RuntimeAppG03NotFoundError(
             'process_not_found',
@@ -196,16 +256,210 @@ function mapEngineFailure(cause: unknown): RuntimeAppG03ServiceError {
             'A container with this name already exists'
         )
     }
+    if (explicitReason === 'hardening_not_applied') {
+        return new RuntimeAppG03PreconditionError(
+            'hardening_not_applied',
+            'Process engine did not honor the hardening spec',
+            {
+                dependency: 'process-engine',
+                manualPath: PROCESS_ENGINE_HARDENING_MANUAL_PATH,
+            }
+        )
+    }
+    if (explicitReason === 'process_engine_unavailable') {
+        return new RuntimeAppG03UnavailableError(
+            'process_engine_unavailable',
+            'Process engine inspect failed; container cannot be verified',
+            ENGINE_UNAVAILABLE_DETAILS
+        )
+    }
     if (kind === 'invalid') {
         return new RuntimeAppG03UnavailableError(
             'engine_unavailable',
-            'Process engine is unavailable'
+            'Process engine is unavailable',
+            ENGINE_UNAVAILABLE_DETAILS
         )
     }
     return new RuntimeAppG03UnavailableError(
         'engine_unavailable',
-        'Process engine is unavailable'
+        'Process engine is unavailable',
+        ENGINE_UNAVAILABLE_DETAILS
     )
+}
+
+function mapNewEngineFailure(cause: unknown): RuntimeAppG03ServiceError {
+    const kind = processEngineErrorKind(cause)
+    const explicitReason = processEngineErrorReason(cause)
+    if (kind === 'not_found') {
+        return new RuntimeAppG03NotFoundError(
+            'process_not_found',
+            'Process not found'
+        )
+    }
+    if (kind === 'ownership_mismatch') {
+        return new RuntimeAppG03ForbiddenError(
+            'ownership_mismatch',
+            'Existing container has foreign or missing ownership labels'
+        )
+    }
+    if (kind === 'conflict') {
+        return new RuntimeAppG03ConflictError(
+            'process_name_conflict',
+            'A container with this name already exists'
+        )
+    }
+    if (explicitReason === 'hardening_not_applied') {
+        return new RuntimeAppG03PreconditionError(
+            'hardening_not_applied',
+            'Process engine did not honor the hardening spec',
+            {
+                dependency: 'process-engine',
+                manualPath: PROCESS_ENGINE_HARDENING_MANUAL_PATH,
+            }
+        )
+    }
+    return new RuntimeAppG03UnavailableError(
+        'process_engine_unavailable',
+        'Process engine is unavailable',
+        ENGINE_UNAVAILABLE_DETAILS
+    )
+}
+
+function mapSignalEngineFailure(
+    cause: unknown,
+    signal: string
+): RuntimeAppG03ServiceError {
+    const kind = processEngineErrorKind(cause)
+    if (kind === 'not_found') {
+        return new RuntimeAppG03NotFoundError(
+            'process_not_found',
+            'Process not found'
+        )
+    }
+    if (kind === 'invalid') {
+        return new RuntimeAppG03PreconditionError(
+            'signal_unsupported',
+            `Signal ${signal} is not supported by the process engine adapter`,
+            {
+                signal,
+                dependency: 'docker-engine',
+                manualPath: `Operator → Runtime → process engine (signal ${signal} is not supported; use SIGTERM or SIGKILL on the Docker engine adapter)`,
+            }
+        )
+    }
+    return new RuntimeAppG03UnavailableError(
+        'process_engine_unavailable',
+        'Process engine is unavailable',
+        ENGINE_UNAVAILABLE_DETAILS
+    )
+}
+
+function actorMetadata(
+    claims: Pick<WorkloadAssertionClaims, 'sub' | 'act' | 'node'>,
+    metadata: Record<string, unknown> | null | undefined
+): Record<string, unknown> {
+    return {
+        ...(metadata ?? {}),
+        actorId: claims.sub,
+        origin: claims.act,
+        nodeId: claims.node,
+    }
+}
+
+/** Wrap G04 audit writes with the verified workload actor/origin metadata. */
+function recordG04Audit(
+    repository: Pick<RuntimeAppG04RepositoryShape, 'recordAudit'>,
+    event: Parameters<typeof recordG04AuditRaw>[1]
+): Promise<void> {
+    const claims = event.claims as WorkloadAssertionClaims
+    return recordG04AuditRaw(repository, {
+        ...event,
+        metadata: actorMetadata(claims, event.metadata),
+    })
+}
+
+async function recordPolicyAudit(
+    policyRepository: RuntimeAppProcessPolicyRepositoryShape | null,
+    repository: Pick<RuntimeAppG04RepositoryShape, 'recordAudit'>,
+    event: RuntimeAppProcessPolicyAuditEvent
+): Promise<void> {
+    const enriched: RuntimeAppProcessPolicyAuditEvent = {
+        ...event,
+        metadata: actorMetadata(event.claims, event.metadata),
+    }
+    try {
+        if (policyRepository !== null) {
+            await policyRepository.recordAudit(enriched)
+        } else {
+            await recordG04AuditRaw(repository, enriched)
+        }
+    } catch {
+        // Audit is best effort, same precedent as G04.
+    }
+}
+
+function healthFromInspect(
+    info: Pick<ProcessInspectInfo, 'health'>,
+    checkedAt: string
+): RuntimeProcessHealth {
+    const status: RuntimeProcessHealth['status'] =
+        info.health === 'healthy'
+            ? 'healthy'
+            : info.health === 'unhealthy'
+              ? 'unhealthy'
+              : 'unknown'
+    return {
+        status,
+        source: 'engine',
+        checkedAt,
+        reason: status === 'unknown' ? 'health_status_unknown' : null,
+    }
+}
+
+async function probeProcessHealth(
+    engine: ProcessEnginePortShape,
+    row: RuntimeAppProcessRecord,
+    now: Date
+): Promise<RuntimeProcessHealth> {
+    const checkedAt = now.toISOString()
+    if (row.containerId === null) {
+        return {
+            status: 'unknown',
+            source: 'none',
+            checkedAt,
+            reason: 'not_running',
+        }
+    }
+    try {
+        const info = await engine.inspectProcess(row.containerId)
+        return healthFromInspect(info, checkedAt)
+    } catch {
+        return {
+            status: 'unknown',
+            source: 'none',
+            checkedAt,
+            reason: 'probe_unavailable:process_engine_unavailable',
+        }
+    }
+}
+
+function toRuntimeProcessWithHealth(
+    row: RuntimeAppProcessRecord,
+    health: RuntimeProcessHealth
+): RuntimeProcess {
+    return { ...toRuntimeProcess(row), health }
+}
+
+function envFromHardenedSpec(
+    spec: RuntimeAppProcessRecord['spec']
+): Record<string, string> {
+    const env: Record<string, string> = {}
+    for (const pair of spec.Env ?? []) {
+        const index = pair.indexOf('=')
+        if (index <= 0) continue
+        env[pair.slice(0, index)] = pair.slice(index + 1)
+    }
+    return env
 }
 
 function engineCall<T>(
@@ -233,21 +487,6 @@ const KILL_SWITCH_DETAILS = {
     dependency: 'process-kill-switch',
     manualPath:
         'Operator → Runtime → workload process policy (disable kill switch)',
-}
-const COSIGN_DETAILS = {
-    dependency: 'cosign-enforce',
-    manualPath:
-        'Operator → Images → policy (cosign enforcement is not wired in this runtime)',
-}
-const EGRESS_DETAILS = {
-    dependency: 'egress-default-deny',
-    manualPath:
-        'Operator → Network → egress policy (default-deny lane is not wired in this runtime)',
-}
-const IMAGE_POLICY_DETAILS = {
-    dependency: 'image-policy',
-    manualPath:
-        'Operator → Images → policy (registry allowlist policy is unavailable)',
 }
 
 function redactRowForAudit(row: RuntimeAppProcessRecord) {
@@ -302,6 +541,7 @@ export class RuntimeAppProcessesService extends Context.Service<
                     repository.updateProcess(claims, row.id, {
                         status: 'stopped',
                         stoppedAt: now,
+                        containerId: null,
                         lastError: 'ttl_expired',
                         updatedAt: now,
                     })
@@ -318,6 +558,7 @@ export class RuntimeAppProcessesService extends Context.Service<
                         ...row,
                         status: 'stopped' as const,
                         stoppedAt: now,
+                        containerId: null,
                         lastError: 'ttl_expired',
                         updatedAt: now,
                     }
@@ -349,33 +590,319 @@ export class RuntimeAppProcessesService extends Context.Service<
             })
         }
 
-        private hardeningGate(config: {
-            readonly cosignEnforceAvailable: boolean
-            readonly egressDefaultDenyAvailable: boolean
-            readonly imagePolicyAvailable: boolean
-        }): RuntimeAppG03PreconditionError | null {
-            if (!config.cosignEnforceAvailable) {
-                return new RuntimeAppG03PreconditionError(
-                    'cosign_enforce_unavailable',
-                    'Process creation requires cosign enforcement, which is not available in this runtime',
-                    COSIGN_DETAILS
+        private loadPolicy(
+            claims: WorkloadAssertionClaims,
+            repository: Pick<
+                RuntimeAppG04RepositoryShape,
+                'ensureProcessPolicy'
+            >
+        ): Effect.Effect<RuntimeProcessPolicy, RuntimeAppG03ServiceError> {
+            return Effect.gen(function* () {
+                const policyRepository = yield* Effect.serviceOption(
+                    RuntimeAppProcessPolicyRepository
                 )
-            }
-            if (!config.egressDefaultDenyAvailable) {
-                return new RuntimeAppG03PreconditionError(
-                    'egress_default_deny_unavailable',
-                    'Process creation requires default-deny egress, which is not available in this runtime',
-                    EGRESS_DETAILS
+                if (Option.isSome(policyRepository)) {
+                    return yield* storeCall(() =>
+                        policyRepository.value.getPolicy(claims)
+                    )
+                }
+                const base = yield* storeCall(() =>
+                    repository.ensureProcessPolicy(claims)
                 )
-            }
-            if (!config.imagePolicyAvailable) {
-                return new RuntimeAppG03PreconditionError(
-                    'image_policy_unavailable',
-                    'Process creation requires the image registry policy, which is not available in this runtime',
-                    IMAGE_POLICY_DETAILS
+                return {
+                    ...base,
+                    runAsUid: HARDENING_DEFAULTS.runAsUid,
+                    runAsGid: HARDENING_DEFAULTS.runAsGid,
+                    privileged: HARDENING_DEFAULTS.privileged,
+                    capabilitiesDrop: [...HARDENING_DEFAULTS.capabilitiesDrop],
+                    capabilitiesAdd: [...HARDENING_DEFAULTS.capabilitiesAdd],
+                    readonlyRootfs: HARDENING_DEFAULTS.readonlyRootfs,
+                    noNewPrivileges: HARDENING_DEFAULTS.noNewPrivileges,
+                    seccompProfile: 'RuntimeDefault',
+                    revision: 1,
+                }
+            })
+        }
+
+        private inspectAndVerify(
+            engine: ProcessEnginePortShape,
+            containerId: string,
+            policy: ProcessHardeningPolicy,
+            expectedNetwork: string
+        ): Effect.Effect<void, RuntimeAppG03ServiceError> {
+            return Effect.tryPromise({
+                try: async (signal) => {
+                    signal.throwIfAborted()
+                    const inspect = await engine.inspectProcess(containerId)
+                    signal.throwIfAborted()
+                    return inspect
+                },
+                catch: (cause) => {
+                    if (cause instanceof RuntimeAppG03UnavailableError) {
+                        return cause
+                    }
+                    void cause
+                    return new RuntimeAppG03UnavailableError(
+                        'process_engine_unavailable',
+                        'Process engine inspect failed; container cannot be verified',
+                        ENGINE_UNAVAILABLE_DETAILS
+                    )
+                },
+            }).pipe(
+                Effect.flatMap((inspect) => {
+                    const verification = verifyProcessInspectHardening({
+                        inspect,
+                        policy,
+                        expectedNetwork,
+                    })
+                    if (verification.ok) return Effect.void
+                    if (verification.kind === 'unavailable') {
+                        return Effect.fail(
+                            new RuntimeAppG03UnavailableError(
+                                'process_engine_unavailable',
+                                verification.message,
+                                ENGINE_UNAVAILABLE_DETAILS
+                            )
+                        )
+                    }
+                    return Effect.fail(
+                        new RuntimeAppG03PreconditionError(
+                            'hardening_not_applied',
+                            verification.message,
+                            {
+                                dependency: 'process-engine',
+                                manualPath:
+                                    PROCESS_ENGINE_HARDENING_MANUAL_PATH,
+                                field: verification.field,
+                            }
+                        )
+                    )
+                })
+            )
+        }
+
+        private buildSpecForRow(
+            claims: WorkloadAssertionClaims,
+            row: RuntimeAppProcessRecord,
+            policy: RuntimeProcessPolicy,
+            workloadNetworkPrefix: string
+        ) {
+            const built = buildHardenedProcessSpec({
+                claims,
+                name: row.name,
+                image: `${row.image}@${row.imageDigest}`,
+                command: row.command,
+                env: envFromHardenedSpec(row.spec),
+                policy: {
+                    maxCpuNano: policy.maxCpuNano,
+                    maxMemoryBytes: policy.maxMemoryBytes,
+                },
+                workloadNetworkPrefix,
+            })
+            return applyProcessHardeningToSpec(
+                built,
+                normalizeHardeningPolicy(policy)
+            )
+        }
+
+        getPolicy(
+            claims: WorkloadAssertionClaims
+        ): Effect.Effect<
+            RuntimeProcessPolicy,
+            RuntimeAppG03ServiceError,
+            RuntimeAppProcessesRequirements
+        > {
+            return Effect.gen({ self: this }, function* () {
+                const repository = yield* RuntimeAppG04Repository
+                const config = yield* RuntimeAppG04Config
+                this.now(config)
+                const policyRepository = yield* Effect.serviceOption(
+                    RuntimeAppProcessPolicyRepository
                 )
-            }
-            return null
+                if (Option.isNone(policyRepository)) {
+                    yield* Effect.promise(() =>
+                        recordPolicyAudit(null, repository, {
+                            claims,
+                            action: 'processes.policy.get',
+                            resourceType: 'runtime_process_policy',
+                            outcome: 'denied',
+                            reason: 'runtime_store_unavailable',
+                        })
+                    )
+                    return yield* Effect.fail(
+                        new RuntimeAppG03UnavailableError(
+                            'runtime_store_unavailable',
+                            'Process policy store is unavailable'
+                        )
+                    )
+                }
+                const loaded = yield* Effect.result(
+                    storeCall(() => policyRepository.value.getPolicy(claims))
+                )
+                if (Result.isFailure(loaded)) {
+                    yield* Effect.promise(() =>
+                        recordPolicyAudit(policyRepository.value, repository, {
+                            claims,
+                            action: 'processes.policy.get',
+                            resourceType: 'runtime_process_policy',
+                            outcome: 'failed',
+                            reason: loaded.failure.reason,
+                        })
+                    )
+                    return yield* Effect.fail(loaded.failure)
+                }
+                yield* Effect.promise(() =>
+                    recordPolicyAudit(policyRepository.value, repository, {
+                        claims,
+                        action: 'processes.policy.get',
+                        resourceType: 'runtime_process_policy',
+                        outcome: 'allowed',
+                        metadata: { revision: loaded.success.revision },
+                    })
+                )
+                return loaded.success
+            })
+        }
+
+        updatePolicy(
+            claims: WorkloadAssertionClaims,
+            input: unknown
+        ): Effect.Effect<
+            RuntimeProcessPolicy,
+            RuntimeAppG03ServiceError,
+            RuntimeAppProcessesRequirements
+        > {
+            return Effect.gen({ self: this }, function* () {
+                const repository = yield* RuntimeAppG04Repository
+                const config = yield* RuntimeAppG04Config
+                this.now(config)
+                const policyRepository = yield* Effect.serviceOption(
+                    RuntimeAppProcessPolicyRepository
+                )
+                const policyRepo = Option.isSome(policyRepository)
+                    ? policyRepository.value
+                    : null
+                const parsed =
+                    runtimeProcessPolicyUpdateInputSchema.safeParse(input)
+                if (!parsed.success) {
+                    yield* Effect.promise(() =>
+                        recordPolicyAudit(policyRepo, repository, {
+                            claims,
+                            action: 'processes.policy.update',
+                            resourceType: 'runtime_process_policy',
+                            outcome: 'denied',
+                            reason: 'invalid_policy_input',
+                        })
+                    )
+                    return yield* Effect.fail(
+                        new RuntimeAppG03InvalidArgumentError(
+                            'invalid_policy_input',
+                            'Invalid process policy update input'
+                        )
+                    )
+                }
+                const refusal = checkProcessPolicyUpdate(parsed.data)
+                if (refusal !== null) {
+                    yield* Effect.promise(() =>
+                        recordPolicyAudit(policyRepo, repository, {
+                            claims,
+                            action: 'processes.policy.update',
+                            resourceType: 'runtime_process_policy',
+                            outcome: 'denied',
+                            reason: refusal.reason,
+                            metadata: { field: refusal.field },
+                        })
+                    )
+                    return yield* Effect.fail(
+                        new RuntimeAppG03PreconditionError(
+                            refusal.reason,
+                            refusal.message,
+                            refusal.details
+                        )
+                    )
+                }
+                if (policyRepo === null) {
+                    yield* Effect.promise(() =>
+                        recordPolicyAudit(null, repository, {
+                            claims,
+                            action: 'processes.policy.update',
+                            resourceType: 'runtime_process_policy',
+                            outcome: 'denied',
+                            reason: 'runtime_store_unavailable',
+                        })
+                    )
+                    return yield* Effect.fail(
+                        new RuntimeAppG03UnavailableError(
+                            'runtime_store_unavailable',
+                            'Process policy store is unavailable'
+                        )
+                    )
+                }
+                const { revision, ...rest } = parsed.data
+                const patch = Object.fromEntries(
+                    Object.entries(rest).filter(
+                        ([, value]) => value !== undefined
+                    )
+                ) as RuntimeAppProcessPolicyPatch
+                const stored: Effect.Effect<
+                    RuntimeAppProcessPolicyUpdateResult,
+                    RuntimeAppG03ServiceError
+                > = storeCall(() =>
+                    policyRepo.updatePolicy(claims, patch, revision)
+                )
+                const updated = yield* Effect.result(stored)
+                if (Result.isFailure(updated)) {
+                    yield* Effect.promise(() =>
+                        recordPolicyAudit(policyRepo, repository, {
+                            claims,
+                            action: 'processes.policy.update',
+                            resourceType: 'runtime_process_policy',
+                            outcome: 'failed',
+                            reason: updated.failure.reason,
+                            metadata: { fields: Object.keys(patch) },
+                        })
+                    )
+                    return yield* Effect.fail(updated.failure)
+                }
+                const outcome = updated.success
+                if (!outcome.ok) {
+                    const currentRevision = outcome.current.revision
+                    yield* Effect.promise(() =>
+                        recordPolicyAudit(policyRepo, repository, {
+                            claims,
+                            action: 'processes.policy.update',
+                            resourceType: 'runtime_process_policy',
+                            outcome: 'denied',
+                            reason: 'row_version_conflict',
+                            metadata: {
+                                expectedRevision: revision ?? null,
+                                currentRevision,
+                                fields: Object.keys(patch),
+                            },
+                        })
+                    )
+                    return yield* Effect.fail(
+                        new RuntimeAppG03ConflictError(
+                            'row_version_conflict',
+                            'Process policy revision does not match the current revision'
+                        )
+                    )
+                }
+                const policy = outcome.policy
+                yield* Effect.promise(() =>
+                    recordPolicyAudit(policyRepo, repository, {
+                        claims,
+                        action: 'processes.policy.update',
+                        resourceType: 'runtime_process_policy',
+                        outcome: 'allowed',
+                        metadata: {
+                            fields: Object.keys(patch),
+                            revision: policy.revision,
+                        },
+                    })
+                )
+                return policy
+            })
         }
 
         listProcesses(
@@ -390,9 +917,7 @@ export class RuntimeAppProcessesService extends Context.Service<
                 const engine = yield* ProcessEnginePort
                 const config = yield* RuntimeAppG04Config
                 const now = this.now(config)
-                const policy = yield* storeCall(() =>
-                    repository.ensureProcessPolicy(claims)
-                )
+                const policy = yield* this.loadPolicy(claims, repository)
                 const rows = yield* storeCall(() =>
                     repository.listProcesses(claims)
                 )
@@ -405,7 +930,10 @@ export class RuntimeAppProcessesService extends Context.Service<
                         now,
                         engine
                     )
-                    processes.push(toRuntimeProcess(current))
+                    const health = yield* Effect.promise(() =>
+                        probeProcessHealth(engine, current, now)
+                    )
+                    processes.push(toRuntimeProcessWithHealth(current, health))
                 }
                 yield* Effect.promise(() =>
                     recordG04Audit(repository, {
@@ -469,6 +997,9 @@ export class RuntimeAppProcessesService extends Context.Service<
                     now,
                     engine
                 )
+                const health = yield* Effect.promise(() =>
+                    probeProcessHealth(engine, current, now)
+                )
                 yield* Effect.promise(() =>
                     recordG04Audit(repository, {
                         claims,
@@ -478,7 +1009,7 @@ export class RuntimeAppProcessesService extends Context.Service<
                         outcome: 'allowed',
                     })
                 )
-                return toRuntimeProcess(current)
+                return toRuntimeProcessWithHealth(current, health)
             })
         }
 
@@ -508,9 +1039,8 @@ export class RuntimeAppProcessesService extends Context.Service<
                     )
                 }
                 const body = parsed.data
-                const policy = yield* storeCall(() =>
-                    repository.ensureProcessPolicy(claims)
-                )
+                const policy = yield* this.loadPolicy(claims, repository)
+                const hardeningPolicy = normalizeHardeningPolicy(policy)
                 if (policy.killSwitch) {
                     return yield* this.refuse(
                         repository,
@@ -561,7 +1091,10 @@ export class RuntimeAppProcessesService extends Context.Service<
                         )
                     )
                 }
-                const gate = this.hardeningGate(config)
+                const gate = evaluateProcessHardening({
+                    config,
+                    policy: hardeningPolicy,
+                })
                 if (gate !== null) {
                     return yield* this.refuse(
                         repository,
@@ -600,15 +1133,32 @@ export class RuntimeAppProcessesService extends Context.Service<
                     )
                 }
                 const identity = processIdentityFromClaims(claims)
-                const spec = buildHardenedProcessSpec({
-                    claims,
-                    name,
-                    image: body.image,
-                    command: body.command,
-                    env: body.env,
-                    policy,
-                    workloadNetworkPrefix: config.workloadNetworkPrefix,
+                const spec = applyProcessHardeningToSpec(
+                    buildHardenedProcessSpec({
+                        claims,
+                        name,
+                        image: body.image,
+                        command: body.command,
+                        env: body.env,
+                        policy,
+                        workloadNetworkPrefix: config.workloadNetworkPrefix,
+                    }),
+                    hardeningPolicy
+                )
+                const specGate = evaluateProcessHardening({
+                    config,
+                    policy: hardeningPolicy,
+                    spec,
+                    expectedNetwork: spec.HostConfig.NetworkMode,
                 })
+                if (specGate !== null) {
+                    return yield* this.refuse(
+                        repository,
+                        claims,
+                        'processes.create',
+                        specGate
+                    )
+                }
                 const processId = randomId()
                 const expiresAt = new Date(
                     now.getTime() + body.ttlSeconds * 1000
@@ -676,6 +1226,47 @@ export class RuntimeAppProcessesService extends Context.Service<
                     return yield* Effect.fail(createdResult.failure)
                 }
                 const containerId = createdResult.success.containerId
+                const verified = yield* Effect.result(
+                    this.inspectAndVerify(
+                        engine,
+                        containerId,
+                        hardeningPolicy,
+                        spec.HostConfig.NetworkMode
+                    )
+                )
+                if (Result.isFailure(verified)) {
+                    yield* Effect.promise(() =>
+                        engine
+                            .removeProcess(containerId, { force: true })
+                            .catch(() => undefined)
+                    )
+                    yield* storeCall(() =>
+                        repository.updateProcess(claims, processId, {
+                            status: 'failed',
+                            lastError: verified.failure.reason,
+                            updatedAt: now,
+                        })
+                    )
+                    yield* Effect.promise(() =>
+                        recordG04Audit(repository, {
+                            claims,
+                            action: 'processes.create',
+                            resourceType: 'runtime_process',
+                            resourceId: processId,
+                            outcome: 'failed',
+                            reason: verified.failure.reason,
+                            metadata: {
+                                ...redactRowForAudit(row),
+                                ...(verified.failure.details.field === undefined
+                                    ? {}
+                                    : {
+                                          field: verified.failure.details.field,
+                                      }),
+                            },
+                        })
+                    )
+                    return yield* Effect.fail(verified.failure)
+                }
                 const started = yield* Effect.result(
                     Effect.tryPromise({
                         try: async (signal) => {
@@ -696,7 +1287,7 @@ export class RuntimeAppProcessesService extends Context.Service<
                     yield* storeCall(() =>
                         repository.updateProcess(claims, processId, {
                             status: 'failed',
-                            containerId,
+                            containerId: null,
                             lastError: started.failure.reason,
                             updatedAt: now,
                         })
@@ -899,9 +1490,8 @@ export class RuntimeAppProcessesService extends Context.Service<
                         processId
                     )
                 }
-                const policy = yield* storeCall(() =>
-                    repository.ensureProcessPolicy(claims)
-                )
+                const policy = yield* this.loadPolicy(claims, repository)
+                const hardeningPolicy = normalizeHardeningPolicy(policy)
                 if (policy.killSwitch) {
                     return yield* this.refuse(
                         repository,
@@ -915,7 +1505,34 @@ export class RuntimeAppProcessesService extends Context.Service<
                         processId
                     )
                 }
-                const gate = this.hardeningGate(config)
+                const active = yield* storeCall(() =>
+                    repository.countActiveProcesses(claims)
+                )
+                const selfActive =
+                    row.status === 'starting' || row.status === 'running'
+                        ? 1
+                        : 0
+                const activeOthers = Math.max(0, active - selfActive)
+                if (activeOthers >= policy.maxChildren) {
+                    return yield* this.refuse(
+                        repository,
+                        claims,
+                        'processes.restart',
+                        new RuntimeAppG03QuotaExceededError(
+                            'quota_exceeded',
+                            'Process quota exceeded',
+                            {
+                                limit: policy.maxChildren,
+                                active: activeOthers,
+                            }
+                        ),
+                        processId
+                    )
+                }
+                const gate = evaluateProcessHardening({
+                    config,
+                    policy: hardeningPolicy,
+                })
                 if (gate !== null) {
                     return yield* this.refuse(
                         repository,
@@ -945,7 +1562,27 @@ export class RuntimeAppProcessesService extends Context.Service<
                         return yield* Effect.fail(removed.failure)
                     }
                 }
-                const spec = { ...row.spec, Labels: { ...row.spec.Labels } }
+                const spec = this.buildSpecForRow(
+                    claims,
+                    row,
+                    policy,
+                    config.workloadNetworkPrefix
+                )
+                const specGate = evaluateProcessHardening({
+                    config,
+                    policy: hardeningPolicy,
+                    spec,
+                    expectedNetwork: spec.HostConfig.NetworkMode,
+                })
+                if (specGate !== null) {
+                    return yield* this.refuse(
+                        repository,
+                        claims,
+                        'processes.restart',
+                        specGate,
+                        processId
+                    )
+                }
                 const containerName = containerNameFor(row)
                 const createdResult = yield* Effect.result(
                     engineCall(() =>
@@ -953,6 +1590,14 @@ export class RuntimeAppProcessesService extends Context.Service<
                     )
                 )
                 if (Result.isFailure(createdResult)) {
+                    yield* storeCall(() =>
+                        repository.updateProcess(claims, processId, {
+                            status: 'failed',
+                            containerId: null,
+                            lastError: createdResult.failure.reason,
+                            updatedAt: now,
+                        })
+                    )
                     yield* Effect.promise(() =>
                         recordG04Audit(repository, {
                             claims,
@@ -967,6 +1612,41 @@ export class RuntimeAppProcessesService extends Context.Service<
                     return yield* Effect.fail(createdResult.failure)
                 }
                 const containerId = createdResult.success.containerId
+                const verified = yield* Effect.result(
+                    this.inspectAndVerify(
+                        engine,
+                        containerId,
+                        hardeningPolicy,
+                        spec.HostConfig.NetworkMode
+                    )
+                )
+                if (Result.isFailure(verified)) {
+                    yield* Effect.promise(() =>
+                        engine
+                            .removeProcess(containerId, { force: true })
+                            .catch(() => undefined)
+                    )
+                    yield* storeCall(() =>
+                        repository.updateProcess(claims, processId, {
+                            status: 'failed',
+                            containerId: null,
+                            lastError: verified.failure.reason,
+                            updatedAt: now,
+                        })
+                    )
+                    yield* Effect.promise(() =>
+                        recordG04Audit(repository, {
+                            claims,
+                            action: 'processes.restart',
+                            resourceType: 'runtime_process',
+                            resourceId: processId,
+                            outcome: 'failed',
+                            reason: verified.failure.reason,
+                            metadata: redactRowForAudit(row),
+                        })
+                    )
+                    return yield* Effect.fail(verified.failure)
+                }
                 const started = yield* Effect.result(
                     Effect.tryPromise({
                         try: async (signal) => {
@@ -987,9 +1667,20 @@ export class RuntimeAppProcessesService extends Context.Service<
                     yield* storeCall(() =>
                         repository.updateProcess(claims, processId, {
                             status: 'failed',
-                            containerId,
+                            containerId: null,
                             lastError: started.failure.reason,
                             updatedAt: now,
+                        })
+                    )
+                    yield* Effect.promise(() =>
+                        recordG04Audit(repository, {
+                            claims,
+                            action: 'processes.restart',
+                            resourceType: 'runtime_process',
+                            resourceId: processId,
+                            outcome: 'failed',
+                            reason: started.failure.reason,
+                            metadata: redactRowForAudit(row),
                         })
                     )
                     return yield* Effect.fail(started.failure)
@@ -1002,6 +1693,10 @@ export class RuntimeAppProcessesService extends Context.Service<
                     repository.updateProcess(claims, processId, {
                         status: 'running',
                         containerId,
+                        spec,
+                        pidsLimit: spec.HostConfig.PidsLimit,
+                        memoryBytes: spec.HostConfig.Memory,
+                        nanoCpus: spec.HostConfig.NanoCpus,
                         restartCount: row.restartCount + 1,
                         stoppedAt: null,
                         lastError: null,
@@ -1013,9 +1708,14 @@ export class RuntimeAppProcessesService extends Context.Service<
                     ...row,
                     status: 'running' as const,
                     containerId,
+                    spec,
+                    pidsLimit: spec.HostConfig.PidsLimit,
+                    memoryBytes: spec.HostConfig.Memory,
+                    nanoCpus: spec.HostConfig.NanoCpus,
                     restartCount: row.restartCount + 1,
                     stoppedAt: null,
                     lastError: null,
+                    expiresAt: new Date(now.getTime() + ttlMs),
                     updatedAt: now,
                 }
                 yield* Effect.promise(() =>
@@ -1055,6 +1755,549 @@ export class RuntimeAppProcessesService extends Context.Service<
                     )
                 )
                 return toRuntimeProcess(finalRow)
+            })
+        }
+
+        startProcess(
+            claims: WorkloadAssertionClaims,
+            processId: string
+        ): Effect.Effect<
+            RuntimeProcess,
+            RuntimeAppG03ServiceError,
+            RuntimeAppProcessesRequirements
+        > {
+            return Effect.gen({ self: this }, function* () {
+                const repository = yield* RuntimeAppG04Repository
+                const engine = yield* ProcessEnginePort
+                const config = yield* RuntimeAppG04Config
+                const now = this.now(config)
+                let row = yield* storeCall(() =>
+                    repository.getProcess(claims, processId)
+                )
+                if (row === null) {
+                    return yield* this.refuse(
+                        repository,
+                        claims,
+                        'processes.start',
+                        new RuntimeAppG03NotFoundError(
+                            'process_not_found',
+                            'Process not found'
+                        ),
+                        processId
+                    )
+                }
+                if (row.status === 'running' && row.containerId !== null) {
+                    const runningRow = row
+                    const runningContainerId = row.containerId
+                    const inspected = yield* Effect.result(
+                        Effect.tryPromise({
+                            try: async (signal) => {
+                                signal.throwIfAborted()
+                                const result =
+                                    await engine.inspectProcess(
+                                        runningContainerId
+                                    )
+                                signal.throwIfAborted()
+                                return result
+                            },
+                            catch: (cause) => cause,
+                        })
+                    )
+                    if (
+                        Result.isSuccess(inspected) &&
+                        (inspected.success.status === 'running' ||
+                            inspected.success.status === 'starting')
+                    ) {
+                        const health = healthFromInspect(
+                            inspected.success,
+                            now.toISOString()
+                        )
+                        yield* Effect.promise(() =>
+                            recordG04Audit(repository, {
+                                claims,
+                                action: 'processes.start',
+                                resourceType: 'runtime_process',
+                                resourceId: processId,
+                                outcome: 'allowed',
+                                metadata: {
+                                    ...redactRowForAudit(runningRow),
+                                    alreadyRunning: true,
+                                },
+                            })
+                        )
+                        return toRuntimeProcessWithHealth(runningRow, health)
+                    }
+                    if (
+                        Result.isFailure(inspected) &&
+                        processEngineErrorKind(inspected.failure) !==
+                            'not_found'
+                    ) {
+                        return yield* Effect.fail(
+                            mapNewEngineFailure(inspected.failure)
+                        )
+                    }
+                    // The DB row says running but the container is gone or
+                    // dead: record the failure and recreate it.
+                    yield* Effect.promise(() =>
+                        engine
+                            .removeProcess(runningContainerId, { force: true })
+                            .catch(() => undefined)
+                    )
+                    const cleared = yield* storeCall(() =>
+                        repository.updateProcess(claims, processId, {
+                            status: 'failed',
+                            containerId: null,
+                            lastError: 'container_not_running',
+                            stoppedAt: now,
+                            updatedAt: now,
+                        })
+                    )
+                    row = cleared ?? {
+                        ...row,
+                        status: 'failed' as const,
+                        containerId: null,
+                        lastError: 'container_not_running',
+                        stoppedAt: now,
+                        updatedAt: now,
+                    }
+                }
+                const policy = yield* this.loadPolicy(claims, repository)
+                const hardeningPolicy = normalizeHardeningPolicy(policy)
+                if (policy.killSwitch) {
+                    return yield* this.refuse(
+                        repository,
+                        claims,
+                        'processes.start',
+                        new RuntimeAppG03PreconditionError(
+                            'kill_switch_enabled',
+                            'Process start is disabled by the workload kill switch',
+                            KILL_SWITCH_DETAILS
+                        ),
+                        processId
+                    )
+                }
+                const active = yield* storeCall(() =>
+                    repository.countActiveProcesses(claims)
+                )
+                const selfActive =
+                    row.status === 'starting' || row.status === 'running'
+                        ? 1
+                        : 0
+                const activeOthers = Math.max(0, active - selfActive)
+                if (activeOthers >= policy.maxChildren) {
+                    return yield* this.refuse(
+                        repository,
+                        claims,
+                        'processes.start',
+                        new RuntimeAppG03QuotaExceededError(
+                            'quota_exceeded',
+                            'Process quota exceeded',
+                            {
+                                limit: policy.maxChildren,
+                                active: activeOthers,
+                            }
+                        ),
+                        processId
+                    )
+                }
+                const gate = evaluateProcessHardening({
+                    config,
+                    policy: hardeningPolicy,
+                })
+                if (gate !== null) {
+                    return yield* this.refuse(
+                        repository,
+                        claims,
+                        'processes.start',
+                        gate,
+                        processId
+                    )
+                }
+                if (row.containerId !== null) {
+                    const removed = yield* Effect.result(
+                        Effect.tryPromise({
+                            try: async (signal) => {
+                                signal.throwIfAborted()
+                                await engine.removeProcess(row.containerId!, {
+                                    force: true,
+                                })
+                                signal.throwIfAborted()
+                            },
+                            catch: (cause) => mapNewEngineFailure(cause),
+                        })
+                    )
+                    if (
+                        Result.isFailure(removed) &&
+                        !(removed.failure instanceof RuntimeAppG03NotFoundError)
+                    ) {
+                        return yield* Effect.fail(removed.failure)
+                    }
+                }
+                const spec = this.buildSpecForRow(
+                    claims,
+                    row,
+                    policy,
+                    config.workloadNetworkPrefix
+                )
+                const specGate = evaluateProcessHardening({
+                    config,
+                    policy: hardeningPolicy,
+                    spec,
+                    expectedNetwork: spec.HostConfig.NetworkMode,
+                })
+                if (specGate !== null) {
+                    return yield* this.refuse(
+                        repository,
+                        claims,
+                        'processes.start',
+                        specGate,
+                        processId
+                    )
+                }
+                const containerName = containerNameFor(row)
+                const created = yield* Effect.result(
+                    Effect.tryPromise({
+                        try: async (signal) => {
+                            signal.throwIfAborted()
+                            const result = await engine.createProcess({
+                                spec,
+                                name: containerName,
+                            })
+                            signal.throwIfAborted()
+                            return result
+                        },
+                        catch: (cause) => mapNewEngineFailure(cause),
+                    })
+                )
+                if (Result.isFailure(created)) {
+                    yield* storeCall(() =>
+                        repository.updateProcess(claims, processId, {
+                            status: 'failed',
+                            containerId: null,
+                            lastError: created.failure.reason,
+                            updatedAt: now,
+                        })
+                    )
+                    yield* Effect.promise(() =>
+                        recordG04Audit(repository, {
+                            claims,
+                            action: 'processes.start',
+                            resourceType: 'runtime_process',
+                            resourceId: processId,
+                            outcome: 'failed',
+                            reason: created.failure.reason,
+                            metadata: redactRowForAudit(row),
+                        })
+                    )
+                    return yield* Effect.fail(created.failure)
+                }
+                const containerId = created.success.containerId
+                const verified = yield* Effect.result(
+                    this.inspectAndVerify(
+                        engine,
+                        containerId,
+                        hardeningPolicy,
+                        spec.HostConfig.NetworkMode
+                    )
+                )
+                if (Result.isFailure(verified)) {
+                    yield* Effect.promise(() =>
+                        engine
+                            .removeProcess(containerId, { force: true })
+                            .catch(() => undefined)
+                    )
+                    yield* storeCall(() =>
+                        repository.updateProcess(claims, processId, {
+                            status: 'failed',
+                            containerId: null,
+                            lastError: verified.failure.reason,
+                            updatedAt: now,
+                        })
+                    )
+                    yield* Effect.promise(() =>
+                        recordG04Audit(repository, {
+                            claims,
+                            action: 'processes.start',
+                            resourceType: 'runtime_process',
+                            resourceId: processId,
+                            outcome: 'failed',
+                            reason: verified.failure.reason,
+                            metadata: redactRowForAudit(row),
+                        })
+                    )
+                    return yield* Effect.fail(verified.failure)
+                }
+                const started = yield* Effect.result(
+                    Effect.tryPromise({
+                        try: async (signal) => {
+                            signal.throwIfAborted()
+                            await engine.startProcess(containerId)
+                            signal.throwIfAborted()
+                            return true
+                        },
+                        catch: (cause) => mapNewEngineFailure(cause),
+                    })
+                )
+                if (Result.isFailure(started)) {
+                    yield* Effect.promise(() =>
+                        engine
+                            .removeProcess(containerId, { force: true })
+                            .catch(() => undefined)
+                    )
+                    yield* storeCall(() =>
+                        repository.updateProcess(claims, processId, {
+                            status: 'failed',
+                            containerId: null,
+                            lastError: started.failure.reason,
+                            updatedAt: now,
+                        })
+                    )
+                    yield* Effect.promise(() =>
+                        recordG04Audit(repository, {
+                            claims,
+                            action: 'processes.start',
+                            resourceType: 'runtime_process',
+                            resourceId: processId,
+                            outcome: 'failed',
+                            reason: started.failure.reason,
+                            metadata: redactRowForAudit(row),
+                        })
+                    )
+                    return yield* Effect.fail(started.failure)
+                }
+                const existingTtlMs =
+                    row.expiresAt !== null
+                        ? row.expiresAt.getTime() - row.createdAt.getTime()
+                        : 0
+                const ttlMs =
+                    existingTtlMs > 0
+                        ? existingTtlMs
+                        : RUNTIME_PROCESS_TTL_DEFAULT_SECONDS * 1000
+                const expiresAt = new Date(now.getTime() + ttlMs)
+                const patch = {
+                    status: 'running' as const,
+                    containerId,
+                    spec,
+                    pidsLimit: spec.HostConfig.PidsLimit,
+                    memoryBytes: spec.HostConfig.Memory,
+                    nanoCpus: spec.HostConfig.NanoCpus,
+                    stoppedAt: null,
+                    lastError: null,
+                    expiresAt,
+                    updatedAt: now,
+                }
+                const updated = yield* storeCall(() =>
+                    repository.updateProcess(claims, processId, patch)
+                )
+                const finalRow = updated ?? { ...row, ...patch }
+                yield* Effect.promise(() =>
+                    recordG04Audit(repository, {
+                        claims,
+                        action: 'processes.start',
+                        resourceType: 'runtime_process',
+                        resourceId: processId,
+                        outcome: 'allowed',
+                        metadata: redactRowForAudit(finalRow),
+                    })
+                )
+                yield* Effect.promise(() =>
+                    emitInternalEvent(
+                        repository,
+                        {
+                            organizationId: finalRow.organizationId,
+                            projectId: finalRow.projectId,
+                            environmentId: finalRow.environmentId,
+                            environment: finalRow.environment,
+                            serviceId: finalRow.serviceId,
+                            deploymentId: finalRow.deploymentId,
+                            workloadId: finalRow.workloadId,
+                            nodeId: finalRow.nodeId,
+                        },
+                        {
+                            eventId: `process:${processId}:started:${String(now.getTime())}`,
+                            type: 'app.process.started',
+                            category: 'child',
+                            source: 'process',
+                            payload: {
+                                processId,
+                                name: finalRow.name,
+                                image: finalRow.image,
+                                imageDigest: finalRow.imageDigest,
+                            },
+                            publishedAt: now,
+                        }
+                    )
+                )
+                const health = yield* Effect.promise(() =>
+                    probeProcessHealth(engine, finalRow, now)
+                )
+                return toRuntimeProcessWithHealth(finalRow, health)
+            })
+        }
+
+        signalProcess(
+            claims: WorkloadAssertionClaims,
+            processId: string,
+            input: unknown
+        ): Effect.Effect<
+            RuntimeProcess,
+            RuntimeAppG03ServiceError,
+            RuntimeAppProcessesRequirements
+        > {
+            return Effect.gen({ self: this }, function* () {
+                const repository = yield* RuntimeAppG04Repository
+                const engine = yield* ProcessEnginePort
+                const config = yield* RuntimeAppG04Config
+                const now = this.now(config)
+                const parsed = runtimeProcessSignalSchema.safeParse(input)
+                if (!parsed.success) {
+                    return yield* this.refuse(
+                        repository,
+                        claims,
+                        'processes.signal',
+                        new RuntimeAppG03InvalidArgumentError(
+                            'invalid_signal',
+                            'Invalid process signal'
+                        ),
+                        processId
+                    )
+                }
+                const signal = parsed.data.signal
+                const row = yield* storeCall(() =>
+                    repository.getProcess(claims, processId)
+                )
+                if (row === null) {
+                    return yield* this.refuse(
+                        repository,
+                        claims,
+                        'processes.signal',
+                        new RuntimeAppG03NotFoundError(
+                            'process_not_found',
+                            'Process not found'
+                        ),
+                        processId
+                    )
+                }
+                if (row.status !== 'running' || row.containerId === null) {
+                    return yield* this.refuse(
+                        repository,
+                        claims,
+                        'processes.signal',
+                        new RuntimeAppG03PreconditionError(
+                            'process_not_running',
+                            'Process is not running'
+                        ),
+                        processId
+                    )
+                }
+                const containerId = row.containerId
+                const signaled = yield* Effect.result(
+                    Effect.tryPromise({
+                        try: async (abortSignal) => {
+                            abortSignal.throwIfAborted()
+                            await engine.signalProcess(containerId, signal)
+                            abortSignal.throwIfAborted()
+                            return true
+                        },
+                        catch: (cause) => mapSignalEngineFailure(cause, signal),
+                    })
+                )
+                if (Result.isFailure(signaled)) {
+                    return yield* this.refuse(
+                        repository,
+                        claims,
+                        'processes.signal',
+                        signaled.failure,
+                        processId,
+                        { signal }
+                    )
+                }
+                let finalRow = row
+                let terminated = false
+                const inspected = yield* Effect.result(
+                    Effect.tryPromise({
+                        try: async (signal) => {
+                            signal.throwIfAborted()
+                            const result =
+                                await engine.inspectProcess(containerId)
+                            signal.throwIfAborted()
+                            return result
+                        },
+                        catch: (cause) => cause,
+                    })
+                )
+                if (
+                    Result.isSuccess(inspected) &&
+                    (inspected.success.status === 'exited' ||
+                        inspected.success.status === 'dead' ||
+                        inspected.success.status === 'stopped')
+                ) {
+                    terminated = true
+                }
+                if (terminated) {
+                    yield* Effect.promise(() =>
+                        engine
+                            .removeProcess(containerId, { force: true })
+                            .catch(() => undefined)
+                    )
+                    const patch = {
+                        status: 'stopped' as const,
+                        stoppedAt: now,
+                        containerId: null,
+                        lastError: null,
+                        updatedAt: now,
+                    }
+                    const updated = yield* storeCall(() =>
+                        repository.updateProcess(claims, processId, patch)
+                    )
+                    finalRow = updated ?? { ...row, ...patch }
+                }
+                yield* Effect.promise(() =>
+                    recordG04Audit(repository, {
+                        claims,
+                        action: 'processes.signal',
+                        resourceType: 'runtime_process',
+                        resourceId: processId,
+                        outcome: 'allowed',
+                        metadata: {
+                            ...redactRowForAudit(finalRow),
+                            signal,
+                            status: finalRow.status,
+                            terminated,
+                        },
+                    })
+                )
+                yield* Effect.promise(() =>
+                    emitInternalEvent(
+                        repository,
+                        {
+                            organizationId: finalRow.organizationId,
+                            projectId: finalRow.projectId,
+                            environmentId: finalRow.environmentId,
+                            environment: finalRow.environment,
+                            serviceId: finalRow.serviceId,
+                            deploymentId: finalRow.deploymentId,
+                            workloadId: finalRow.workloadId,
+                            nodeId: finalRow.nodeId,
+                        },
+                        {
+                            eventId: `process:${processId}:signaled:${String(now.getTime())}`,
+                            type: 'app.process.signaled',
+                            category: 'child',
+                            source: 'process',
+                            payload: {
+                                processId,
+                                signal,
+                                status: finalRow.status,
+                            },
+                            publishedAt: now,
+                        }
+                    )
+                )
+                const health = yield* Effect.promise(() =>
+                    probeProcessHealth(engine, finalRow, now)
+                )
+                return toRuntimeProcessWithHealth(finalRow, health)
             })
         }
 
@@ -1230,9 +2473,8 @@ export class RuntimeAppProcessesService extends Context.Service<
                     )
                 }
                 const body = parsed.data
-                const policy = yield* storeCall(() =>
-                    repository.ensureProcessPolicy(claims)
-                )
+                const policy = yield* this.loadPolicy(claims, repository)
+                const hardeningPolicy = normalizeHardeningPolicy(policy)
                 if (!policy.execEnabled) {
                     return yield* this.refuse(
                         repository,
@@ -1264,6 +2506,19 @@ export class RuntimeAppProcessesService extends Context.Service<
                                     'Operator → Approvals → process exec approval (approval workflow is not wired)',
                             }
                         ),
+                        body.processId
+                    )
+                }
+                const gate = evaluateProcessHardening({
+                    config,
+                    policy: hardeningPolicy,
+                })
+                if (gate !== null) {
+                    return yield* this.refuse(
+                        repository,
+                        claims,
+                        'processes.exec',
+                        gate,
                         body.processId
                     )
                 }
@@ -1311,7 +2566,7 @@ export class RuntimeAppProcessesService extends Context.Service<
                         command: body.command,
                         timeoutMs: body.timeoutMs,
                         maxOutputBytes: body.maxOutputBytes,
-                        user: RUNTIME_PROCESS_EXEC_USER,
+                        user: `${hardeningPolicy.runAsUid}:${hardeningPolicy.runAsGid}`,
                     })
                 )
                 const limited = truncateUtf8Bytes(
@@ -1411,9 +2666,8 @@ export class RuntimeAppProcessesService extends Context.Service<
                     )
                 }
                 const body = parsed.data
-                const policy = yield* storeCall(() =>
-                    repository.ensureProcessPolicy(claims)
-                )
+                const policy = yield* this.loadPolicy(claims, repository)
+                const hardeningPolicy = normalizeHardeningPolicy(policy)
                 if (policy.killSwitch) {
                     return yield* this.refuse(
                         repository,
@@ -1426,7 +2680,10 @@ export class RuntimeAppProcessesService extends Context.Service<
                         )
                     )
                 }
-                const gate = this.hardeningGate(config)
+                const gate = evaluateProcessHardening({
+                    config,
+                    policy: hardeningPolicy,
+                })
                 if (gate !== null) {
                     return yield* this.refuse(
                         repository,
@@ -1520,14 +2777,40 @@ export class RuntimeAppProcessesService extends Context.Service<
                     status: 'running' as const,
                     startedAt: now,
                 }
-                const spec = buildHardenedProcessSpec({
-                    claims,
-                    name: `deployer-app-task-${taskId.slice(0, 8)}`,
-                    image: `${resolved.image}@${resolved.imageDigest}`,
-                    command: body.command,
-                    policy,
-                    workloadNetworkPrefix: config.workloadNetworkPrefix,
+                const spec = applyProcessHardeningToSpec(
+                    buildHardenedProcessSpec({
+                        claims,
+                        name: `deployer-app-task-${taskId.slice(0, 8)}`,
+                        image: `${resolved.image}@${resolved.imageDigest}`,
+                        command: body.command,
+                        policy,
+                        workloadNetworkPrefix: config.workloadNetworkPrefix,
+                    }),
+                    hardeningPolicy
+                )
+                const specGate = evaluateProcessHardening({
+                    config,
+                    policy: hardeningPolicy,
+                    spec,
+                    expectedNetwork: spec.HostConfig.NetworkMode,
                 })
+                if (specGate !== null) {
+                    yield* storeCall(() =>
+                        repository.updateTask(claims, taskId, {
+                            status: 'failed',
+                            error: specGate.reason,
+                            finishedAt: now,
+                            updatedAt: now,
+                        })
+                    )
+                    return yield* this.refuse(
+                        repository,
+                        claims,
+                        'processes.task.run',
+                        specGate,
+                        taskId
+                    )
+                }
                 const result = yield* Effect.result(
                     Effect.tryPromise({
                         try: async (signal) => {
@@ -1849,6 +3132,7 @@ export class RuntimeAppProcessesService extends Context.Service<
                                     {
                                         status: 'stopped',
                                         stoppedAt: now,
+                                        containerId: null,
                                         lastError: 'ttl_expired',
                                         updatedAt: now,
                                     }

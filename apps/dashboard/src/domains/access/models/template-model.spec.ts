@@ -4,17 +4,22 @@ import type { AccessEffectiveExplain } from '@deployer/bff-contracts'
 
 import {
     applyTemplateToDraft,
+    conditionRefusalLabel,
     diffTone,
     effectiveRows,
     explainSummary,
     GRANT_CONDITION_HINT,
     grantConditionParams,
     isRiskyPermission,
+    liveViolations,
     localDateTimeToIso,
     simulationSummary,
     summarizeDiff,
     templateDiffFromSelection,
     unattributedSourceLabel,
+    violationLabel,
+    violationSummary,
+    violationTone,
 } from './template-model'
 
 const template = {
@@ -190,9 +195,11 @@ describe('effectiveRows', () => {
                 expiresAt: '2027-01-01T00:00:00.000Z',
                 conditions: [],
                 conditionRefusal: null,
+                violations: [],
             },
         ],
         unattributed: [],
+        violations: [],
     }
 
     it('matches the decision to its grant and fills the permissions it did not enumerate', () => {
@@ -223,6 +230,129 @@ describe('effectiveRows', () => {
             })
         ).toBe('Allowed for this subject at this scope')
         expect(explainSummary(explain)).toBe('2 allowed · 1 denied · 1 grant')
+    })
+})
+
+describe('live verdict violations', () => {
+    const clientIp = {
+        code: 'client_ip_unavailable' as const,
+        permission: 'service:deploy',
+        grantId: 'g-1',
+        dependency: 'trusted_proxy_client_ip',
+        detail: 'the client IP is unavailable',
+    }
+    const missingFact = {
+        code: 'missing_request_fact' as const,
+        permission: 'service:deploy',
+        grantId: null,
+        dependency: 'environment_kind',
+        detail: 'the environment kind is missing',
+    }
+
+    it('collects top-level and decision violations, deduplicating by identity', () => {
+        expect(
+            liveViolations({
+                violations: [clientIp],
+                decisions: [
+                    { violations: [clientIp] },
+                    { violations: [missingFact] },
+                    {},
+                ],
+            })
+        ).toEqual([clientIp, missingFact])
+    })
+
+    it('defaults missing violation lists to empty instead of inventing entries', () => {
+        expect(liveViolations({ decisions: [{}] })).toEqual([])
+        expect(
+            liveViolations({ violations: undefined, decisions: [] })
+        ).toEqual([])
+    })
+
+    it('labels each violation code and tones condition-not-met differently', () => {
+        expect(violationLabel('client_ip_unavailable')).toBe(
+            'Client IP unavailable'
+        )
+        expect(violationLabel('node_selector_unresolved')).toBe(
+            'Node selector unresolved'
+        )
+        expect(violationLabel('condition_not_met')).toBe('Condition not met')
+        expect(violationLabel('unknown_condition')).toBe('Unknown condition')
+        expect(violationLabel('missing_request_fact')).toBe(
+            'Missing request fact'
+        )
+        expect(violationTone('client_ip_unavailable')).toBe('fault')
+        expect(violationTone('condition_not_met')).toBe('idle')
+    })
+
+    it('summarises a violation with its detail, permission and grant', () => {
+        expect(violationSummary(clientIp)).toBe(
+            'the client IP is unavailable · service:deploy · grant g-1'
+        )
+        expect(violationSummary(missingFact)).toBe(
+            'the environment kind is missing · service:deploy'
+        )
+        expect(
+            violationSummary({
+                permission: null,
+                grantId: null,
+                detail: 'no nodes were resolved',
+            })
+        ).toBe('no nodes were resolved')
+    })
+
+    it('names every condition refusal including client_ip_unavailable', () => {
+        expect(conditionRefusalLabel('client_ip_unavailable')).toBe(
+            'Client IP unavailable'
+        )
+        expect(conditionRefusalLabel('missing-request-fact')).toBe(
+            'Missing request fact'
+        )
+        expect(conditionRefusalLabel('unknown-condition')).toBe(
+            'Unknown condition'
+        )
+        expect(conditionRefusalLabel('condition-not-met')).toBe(
+            'Condition not met'
+        )
+        expect(conditionRefusalLabel(null)).toBeNull()
+    })
+
+    it('carries condition refusal and violations onto effective rows', () => {
+        const rows = effectiveRows({
+            subjectId: 'u-1',
+            scope: 'project',
+            scopeId: 'p-1',
+            permission: 'service:deploy',
+            allowed: false,
+            builtIn: [],
+            custom: [],
+            permissions: [],
+            denied: ['service:deploy'],
+            sources: [],
+            grants: [],
+            decisions: [
+                {
+                    permission: 'service:deploy',
+                    allowed: false,
+                    reason: 'condition refused',
+                    grantId: 'g-1',
+                    expiresAt: null,
+                    conditions: ['from 203.0.113.0/24'],
+                    conditionRefusal: 'client_ip_unavailable',
+                    violations: [clientIp],
+                },
+            ],
+            unattributed: [],
+            violations: [clientIp],
+        })
+
+        expect(rows).toHaveLength(1)
+        expect(rows[0]).toMatchObject({
+            permission: 'service:deploy',
+            allowed: false,
+            conditionRefusal: 'client_ip_unavailable',
+            violations: [clientIp],
+        })
     })
 })
 

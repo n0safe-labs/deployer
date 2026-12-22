@@ -1,7 +1,12 @@
-import { desc, eq, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, isNull, lte, sql } from 'drizzle-orm'
 import { Effect } from 'effect'
 
+import type { WorkloadAssertionClaims } from '@deployer/runtime-app-contracts'
 import { projects } from '@deployer/schema/global/project/deployment'
+import {
+    runtimeCapabilityPolicies,
+    type RuntimeCapabilityPolicyRow,
+} from '@deployer/schema/global/runtime/capability-policy'
 import {
     workloadCredentialEvents,
     workloadCredentialNodeSyncs,
@@ -13,8 +18,11 @@ import {
     RuntimeDb,
     type RuntimeDatabasePort,
 } from '../../../../core/database/runtime-db'
+import { effectivePolicy } from '../../../runtime-app/runtime-app.model'
+import { DEFAULT_WORKLOAD_TOKEN_SCOPES } from './workload-token'
 
 import {
+    WorkloadCredentialLifecycleConflictError,
     WorkloadCredentialLifecycleNotFoundError,
     WorkloadCredentialTargetError,
 } from './workload-credential-lifecycle.errors'
@@ -30,7 +38,12 @@ import {
     WorkloadCredentialStoreError,
     WorkloadCredentialSyncError,
 } from './workload-token.errors'
-import { hashWorkloadToken, type WorkloadTokenClaims } from './workload-token'
+import {
+    deriveDeployedWorkloadTokenScopes,
+    hashWorkloadToken,
+    type WorkloadTokenClaims,
+    type WorkloadTokenScope,
+} from './workload-token'
 import { MAX_WORKLOAD_CREDENTIAL_OVERLAP_MS } from './workload-token.policy'
 
 type WorkloadCredentialDb = RuntimeDb | RuntimeDatabasePort
@@ -52,6 +65,7 @@ export type IssueLifecycleCredentialInput = {
     readonly mint: (input: {
         readonly generation: number
         readonly organizationId: string
+        readonly scopes?: readonly WorkloadTokenScope[]
     }) => { readonly token: string; readonly claims: WorkloadTokenClaims }
 }
 
@@ -68,6 +82,7 @@ export type RotateLifecycleCredentialInput = {
         readonly generation: number
         readonly organizationId: string
         readonly credential: WorkloadCredentialLifecycleProjection
+        readonly scopes?: readonly WorkloadTokenScope[]
     }) => { readonly token: string; readonly claims: WorkloadTokenClaims }
 }
 
@@ -77,6 +92,12 @@ export type RevokeLifecycleCredentialInput = {
     readonly actor?: string | null
     readonly reason?: string | null
     readonly auditRequestId?: string | null
+}
+
+export type ListDueForRenewalInput = {
+    readonly nowMs: number
+    readonly leadMs: number
+    readonly limit?: number
 }
 
 export type IssuedLifecycleCredentialRecord = {
@@ -114,6 +135,7 @@ export type WorkloadCredentialLifecycleRepositoryShape = {
         RotatedLifecycleCredentialRecord,
         | WorkloadCredentialStoreError
         | WorkloadCredentialLifecycleNotFoundError
+        | WorkloadCredentialLifecycleConflictError
         | WorkloadCredentialTargetError,
         WorkloadCredentialDb
     >
@@ -133,6 +155,13 @@ export type WorkloadCredentialLifecycleRepositoryShape = {
     >
     listByWorkload(
         workloadId: string
+    ): Effect.Effect<
+        readonly WorkloadCredentialLifecycleProjection[],
+        WorkloadCredentialStoreError,
+        WorkloadCredentialDb
+    >
+    listDueForRenewal(
+        input: ListDueForRenewalInput
     ): Effect.Effect<
         readonly WorkloadCredentialLifecycleProjection[],
         WorkloadCredentialStoreError,
@@ -200,6 +229,65 @@ function requireTargetNodes(ids: readonly string[]): readonly string[] {
     return normalized
 }
 
+/**
+ * Resolve the effective policy for an organization's persisted capability
+ * rows and derive the scopes the workload token may carry. No matching row
+ * yields the shipped default scopes; a matching row fails closed for empty
+ * allowed scopes/features.
+ */
+export function resolveWorkloadCredentialScopes(input: {
+    readonly organizationId: string
+    readonly projectId: string
+    readonly deploymentId: string
+    readonly serviceId: string
+    readonly environment: string
+    readonly environmentId: string | null
+    readonly policyRows: readonly RuntimeCapabilityPolicyRow[]
+}): readonly WorkloadTokenScope[] {
+    const claims: WorkloadAssertionClaims = {
+        v: 1,
+        kind: 'workload-delegation',
+        aud: 'runtime',
+        sub: `deployment:${input.deploymentId}`,
+        serviceId: input.serviceId,
+        deploymentId: input.deploymentId,
+        node: 'policy-resolution',
+        projectId: input.projectId,
+        organizationId: input.organizationId,
+        environment: input.environment,
+        environmentId:
+            input.environmentId ?? '00000000-0000-4000-8000-000000000000',
+        scopes: [],
+        act: 'node-agent',
+        jti: 'workload-credential-policy',
+        requestId: 'workload-credential-policy',
+        traceparent: null,
+        iat: 0,
+        exp: 0,
+    }
+    const applicableRows = input.policyRows.filter(
+        (row) =>
+            (row.organizationId === undefined ||
+                row.organizationId === input.organizationId) &&
+            ((row.scopeKind === 'organization' &&
+                row.scopeRef === input.organizationId) ||
+                (row.scopeKind === 'project' &&
+                    (row.projectId === input.projectId ||
+                        (row.projectId == null &&
+                            row.scopeRef === input.projectId))) ||
+                (row.scopeKind === 'deployment' &&
+                    (row.deploymentId === input.deploymentId ||
+                        (row.deploymentId == null &&
+                            row.scopeRef === input.deploymentId))))
+    )
+    if (applicableRows.length === 0) return [...DEFAULT_WORKLOAD_TOKEN_SCOPES]
+    const policy = effectivePolicy({ claims, rows: applicableRows })
+    return deriveDeployedWorkloadTokenScopes({
+        allowedFeatures: policy.allowedFeatures,
+        allowedScopes: policy.allowedScopes,
+    })
+}
+
 const projectionToUpdate = (
     credential: WorkloadCredentialLifecycleProjection,
     nowMs: number
@@ -237,6 +325,24 @@ export class WorkloadCredentialLifecycleRepository implements WorkloadCredential
                                 `project '${input.projectId}' has no organization`
                             )
                         }
+                        const policyRows = await tx
+                            .select()
+                            .from(runtimeCapabilityPolicies)
+                            .where(
+                                eq(
+                                    runtimeCapabilityPolicies.organizationId,
+                                    project.organizationId
+                                )
+                            )
+                        const scopes = resolveWorkloadCredentialScopes({
+                            organizationId: project.organizationId,
+                            projectId: input.projectId,
+                            deploymentId: input.deploymentId,
+                            serviceId: input.serviceId,
+                            environment: input.environment,
+                            environmentId: input.environmentId,
+                            policyRows,
+                        })
                         const existingRows = await tx
                             .select()
                             .from(workloadCredentialsLifecycle)
@@ -264,6 +370,7 @@ export class WorkloadCredentialLifecycleRepository implements WorkloadCredential
                         const minted = input.mint({
                             generation,
                             organizationId: project.organizationId,
+                            scopes,
                         })
                         const tokenHash = hashWorkloadToken(minted.token)
                         const now = new Date(input.nowMs)
@@ -384,6 +491,27 @@ export class WorkloadCredentialLifecycleRepository implements WorkloadCredential
                             return { kind: 'missing' as const }
                         }
                         const source = rowToLifecycleProjection(sourceRow)
+                        if (source.status === 'revoked') {
+                            return { kind: 'revoked' as const }
+                        }
+                        const policyRows = await tx
+                            .select()
+                            .from(runtimeCapabilityPolicies)
+                            .where(
+                                eq(
+                                    runtimeCapabilityPolicies.organizationId,
+                                    source.organizationId
+                                )
+                            )
+                        const scopes = resolveWorkloadCredentialScopes({
+                            organizationId: source.organizationId,
+                            projectId: source.projectId,
+                            deploymentId: source.deploymentId,
+                            serviceId: source.serviceId,
+                            environment: source.environment,
+                            environmentId: source.environmentId,
+                            policyRows,
+                        })
                         const workloadRows = await tx
                             .select()
                             .from(workloadCredentialsLifecycle)
@@ -404,6 +532,7 @@ export class WorkloadCredentialLifecycleRepository implements WorkloadCredential
                             generation,
                             organizationId: source.organizationId,
                             credential: source,
+                            scopes,
                         })
                         const tokenHash = hashWorkloadToken(minted.token)
                         const now = new Date(input.nowMs)
@@ -502,6 +631,8 @@ export class WorkloadCredentialLifecycleRepository implements WorkloadCredential
                         if (
                             cause instanceof
                                 WorkloadCredentialLifecycleNotFoundError ||
+                            cause instanceof
+                                WorkloadCredentialLifecycleConflictError ||
                             cause instanceof WorkloadCredentialTargetError ||
                             cause instanceof WorkloadCredentialSyncError ||
                             cause instanceof WorkloadCredentialStoreError
@@ -518,6 +649,14 @@ export class WorkloadCredentialLifecycleRepository implements WorkloadCredential
                 return yield* Effect.fail(
                     new WorkloadCredentialLifecycleNotFoundError({
                         credentialId: input.sourceCredentialId,
+                    })
+                )
+            }
+            if (outcome.kind === 'revoked') {
+                return yield* Effect.fail(
+                    new WorkloadCredentialLifecycleConflictError({
+                        credentialId: input.sourceCredentialId,
+                        reason: 'the credential is revoked',
                     })
                 )
             }
@@ -672,6 +811,53 @@ export class WorkloadCredentialLifecycleRepository implements WorkloadCredential
             )
         ) as ReturnType<
             WorkloadCredentialLifecycleRepositoryShape['listByWorkload']
+        >
+    }
+
+    listDueForRenewal(
+        input: ListDueForRenewalInput
+    ): ReturnType<
+        WorkloadCredentialLifecycleRepositoryShape['listDueForRenewal']
+    > {
+        return Effect.gen(function* () {
+            const database = yield* RuntimeDb
+            const rawLimit = input.limit ?? 50
+            const limit = Number.isFinite(rawLimit)
+                ? Math.max(1, Math.trunc(rawLimit))
+                : 50
+            const leadMs =
+                Number.isFinite(input.leadMs) && input.leadMs >= 0
+                    ? input.leadMs
+                    : 0
+            const deadline = new Date(input.nowMs + leadMs)
+            const rows = yield* database.use((db) =>
+                db
+                    .select()
+                    .from(workloadCredentialsLifecycle)
+                    .where(
+                        and(
+                            eq(workloadCredentialsLifecycle.status, 'active'),
+                            isNull(workloadCredentialsLifecycle.revokedAt),
+                            lte(
+                                workloadCredentialsLifecycle.expiresAt,
+                                deadline
+                            )
+                        )
+                    )
+                    .orderBy(asc(workloadCredentialsLifecycle.expiresAt))
+                    .limit(limit)
+            )
+            return rows.map(rowToLifecycleProjection)
+        }).pipe(
+            Effect.mapError(
+                (cause) =>
+                    new WorkloadCredentialStoreError({
+                        operation: 'listDueForRenewal',
+                        reason: describeCause(cause),
+                    })
+            )
+        ) as ReturnType<
+            WorkloadCredentialLifecycleRepositoryShape['listDueForRenewal']
         >
     }
 

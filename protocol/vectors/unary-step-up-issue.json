@@ -1,0 +1,27 @@
+{
+    "name": "unary-step-up-issue",
+    "category": "unary",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/secrets/step-up",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json"
+        },
+        "body": "{\"action\":\"secret.resolve\",\"resourceRef\":\"00000000-0000-4000-8000-0000000000e4\"}"
+    },
+    "expect": {
+        "status": 200,
+        "json": {
+            "proof": "v1.00000000-0000-4000-8000-0000000000e1.conformance-nonce.signature",
+            "proofId": "00000000-0000-4000-8000-0000000000e1",
+            "nonce": "conformance-nonce",
+            "action": "secret.resolve",
+            "resourceRef": "00000000-0000-4000-8000-0000000000e4",
+            "issuedAt": "2026-01-02T00:00:00.000Z",
+            "expiresAt": "2026-01-02T00:05:00.000Z"
+        }
+    },
+    "requires": "fake-agent"
+}

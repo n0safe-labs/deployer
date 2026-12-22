@@ -246,6 +246,75 @@ describe('fake agent transport rules', () => {
         })
     })
 
+    it('exposes whoami introspection and usage quota policy fixtures', async () => {
+        const agent = await FakeAgent.start()
+        agents.push(agent)
+        const headers = {
+            authorization: 'Bearer tok_app_full',
+            'x-deployer-runtime-version': '1',
+        }
+        const whoami = await rawGet(
+            agent.socketPath,
+            '/api/v1/meta/whoami',
+            headers
+        )
+        expect(whoami.status).toBe(200)
+        expect(whoami.body).toMatchObject({
+            gen: 1,
+            exp: 1_900_000_000,
+            jti: 'cred_conformance_1',
+            aud: 'deployer-runtime',
+            nodes: ['node_conformance'],
+            effectivePolicy: {
+                deniedProcedures: [],
+                scopeKind: 'workload',
+                scopeRef: 'wl_conformance',
+                revision: 1,
+            },
+            quota: { source: 'runtime_defaults' },
+        })
+        expect(whoami.body.features).toContain('usage')
+
+        const defaults = await rawGet(
+            agent.socketPath,
+            '/api/v1/usage',
+            headers
+        )
+        expect(defaults.status).toBe(200)
+        expect(defaults.body).toMatchObject({
+            quota: { source: 'runtime_defaults' },
+        })
+
+        const policy = await rawGet(agent.socketPath, '/api/v1/usage', {
+            ...headers,
+            'x-deployer-test-case': 'runtime-policy',
+        })
+        expect(policy.status).toBe(200)
+        expect(policy.body).toMatchObject({
+            quota: {
+                source: 'runtime_policy',
+                policyId: 'policy_conformance_1',
+                scopeKind: 'workload',
+                scopeRef: 'wl_conformance',
+                revision: 2,
+                fetchedAt: '2026-01-01T00:00:00.000Z',
+                leaseRetryAfterMs: 500,
+                remaining: { requests: 5, mutations: 4 },
+            },
+        })
+
+        const unavailable = await rawGet(agent.socketPath, '/api/v1/usage', {
+            ...headers,
+            'x-deployer-test-case': 'quota-policy-unavailable',
+        })
+        expect(unavailable.status).toBe(503)
+        expect(unavailable.body).toMatchObject({
+            code: 'UNAVAILABLE',
+            reason: 'quota_policy_unavailable',
+            retryable: true,
+        })
+    })
+
     it('returns typed unavailable when it cannot bind its socket', async () => {
         await expect(
             FakeAgent.start({ socketPath: '/dev/null/nope.sock' })

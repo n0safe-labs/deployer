@@ -1,0 +1,23 @@
+{
+    "name": "error-storage-volume-backups-restore-confirm-required",
+    "category": "error",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/storage/volume-backups/00000000-0000-4000-8000-0000000000f1/restore",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json"
+        },
+        "body": "{}"
+    },
+    "expect": {
+        "status": 400,
+        "errorCode": "INVALID_ARGUMENT",
+        "json": {
+            "code": "INVALID_ARGUMENT",
+            "reason": "invalid_restore_input"
+        }
+    },
+    "requires": "fake-agent"
+}

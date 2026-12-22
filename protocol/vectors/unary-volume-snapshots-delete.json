@@ -1,0 +1,43 @@
+{
+    "name": "unary-volume-snapshots-delete",
+    "category": "unary",
+    "request": {
+        "method": "DELETE",
+        "path": "/api/v1/volume-snapshots/00000000-0000-4000-8000-0000000000f6",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "json": {
+            "deleted": true,
+            "operation": {
+                "id": "00000000-0000-4000-8000-0000000000f6",
+                "serviceId": "svc_conformance",
+                "deploymentId": "dep_conformance",
+                "environment": "test",
+                "provider": "kubernetes",
+                "volumeName": "data",
+                "kind": "delete",
+                "status": "ready",
+                "externalNamespace": "default",
+                "externalName": "snap-conformance-1",
+                "externalUid": "snapshot-uid-conformance-1",
+                "snapshotClass": "csi-snapclass",
+                "artifactRef": "k8s://default/volumesnapshots/snap-conformance-1",
+                "restoreTargetVolume": null,
+                "sizeBytes": 1073741824,
+                "checksum": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                "refusal": null,
+                "error": null,
+                "createdAt": "2026-01-02T00:00:00.000Z",
+                "startedAt": "2026-01-02T00:00:00.000Z",
+                "finishedAt": "2026-01-02T00:00:00.000Z",
+                "updatedAt": "2026-01-02T00:00:00.000Z"
+            }
+        }
+    },
+    "requires": "fake-agent"
+}

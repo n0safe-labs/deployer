@@ -4,16 +4,23 @@ import z from 'zod/v4'
 import { standard } from '@deployer/orpc-utils'
 import {
     runtimeGovernanceAuditBrokenReasonSchema,
+    runtimeGovernanceAuditCheckpointCreateAllSchema,
     runtimeGovernanceAuditCheckpointCreatedSchema,
+    runtimeGovernanceAuditCheckpointsAllSchema,
     runtimeGovernanceAuditCheckpointsSchema,
     runtimeGovernanceAuditCheckpointSchema,
+    runtimeGovernanceAuditExportAllSchema,
     runtimeGovernanceAuditExportSchema,
+    runtimeGovernanceAuditFanoutFailureSchema,
+    runtimeGovernanceAuditRetentionApplyAllSchema,
     runtimeGovernanceAuditRetentionApplyResultSchema,
     runtimeGovernanceAuditRetentionPolicyEnvelopeSchema,
     runtimeGovernanceAuditRetentionPolicySchema,
     runtimeGovernanceAuditRetentionReasonSchema,
+    runtimeGovernanceAuditRetentionStatsAllSchema,
     runtimeGovernanceAuditRetentionStatsSchema,
     runtimeGovernanceAuditVerificationSchema,
+    runtimeGovernanceAuditVerifyAllSchema,
     runtimeGovernanceDependencyErrorPayloadSchema,
     runtimeGovernanceDependencyUnavailableCode,
     runtimeGovernanceDependencyUnavailableStatus,
@@ -30,16 +37,23 @@ import {
 
 export {
     runtimeGovernanceAuditBrokenReasonSchema,
+    runtimeGovernanceAuditCheckpointCreateAllSchema,
     runtimeGovernanceAuditCheckpointCreatedSchema,
+    runtimeGovernanceAuditCheckpointsAllSchema,
     runtimeGovernanceAuditCheckpointsSchema,
     runtimeGovernanceAuditCheckpointSchema,
+    runtimeGovernanceAuditExportAllSchema,
     runtimeGovernanceAuditExportSchema,
+    runtimeGovernanceAuditFanoutFailureSchema,
+    runtimeGovernanceAuditRetentionApplyAllSchema,
     runtimeGovernanceAuditRetentionApplyResultSchema,
     runtimeGovernanceAuditRetentionPolicyEnvelopeSchema,
     runtimeGovernanceAuditRetentionPolicySchema,
     runtimeGovernanceAuditRetentionReasonSchema,
+    runtimeGovernanceAuditRetentionStatsAllSchema,
     runtimeGovernanceAuditRetentionStatsSchema,
     runtimeGovernanceAuditVerificationSchema,
+    runtimeGovernanceAuditVerifyAllSchema,
     runtimeGovernanceDependencyErrorPayloadSchema,
     runtimeGovernanceDependencyUnavailableCode,
     runtimeGovernanceDependencyUnavailableStatus,
@@ -55,15 +69,22 @@ export {
 export type {
     RuntimeGovernanceAuditBrokenReason,
     RuntimeGovernanceAuditCheckpoint,
+    RuntimeGovernanceAuditCheckpointCreateAll,
     RuntimeGovernanceAuditCheckpointCreated,
     RuntimeGovernanceAuditCheckpoints,
+    RuntimeGovernanceAuditCheckpointsAll,
     RuntimeGovernanceAuditExport,
+    RuntimeGovernanceAuditExportAll,
+    RuntimeGovernanceAuditFanoutFailure,
+    RuntimeGovernanceAuditRetentionApplyAll,
     RuntimeGovernanceAuditRetentionApplyResult,
     RuntimeGovernanceAuditRetentionPolicy,
     RuntimeGovernanceAuditRetentionPolicyEnvelope,
     RuntimeGovernanceAuditRetentionReason,
     RuntimeGovernanceAuditRetentionStats,
+    RuntimeGovernanceAuditRetentionStatsAll,
     RuntimeGovernanceAuditVerification,
+    RuntimeGovernanceAuditVerifyAll,
     RuntimeGovernanceDependencyErrorPayload,
     RuntimeGovernanceQuotaDeleteResult,
     RuntimeGovernanceQuotaEffective,
@@ -152,6 +173,19 @@ export type RuntimeGovernanceAuditApplyInput = z.output<
     typeof runtimeGovernanceAuditApplyInputSchema
 >
 
+const runtimeGovernanceAuditAllApplyPayloadSchema = z.object({
+    dryRun: z.boolean().default(false),
+})
+export const runtimeGovernanceAuditAllApplyInputSchema = z.union([
+    z
+        .object({ body: runtimeGovernanceAuditAllApplyPayloadSchema })
+        .transform((value) => value.body),
+    runtimeGovernanceAuditAllApplyPayloadSchema,
+])
+export type RuntimeGovernanceAuditAllApplyInput = z.output<
+    typeof runtimeGovernanceAuditAllApplyInputSchema
+>
+
 export const runtimeGovernanceAuditRetentionPolicySetSchema = z.object({
     nodeId: z.string().min(1).max(256).nullable().optional(),
     maxAgeMs: z.number().int().positive().nullable().optional(),
@@ -211,6 +245,30 @@ const statsOps = standardZod(
 const applyOps = standardZod(
     runtimeGovernanceAuditRetentionApplyResultSchema,
     'bffRuntimeGovernanceAuditRetentionApply'
+)
+const verifyAllOps = standardZod(
+    runtimeGovernanceAuditVerifyAllSchema,
+    'bffRuntimeGovernanceAuditVerifyAll'
+)
+const exportAllOps = standardZod(
+    runtimeGovernanceAuditExportAllSchema,
+    'bffRuntimeGovernanceAuditExportAll'
+)
+const checkpointsAllOps = standardZod(
+    runtimeGovernanceAuditCheckpointsAllSchema,
+    'bffRuntimeGovernanceAuditCheckpointsAll'
+)
+const checkpointCreateAllOps = standardZod(
+    runtimeGovernanceAuditCheckpointCreateAllSchema,
+    'bffRuntimeGovernanceAuditCheckpointCreateAll'
+)
+const statsAllOps = standardZod(
+    runtimeGovernanceAuditRetentionStatsAllSchema,
+    'bffRuntimeGovernanceAuditRetentionStatsAll'
+)
+const applyAllOps = standardZod(
+    runtimeGovernanceAuditRetentionApplyAllSchema,
+    'bffRuntimeGovernanceAuditRetentionApplyAll'
 )
 
 function standardZod<T extends z.ZodType>(schema: T, name: string) {
@@ -333,6 +391,56 @@ export const runtimeGovernanceAuditRetentionApplyContract = applyOps
     .errors((e) => [...runtimeGovernanceErrorContracts(e)])
     .build()
 
+export const runtimeGovernanceAuditVerifyAllContract = verifyAllOps
+    .create()
+    .path('/runtime-app/governance/audit/all/verify')
+    .input((b) => b.body(z.object({})))
+    .output(runtimeGovernanceAuditVerifyAllSchema)
+    .errors((e) => [...runtimeGovernanceErrorContracts(e)])
+    .build()
+
+export const runtimeGovernanceAuditExportAllContract = exportAllOps
+    .create()
+    .path('/runtime-app/governance/audit/all/export')
+    .input((b) => b.body(z.object({})))
+    .output(runtimeGovernanceAuditExportAllSchema)
+    .errors((e) => [...runtimeGovernanceErrorContracts(e)])
+    .build()
+
+export const runtimeGovernanceAuditCheckpointsListAllContract =
+    checkpointsAllOps
+        .list()
+        .path('/runtime-app/governance/audit/all/checkpoints')
+        .input((b) => b.query(z.object({})))
+        .output(runtimeGovernanceAuditCheckpointsAllSchema)
+        .errors((e) => [...runtimeGovernanceErrorContracts(e)])
+        .build()
+
+export const runtimeGovernanceAuditCheckpointCreateAllContract =
+    checkpointCreateAllOps
+        .create()
+        .path('/runtime-app/governance/audit/all/checkpoints')
+        .input((b) => b.body(z.object({})))
+        .output(runtimeGovernanceAuditCheckpointCreateAllSchema)
+        .errors((e) => [...runtimeGovernanceErrorContracts(e)])
+        .build()
+
+export const runtimeGovernanceAuditRetentionStatsAllContract = statsAllOps
+    .list()
+    .path('/runtime-app/governance/audit/all/retention/stats')
+    .input((b) => b.query(z.object({})))
+    .output(runtimeGovernanceAuditRetentionStatsAllSchema)
+    .errors((e) => [...runtimeGovernanceErrorContracts(e)])
+    .build()
+
+export const runtimeGovernanceAuditRetentionApplyAllContract = applyAllOps
+    .create()
+    .path('/runtime-app/governance/audit/all/retention/apply')
+    .input((b) => b.body(runtimeGovernanceAuditAllApplyInputSchema))
+    .output(runtimeGovernanceAuditRetentionApplyAllSchema)
+    .errors((e) => [...runtimeGovernanceErrorContracts(e)])
+    .build()
+
 export const runtimeAppGovernanceContract = oc.router({
     quotaPolicies: oc.router({
         list: runtimeGovernanceQuotaPolicyListContract,
@@ -344,10 +452,16 @@ export const runtimeAppGovernanceContract = oc.router({
     quotaEffective: runtimeGovernanceQuotaEffectiveContract,
     audit: oc.router({
         verify: runtimeGovernanceAuditVerifyContract,
+        verifyAll: runtimeGovernanceAuditVerifyAllContract,
         export: runtimeGovernanceAuditExportContract,
+        exportAll: runtimeGovernanceAuditExportAllContract,
         checkpoints: oc.router({
             list: runtimeGovernanceAuditCheckpointsListContract,
             create: runtimeGovernanceAuditCheckpointCreateContract,
+        }),
+        checkpointsAll: oc.router({
+            list: runtimeGovernanceAuditCheckpointsListAllContract,
+            create: runtimeGovernanceAuditCheckpointCreateAllContract,
         }),
         retention: oc.router({
             policyGet: runtimeGovernanceAuditRetentionPolicyGetContract,
@@ -355,6 +469,8 @@ export const runtimeAppGovernanceContract = oc.router({
             stats: runtimeGovernanceAuditRetentionStatsContract,
             apply: runtimeGovernanceAuditRetentionApplyContract,
         }),
+        retentionStatsAll: runtimeGovernanceAuditRetentionStatsAllContract,
+        retentionApplyAll: runtimeGovernanceAuditRetentionApplyAllContract,
     }),
 })
 export type RuntimeAppGovernanceContract = typeof runtimeAppGovernanceContract

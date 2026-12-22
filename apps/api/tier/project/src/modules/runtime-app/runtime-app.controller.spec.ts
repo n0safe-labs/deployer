@@ -3,13 +3,13 @@ import '@orpc/effect/extensions/effect'
 import { Context, Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
+import { effectContext } from '@deployer/nest-effect/testing'
+import { callProcedure } from '@deployer/orpc-utils/testing'
 import {
     signWorkloadAssertion,
     WORKLOAD_ASSERTION_HEADER,
     type WorkloadAssertionInput,
 } from '@deployer/runtime-app-contracts'
-import { effectContext } from '@deployer/nest-effect/testing'
-import { callProcedure } from '@deployer/orpc-utils/testing'
 import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 
 import { ProjectRuntimeAppController } from './runtime-app.controller'

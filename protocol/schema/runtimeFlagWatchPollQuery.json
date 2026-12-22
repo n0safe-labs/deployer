@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "after": {
+      "maxLength": 512,
+      "minLength": 1,
+      "type": "string"
+    },
+    "ifModifiedSince": {
+      "maxLength": 64,
+      "type": "string"
+    },
+    "ifNoneMatch": {
+      "maxLength": 512,
+      "type": "string"
+    },
+    "subjectId": {
+      "maxLength": 200,
+      "minLength": 1,
+      "type": "string"
+    },
+    "waitMs": {
+      "default": 0,
+      "maximum": 30000,
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "type": "object"
+}

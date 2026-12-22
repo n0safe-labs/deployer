@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "code": {
+      "enum": [
+        "INVALID_ARGUMENT",
+        "FAILED_PRECONDITION"
+      ],
+      "type": "string"
+    },
+    "message": {
+      "type": "string"
+    },
+    "reason": {
+      "enum": [
+        "invalid_flag_key",
+        "invalid_subject",
+        "kind_mismatch",
+        "evaluation_failed"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "code",
+    "reason",
+    "message"
+  ],
+  "type": "object"
+}

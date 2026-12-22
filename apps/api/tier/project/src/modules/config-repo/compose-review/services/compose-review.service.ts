@@ -5,6 +5,7 @@ import type {
     ComposeReviewPlanInput,
     ServiceComposeReviewView,
 } from '@deployer/project-contracts'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import {
     ProjectConflict,
@@ -12,8 +13,6 @@ import {
     ResourceMissing,
 } from '@/modules/project/domain/project/project.errors'
 import type { AttemptFailure } from '@/modules/project/project-effects'
-
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import {
     composeReviewStatus,

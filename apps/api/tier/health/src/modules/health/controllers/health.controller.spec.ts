@@ -3,9 +3,10 @@ import '@orpc/effect/extensions/effect'
 import { Context, Effect } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { Actor, CurrentActor } from '@n0safe-labs/effect-core'
+
 import { AccessPolicy } from '@deployer/nest-effect'
 import { effectContext } from '@deployer/nest-effect/testing'
-import { Actor, CurrentActor } from '@n0safe-labs/effect-core'
 import { callProcedure } from '@deployer/orpc-utils/testing'
 
 import {

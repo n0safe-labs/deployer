@@ -10,25 +10,43 @@ import {
 } from '@deployer/docker'
 
 import {
-    RUNTIME_PROCESS_EXEC_USER,
     truncateUtf8Bytes,
     type HardenedProcessSpec,
     type ProcessContainerSummary,
 } from './runtime-app.g04.rules'
+import {
+    verifyProcessInspectHardening,
+    type ProcessInspectHardening,
+} from './runtime-app.process-hardening'
 
 export type ProcessEngineErrorKind =
     'unavailable' | 'not_found' | 'conflict' | 'invalid' | 'ownership_mismatch'
 
 export class ProcessEngineError extends Error {
     readonly kind: ProcessEngineErrorKind
+    readonly reason: string | undefined
     constructor(
         kind: ProcessEngineErrorKind,
-        message = 'Process engine error'
+        message = 'Process engine error',
+        reason?: string
     ) {
         super(message)
         this.name = 'ProcessEngineError'
         this.kind = kind
+        this.reason = reason
     }
+}
+
+export function processEngineErrorReason(cause: unknown): string | undefined {
+    if (
+        typeof cause === 'object' &&
+        cause !== null &&
+        'reason' in cause &&
+        typeof (cause as { reason?: unknown }).reason === 'string'
+    ) {
+        return (cause as { reason: string }).reason
+    }
+    return undefined
 }
 
 export function processEngineErrorKind(cause: unknown): ProcessEngineErrorKind {
@@ -70,17 +88,33 @@ export type ProcessTaskRunResult = ProcessExecResult & {
     readonly containerId: string | null
 }
 
+export type ProcessInspectInfo = ProcessInspectHardening & {
+    readonly id: string
+    readonly status: string
+    readonly labels: Record<string, string>
+}
+
 export type ProcessEnginePortShape = {
     readonly createProcess: (input: {
         readonly spec: HardenedProcessSpec
         readonly name: string
     }) => Promise<{ readonly containerId: string }>
     readonly startProcess: (containerId: string) => Promise<void>
-    readonly inspectProcess: (containerId: string) => Promise<{
-        readonly id: string
-        readonly status: string
-        readonly labels: Record<string, string>
-    }>
+    readonly signalProcess: (
+        containerId: string,
+        signal:
+            | 'SIGTERM'
+            | 'SIGKILL'
+            | 'SIGHUP'
+            | 'SIGINT'
+            | 'SIGUSR1'
+            | 'SIGUSR2'
+            | 'SIGSTOP'
+            | 'SIGCONT'
+    ) => Promise<void>
+    readonly inspectProcess: (
+        containerId: string
+    ) => Promise<ProcessInspectInfo>
     readonly removeProcess: (
         containerId: string,
         options?: { readonly force?: boolean }
@@ -149,9 +183,15 @@ export class ProcessEnginePortLive implements ProcessEnginePortShape {
         readonly name: string
     }): Promise<{ readonly containerId: string }> {
         try {
+            // The top-level seccompProfile marker is runtime metadata for
+            // inspect verification, not a Docker Engine create field.
+            const { seccompProfile: _seccompProfile, ...dockerSpec } =
+                input.spec as HardenedProcessSpec & {
+                    readonly seccompProfile?: string
+                }
             const created = await runEffect(
                 this.engine.containers.create({
-                    ...input.spec,
+                    ...dockerSpec,
                     name: input.name,
                 } as never)
             )
@@ -192,18 +232,93 @@ export class ProcessEnginePortLive implements ProcessEnginePortShape {
         await runEffect(this.engine.containers.start(containerId))
     }
 
-    async inspectProcess(containerId: string): Promise<{
-        readonly id: string
-        readonly status: string
-        readonly labels: Record<string, string>
-    }> {
+    async signalProcess(
+        containerId: string,
+        signal:
+            | 'SIGTERM'
+            | 'SIGKILL'
+            | 'SIGHUP'
+            | 'SIGINT'
+            | 'SIGUSR1'
+            | 'SIGUSR2'
+            | 'SIGSTOP'
+            | 'SIGCONT'
+    ): Promise<void> {
+        if (signal === 'SIGTERM') {
+            try {
+                await runEffect(this.engine.containers.stop(containerId))
+                return
+            } catch (cause) {
+                throw mapDockerError(cause)
+            }
+        }
+        if (signal === 'SIGKILL') {
+            try {
+                await runEffect(this.engine.containers.kill(containerId))
+                return
+            } catch (cause) {
+                throw mapDockerError(cause)
+            }
+        }
+        throw new ProcessEngineError(
+            'invalid',
+            `Signal ${signal} is not supported by the Docker engine adapter`
+        )
+    }
+
+    async inspectProcess(containerId: string): Promise<ProcessInspectInfo> {
         const info = await runEffect(
             this.engine.containers.inspect(containerId)
         )
+        const healthStatus = info.State?.Health?.Status
+        const health: 'healthy' | 'unhealthy' | 'unknown' =
+            healthStatus === 'healthy'
+                ? 'healthy'
+                : healthStatus === 'unhealthy'
+                  ? 'unhealthy'
+                  : 'unknown'
+        const hostConfig = info.HostConfig
+        const config = info.Config
+        const securityOptRaw = Array.isArray(hostConfig?.SecurityOpt)
+            ? [...hostConfig.SecurityOpt]
+            : undefined
+        const seccompProfile: ProcessInspectInfo['seccompProfile'] =
+            securityOptRaw === undefined
+                ? 'unknown'
+                : securityOptRaw.some((item) =>
+                        /seccomp\s*[=:]\s*unconfined/i.test(item)
+                    )
+                  ? 'unconfined'
+                  : securityOptRaw.some((item) => /seccomp\s*[=:]/i.test(item))
+                    ? 'unknown'
+                    : 'RuntimeDefault'
         return {
             id: info.Id ?? containerId,
             status: info.State?.Status ?? 'unknown',
             labels: labelsOf(info),
+            health,
+            user: typeof config?.User === 'string' ? config.User : undefined,
+            privileged:
+                typeof hostConfig?.Privileged === 'boolean'
+                    ? hostConfig.Privileged
+                    : undefined,
+            readonlyRootfs:
+                typeof hostConfig?.ReadonlyRootfs === 'boolean'
+                    ? hostConfig.ReadonlyRootfs
+                    : undefined,
+            capDrop: Array.isArray(hostConfig?.CapDrop)
+                ? [...hostConfig.CapDrop]
+                : undefined,
+            capAdd: Array.isArray(hostConfig?.CapAdd)
+                ? [...hostConfig.CapAdd]
+                : undefined,
+            securityOpt: securityOptRaw,
+            seccompProfile,
+            networkMode:
+                typeof hostConfig?.NetworkMode === 'string'
+                    ? hostConfig.NetworkMode
+                    : undefined,
+            image: typeof config?.Image === 'string' ? config.Image : undefined,
         }
     }
 
@@ -319,13 +434,38 @@ export class ProcessEnginePortLive implements ProcessEnginePortShape {
         let containerId: string | null = null
         try {
             const created = await this.createProcess({
-                spec: {
-                    ...input.spec,
-                    User: RUNTIME_PROCESS_EXEC_USER,
-                },
+                spec: input.spec,
                 name: input.spec.name,
             })
             containerId = created.containerId
+            let inspected: ProcessInspectInfo
+            try {
+                inspected = await this.inspectProcess(containerId)
+            } catch {
+                throw new ProcessEngineError(
+                    'unavailable',
+                    'Process engine inspect failed',
+                    'process_engine_unavailable'
+                )
+            }
+            const userMatch = /^(\d+)(?::(\d+))?$/.exec(input.spec.User)
+            const verification = verifyProcessInspectHardening({
+                inspect: inspected,
+                policy: {
+                    runAsUid: Number(userMatch?.[1] ?? 0),
+                    runAsGid: Number(userMatch?.[2] ?? userMatch?.[1] ?? 0),
+                },
+                expectedNetwork: input.spec.HostConfig.NetworkMode,
+            })
+            if (!verification.ok) {
+                throw new ProcessEngineError(
+                    'invalid',
+                    verification.message,
+                    verification.kind === 'unavailable'
+                        ? 'process_engine_unavailable'
+                        : 'hardening_not_applied'
+                )
+            }
             await this.startProcess(containerId)
             const exitCode = await Effect.runPromise(
                 this.engine.containers.wait(containerId).pipe(

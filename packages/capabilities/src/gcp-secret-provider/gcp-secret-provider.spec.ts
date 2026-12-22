@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
+import { parseSecretRef, resolveSecretRefs } from '../secret-ref/secret-ref'
+
 import {
     GCP_ACCESS_TOKEN_ENV,
     gcpAccessTokenFromEnv,
     gcpSecretProvider,
 } from './gcp-secret-provider'
-import { parseSecretRef, resolveSecretRefs } from '../secret-ref/secret-ref'
 
 import type { GcpFetch, GcpFetchResponse } from './gcp-secret-provider'
 import type { SecretProvider } from '../secret-ref/secret-ref'

@@ -1,0 +1,21 @@
+{
+    "name": "error-cdn-purge-unknown",
+    "category": "error",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/cdn/purges/00000000-0000-4000-8000-000000000999",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 404,
+        "errorCode": "NOT_FOUND",
+        "json": {
+            "code": "NOT_FOUND",
+            "reason": "purge_not_found"
+        }
+    },
+    "requires": "fake-agent"
+}

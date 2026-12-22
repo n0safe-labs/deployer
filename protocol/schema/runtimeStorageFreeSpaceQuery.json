@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "staleAfterMs": {
+      "default": 60000,
+      "maximum": 3600000,
+      "minimum": 1000,
+      "type": "integer"
+    },
+    "volumeName": {
+      "maxLength": 255,
+      "minLength": 1,
+      "type": "string"
+    },
+    "warnFreeBytes": {
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "warnFreePercent": {
+      "maximum": 100,
+      "minimum": 0,
+      "type": "number"
+    }
+  },
+  "type": "object"
+}

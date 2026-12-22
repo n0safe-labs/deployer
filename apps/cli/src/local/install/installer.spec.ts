@@ -14,6 +14,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DockerEngine } from '@deployer/docker'
 import type { SetupPreflightCheck } from '@deployer/shared/core/modules/setup/setup-preflight'
 
+import { CliOutput } from '../../runtime/output-errors/cli-output'
+
 import { InstallPreflight, configuredSetupHost } from './install-preflight'
 import {
     ensureInstallEnv,
@@ -24,9 +26,7 @@ import {
     writeInstallState,
 } from './install-state'
 import { InstallerService, installSetupWaitMs } from './installer.service'
-import { CliOutput } from '../../runtime/output-errors/cli-output'
 
-import type { ComposeStackShape } from '../lifecycle/compose-stack'
 import type {
     CommandRunnerShape,
     InstallPreflightReport,
@@ -34,6 +34,7 @@ import type {
 import type { InstallInput, InstallReport } from './installer.service'
 import type { InstallHttpObservation } from './installer.service'
 import type { CommandResult } from '../../runtime/output-errors/cli-output'
+import type { ComposeStackShape } from '../lifecycle/compose-stack'
 
 const directories: string[] = []
 

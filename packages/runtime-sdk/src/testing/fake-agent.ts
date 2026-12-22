@@ -15,17 +15,27 @@ import { implement, withEventMeta } from '@orpc/server'
 
 import {
     RUNTIME_EVENT_PAYLOAD_MAX_BYTES,
+    RUNTIME_ETAG_HEADER,
     RUNTIME_HEALTH_REPORT_MAX_BYTES,
     RUNTIME_HEALTH_SUPPORTED_RUNNERS,
+    RUNTIME_IF_MODIFIED_SINCE_HEADER,
+    RUNTIME_IF_NONE_MATCH_HEADER,
     RUNTIME_JOB_PAYLOAD_MAX_BYTES,
+    RUNTIME_LAST_MODIFIED_HEADER,
     RUNTIME_LOG_EMIT_MAX_BYTES,
     RUNTIME_LOG_FIELDS_MAX_BYTES,
     RUNTIME_LOG_MESSAGE_MAX_BYTES,
+    RUNTIME_METRIC_EMIT_MAX_BYTES,
+    RUNTIME_SCOPE_CATALOGUE,
     RUNTIME_SERVED_FEATURES,
     RUNTIME_USAGE_QUOTA_DEFAULTS,
     ACCESS_LOG_WINDOW_MS,
     accessLogQuerySchema,
     compareRuntimeEventCursors,
+    decodeRuntimeMetricCursor,
+    encodeRuntimeMetricCursor,
+    evaluateConditionalNotModified,
+    isOpaqueWatchCursorId,
     peerAssertionMintInputSchema,
     peerAssertionVerifyInputSchema,
     runtimeAccessLogRouterContract,
@@ -33,7 +43,25 @@ import {
     decodeRuntimeEventCursor,
     encodeRuntimeEventCursor,
     runtimeConfigContract,
+    runtimeConfigHistoryQuerySchema,
+    runtimeConfigWatchPollQuerySchema,
+    runtimeFlagEvaluateBatchInputSchema,
+    runtimeFlagHistoryQuerySchema,
+    runtimeFlagKeySchema,
+    runtimeFlagWatchPollQuerySchema,
+    runtimeLogTailQuerySchema,
+    runtimeMetricCollectorParamsSchema,
+    runtimeMetricCollectorRunInputSchema,
+    runtimeMetricEmitInputSchema,
+    runtimeMetricScrapeConfigSetInputSchema,
+    runtimeMetricStreamQuerySchema,
+    runtimeMetricsCollectorsContract,
     runtimeDatabaseBranchCreateInputSchema,
+    runtimeDatabaseConnectionDeliveryQuerySchema,
+    runtimeDatabaseCredentialLeaseInputSchema,
+    runtimeDatabaseCredentialRedeemInputSchema,
+    runtimeDatabaseCredentialRevokeInputSchema,
+    runtimeDatabaseCredentialsListQuerySchema,
     runtimeDatabasesContract,
     runtimeDiscoveryContract,
     runtimeEventsContract,
@@ -50,23 +78,68 @@ import {
     runtimeLogsContract,
     runtimeMetaContract,
     runtimeMetricsContract,
+    runtimePlatformSecretBindingsContract,
+    runtimePlatformSecretBindingsListQuerySchema,
     runtimeProcessesContract,
     runtimeProcessCreateInputSchema,
     runtimeProcessExecInputSchema,
     runtimeProcessLogsQuerySchema,
+    runtimeProcessPolicyUpdateInputSchema,
+    runtimeProcessSignalSchema,
     runtimeProcessTaskInputSchema,
+    runtimeAppHostnameAddInputSchema,
+    runtimeAppHostnameParamsSchema,
+    runtimeAppPortAllocateInputSchema,
+    runtimeAppPortExposeInputSchema,
+    runtimeAppPortPublicationParamsSchema,
+    runtimeCdnContract,
+    runtimeCdnPurgeCreateInputSchema,
+    runtimeCdnPurgeListQuerySchema,
+    runtimeCdnPurgeParamsSchema,
+    runtimeGatewayContract,
+    runtimeGatewayRevokeInputSchema,
+    runtimeGatewayTokenExchangeInputSchema,
+    runtimeNetworkContract,
+    runtimeSidecarsContract,
+    runtimeSidecarCreateInputSchema,
+    runtimeSidecarLogsQuerySchema,
+    runtimeSidecarParamsSchema,
+    runtimeWebhooksContract,
+    runtimeWebhookEndpointCreateInputSchema,
+    runtimeWebhookEndpointParamsSchema,
+    runtimeWebhookEndpointRotateSecretInputSchema,
+    runtimeWebhookInboundDeliveriesQuerySchema,
+    runtimeWebhookOutboundDeliveriesQuerySchema,
+    runtimeWebhookSubscriptionCreateInputSchema,
+    runtimeWebhookSubscriptionParamsSchema,
     runtimeSchedulesContract,
     runtimeScheduleActionInputSchema,
     runtimeScheduleCreateInputSchema,
     runtimeScheduleRunsListQuerySchema,
     runtimeScheduleUpdateInputSchema,
+    runtimeSecretBindingResolveInputSchema,
+    runtimeSecretBindInputSchema,
     runtimeSecretReadInputSchema,
+    runtimeSecretRevokeInputSchema,
     runtimeSecretRotateInputSchema,
+    runtimeSecretWriteInputSchema,
     runtimeSecretsContract,
+    runtimeStepUpIssueInputSchema,
     runtimeStorageContract,
     runtimeStorageCredentialRedeemInputSchema,
+    runtimeStorageFreeSpaceQuerySchema,
     runtimeStoragePresignInputSchema,
     runtimeUsageContract,
+    runtimeVolumeBackupCreateInputSchema,
+    runtimeVolumeBackupIdParamsSchema,
+    runtimeVolumeBackupListQuerySchema,
+    runtimeVolumeBackupRestoreInputSchema,
+    runtimeVolumeBackupsContract,
+    runtimeVolumeSnapshotBackupInputSchema,
+    runtimeVolumeSnapshotOperationIdParamsSchema,
+    runtimeVolumeSnapshotRestoreInputSchema,
+    runtimeVolumeSnapshotsContract,
+    runtimeVolumeSnapshotsListQuerySchema,
 } from '@deployer/runtime-app-contracts'
 
 import { runtimeAppContract } from '../contract'
@@ -75,6 +148,7 @@ import type {
     RuntimeConfigSnapshot,
     RuntimeConfigWatchEvent,
     RuntimeDeployment,
+    RuntimeEffectivePolicySummary,
     RuntimeFeature,
     RuntimeFlagEvaluation,
     RuntimeFlagEvaluateInput,
@@ -83,7 +157,9 @@ import type {
     RuntimeFlagSnapshotEntry,
     RuntimeFlagWatchEvent,
     RuntimeLogLine,
+    RuntimeLogTailLine,
     RuntimeLogsPage,
+    RuntimeQuotaSummary,
     RuntimeSecretMetadata,
 } from '../public-types'
 
@@ -98,6 +174,14 @@ type FakeWhoami = {
     readonly protocolVersion: 1
     readonly organizationId?: string
     readonly environmentId?: string
+    readonly gen?: number
+    readonly exp?: number
+    readonly jti?: string
+    readonly aud?: 'deployer-runtime'
+    readonly nodes?: string[]
+    readonly features?: RuntimeFeature[]
+    readonly effectivePolicy?: RuntimeEffectivePolicySummary
+    readonly quota?: RuntimeQuotaSummary
 }
 
 type FakeInfo = {
@@ -167,6 +251,22 @@ const WIRE_CODE: Record<string, string> = {
 const DEFAULT_ORGANIZATION_ID = '00000000-0000-4000-8000-000000000001'
 const DEFAULT_ENVIRONMENT_ID = '00000000-0000-4000-8000-000000000002'
 
+const CONFORMANCE_RUNTIME_POLICY_QUOTA: RuntimeQuotaSummary = {
+    source: 'runtime_policy',
+    requestWindowMs: 60_000,
+    requestMax: 10,
+    mutationWindowMs: 60_000,
+    mutationMax: 5,
+    maxConcurrency: 3,
+    maxStreams: 1,
+    policyId: 'policy_conformance_1',
+    scopeKind: 'workload',
+    scopeRef: 'wl_conformance',
+    revision: 2,
+    fetchedAt: '2026-01-01T00:00:00.000Z',
+    leaseRetryAfterMs: 500,
+}
+
 // Defaults mirror the frozen conformance fixtures so protocol vectors can
 // run against this fake agent without special-casing their expected payloads.
 const DEFAULT_WHOAMI: FakeWhoami = {
@@ -180,6 +280,21 @@ const DEFAULT_WHOAMI: FakeWhoami = {
     protocolVersion: 1,
     organizationId: DEFAULT_ORGANIZATION_ID,
     environmentId: DEFAULT_ENVIRONMENT_ID,
+    gen: 1,
+    exp: 1_900_000_000,
+    jti: 'cred_conformance_1',
+    aud: 'deployer-runtime',
+    nodes: ['node_conformance'],
+    features: [...RUNTIME_SERVED_FEATURES],
+    effectivePolicy: {
+        allowedFeatures: [...RUNTIME_SERVED_FEATURES],
+        deniedProcedures: [],
+        allowedScopes: [...RUNTIME_SCOPE_CATALOGUE],
+        scopeKind: 'workload',
+        scopeRef: 'wl_conformance',
+        revision: 1,
+    },
+    quota: { ...RUNTIME_USAGE_QUOTA_DEFAULTS },
 }
 
 const DEFAULT_CONFIG_SNAPSHOT: RuntimeConfigSnapshot = {
@@ -394,6 +509,304 @@ const ACCESS_LOG_LATENCY_BUCKETS = [
     '>=2500ms',
 ] as const
 
+function headerValue(
+    headers: IncomingHttpHeaders,
+    name: string
+): string | undefined {
+    const raw = headers[name]
+    if (Array.isArray(raw)) return raw[0]
+    return raw
+}
+
+type WatchCursorResult =
+    | { readonly kind: 'none' }
+    | { readonly kind: 'ok'; readonly index: number }
+    | { readonly kind: 'invalid' }
+    | { readonly kind: 'expired' }
+
+function parseWatchCursor(
+    raw: string | undefined,
+    prefix: 'wcur_config_' | 'wcur_flags_',
+    total: number
+): WatchCursorResult {
+    if (raw === undefined) return { kind: 'none' }
+    if (!isOpaqueWatchCursorId(raw)) return { kind: 'invalid' }
+    const match = new RegExp(`^${prefix}([0-9]{4})$`).exec(raw)
+    if (match === null) return { kind: 'expired' }
+    const index = Number.parseInt(match[1] ?? '', 10)
+    if (index < 1 || index > total) return { kind: 'expired' }
+    return { kind: 'ok', index }
+}
+
+const COLLECTOR_RUN_IDS: Readonly<Record<string, string>> = {
+    'metric-history': '00000000-0000-4000-8000-000000000c01',
+    'kubernetes-logs': '00000000-0000-4000-8000-000000000c02',
+    'kubernetes-metrics': '00000000-0000-4000-8000-000000000c03',
+    'nomad-logs': '00000000-0000-4000-8000-000000000c04',
+    'nomad-metrics': '00000000-0000-4000-8000-000000000c05',
+}
+
+function conformanceCollectors(): Record<string, unknown>[] {
+    return [
+        {
+            id: 'metric-history',
+            provider: 'runtime',
+            kind: 'history',
+            enabled: true,
+            availability: 'available',
+            dependency: null,
+            manualPath: null,
+            refusalReason: null,
+            lastRun: {
+                status: 'succeeded',
+                startedAt: FIXED_GENERATED_AT,
+                finishedAt: FIXED_GENERATED_AT,
+                counts: { samples: 12, rollups: 3, pruned: 0 },
+                error: null,
+                refusalReason: null,
+                dependency: null,
+            },
+            state: {
+                cursor: { sinceTime: FIXED_GENERATED_AT },
+                checkpoint: null,
+                leaseOwner: null,
+                leaseExpiresAt: null,
+                lastSuccessAt: FIXED_GENERATED_AT,
+                lastError: null,
+            },
+        },
+        {
+            id: 'kubernetes-logs',
+            provider: 'kubernetes',
+            kind: 'logs',
+            enabled: true,
+            availability: 'refused',
+            dependency: 'kubernetes-cluster',
+            manualPath: 'Runtime -> Runners -> Kubernetes',
+            refusalReason: 'collector_dependency_missing',
+            lastRun: {
+                status: 'refused',
+                startedAt: FIXED_GENERATED_AT,
+                finishedAt: FIXED_GENERATED_AT,
+                counts: { logs: 0, skipped: 0, failed: 0 },
+                error: null,
+                refusalReason: 'collector_dependency_missing',
+                dependency: 'kubernetes-cluster',
+            },
+            state: { leaseOwner: null, leaseExpiresAt: null, lastError: null },
+        },
+        {
+            id: 'kubernetes-metrics',
+            provider: 'kubernetes',
+            kind: 'metrics',
+            enabled: true,
+            availability: 'refused',
+            dependency: 'kubernetes-cluster',
+            manualPath: 'Runtime -> Runners -> Kubernetes',
+            refusalReason: 'collector_dependency_missing',
+            lastRun: {
+                status: 'refused',
+                startedAt: FIXED_GENERATED_AT,
+                finishedAt: FIXED_GENERATED_AT,
+                counts: { samples: 0, rollups: 0, skipped: 0, failed: 0 },
+                error: null,
+                refusalReason: 'collector_dependency_missing',
+                dependency: 'kubernetes-cluster',
+            },
+            state: { leaseOwner: null, leaseExpiresAt: null, lastError: null },
+        },
+        {
+            id: 'nomad-logs',
+            provider: 'nomad',
+            kind: 'logs',
+            enabled: true,
+            availability: 'refused',
+            dependency: 'nomad-cluster',
+            manualPath: 'Runtime -> Runners -> Nomad',
+            refusalReason: 'collector_dependency_missing',
+            lastRun: {
+                status: 'refused',
+                startedAt: FIXED_GENERATED_AT,
+                finishedAt: FIXED_GENERATED_AT,
+                counts: { logs: 0, skipped: 0, failed: 0 },
+                error: null,
+                refusalReason: 'collector_dependency_missing',
+                dependency: 'nomad-cluster',
+            },
+            state: { leaseOwner: null, leaseExpiresAt: null, lastError: null },
+        },
+        {
+            id: 'nomad-metrics',
+            provider: 'nomad',
+            kind: 'metrics',
+            enabled: true,
+            availability: 'refused',
+            dependency: 'nomad-cluster',
+            manualPath: 'Runtime -> Runners -> Nomad',
+            refusalReason: 'collector_dependency_missing',
+            lastRun: {
+                status: 'refused',
+                startedAt: FIXED_GENERATED_AT,
+                finishedAt: FIXED_GENERATED_AT,
+                counts: { samples: 0, rollups: 0, skipped: 0, failed: 0 },
+                error: null,
+                refusalReason: 'collector_dependency_missing',
+                dependency: 'nomad-cluster',
+            },
+            state: { leaseOwner: null, leaseExpiresAt: null, lastError: null },
+        },
+    ]
+}
+
+function accessLogSourceFixtures(): Record<string, unknown>[] {
+    return [
+        {
+            source: 'traefik',
+            available: true,
+            status: 'available',
+            eventCount: 1,
+            dependency: 'traefik-access-log',
+        },
+        {
+            source: 'docker',
+            available: false,
+            status: 'unavailable',
+            dependency: 'docker-engine',
+            manualPath: ACCESS_LOG_MANUAL_PATH,
+            reason: 'access_log_source_unavailable',
+        },
+        {
+            source: 'kubernetes',
+            available: false,
+            status: 'refused',
+            dependency: 'kubernetes-cluster',
+            manualPath: 'Runtime -> Runners -> Kubernetes',
+            reason: 'cluster_not_configured',
+        },
+        {
+            source: 'nomad',
+            available: false,
+            status: 'refused',
+            dependency: 'nomad-cluster',
+            manualPath: 'Runtime -> Runners -> Nomad',
+            reason: 'cluster_not_configured',
+        },
+    ]
+}
+
+function scrapeConfigProvider(
+    testCase: string | undefined
+): Record<string, unknown> {
+    if (testCase === 'provider-refused') {
+        return {
+            available: false,
+            status: 'refused',
+            dependency: 'metrics-scraper',
+            manualPath: 'Operator -> Runtime -> Metrics',
+            reason: 'scrape_provider_refused',
+        }
+    }
+    return {
+        available: false,
+        status: 'unavailable',
+        dependency: 'metrics-scraper',
+        manualPath: 'Operator -> Runtime -> Metrics',
+        reason: 'scrape_provider_unavailable',
+    }
+}
+
+function defaultScrapeConfig(): Record<string, unknown> {
+    return {
+        configured: false,
+        enabled: false,
+        path: '/metrics',
+        port: 0,
+        scheme: 'http',
+        intervalSeconds: 0,
+        timeoutMs: 0,
+        labels: {},
+        authSecretConfigured: false,
+        authSecretRefMasked: null,
+        version: 0,
+        updatedAt: null,
+        source: 'none',
+        applied: false,
+        provider: scrapeConfigProvider(undefined),
+    }
+}
+
+const METRIC_STREAM_SAMPLES = [
+    {
+        id: 'ms_1',
+        metric: 'container.cpu',
+        kind: 'gauge',
+        value: 0.25,
+        labels: { container: 'web' },
+        at: '2026-01-01T00:00:01.000Z',
+    },
+    {
+        id: 'ms_2',
+        metric: 'container.cpu',
+        kind: 'gauge',
+        value: 0.5,
+        labels: { container: 'web' },
+        at: '2026-01-01T00:00:02.000Z',
+    },
+    {
+        id: 'ms_3',
+        metric: 'container.memory',
+        kind: 'gauge',
+        value: 134_217_728,
+        labels: { container: 'web' },
+        at: '2026-01-01T00:00:03.000Z',
+    },
+] as const
+
+function tailFields(line: {
+    readonly containerId: string
+    readonly containerName: string
+}): Record<string, unknown> {
+    return {
+        container: { id: line.containerId, name: line.containerName },
+        route: '/orders',
+    }
+}
+
+function tailFieldSelectorMatches(
+    fields: Record<string, unknown>,
+    selector: string
+): boolean {
+    let current: unknown = fields
+    for (const part of selector.split('.')) {
+        if (typeof current !== 'object' || current === null) return false
+        const key = part.replace(/\[\d+\]/g, '')
+        current = (current as Record<string, unknown>)[key]
+        if (current === undefined) return false
+    }
+    return true
+}
+
+function tailLinePayload(
+    line: RuntimeLogLine,
+    index: number,
+    mode: RuntimeLogTailLine['format']
+): RuntimeLogTailLine {
+    return {
+        id: line.id,
+        cursor: `tail_${String(index)}`,
+        at: line.at,
+        containerId: line.containerId,
+        containerName: line.containerName,
+        source: 'docker',
+        stream: line.stream,
+        level: line.level,
+        format: mode,
+        text: line.text,
+        message: line.text,
+        fields: tailFields(line),
+    }
+}
+
 const CONFORMANCE_DATABASE_ID = '00000000-0000-4000-8000-0000000000d1'
 const CONFORMANCE_BRANCH_SEED_ID = '00000000-0000-4000-8000-0000000000b1'
 const CONFORMANCE_STORAGE_BUCKET_ID = 'bkt_conformance'
@@ -523,6 +936,247 @@ function conformanceSecretLease(
     }
 }
 
+const CONFORMANCE_VOLUME_BACKUP_ID = '00000000-0000-4000-8000-0000000000f1'
+const CONFORMANCE_VOLUME_BACKUP_CREATE_RUN_ID =
+    '00000000-0000-4000-8000-0000000000f2'
+const CONFORMANCE_VOLUME_BACKUP_RESTORE_RUN_ID =
+    '00000000-0000-4000-8000-0000000000f3'
+const CONFORMANCE_VOLUME_BACKUP_DRILL_RUN_ID =
+    '00000000-0000-4000-8000-0000000000f4'
+const CONFORMANCE_VOLUME_SNAPSHOT_OPERATION_ID =
+    '00000000-0000-4000-8000-0000000000f6'
+const CONFORMANCE_SECRET_BINDING_ID = '00000000-0000-4000-8000-0000000000e2'
+const CONFORMANCE_SECRET_BINDING_LEASE_ID =
+    '00000000-0000-4000-8000-0000000000e3'
+const CONFORMANCE_PLATFORM_SECRET_BINDING_ID =
+    '00000000-0000-4000-8000-0000000000e4'
+const CONFORMANCE_PLATFORM_SECRET_ID = '00000000-0000-4000-8000-0000000000e5'
+const CONFORMANCE_PLATFORM_SECRET_VERSION_ID =
+    '00000000-0000-4000-8000-0000000000e6'
+const CONFORMANCE_SECRET_RESOLVE_LEASE_ID =
+    '00000000-0000-4000-8000-0000000000e7'
+const CONFORMANCE_STEP_UP_PROOF_ID = '00000000-0000-4000-8000-0000000000e1'
+const CONFORMANCE_STEP_UP_PROOF =
+    'v1.00000000-0000-4000-8000-0000000000e1.conformance-nonce.signature'
+const CONFORMANCE_DATABASE_CREDENTIAL_LEASE_ID =
+    '00000000-0000-4000-8000-0000000000d2'
+const CONFORMANCE_VOLUME_BACKUP_CHECKSUM = `sha256:${'b'.repeat(64)}`
+const CONFORMANCE_VOLUME_SNAPSHOT_CHECKSUM = `sha256:${'c'.repeat(64)}`
+const CONFORMANCE_DATABASE_PASSWORD = 'conformance-db-password'
+
+const H04_ROUTING_MANUAL_PATH =
+    'Operator → Project → Domains → verify the hostname, then add a route in fleet ingress.'
+const H04_CDN_CONFIG_ID = '00000000-0000-4000-8000-000000000972'
+const H04_CDN_SEED_PURGE_ID = '00000000-0000-4000-8000-000000000971'
+const H04_GATEWAY_SESSION_ID = '00000000-0000-4000-8000-000000000902'
+const H04_HOSTNAME_SEED_PENDING_ID = '00000000-0000-4000-8000-000000000911'
+const H04_HOSTNAME_SEED_REMOVE_ID = '00000000-0000-4000-8000-000000000912'
+const H04_PORT_SEED_PUBLICATION_ID = '00000000-0000-4000-8000-000000000922'
+const H04_PORT_SEED_LEASE_ID = '00000000-0000-4000-8000-000000000921'
+const H04_WEBHOOK_SEED_ENDPOINT_ID = '00000000-0000-4000-8000-000000000931'
+const H04_WEBHOOK_SEED_DELETE_ENDPOINT_ID =
+    '00000000-0000-4000-8000-000000000933'
+const H04_WEBHOOK_SEED_SUBSCRIPTION_ID = '00000000-0000-4000-8000-000000000941'
+const H04_WEBHOOK_SEED_DELETE_SUBSCRIPTION_ID =
+    '00000000-0000-4000-8000-000000000942'
+const H04_SIDECAR_SEED_ID = '00000000-0000-4000-8000-0000000009a1'
+const H04_SIDECAR_SEED_REMOVE_ID = '00000000-0000-4000-8000-0000000009a3'
+
+function conformanceVolumeBackup(input?: {
+    readonly id?: string
+    readonly volumeName?: string
+    readonly provider?: 'local' | 'docker' | 'kubernetes' | 'nomad' | 's3'
+    readonly destination?: 'local' | 's3'
+    readonly compression?: 'none' | 'gzip' | 'zstd'
+}): Record<string, unknown> {
+    const id = input?.id ?? CONFORMANCE_VOLUME_BACKUP_ID
+    return {
+        id,
+        volumeName: input?.volumeName ?? 'data',
+        provider: input?.provider ?? 'docker',
+        destination: input?.destination ?? 'local',
+        status: 'ready',
+        sizeBytes: 1_048_576,
+        checksum: CONFORMANCE_VOLUME_BACKUP_CHECKSUM,
+        compression: input?.compression ?? 'gzip',
+        storageLocation: `local://volume-backups/${id}.tar.gz`,
+        credentialRef: null,
+        manifest: { formatVersion: 1, fileCount: 3 },
+        error: null,
+        createdBy: 'wl_conformance',
+        createdAt: FIXED_GENERATED_AT,
+        updatedAt: FIXED_GENERATED_AT,
+        deletedAt: null,
+    }
+}
+
+function conformanceVolumeBackupRun(
+    id: string,
+    backupId: string,
+    kind: 'backup' | 'restore' | 'delete' | 'drill'
+): Record<string, unknown> {
+    return {
+        id,
+        backupId,
+        kind,
+        status: 'succeeded',
+        error: null,
+        startedAt: FIXED_GENERATED_AT,
+        finishedAt: FIXED_GENERATED_AT,
+    }
+}
+
+function conformancePlatformSecretBinding(): Record<string, unknown> {
+    return {
+        id: CONFORMANCE_PLATFORM_SECRET_BINDING_ID,
+        organizationId: '00000000-0000-4000-8000-000000000001',
+        projectId: '00000000-0000-4000-8000-000000000003',
+        environmentId: '00000000-0000-4000-8000-000000000002',
+        environment: 'test',
+        serviceId: '00000000-0000-4000-8000-0000000000a1',
+        deploymentId: 'dep_conformance',
+        workloadId: 'wl_conformance',
+        grantId: null,
+        platformSecretId: CONFORMANCE_PLATFORM_SECRET_ID,
+        platformSecretKey: 'BILLING_KEY',
+        versionMode: 'pinned',
+        pinnedVersion: 1,
+        status: 'active',
+        expiresAt: null,
+        rotatedAt: null,
+        revision: 1,
+        createdBy: 'wl_conformance',
+        createdAt: FIXED_GENERATED_AT,
+        updatedAt: FIXED_GENERATED_AT,
+    }
+}
+
+function conformanceDatabaseCredentialLease(input?: {
+    readonly role?: string | null
+    readonly expiresAt?: string
+    readonly overlapExpiresAt?: string | null
+}): Record<string, unknown> {
+    return {
+        id: CONFORMANCE_DATABASE_CREDENTIAL_LEASE_ID,
+        databaseId: CONFORMANCE_DATABASE_ID,
+        engine: 'postgres',
+        databaseName: 'app',
+        username: 'app_user',
+        role: input?.role ?? null,
+        secretRef: 'database-credentials:primary',
+        generation: 1,
+        status: 'active',
+        issuedAt: FIXED_GENERATED_AT,
+        expiresAt: input?.expiresAt ?? '2026-01-02T00:15:00.000Z',
+        overlapExpiresAt: input?.overlapExpiresAt ?? null,
+        redeemedAt: null,
+        revokedAt: null,
+    }
+}
+
+function conformanceVolumeSnapshotOperation(input?: {
+    readonly provider?: 'kubernetes' | 'nomad'
+    readonly volumeName?: string
+    readonly kind?: 'backup' | 'restore' | 'delete' | 'status'
+    readonly snapshotClass?: string | null
+    readonly restoreTargetVolume?: string | null
+}): Record<string, unknown> {
+    return {
+        id: CONFORMANCE_VOLUME_SNAPSHOT_OPERATION_ID,
+        serviceId: 'svc_conformance',
+        deploymentId: 'dep_conformance',
+        environment: 'test',
+        provider: input?.provider ?? 'kubernetes',
+        volumeName: input?.volumeName ?? 'data',
+        kind: input?.kind ?? 'backup',
+        status: 'ready',
+        externalNamespace: 'default',
+        externalName: 'snap-conformance-1',
+        externalUid: 'snapshot-uid-conformance-1',
+        snapshotClass:
+            input?.snapshotClass === undefined
+                ? 'csi-snapclass'
+                : input.snapshotClass,
+        artifactRef: 'k8s://default/volumesnapshots/snap-conformance-1',
+        restoreTargetVolume: input?.restoreTargetVolume ?? null,
+        sizeBytes: 1_073_741_824,
+        checksum: CONFORMANCE_VOLUME_SNAPSHOT_CHECKSUM,
+        refusal: null,
+        error: null,
+        createdAt: FIXED_GENERATED_AT,
+        startedAt: FIXED_GENERATED_AT,
+        finishedAt: FIXED_GENERATED_AT,
+        updatedAt: FIXED_GENERATED_AT,
+    }
+}
+
+const CONFORMANCE_STORAGE_VOLUME_STATS = {
+    serviceId: 'svc_conformance',
+    deploymentId: 'dep_conformance',
+    environment: 'test',
+    volumes: [
+        {
+            volumeName: 'data',
+            mountPath: '/var/lib/app',
+            provider: 'volume',
+            status: 'ok',
+            totalBytes: 1_073_741_824,
+            freeBytes: 536_870_912,
+            usedBytes: 536_870_912,
+            inodesTotal: 1_000_000,
+            inodesFree: 500_000,
+            collectedAt: FIXED_GENERATED_AT,
+            staleAfterMs: 60_000,
+            reason: null,
+            dependency: null,
+            manualPath: null,
+            warnings: [],
+        },
+    ],
+    generatedAt: FIXED_GENERATED_AT,
+} as const
+
+function conformanceDatabaseConnectionDelivery(): Record<string, unknown> {
+    const base = `/run/deployer-secrets/database/${CONFORMANCE_DATABASE_ID}`
+    return {
+        databaseId: CONFORMANCE_DATABASE_ID,
+        engine: 'postgres',
+        credentialRef: 'database-credentials:primary',
+        source: 'managed_database_binding',
+        files: [
+            {
+                id: 'env',
+                path: `${base}.env`,
+                mode: '0400',
+                previousPath: `${base}.env.previous`,
+            },
+            {
+                id: 'dsn',
+                path: `${base}.dsn`,
+                mode: '0400',
+                previousPath: `${base}.dsn.previous`,
+            },
+        ],
+        env: {
+            DEPLOYER_DB_HOST: 'postgres.internal',
+            DEPLOYER_DB_PORT: '5432',
+            DEPLOYER_DB_NAME: 'app',
+            DEPLOYER_DB_USER: 'app_user',
+            DEPLOYER_DB_ENV_FILE: `${base}.env`,
+            DEPLOYER_DB_DSN_FILE: `${base}.dsn`,
+            DEPLOYER_DB_PREVIOUS_ENV_FILE: `${base}.env.previous`,
+            DEPLOYER_DB_PREVIOUS_DSN_FILE: `${base}.dsn.previous`,
+        },
+        mount: {
+            source: '/var/lib/deployer/secrets',
+            target: '/run/deployer-secrets/database',
+            readOnly: true,
+        },
+        leaseRequired: true,
+        generatedAt: FIXED_GENERATED_AT,
+    }
+}
+
 const CONFORMANCE_PROCESS_ID = '00000000-0000-4000-8000-0000000000f1'
 const CONFORMANCE_TASK_ID = '00000000-0000-4000-8000-0000000000f2'
 const CONFORMANCE_JOB_ID = '00000000-0000-4000-8000-0000000000f3'
@@ -612,6 +1266,37 @@ function conformanceProcess(
         expiresAt: isoSecondsAfter(FIXED_GENERATED_AT, input.ttlSeconds),
         stoppedAt: input.stoppedAt ?? null,
         lastError: input.lastError ?? null,
+        health: {
+            status: 'unknown',
+            source: 'engine',
+            checkedAt: FIXED_GENERATED_AT,
+            reason: 'health_status_unknown',
+        },
+    }
+}
+
+const CONFORMANCE_HARDENING_MANUAL_PATH =
+    'Operator → Runtime → workload process policy (hardening must stay non-root/non-privileged/read-only/no-new-privileges/seccomp RuntimeDefault/cap drop ALL)'
+
+function conformanceProcessPolicy(): Record<string, unknown> {
+    return {
+        maxChildren: 8,
+        createRateLimitPerMinute: 10,
+        killSwitch: false,
+        execEnabled: true,
+        execRequiresApproval: false,
+        taskCommandAllowlist: null,
+        maxCpuNano: 1_000_000_000,
+        maxMemoryBytes: 536_870_912,
+        runAsUid: 1000,
+        runAsGid: 1000,
+        privileged: false,
+        capabilitiesDrop: ['ALL'],
+        capabilitiesAdd: [],
+        readonlyRootfs: true,
+        noNewPrivileges: true,
+        seccompProfile: 'RuntimeDefault',
+        revision: 1,
     }
 }
 
@@ -1024,6 +1709,7 @@ const FULL_APP_SCOPES = [
     'logs.read',
     'logs.write',
     'metrics.read',
+    'metrics.write',
     'usage.read',
     'health.read',
     'health.report',
@@ -1047,6 +1733,17 @@ const FULL_APP_SCOPES = [
     'auth.peer',
     'auth.verify',
     'access_log.read',
+    'gateway.exchange',
+    'gateway.read',
+    'gateway.revoke',
+    'network.read',
+    'network.manage',
+    'webhooks.read',
+    'webhooks.manage',
+    'cdn.read',
+    'cdn.write',
+    'sidecars.read',
+    'sidecars.manage',
 ] as const
 
 const BUILTIN_TOKENS: Readonly<Record<string, BuiltinToken>> = {
@@ -1276,8 +1973,27 @@ export class FakeRuntimeAgent {
         const whoami: FakeWhoami = {
             ...DEFAULT_WHOAMI,
             ...options.whoami,
+            features: options.whoami?.features ?? [...features],
+            effectivePolicy: options.whoami?.effectivePolicy ?? {
+                allowedFeatures: [...features],
+                deniedProcedures: [],
+                allowedScopes: [...RUNTIME_SCOPE_CATALOGUE],
+                scopeKind: 'workload',
+                scopeRef:
+                    options.whoami?.workloadId ?? DEFAULT_WHOAMI.workloadId,
+                revision: 1,
+            },
+            quota: options.whoami?.quota ?? {
+                ...RUNTIME_USAGE_QUOTA_DEFAULTS,
+            },
             protocolVersion: 1,
         }
+        const quotaSummaryFor = (
+            testCase: string | undefined
+        ): RuntimeQuotaSummary =>
+            testCase === 'runtime-policy'
+                ? CONFORMANCE_RUNTIME_POLICY_QUOTA
+                : (whoami.quota ?? { ...RUNTIME_USAGE_QUOTA_DEFAULTS })
         const services = options.services ?? DEFAULT_SERVICES
         const logLines = options.logLines ?? DEFAULT_LOG_LINES
         const configSnapshot = options.configSnapshot ?? DEFAULT_CONFIG_SNAPSHOT
@@ -1287,6 +2003,53 @@ export class FakeRuntimeAgent {
         const flagSnapshot = options.flagSnapshot ?? DEFAULT_FLAG_SNAPSHOT
         const flagWatchEvents = options.flagWatchEvents ?? [
             DEFAULT_FLAG_WATCH_EVENT,
+        ]
+        let scrapeConfig = defaultScrapeConfig()
+        const collectorsState = conformanceCollectors()
+        const lastConfigEvent =
+            configWatchEvents[configWatchEvents.length - 1] ??
+            DEFAULT_CONFIG_WATCH_EVENT
+        const configHistoryEvents = [
+            {
+                revision: 'rev_conformance_0',
+                etag: 'cfg_conformance_0',
+                updatedAt: '2025-12-31T00:00:00.000Z',
+                changedKeys: ['LOG_LEVEL'],
+                env: { ...configSnapshot.env },
+                settings: { ...configSnapshot.settings },
+                redactedKeys: [...configSnapshot.redactedKeys],
+                sequence: 1,
+                cursor: 'wcur_config_0001',
+                lastModified: '2025-12-31T00:00:00.000Z',
+            },
+            {
+                ...lastConfigEvent,
+                sequence: 2,
+                cursor: 'wcur_config_0002',
+                lastModified: configSnapshot.updatedAt,
+            },
+        ]
+        const lastFlagEvent =
+            flagWatchEvents[flagWatchEvents.length - 1] ??
+            DEFAULT_FLAG_WATCH_EVENT
+        const flagHistoryEvents = [
+            {
+                ...DEFAULT_FLAG_WATCH_EVENT,
+                version: 'flags_conformance_0',
+                etag: 'flags_conformance_0',
+                generatedAt: '2025-12-31T00:00:00.000Z',
+                changedKeys: [],
+                flags: [],
+                sequence: 1,
+                cursor: 'wcur_flags_0001',
+                lastModified: '2025-12-31T00:00:00.000Z',
+            },
+            {
+                ...lastFlagEvent,
+                sequence: 2,
+                cursor: 'wcur_flags_0002',
+                lastModified: flagSnapshot.generatedAt,
+            },
         ]
         const bodyLimitBytes = options.bodyLimitBytes ?? 16 * 1024 * 1024
         const delayMs = options.delayMs ?? 0
@@ -1304,6 +2067,7 @@ export class FakeRuntimeAgent {
             { readonly hash: string; readonly response: unknown }
         >()
         const processes = new Map<string, Record<string, unknown>>()
+        let processPolicy = conformanceProcessPolicy()
         let processSequence = 0x110
         let execSequence = 0x610
         const tasks = new Map<string, Record<string, unknown>>()
@@ -1331,6 +2095,22 @@ export class FakeRuntimeAgent {
                 readonly response: Record<string, unknown>
             }
         >()
+        const gatewaySessions = new Map<string, Record<string, unknown>>()
+        const h04Hostnames = new Map<string, Record<string, unknown>>()
+        let h04HostnameSequence = 0x912
+        const h04Publications = new Map<string, Record<string, unknown>>()
+        let h04PublicationSequence = 0x922
+        const h04WebhookEndpoints = new Map<string, Record<string, unknown>>()
+        let h04WebhookEndpointSequence = 0x933
+        const h04WebhookSubscriptions = new Map<
+            string,
+            Record<string, unknown>
+        >()
+        let h04WebhookSubscriptionSequence = 0x942
+        const h04CdnPurges = new Map<string, Record<string, unknown>>()
+        let h04CdnPurgeSequence = 0x980
+        const h04Sidecars = new Map<string, Record<string, unknown>>()
+        let h04SidecarSequence = 0x9a3
         const nextUuid = (sequence: number): string =>
             `00000000-0000-4000-8000-${sequence.toString(16).padStart(12, '0')}`
         const seedProcess = conformanceProcess(whoami, {
@@ -1427,6 +2207,243 @@ export class FakeRuntimeAgent {
             })
         }
         eventSequence = seededEvents.length
+        const h04Principal = {
+            ...whoami,
+            scopes: [...FULL_APP_SCOPES],
+            organizationId: whoami.organizationId ?? DEFAULT_ORGANIZATION_ID,
+            environmentId: whoami.environmentId ?? DEFAULT_ENVIRONMENT_ID,
+        }
+        gatewaySessions.set(H04_GATEWAY_SESSION_ID, {
+            sessionId: H04_GATEWAY_SESSION_ID,
+            principalKind: 'workload',
+            workloadId: h04Principal.workloadId,
+            serviceId: h04Principal.serviceId,
+            deploymentId: h04Principal.deploymentId,
+            appInstanceId: null,
+            appInstanceLabel: null,
+            organizationId: h04Principal.organizationId,
+            nodeId: h04Principal.node,
+            audience: 'runtime-gateway',
+            scopes: [...h04Principal.scopes],
+            issuedAt: FIXED_GENERATED_AT,
+            expiresAt: isoSecondsAfter(FIXED_GENERATED_AT, 900),
+            jti: 'jti_conformance_session',
+            revokedAt: null,
+        })
+        const hostnameRequest = (
+            id: string,
+            host: string,
+            token: string
+        ): Record<string, unknown> => ({
+            id,
+            host,
+            pathPrefix: '/',
+            scheme: 'https',
+            status: 'pending_verification',
+            verification: {
+                method: 'txt_record',
+                recordName: `_deployer-verify.${host}`,
+                recordValue: token,
+                verifiedAt: null,
+                lastCheckedAt: null,
+            },
+            routing: {
+                status: 'unrouted',
+                provider: null,
+                ref: null,
+                refusal: null,
+            },
+            createdAt: FIXED_GENERATED_AT,
+            updatedAt: FIXED_GENERATED_AT,
+        })
+        h04Hostnames.set(
+            H04_HOSTNAME_SEED_PENDING_ID,
+            hostnameRequest(
+                H04_HOSTNAME_SEED_PENDING_ID,
+                'app.conformance.example',
+                'deployer-verify-conformance-token'
+            )
+        )
+        h04Hostnames.set(
+            H04_HOSTNAME_SEED_REMOVE_ID,
+            hostnameRequest(
+                H04_HOSTNAME_SEED_REMOVE_ID,
+                'remove.conformance.example',
+                'deployer-verify-conformance-remove'
+            )
+        )
+        h04Publications.set(H04_PORT_SEED_PUBLICATION_ID, {
+            id: H04_PORT_SEED_PUBLICATION_ID,
+            leaseId: H04_PORT_SEED_LEASE_ID,
+            targetPort: 8080,
+            publicPort: 30080,
+            publicHost: 'ports.conformance.example',
+            protocol: 'tcp',
+            publicUrl: null,
+            status: 'allocated',
+            processId: CONFORMANCE_PROCESS_ID,
+            sidecarId: null,
+            ingress: { provider: null, routeId: null, routeName: null },
+            refusal: null,
+            expiresAt: isoSecondsAfter(FIXED_GENERATED_AT, 3600),
+            releasedAt: null,
+            createdAt: FIXED_GENERATED_AT,
+            updatedAt: FIXED_GENERATED_AT,
+        })
+        const webhookEndpoint = (
+            id: string,
+            name: string,
+            publicToken: string
+        ): Record<string, unknown> => ({
+            id,
+            name,
+            enabled: true,
+            eventFilters: ['*'],
+            maxBodyBytes: 65536,
+            rateLimitPerMinute: 60,
+            forwardTimeoutMs: 10000,
+            publicPath: `/app-webhooks/inbound/${publicToken}`,
+            publicBaseUrlConfigured: false,
+            signingSecretRotatedAt: null,
+            createdAt: FIXED_GENERATED_AT,
+            updatedAt: FIXED_GENERATED_AT,
+        })
+        h04WebhookEndpoints.set(
+            H04_WEBHOOK_SEED_ENDPOINT_ID,
+            webhookEndpoint(
+                H04_WEBHOOK_SEED_ENDPOINT_ID,
+                'conformance-inbound',
+                'whpub_conformance_inbound'
+            )
+        )
+        h04WebhookEndpoints.set(
+            H04_WEBHOOK_SEED_DELETE_ENDPOINT_ID,
+            webhookEndpoint(
+                H04_WEBHOOK_SEED_DELETE_ENDPOINT_ID,
+                'conformance-inbound-deletable',
+                'whpub_conformance_inbound_delete'
+            )
+        )
+        const webhookSubscription = (
+            id: string,
+            name: string
+        ): Record<string, unknown> => ({
+            id,
+            name,
+            url: 'https://hooks.example.com/deployer',
+            enabled: true,
+            eventFilters: ['*'],
+            timeoutMs: 10000,
+            maxAttempts: 5,
+            backoffBaseMs: 1000,
+            backoffMaxMs: 60000,
+            secretRotatedAt: null,
+            createdAt: FIXED_GENERATED_AT,
+            updatedAt: FIXED_GENERATED_AT,
+        })
+        h04WebhookSubscriptions.set(
+            H04_WEBHOOK_SEED_SUBSCRIPTION_ID,
+            webhookSubscription(
+                H04_WEBHOOK_SEED_SUBSCRIPTION_ID,
+                'conformance-outbound'
+            )
+        )
+        h04WebhookSubscriptions.set(
+            H04_WEBHOOK_SEED_DELETE_SUBSCRIPTION_ID,
+            webhookSubscription(
+                H04_WEBHOOK_SEED_DELETE_SUBSCRIPTION_ID,
+                'conformance-outbound-deletable'
+            )
+        )
+        h04CdnPurges.set(H04_CDN_SEED_PURGE_ID, {
+            id: H04_CDN_SEED_PURGE_ID,
+            kind: 'urls',
+            targets: { urls: ['https://api.example.com/'] },
+            hosts: ['api.example.com'],
+            configIds: [H04_CDN_CONFIG_ID],
+            status: 'succeeded',
+            hostResults: [
+                {
+                    host: 'api.example.com',
+                    configId: H04_CDN_CONFIG_ID,
+                    provider: 'cloudflare',
+                    status: 'purged',
+                    reasonCode: null,
+                    detail: {},
+                },
+            ],
+            refusal: null,
+            idempotencyKey: null,
+            requestFingerprint: hashJson({
+                kind: 'urls',
+                urls: ['https://api.example.com/'],
+            }),
+            createdAt: FIXED_GENERATED_AT,
+            updatedAt: FIXED_GENERATED_AT,
+            completedAt: FIXED_GENERATED_AT,
+        })
+        const h04OwnershipLabels = {
+            'deployer.managed-by': 'runtime',
+            'deployer.service-id': h04Principal.serviceId,
+            'deployer.deployment-id': h04Principal.deploymentId,
+            'deployer.environment': h04Principal.environment,
+            'deployer.workload-id': h04Principal.workloadId,
+        }
+        const sidecarSeed = (
+            id: string,
+            name: string,
+            status: 'running' | 'stopped'
+        ): Record<string, unknown> => ({
+            id,
+            serviceId: h04Principal.serviceId,
+            deploymentId: h04Principal.deploymentId,
+            environment: h04Principal.environment,
+            workloadId: h04Principal.workloadId,
+            nodeId: h04Principal.node,
+            parentProcessId: CONFORMANCE_PROCESS_ID,
+            name,
+            image: CONFORMANCE_IMAGE,
+            imageDigest: CONFORMANCE_IMAGE_DIGEST,
+            command: ['node', 'sidecar.js'],
+            status,
+            containerId: `ctr_${id.replace(/-/g, '').slice(-12)}`,
+            exitCode: status === 'stopped' ? 0 : null,
+            restartCount: 0,
+            pidsLimit: 256,
+            memoryBytes: 268_435_456,
+            nanoCpus: 500_000_000,
+            diskBytes: 1_073_741_824,
+            spec: {
+                env: { LOG_LEVEL: 'info' },
+                ports: [{ port: 3000, protocol: 'tcp' }],
+                restartPolicy: 'no',
+                ttlSeconds: 3600,
+            },
+            ownershipLabels: h04OwnershipLabels,
+            expiresAt: isoSecondsAfter(FIXED_GENERATED_AT, 3600),
+            stoppedAt: status === 'stopped' ? FIXED_GENERATED_AT : null,
+            removedAt: null,
+            lastError: null,
+            health: {
+                status: status === 'running' ? 'healthy' : 'unknown',
+                source: status === 'running' ? 'engine' : 'none',
+                reason: status === 'running' ? null : 'sidecar_stopped',
+            },
+            createdAt: FIXED_GENERATED_AT,
+            updatedAt: FIXED_GENERATED_AT,
+        })
+        h04Sidecars.set(
+            H04_SIDECAR_SEED_ID,
+            sidecarSeed(H04_SIDECAR_SEED_ID, 'conformance-sidecar', 'running')
+        )
+        h04Sidecars.set(
+            H04_SIDECAR_SEED_REMOVE_ID,
+            sidecarSeed(
+                H04_SIDECAR_SEED_REMOVE_ID,
+                'conformance-sidecar-remove',
+                'stopped'
+            )
+        )
         const databaseBranches = new Map<string, Record<string, unknown>[]>()
         let branchSequence = 0xb1
         const branchStateKey = (context: unknown): string => {
@@ -1570,6 +2587,58 @@ export class FakeRuntimeAgent {
                 }),
             })
         }
+        function failInvalid(
+            errors: unknown,
+            context: unknown,
+            message: string,
+            reason: string
+        ): never {
+            return failWith(
+                errors as FailureErrors<'INVALID_ARGUMENT'>,
+                'INVALID_ARGUMENT',
+                context,
+                400,
+                'INVALID_ARGUMENT',
+                message,
+                reason
+            )
+        }
+        function failNotFound(
+            errors: unknown,
+            context: unknown,
+            message: string,
+            reason: string
+        ): never {
+            return failWith(
+                errors as FailureErrors<'NOT_FOUND'>,
+                'NOT_FOUND',
+                context,
+                404,
+                'NOT_FOUND',
+                message,
+                reason
+            )
+        }
+        const queryOfInput = (input: unknown): Record<string, unknown> =>
+            isRecord(input) && isRecord(input.query) ? input.query : {}
+        const requestHeadersOf = (context: unknown): IncomingHttpHeaders =>
+            (context as { readonly requestHeaders?: IncomingHttpHeaders })
+                .requestHeaders ?? {}
+        const contextSubjectId = (context: unknown): string | undefined => {
+            const raw = (context as { readonly subjectId?: unknown }).subjectId
+            return typeof raw === 'string' && raw.trim() !== ''
+                ? raw.trim()
+                : undefined
+        }
+        const setResponseHeader = (
+            context: unknown,
+            name: string,
+            value: string
+        ): void => {
+            const response = (context as { readonly response?: ServerResponse })
+                .response
+            response?.setHeader(name, value)
+        }
         const replayMutation = (
             errors: FailureErrors<'CONFLICT'>,
             context: unknown,
@@ -1612,12 +2681,12 @@ export class FakeRuntimeAgent {
                 mutationIdempotency.delete(oldest)
             }
         }
-        const failPayloadTooLarge = (
+        function failPayloadTooLarge(
             errors: unknown,
             context: unknown,
             message: string
-        ): never =>
-            failWith(
+        ): never {
+            return failWith(
                 errors as FailureErrors<'PAYLOAD_TOO_LARGE'>,
                 'PAYLOAD_TOO_LARGE',
                 context,
@@ -1627,6 +2696,7 @@ export class FakeRuntimeAgent {
                 'payload_too_large',
                 { retryable: false }
             )
+        }
         const sendError = (
             response: ServerResponse,
             requestId: string,
@@ -2092,6 +3162,166 @@ export class FakeRuntimeAgent {
                         }
                     }
                 ),
+                history: implement(
+                    runtimeConfigContract.history,
+                    g04Config
+                ).handler(({ input, errors, context }) => {
+                    assertFeature(errors, 'config')
+                    assertScope(errors, context, 'config.read')
+                    const parsed = runtimeConfigHistoryQuerySchema.safeParse(
+                        queryOfInput(input)
+                    )
+                    if (!parsed.success) {
+                        failInvalid(
+                            errors,
+                            context,
+                            'Invalid config history query',
+                            'invalid_query'
+                        )
+                    }
+                    const cursor = parseWatchCursor(
+                        parsed.data.after,
+                        'wcur_config_',
+                        configHistoryEvents.length
+                    )
+                    if (cursor.kind === 'invalid') {
+                        failInvalid(
+                            errors,
+                            context,
+                            'Invalid watch cursor',
+                            'invalid_cursor'
+                        )
+                    }
+                    if (cursor.kind === 'expired') {
+                        failWith(
+                            errors,
+                            'FAILED_PRECONDITION',
+                            context,
+                            412,
+                            'FAILED_PRECONDITION',
+                            'Watch cursor is expired or unknown',
+                            'cursor_expired',
+                            { retryable: false }
+                        )
+                    }
+                    const offset = cursor.kind === 'ok' ? cursor.index : 0
+                    const remaining = configHistoryEvents.filter(
+                        (event) => event.sequence > offset
+                    )
+                    const pageEvents = remaining.slice(0, parsed.data.limit)
+                    const hasMore = remaining.length > pageEvents.length
+                    const last = pageEvents[pageEvents.length - 1]
+                    return {
+                        events: pageEvents.map((event) =>
+                            structuredClone(event)
+                        ),
+                        nextCursor:
+                            hasMore && last !== undefined ? last.cursor : null,
+                        hasMore,
+                        retentionFrom: FIXED_RETENTION_FROM,
+                        generatedAt: FIXED_GENERATED_AT,
+                    }
+                }),
+                watchPoll: implement(
+                    runtimeConfigContract.watchPoll,
+                    g04Config
+                ).handler(({ input, errors, context }) => {
+                    assertFeature(errors, 'config')
+                    assertScope(errors, context, 'config.read')
+                    const parsed = runtimeConfigWatchPollQuerySchema.safeParse(
+                        queryOfInput(input)
+                    )
+                    if (!parsed.success) {
+                        failInvalid(
+                            errors,
+                            context,
+                            'Invalid config watch poll query',
+                            'invalid_query'
+                        )
+                    }
+                    const query = parsed.data
+                    const cursor = parseWatchCursor(
+                        query.after,
+                        'wcur_config_',
+                        configHistoryEvents.length
+                    )
+                    if (cursor.kind === 'invalid') {
+                        failInvalid(
+                            errors,
+                            context,
+                            'Invalid watch cursor',
+                            'invalid_cursor'
+                        )
+                    }
+                    if (cursor.kind === 'expired') {
+                        failWith(
+                            errors,
+                            'FAILED_PRECONDITION',
+                            context,
+                            412,
+                            'FAILED_PRECONDITION',
+                            'Watch cursor is expired or unknown',
+                            'cursor_expired',
+                            { retryable: false }
+                        )
+                    }
+                    const headers = requestHeadersOf(context)
+                    const ifNoneMatch =
+                        headerValue(headers, RUNTIME_IF_NONE_MATCH_HEADER) ??
+                        query.ifNoneMatch
+                    const ifModifiedSince =
+                        headerValue(
+                            headers,
+                            RUNTIME_IF_MODIFIED_SINCE_HEADER
+                        ) ?? query.ifModifiedSince
+                    setResponseHeader(
+                        context,
+                        RUNTIME_ETAG_HEADER,
+                        configSnapshot.etag
+                    )
+                    setResponseHeader(
+                        context,
+                        RUNTIME_LAST_MODIFIED_HEADER,
+                        new Date(configSnapshot.updatedAt).toUTCString()
+                    )
+                    const base = {
+                        cursor: 'wcur_config_0002',
+                        revision: configSnapshot.revision,
+                        etag: configSnapshot.etag,
+                        lastModified: configSnapshot.updatedAt,
+                    }
+                    const notModified =
+                        evaluateConditionalNotModified({
+                            etag: configSnapshot.etag,
+                            lastModified: configSnapshot.updatedAt,
+                            ifNoneMatch,
+                            ifModifiedSince,
+                        }) ||
+                        (cursor.kind === 'ok' &&
+                            cursor.index >= configHistoryEvents.length)
+                    if (notModified) {
+                        return {
+                            httpStatus: 304,
+                            notModified: true,
+                            timedOut: query.waitMs > 0,
+                            ...base,
+                        } as never
+                    }
+                    const event =
+                        configHistoryEvents[configHistoryEvents.length - 1]
+                    return {
+                        httpStatus: 200,
+                        notModified: false,
+                        timedOut: false,
+                        ...base,
+                        ...(event === undefined
+                            ? {}
+                            : { event: structuredClone(event) }),
+                        snapshot: structuredClone(configSnapshot),
+                        changedKeys:
+                            event === undefined ? [] : [...event.changedKeys],
+                    } as never
+                }),
             },
             flags: {
                 snapshot: implement(runtimeFlagsContract.snapshot).handler(
@@ -2154,6 +3384,259 @@ export class FakeRuntimeAgent {
                         }
                     }
                 ),
+                history: implement(
+                    runtimeFlagsContract.history,
+                    g04Config
+                ).handler(({ input, errors, context }) => {
+                    assertFeature(errors, 'flags')
+                    assertScope(errors, context, 'flags.read')
+                    const parsed = runtimeFlagHistoryQuerySchema.safeParse(
+                        queryOfInput(input)
+                    )
+                    if (!parsed.success) {
+                        failInvalid(
+                            errors,
+                            context,
+                            'Invalid flags history query',
+                            'invalid_query'
+                        )
+                    }
+                    const cursor = parseWatchCursor(
+                        parsed.data.after,
+                        'wcur_flags_',
+                        flagHistoryEvents.length
+                    )
+                    if (cursor.kind === 'invalid') {
+                        failInvalid(
+                            errors,
+                            context,
+                            'Invalid watch cursor',
+                            'invalid_cursor'
+                        )
+                    }
+                    if (cursor.kind === 'expired') {
+                        failWith(
+                            errors,
+                            'FAILED_PRECONDITION',
+                            context,
+                            412,
+                            'FAILED_PRECONDITION',
+                            'Watch cursor is expired or unknown',
+                            'cursor_expired',
+                            { retryable: false }
+                        )
+                    }
+                    const subjectId =
+                        parsed.data.subjectId ??
+                        contextSubjectId(context) ??
+                        null
+                    const offset = cursor.kind === 'ok' ? cursor.index : 0
+                    const remaining = flagHistoryEvents.filter(
+                        (event) => event.sequence > offset
+                    )
+                    const pageEvents = remaining.slice(0, parsed.data.limit)
+                    const hasMore = remaining.length > pageEvents.length
+                    const last = pageEvents[pageEvents.length - 1]
+                    return {
+                        events: pageEvents.map((event) => ({
+                            ...structuredClone(event),
+                            subjectId,
+                        })),
+                        nextCursor:
+                            hasMore && last !== undefined ? last.cursor : null,
+                        hasMore,
+                        retentionFrom: FIXED_RETENTION_FROM,
+                        generatedAt: FIXED_GENERATED_AT,
+                    }
+                }),
+                watchPoll: implement(
+                    runtimeFlagsContract.watchPoll,
+                    g04Config
+                ).handler(({ input, errors, context }) => {
+                    assertFeature(errors, 'flags')
+                    assertScope(errors, context, 'flags.read')
+                    const parsed = runtimeFlagWatchPollQuerySchema.safeParse(
+                        queryOfInput(input)
+                    )
+                    if (!parsed.success) {
+                        failInvalid(
+                            errors,
+                            context,
+                            'Invalid flags watch poll query',
+                            'invalid_query'
+                        )
+                    }
+                    const query = parsed.data
+                    const cursor = parseWatchCursor(
+                        query.after,
+                        'wcur_flags_',
+                        flagHistoryEvents.length
+                    )
+                    if (cursor.kind === 'invalid') {
+                        failInvalid(
+                            errors,
+                            context,
+                            'Invalid watch cursor',
+                            'invalid_cursor'
+                        )
+                    }
+                    if (cursor.kind === 'expired') {
+                        failWith(
+                            errors,
+                            'FAILED_PRECONDITION',
+                            context,
+                            412,
+                            'FAILED_PRECONDITION',
+                            'Watch cursor is expired or unknown',
+                            'cursor_expired',
+                            { retryable: false }
+                        )
+                    }
+                    const headers = requestHeadersOf(context)
+                    const subjectId =
+                        query.subjectId ??
+                        contextSubjectId(context) ??
+                        headerValue(headers, 'x-deployer-subject-id') ??
+                        null
+                    const ifNoneMatch =
+                        headerValue(headers, RUNTIME_IF_NONE_MATCH_HEADER) ??
+                        query.ifNoneMatch
+                    const ifModifiedSince =
+                        headerValue(
+                            headers,
+                            RUNTIME_IF_MODIFIED_SINCE_HEADER
+                        ) ?? query.ifModifiedSince
+                    setResponseHeader(
+                        context,
+                        RUNTIME_ETAG_HEADER,
+                        flagSnapshot.etag
+                    )
+                    setResponseHeader(
+                        context,
+                        RUNTIME_LAST_MODIFIED_HEADER,
+                        new Date(flagSnapshot.generatedAt).toUTCString()
+                    )
+                    const base = {
+                        cursor: 'wcur_flags_0002',
+                        version: flagSnapshot.version,
+                        etag: flagSnapshot.etag,
+                        lastModified: flagSnapshot.generatedAt,
+                    }
+                    const notModified =
+                        evaluateConditionalNotModified({
+                            etag: flagSnapshot.etag,
+                            lastModified: flagSnapshot.generatedAt,
+                            ifNoneMatch,
+                            ifModifiedSince,
+                        }) ||
+                        (cursor.kind === 'ok' &&
+                            cursor.index >= flagHistoryEvents.length)
+                    if (notModified) {
+                        return {
+                            httpStatus: 304,
+                            notModified: true,
+                            timedOut: query.waitMs > 0,
+                            ...base,
+                        } as never
+                    }
+                    const event =
+                        flagHistoryEvents[flagHistoryEvents.length - 1]
+                    return {
+                        httpStatus: 200,
+                        notModified: false,
+                        timedOut: false,
+                        ...base,
+                        ...(event === undefined
+                            ? {}
+                            : {
+                                  event: {
+                                      ...structuredClone(event),
+                                      subjectId,
+                                  },
+                              }),
+                        snapshot: {
+                            ...structuredClone(flagSnapshot),
+                            subjectId,
+                        },
+                        changedKeys:
+                            event === undefined ? [] : [...event.changedKeys],
+                    } as never
+                }),
+                evaluateBatch: implement(
+                    runtimeFlagsContract.evaluateBatch,
+                    g04Config
+                ).handler(({ input, errors, context }) => {
+                    assertFeature(errors, 'flags')
+                    assertScope(errors, context, 'flags.read')
+                    const parsed =
+                        runtimeFlagEvaluateBatchInputSchema.safeParse(
+                            bodyOfInput(input)
+                        )
+                    if (!parsed.success) {
+                        failInvalid(
+                            errors,
+                            context,
+                            'Invalid flag batch evaluation request',
+                            'invalid_evaluate_batch_input'
+                        )
+                    }
+                    const batch = parsed.data
+                    const hash = hashJson(batch)
+                    const replay = replayMutation(
+                        errors,
+                        context,
+                        'flags.evaluateBatch',
+                        hash
+                    )
+                    if (replay !== undefined) return replay as never
+                    const subjectId =
+                        batch.subjectId ?? contextSubjectId(context) ?? null
+                    const results = batch.items.map((item, index) => {
+                        if (!runtimeFlagKeySchema.safeParse(item.key).success) {
+                            return {
+                                index,
+                                key: item.key,
+                                ok: false as const,
+                                error: {
+                                    code: 'INVALID_ARGUMENT' as const,
+                                    reason: 'invalid_flag_key' as const,
+                                    message: `Invalid flag key: ${item.key}`,
+                                },
+                            }
+                        }
+                        return {
+                            index,
+                            key: item.key,
+                            ok: true as const,
+                            evaluation: evaluateFlag(
+                                flagSnapshot.flags,
+                                {
+                                    key: item.key,
+                                    fallback: item.fallback,
+                                    subjectId:
+                                        item.subjectId ??
+                                        subjectId ??
+                                        undefined,
+                                },
+                                undefined
+                            ),
+                        }
+                    })
+                    const output = {
+                        etag: flagSnapshot.etag,
+                        version: flagSnapshot.version,
+                        generatedAt: FIXED_GENERATED_AT,
+                        subjectId,
+                        results,
+                    }
+                    rememberMutation(
+                        context,
+                        'flags.evaluateBatch',
+                        hash,
+                        output
+                    )
+                    return output
+                }),
             },
             logs: {
                 query: implement(runtimeLogsContract.query).handler(
@@ -2471,6 +3954,155 @@ export class FakeRuntimeAgent {
                         yield withEventMeta(line, { id: line.id })
                     }
                 }),
+                tail: implement(runtimeLogsContract.tail, g04Config).handler(
+                    async function* ({ input, errors, context, lastEventId }) {
+                        assertFeature(errors, 'logs')
+                        assertScope(errors, context, 'logs.read')
+                        await Promise.resolve()
+                        const parsed = runtimeLogTailQuerySchema.safeParse(
+                            queryOfInput(input)
+                        )
+                        if (!parsed.success) {
+                            failInvalid(
+                                errors,
+                                context,
+                                'Invalid log tail query',
+                                'invalid_query'
+                            )
+                        }
+                        const query = parsed.data
+                        const headers = requestHeadersOf(context)
+                        const rawCursor =
+                            query.after ??
+                            lastEventId ??
+                            headerValue(headers, 'last-event-id')
+                        let afterIndex: number | undefined
+                        if (rawCursor !== undefined && rawCursor !== '') {
+                            const match = /^tail_([0-9]+)$/u.exec(rawCursor)
+                            if (match === null) {
+                                failInvalid(
+                                    errors,
+                                    context,
+                                    'Invalid log tail cursor',
+                                    'invalid_cursor'
+                                )
+                            }
+                            const numeric = Number.parseInt(match[1] ?? '', 10)
+                            if (!Number.isSafeInteger(numeric) || numeric < 1) {
+                                failWith(
+                                    errors,
+                                    'FAILED_PRECONDITION',
+                                    context,
+                                    412,
+                                    'FAILED_PRECONDITION',
+                                    'Log tail cursor is beyond retention',
+                                    'cursor_expired',
+                                    {
+                                        retryable: false,
+                                        details: { retainedAfter: 'tail_1' },
+                                    }
+                                )
+                            }
+                            afterIndex = numeric
+                        }
+                        let rows = logLines.map((line, index) => ({
+                            line,
+                            index: index + 1,
+                        }))
+                        if (afterIndex !== undefined) {
+                            const after = afterIndex
+                            rows = rows.filter((row) => row.index > after)
+                        }
+                        if (query.level !== undefined) {
+                            rows = rows.filter(
+                                (row) =>
+                                    (row.line.level as string) === query.level
+                            )
+                        }
+                        if (query.stream !== undefined) {
+                            rows = rows.filter(
+                                (row) => row.line.stream === query.stream
+                            )
+                        }
+                        if (query.text !== undefined) {
+                            const text = query.text
+                            rows = rows.filter((row) =>
+                                row.line.text.includes(text)
+                            )
+                        }
+                        if (query.since !== undefined) {
+                            const since = query.since.getTime()
+                            rows = rows.filter(
+                                (row) => Date.parse(row.line.at) >= since
+                            )
+                        }
+                        if (query.until !== undefined) {
+                            const until = query.until.getTime()
+                            rows = rows.filter(
+                                (row) => Date.parse(row.line.at) <= until
+                            )
+                        }
+                        if (query.fields !== undefined) {
+                            const selectors = query.fields
+                                .split(',')
+                                .map((part) => part.trim())
+                            rows = rows.filter((row) =>
+                                selectors.every((selector) =>
+                                    tailFieldSelectorMatches(
+                                        tailFields(row.line),
+                                        selector
+                                    )
+                                )
+                            )
+                        }
+                        if (query.tail === 0) rows = []
+                        else rows = rows.slice(-query.tail)
+                        if (testCaseOf(context) === 'stream-error') {
+                            const first = rows[0]
+                            if (first !== undefined) {
+                                const payload = tailLinePayload(
+                                    first.line,
+                                    first.index,
+                                    query.mode
+                                )
+                                yield withEventMeta(
+                                    { type: 'line' as const, line: payload },
+                                    { id: payload.cursor }
+                                )
+                            }
+                            yield {
+                                type: 'error' as const,
+                                code: 'log_stream_failed' as const,
+                                message: 'Log source stream failed mid-tail',
+                                reason: 'source_stream_failed',
+                                retryable: true,
+                            }
+                            return
+                        }
+                        let lastCursor: string | null = null
+                        for (const row of rows) {
+                            const payload = tailLinePayload(
+                                row.line,
+                                row.index,
+                                query.mode
+                            )
+                            lastCursor = payload.cursor
+                            yield withEventMeta(
+                                { type: 'line' as const, line: payload },
+                                { id: lastCursor }
+                            )
+                        }
+                        yield {
+                            type: 'end' as const,
+                            cursor: lastCursor,
+                            reason:
+                                query.until !== undefined
+                                    ? ('until_reached' as const)
+                                    : ('completed' as const),
+                            at: FIXED_GENERATED_AT,
+                        }
+                    }
+                ),
             },
             metrics: {
                 catalog: implement(runtimeMetricsContract.catalog).handler(
@@ -2638,12 +4270,486 @@ export class FakeRuntimeAgent {
                         }
                     }
                 ),
+                emit: implement(runtimeMetricsContract.emit, g04Config).handler(
+                    ({ input, errors, context }) => {
+                        assertFeature(errors, 'metrics')
+                        assertScope(errors, context, 'metrics.write')
+                        const parsed = runtimeMetricEmitInputSchema.safeParse(
+                            bodyOfInput(input)
+                        )
+                        if (!parsed.success) {
+                            failInvalid(
+                                errors,
+                                context,
+                                'Invalid metric emit request',
+                                'invalid_metric_emit_input'
+                            )
+                        }
+                        if (
+                            Buffer.byteLength(
+                                JSON.stringify(parsed.data),
+                                'utf8'
+                            ) > RUNTIME_METRIC_EMIT_MAX_BYTES
+                        ) {
+                            failPayloadTooLarge(
+                                errors,
+                                context,
+                                `Metric emit batch must be at most ${String(RUNTIME_METRIC_EMIT_MAX_BYTES)} bytes`
+                            )
+                        }
+                        const points = parsed.data.points
+                        const hash = hashJson(parsed.data)
+                        const replay = replayMutation(
+                            errors,
+                            context,
+                            'metrics.emit',
+                            hash
+                        )
+                        if (replay !== undefined) return replay as never
+                        const responseBody = {
+                            accepted: points.length,
+                            duplicates: 0,
+                            rejected: 0,
+                            firstAt: points[0]?.at ?? FIXED_GENERATED_AT,
+                            lastAt:
+                                points[points.length - 1]?.at ??
+                                FIXED_GENERATED_AT,
+                            receivedAt: FIXED_GENERATED_AT,
+                            sampleIds: points.map(
+                                (_, index) => `ms_emit_${String(index + 1)}`
+                            ),
+                        }
+                        rememberMutation(
+                            context,
+                            'metrics.emit',
+                            hash,
+                            responseBody
+                        )
+                        return responseBody
+                    }
+                ),
+                stream: implement(
+                    runtimeMetricsContract.stream,
+                    g04Config
+                ).handler(async function* ({
+                    input,
+                    errors,
+                    context,
+                    lastEventId,
+                }) {
+                    assertFeature(errors, 'metrics')
+                    assertScope(errors, context, 'metrics.read')
+                    await Promise.resolve()
+                    const parsed = runtimeMetricStreamQuerySchema.safeParse(
+                        queryOfInput(input)
+                    )
+                    if (!parsed.success) {
+                        failInvalid(
+                            errors,
+                            context,
+                            'Invalid metric stream query',
+                            'invalid_query'
+                        )
+                    }
+                    const query = parsed.data
+                    const headers = requestHeadersOf(context)
+                    const rawCursor =
+                        query.after ??
+                        lastEventId ??
+                        headerValue(headers, 'last-event-id')
+                    let afterId: string | undefined
+                    if (rawCursor !== undefined && rawCursor !== '') {
+                        const decoded = decodeRuntimeMetricCursor(rawCursor)
+                        if (decoded === null) {
+                            failInvalid(
+                                errors,
+                                context,
+                                'Invalid metric stream cursor',
+                                'invalid_cursor'
+                            )
+                        }
+                        afterId = decoded.id
+                    }
+                    let samples = METRIC_STREAM_SAMPLES.map((sample) => {
+                        const labels: Record<string, string> = {
+                            ...sample.labels,
+                        }
+                        return {
+                            id: sample.id,
+                            metric: sample.metric,
+                            kind: sample.kind,
+                            value: sample.value,
+                            labels,
+                            at: sample.at,
+                        }
+                    })
+                    if (afterId !== undefined) {
+                        const index = samples.findIndex(
+                            (sample) => sample.id === afterId
+                        )
+                        if (index === -1) {
+                            failWith(
+                                errors,
+                                'FAILED_PRECONDITION',
+                                context,
+                                412,
+                                'FAILED_PRECONDITION',
+                                'Metric stream cursor is beyond retention',
+                                'cursor_expired',
+                                { retryable: false }
+                            )
+                        }
+                        samples = samples.slice(index + 1)
+                    }
+                    if (query.metric !== undefined) {
+                        const metric = query.metric
+                        samples = samples.filter(
+                            (sample) => sample.metric === metric
+                        )
+                    }
+                    if (query.labels !== undefined) {
+                        const labels = parseJsonObject(query.labels)
+                        if (labels === undefined) {
+                            failInvalid(
+                                errors,
+                                context,
+                                'labels must be a JSON object',
+                                'invalid_labels'
+                            )
+                        }
+                        const entries = Object.entries(labels)
+                        samples = samples.filter((sample) =>
+                            entries.every(
+                                ([key, value]) => sample.labels[key] === value
+                            )
+                        )
+                    }
+                    if (query.since !== undefined) {
+                        const since = query.since.getTime()
+                        samples = samples.filter(
+                            (sample) => Date.parse(sample.at) >= since
+                        )
+                    }
+                    if (query.until !== undefined) {
+                        const until = query.until.getTime()
+                        samples = samples.filter(
+                            (sample) => Date.parse(sample.at) <= until
+                        )
+                    }
+                    if (query.tail === 0) samples = []
+                    else samples = samples.slice(-query.tail)
+                    const testCase = testCaseOf(context)
+                    let lastCursor: string | undefined
+                    for (const sample of samples) {
+                        const cursor = encodeRuntimeMetricCursor({
+                            at: sample.at,
+                            id: sample.id,
+                        })
+                        lastCursor = cursor
+                        const event: Record<string, unknown> = {
+                            type: 'sample',
+                            sample: { ...sample, cursor },
+                            cursor,
+                        }
+                        if (query.mode === 'histogram') {
+                            event.histogram = {
+                                bucketStart: sample.at,
+                                min: sample.value,
+                                max: sample.value,
+                                avg: sample.value,
+                                sum: sample.value,
+                                count: 1,
+                            }
+                        }
+                        yield event as never
+                        if (testCase === 'stream-error') {
+                            yield {
+                                type: 'error',
+                                code: 'metrics_stream_failed',
+                                message: 'Metric stream failed mid-stream',
+                                reason: 'source_stream_failed',
+                                retryable: true,
+                            } as never
+                            return
+                        }
+                    }
+                    const endCursor =
+                        lastCursor ??
+                        encodeRuntimeMetricCursor({
+                            at: FIXED_GENERATED_AT,
+                            id: 'end',
+                        })
+                    yield {
+                        type: 'end',
+                        cursor: endCursor,
+                        reason: 'completed',
+                        at: FIXED_GENERATED_AT,
+                    } as never
+                }),
+                scrapeConfig: {
+                    get: implement(
+                        runtimeMetricsContract.scrapeConfig.get,
+                        g04Config
+                    ).handler(({ errors, context }) => {
+                        assertFeature(errors, 'metrics')
+                        assertScope(errors, context, 'metrics.read')
+                        return {
+                            ...structuredClone(scrapeConfig),
+                            provider: scrapeConfigProvider(testCaseOf(context)),
+                        } as never
+                    }),
+                    set: implement(
+                        runtimeMetricsContract.scrapeConfig.set,
+                        g04Config
+                    ).handler(({ input, errors, context }) => {
+                        assertFeature(errors, 'metrics')
+                        assertScope(errors, context, 'metrics.write')
+                        const parsed =
+                            runtimeMetricScrapeConfigSetInputSchema.safeParse(
+                                bodyOfInput(input)
+                            )
+                        if (!parsed.success) {
+                            failInvalid(
+                                errors,
+                                context,
+                                'Invalid metrics scrape config request',
+                                'invalid_scrape_config_input'
+                            )
+                        }
+                        const configInput = parsed.data
+                        const hash = hashJson(configInput)
+                        const replay = replayMutation(
+                            errors,
+                            context,
+                            'metrics.scrapeConfig.set',
+                            hash
+                        )
+                        if (replay !== undefined) return replay as never
+                        const currentVersion =
+                            typeof scrapeConfig.version === 'number'
+                                ? scrapeConfig.version
+                                : 0
+                        if (
+                            configInput.expectedVersion !== undefined &&
+                            configInput.expectedVersion !== currentVersion
+                        ) {
+                            failWith(
+                                errors,
+                                'CONFLICT',
+                                context,
+                                409,
+                                'CONFLICT',
+                                `Scrape config version conflict: expected ${String(configInput.expectedVersion)}, current ${String(currentVersion)}`,
+                                'version_conflict',
+                                { retryable: false }
+                            )
+                        }
+                        const secretConfigured =
+                            configInput.authSecretRef !== undefined &&
+                            configInput.authSecretRef !== null &&
+                            configInput.authSecretRef !== ''
+                        const next: Record<string, unknown> = {
+                            configured: true,
+                            enabled: configInput.enabled,
+                            path: configInput.path,
+                            port: configInput.port,
+                            scheme: configInput.scheme,
+                            intervalSeconds: configInput.intervalSeconds,
+                            timeoutMs: configInput.timeoutMs,
+                            labels: configInput.labels ?? {},
+                            authSecretConfigured: secretConfigured,
+                            authSecretRefMasked: secretConfigured
+                                ? '***'
+                                : null,
+                            version: currentVersion + 1,
+                            updatedAt: FIXED_GENERATED_AT,
+                            source: 'runtime-app',
+                            applied: false,
+                            provider: scrapeConfigProvider(testCaseOf(context)),
+                        }
+                        scrapeConfig = next
+                        const result = structuredClone(next)
+                        rememberMutation(
+                            context,
+                            'metrics.scrapeConfig.set',
+                            hash,
+                            result
+                        )
+                        return result as never
+                    }),
+                    delete: implement(
+                        runtimeMetricsContract.scrapeConfig.delete,
+                        g04Config
+                    ).handler(({ errors, context }) => {
+                        assertFeature(errors, 'metrics')
+                        assertScope(errors, context, 'metrics.write')
+                        const hash = hashJson({})
+                        const replay = replayMutation(
+                            errors,
+                            context,
+                            'metrics.scrapeConfig.delete',
+                            hash
+                        )
+                        if (replay !== undefined) return replay as never
+                        scrapeConfig = {
+                            ...defaultScrapeConfig(),
+                            provider: scrapeConfigProvider(testCaseOf(context)),
+                        }
+                        const result = { deleted: true }
+                        rememberMutation(
+                            context,
+                            'metrics.scrapeConfig.delete',
+                            hash,
+                            result
+                        )
+                        return result
+                    }),
+                },
+            },
+            metricsCollectors: {
+                list: implement(
+                    runtimeMetricsCollectorsContract.list,
+                    g04Config
+                ).handler(({ errors, context }) => {
+                    assertFeature(errors, 'metrics')
+                    assertScope(errors, context, 'metrics.read')
+                    return {
+                        collectors: structuredClone(collectorsState),
+                        generatedAt: FIXED_GENERATED_AT,
+                    } as never
+                }),
+                run: implement(
+                    runtimeMetricsCollectorsContract.run,
+                    g04Config
+                ).handler(({ input, errors, context }) => {
+                    assertFeature(errors, 'metrics')
+                    assertScope(errors, context, 'metrics.write')
+                    const parsedParams =
+                        runtimeMetricCollectorParamsSchema.safeParse(
+                            paramsOfInput(input)
+                        )
+                    if (!parsedParams.success) {
+                        failInvalid(
+                            errors,
+                            context,
+                            'Invalid collector id',
+                            'invalid_collector_id'
+                        )
+                    }
+                    const parsedInput =
+                        runtimeMetricCollectorRunInputSchema.safeParse(
+                            bodyOfInput(input)
+                        )
+                    if (!parsedInput.success) {
+                        failInvalid(
+                            errors,
+                            context,
+                            'Invalid collector run request',
+                            'invalid_collector_run_input'
+                        )
+                    }
+                    const collectorId = parsedParams.data.collectorId
+                    const hash = hashJson({
+                        collectorId,
+                        body: parsedInput.data,
+                    })
+                    const replay = replayMutation(
+                        errors,
+                        context,
+                        'metrics.collectors.run',
+                        hash
+                    )
+                    if (replay !== undefined) return replay as never
+                    const collectorIndex = collectorsState.findIndex(
+                        (candidate) => candidate.id === collectorId
+                    )
+                    const collector =
+                        collectorIndex === -1
+                            ? undefined
+                            : collectorsState[collectorIndex]
+                    if (collector === undefined) {
+                        failNotFound(
+                            errors,
+                            context,
+                            `Unknown collector: ${collectorId}`,
+                            'collector_not_found'
+                        )
+                    }
+                    const available = collector.availability === 'available'
+                    const lastRun = collector.lastRun as Record<string, unknown>
+                    const counts = lastRun.counts
+                    const startedAt = parsedInput.data.at ?? FIXED_GENERATED_AT
+                    const refusalReason = available
+                        ? null
+                        : (collector.refusalReason ??
+                          'collector_dependency_missing')
+                    const dependency = available
+                        ? null
+                        : (collector.dependency ?? null)
+                    const run = {
+                        id: COLLECTOR_RUN_IDS[String(collector.id)],
+                        status: available ? 'succeeded' : 'refused',
+                        startedAt,
+                        finishedAt: FIXED_GENERATED_AT,
+                        counts,
+                        error: null,
+                        refusalReason,
+                        dependency,
+                    }
+                    const updatedCollector = {
+                        ...collector,
+                        lastRun: {
+                            status: run.status,
+                            startedAt,
+                            finishedAt: FIXED_GENERATED_AT,
+                            counts,
+                            error: null,
+                            refusalReason,
+                            dependency,
+                        },
+                        state: {
+                            ...((collector.state as
+                                Record<string, unknown> | undefined) ?? {}),
+                            lastSuccessAt: available
+                                ? FIXED_GENERATED_AT
+                                : null,
+                            lastError: null,
+                        },
+                    }
+                    collectorsState[collectorIndex] = updatedCollector
+                    const result = { run, collector: updatedCollector }
+                    rememberMutation(
+                        context,
+                        'metrics.collectors.run',
+                        hash,
+                        result
+                    )
+                    return result as never
+                }),
             },
             usage: {
                 get: implement(runtimeUsageContract.get).handler(
                     ({ input, errors, context }) => {
                         assertFeature(errors, 'usage')
                         assertScope(errors, context, 'usage.read')
+                        const testCase = testCaseOf(context)
+                        if (testCase === 'quota-policy-unavailable') {
+                            const message =
+                                'Runtime quota policy is unavailable'
+                            throw errors.UNAVAILABLE({
+                                message,
+                                data: errorData(
+                                    context,
+                                    503,
+                                    'UNAVAILABLE',
+                                    message,
+                                    {
+                                        reason: 'quota_policy_unavailable',
+                                        retryable: true,
+                                    }
+                                ),
+                            })
+                        }
                         const query =
                             (
                                 input as {
@@ -2660,7 +4766,7 @@ export class FakeRuntimeAgent {
                             sampleCount: 0,
                             generatedAt: FIXED_GENERATED_AT,
                             quota: {
-                                ...RUNTIME_USAGE_QUOTA_DEFAULTS,
+                                ...quotaSummaryFor(testCase),
                                 used: { requests: null, mutations: null },
                                 remaining: { requests: null, mutations: null },
                             },
@@ -2896,6 +5002,46 @@ export class FakeRuntimeAgent {
                         },
                     }
                 }),
+                freeSpace: implement(
+                    runtimeStorageContract.freeSpace,
+                    g04Config
+                ).handler(({ input, errors, context }) => {
+                    assertFeature(errors, 'storage')
+                    assertScope(errors, context, 'storage.read')
+                    const parsed = runtimeStorageFreeSpaceQuerySchema.safeParse(
+                        queryOfInput(input)
+                    )
+                    if (!parsed.success) {
+                        failInvalid(
+                            errors,
+                            context,
+                            'Invalid storage free-space query',
+                            'invalid_query'
+                        )
+                    }
+                    const query = parsed.data
+                    const principal = currentPrincipal(
+                        (context as { readonly whoami?: FakeWhoami }).whoami
+                    )
+                    const volumes = CONFORMANCE_STORAGE_VOLUME_STATS.volumes
+                        .filter(
+                            (volume) =>
+                                query.volumeName === undefined ||
+                                volume.volumeName === query.volumeName
+                        )
+                        .map((volume) => ({
+                            ...volume,
+                            staleAfterMs: query.staleAfterMs,
+                        }))
+                    return {
+                        ...CONFORMANCE_STORAGE_VOLUME_STATS,
+                        serviceId: principal.serviceId,
+                        deploymentId: principal.deploymentId,
+                        environment: principal.environment,
+                        volumes,
+                        generatedAt: FIXED_GENERATED_AT,
+                    } as never
+                }),
             },
             databases: {
                 list: implement(runtimeDatabasesContract.list).handler(
@@ -3001,6 +5147,188 @@ export class FakeRuntimeAgent {
                         operationStatus: 'succeeded',
                         rotatedAt: FIXED_GENERATED_AT,
                     }
+                }),
+                credentials: {
+                    list: implement(
+                        runtimeDatabasesContract.credentials.list,
+                        g04Config
+                    ).handler(({ input, errors, context }) => {
+                        assertFeature(errors, 'database')
+                        assertScope(errors, context, 'database.read')
+                        const parsed =
+                            runtimeDatabaseCredentialsListQuerySchema.safeParse(
+                                queryOfInput(input)
+                            )
+                        if (!parsed.success) {
+                            failInvalid(
+                                errors,
+                                context,
+                                'Invalid database credential lease list query',
+                                'invalid_query'
+                            )
+                        }
+                        return {
+                            leases: [conformanceDatabaseCredentialLease()],
+                            nextCursor: null,
+                            generatedAt: FIXED_GENERATED_AT,
+                        } as never
+                    }),
+                    lease: implement(
+                        runtimeDatabasesContract.credentials.lease,
+                        g04Config
+                    ).handler(({ input, errors, context }) => {
+                        assertFeature(errors, 'database')
+                        assertScope(errors, context, 'database.write')
+                        const parsed =
+                            runtimeDatabaseCredentialLeaseInputSchema.safeParse(
+                                bodyOfInput(input)
+                            )
+                        if (!parsed.success) {
+                            failInvalid(
+                                errors,
+                                context,
+                                'Invalid database credential lease request',
+                                'invalid_lease_input'
+                            )
+                        }
+                        const data = parsed.data
+                        const databaseId =
+                            data.databaseId ?? CONFORMANCE_DATABASE_ID
+                        if (databaseId !== CONFORMANCE_DATABASE_ID) {
+                            failNotFound(
+                                errors,
+                                context,
+                                `Unknown database: ${databaseId}`,
+                                'database_not_found'
+                            )
+                        }
+                        const ttlSeconds = data.ttlSeconds ?? 900
+                        const overlapSeconds = data.overlapSeconds ?? 0
+                        return conformanceDatabaseCredentialLease({
+                            role: data.role ?? null,
+                            expiresAt: isoSecondsAfter(
+                                FIXED_GENERATED_AT,
+                                ttlSeconds
+                            ),
+                            overlapExpiresAt:
+                                overlapSeconds > 0
+                                    ? isoSecondsAfter(
+                                          FIXED_GENERATED_AT,
+                                          ttlSeconds + overlapSeconds
+                                      )
+                                    : null,
+                        }) as never
+                    }),
+                    redeem: implement(
+                        runtimeDatabasesContract.credentials.redeem,
+                        g04Config
+                    ).handler(({ input, errors, context }) => {
+                        assertFeature(errors, 'database')
+                        assertScope(errors, context, 'database.read')
+                        const parsed =
+                            runtimeDatabaseCredentialRedeemInputSchema.safeParse(
+                                bodyOfInput(input)
+                            )
+                        if (!parsed.success) {
+                            failInvalid(
+                                errors,
+                                context,
+                                'Invalid database credential redeem request',
+                                'invalid_redeem_input'
+                            )
+                        }
+                        const leaseId = parsed.data.leaseId
+                        if (
+                            leaseId !== CONFORMANCE_DATABASE_CREDENTIAL_LEASE_ID
+                        ) {
+                            failNotFound(
+                                errors,
+                                context,
+                                `Unknown database credential lease: ${leaseId}`,
+                                'lease_not_found'
+                            )
+                        }
+                        return {
+                            leaseId,
+                            databaseId: CONFORMANCE_DATABASE_ID,
+                            engine: 'postgres' as const,
+                            host: 'postgres.internal',
+                            port: 5432,
+                            databaseName: 'app',
+                            username: 'app_user',
+                            password: CONFORMANCE_DATABASE_PASSWORD,
+                            url: `postgresql://app_user:${CONFORMANCE_DATABASE_PASSWORD}@postgres.internal:5432/app`,
+                            generation: 1,
+                            expiresAt: '2026-01-02T00:15:00.000Z',
+                            status: 'active' as const,
+                        }
+                    }),
+                    revoke: implement(
+                        runtimeDatabasesContract.credentials.revoke,
+                        g04Config
+                    ).handler(({ input, errors, context }) => {
+                        assertFeature(errors, 'database')
+                        assertScope(errors, context, 'database.write')
+                        const parsed =
+                            runtimeDatabaseCredentialRevokeInputSchema.safeParse(
+                                bodyOfInput(input)
+                            )
+                        if (!parsed.success) {
+                            failInvalid(
+                                errors,
+                                context,
+                                'Invalid database credential revoke request',
+                                'invalid_revoke_input'
+                            )
+                        }
+                        const leaseId = parsed.data.leaseId
+                        if (
+                            leaseId !== CONFORMANCE_DATABASE_CREDENTIAL_LEASE_ID
+                        ) {
+                            failNotFound(
+                                errors,
+                                context,
+                                `Unknown database credential lease: ${leaseId}`,
+                                'lease_not_found'
+                            )
+                        }
+                        return {
+                            leaseId,
+                            revoked: true as const,
+                            revokedAt: FIXED_GENERATED_AT,
+                        }
+                    }),
+                },
+                connectionDelivery: implement(
+                    runtimeDatabasesContract.connectionDelivery,
+                    g04Config
+                ).handler(({ input, errors, context }) => {
+                    assertFeature(errors, 'database')
+                    assertScope(errors, context, 'database.read')
+                    const parsed =
+                        runtimeDatabaseConnectionDeliveryQuerySchema.safeParse(
+                            queryOfInput(input)
+                        )
+                    if (!parsed.success) {
+                        failInvalid(
+                            errors,
+                            context,
+                            'Invalid database connection delivery query',
+                            'invalid_query'
+                        )
+                    }
+                    if (
+                        parsed.data.databaseId !== undefined &&
+                        parsed.data.databaseId !== CONFORMANCE_DATABASE_ID
+                    ) {
+                        failNotFound(
+                            errors,
+                            context,
+                            `Unknown database: ${parsed.data.databaseId}`,
+                            'database_not_found'
+                        )
+                    }
+                    return conformanceDatabaseConnectionDelivery() as never
                 }),
                 branches: {
                     list: implement(
@@ -3464,6 +5792,624 @@ export class FakeRuntimeAgent {
                         } as never
                     }
                 ),
+                write: implement(
+                    runtimeSecretsContract.write,
+                    g04Config
+                ).handler(({ input, errors, context }) => {
+                    assertFeature(errors, 'secrets')
+                    assertScope(errors, context, 'secrets.write')
+                    const parsed = runtimeSecretWriteInputSchema.safeParse(
+                        bodyOfInput(input)
+                    )
+                    if (!parsed.success) {
+                        failInvalid(
+                            errors,
+                            context,
+                            'Invalid secret write request',
+                            'invalid_secret_write_input'
+                        )
+                    }
+                    const data = parsed.data
+                    return {
+                        ref: `app-secret:${data.name}`,
+                        name: data.name,
+                        version: 1,
+                        sizeBytes: Buffer.byteLength(data.value, 'utf8'),
+                        status: 'active' as const,
+                        createdAt: FIXED_GENERATED_AT,
+                        rotatedAt: null,
+                    }
+                }),
+                bind: implement(runtimeSecretsContract.bind, g04Config).handler(
+                    ({ input, errors, context }) => {
+                        assertFeature(errors, 'secrets')
+                        assertScope(errors, context, 'secrets.write')
+                        const parsed = runtimeSecretBindInputSchema.safeParse(
+                            bodyOfInput(input)
+                        )
+                        if (!parsed.success) {
+                            failInvalid(
+                                errors,
+                                context,
+                                'Invalid secret bind request',
+                                'invalid_secret_bind_input'
+                            )
+                        }
+                        const data = parsed.data
+                        const expiresAt =
+                            data.expiresSeconds === undefined
+                                ? null
+                                : isoSecondsAfter(
+                                      FIXED_GENERATED_AT,
+                                      data.expiresSeconds
+                                  )
+                        return {
+                            binding: {
+                                bindingId: CONFORMANCE_SECRET_BINDING_ID,
+                                ref: `app-secret:${data.name}`,
+                                name: data.name,
+                                bindingName: data.bindingName ?? data.name,
+                                secretVersion: 1,
+                                status: 'active' as const,
+                                expiresAt,
+                                lease: conformanceSecretLease(
+                                    CONFORMANCE_SECRET_BINDING_LEASE_ID,
+                                    'read'
+                                ),
+                            },
+                        } as never
+                    }
+                ),
+                revoke: implement(
+                    runtimeSecretsContract.revoke,
+                    g04Config
+                ).handler(({ input, errors, context }) => {
+                    assertFeature(errors, 'secrets')
+                    assertScope(errors, context, 'secrets.write')
+                    const parsed = runtimeSecretRevokeInputSchema.safeParse(
+                        bodyOfInput(input)
+                    )
+                    if (!parsed.success) {
+                        failInvalid(
+                            errors,
+                            context,
+                            'Invalid secret revoke request',
+                            'invalid_secret_revoke_input'
+                        )
+                    }
+                    const data = parsed.data
+                    return {
+                        revoked: true as const,
+                        ref: `app-secret:${data.name}`,
+                        revokedBindingIds:
+                            data.bindingId === undefined
+                                ? [CONFORMANCE_SECRET_BINDING_ID]
+                                : [data.bindingId],
+                        revokedLeaseIds: [CONFORMANCE_SECRET_BINDING_LEASE_ID],
+                    }
+                }),
+            },
+            volumeBackups: {
+                list: implement(
+                    runtimeVolumeBackupsContract.list,
+                    g04Config
+                ).handler(({ input, errors, context }) => {
+                    assertFeature(errors, 'storage')
+                    assertScope(errors, context, 'storage.read')
+                    const parsed = runtimeVolumeBackupListQuerySchema.safeParse(
+                        queryOfInput(input)
+                    )
+                    if (!parsed.success) {
+                        failInvalid(
+                            errors,
+                            context,
+                            'Invalid volume backup list query',
+                            'invalid_query'
+                        )
+                    }
+                    const backup = conformanceVolumeBackup()
+                    const backups =
+                        parsed.data.volumeName === undefined ||
+                        parsed.data.volumeName === backup.volumeName
+                            ? [backup]
+                            : []
+                    return {
+                        backups: backups.slice(0, parsed.data.limit),
+                        nextCursor: null,
+                        generatedAt: FIXED_GENERATED_AT,
+                    } as never
+                }),
+                get: implement(
+                    runtimeVolumeBackupsContract.get,
+                    g04Config
+                ).handler(({ input, errors, context }) => {
+                    assertFeature(errors, 'storage')
+                    assertScope(errors, context, 'storage.read')
+                    const rawId = paramsOfInput(input).backupId
+                    const decoded = decodePathSegment(
+                        typeof rawId === 'string' ? rawId : ''
+                    )
+                    const parsedId =
+                        decoded === undefined
+                            ? undefined
+                            : runtimeVolumeBackupIdParamsSchema.safeParse({
+                                  backupId: decoded,
+                              })
+                    if (!parsedId?.success) {
+                        failInvalid(
+                            errors,
+                            context,
+                            'Invalid volume backup id',
+                            'invalid_backup_id'
+                        )
+                    }
+                    const backupId = parsedId.data.backupId
+                    if (backupId !== CONFORMANCE_VOLUME_BACKUP_ID) {
+                        failNotFound(
+                            errors,
+                            context,
+                            `Unknown volume backup: ${backupId}`,
+                            'backup_not_found'
+                        )
+                    }
+                    return conformanceVolumeBackup() as never
+                }),
+                create: implement(
+                    runtimeVolumeBackupsContract.create,
+                    g04Config
+                ).handler(({ input, errors, context }) => {
+                    assertFeature(errors, 'storage')
+                    assertScope(errors, context, 'storage.write')
+                    const parsed =
+                        runtimeVolumeBackupCreateInputSchema.safeParse(
+                            bodyOfInput(input)
+                        )
+                    if (!parsed.success) {
+                        failInvalid(
+                            errors,
+                            context,
+                            'Invalid volume backup create request',
+                            'invalid_backup_input'
+                        )
+                    }
+                    const data = parsed.data
+                    const backup = conformanceVolumeBackup({
+                        id: CONFORMANCE_VOLUME_BACKUP_ID,
+                        volumeName: data.volumeName,
+                        provider: data.provider,
+                        destination: data.destination,
+                        compression: data.compression,
+                    })
+                    return {
+                        backup,
+                        run: conformanceVolumeBackupRun(
+                            CONFORMANCE_VOLUME_BACKUP_CREATE_RUN_ID,
+                            CONFORMANCE_VOLUME_BACKUP_ID,
+                            'backup'
+                        ),
+                    } as never
+                }),
+                restore: implement(
+                    runtimeVolumeBackupsContract.restore,
+                    g04Config
+                ).handler(({ input, errors, context }) => {
+                    assertFeature(errors, 'storage')
+                    assertScope(errors, context, 'storage.write')
+                    const parsed =
+                        runtimeVolumeBackupRestoreInputSchema.safeParse(
+                            bodyOfInput(input)
+                        )
+                    if (!parsed.success) {
+                        failInvalid(
+                            errors,
+                            context,
+                            'Volume backup restore requires confirm: true',
+                            'invalid_restore_input'
+                        )
+                    }
+                    const rawId = paramsOfInput(input).backupId
+                    const decoded = decodePathSegment(
+                        typeof rawId === 'string' ? rawId : ''
+                    )
+                    const parsedId =
+                        decoded === undefined
+                            ? undefined
+                            : runtimeVolumeBackupIdParamsSchema.safeParse({
+                                  backupId: decoded,
+                              })
+                    if (!parsedId?.success) {
+                        failInvalid(
+                            errors,
+                            context,
+                            'Invalid volume backup id',
+                            'invalid_backup_id'
+                        )
+                    }
+                    const backupId = parsedId.data.backupId
+                    if (backupId !== CONFORMANCE_VOLUME_BACKUP_ID) {
+                        failNotFound(
+                            errors,
+                            context,
+                            `Unknown volume backup: ${backupId}`,
+                            'backup_not_found'
+                        )
+                    }
+                    const volumeName = parsed.data.targetVolumeName ?? 'data'
+                    return {
+                        backupId,
+                        volumeName,
+                        restoredAt: FIXED_GENERATED_AT,
+                        source: `local://volume-backups/${backupId}.tar.gz`,
+                        run: conformanceVolumeBackupRun(
+                            CONFORMANCE_VOLUME_BACKUP_RESTORE_RUN_ID,
+                            backupId,
+                            'restore'
+                        ),
+                        message: `Volume backup ${backupId} restored to ${volumeName}`,
+                    } as never
+                }),
+                drill: implement(
+                    runtimeVolumeBackupsContract.drill,
+                    g04Config
+                ).handler(({ input, errors, context }) => {
+                    assertFeature(errors, 'storage')
+                    assertScope(errors, context, 'storage.write')
+                    const rawId = paramsOfInput(input).backupId
+                    const decoded = decodePathSegment(
+                        typeof rawId === 'string' ? rawId : ''
+                    )
+                    const parsedId =
+                        decoded === undefined
+                            ? undefined
+                            : runtimeVolumeBackupIdParamsSchema.safeParse({
+                                  backupId: decoded,
+                              })
+                    if (!parsedId?.success) {
+                        failInvalid(
+                            errors,
+                            context,
+                            'Invalid volume backup id',
+                            'invalid_backup_id'
+                        )
+                    }
+                    const backupId = parsedId.data.backupId
+                    if (backupId !== CONFORMANCE_VOLUME_BACKUP_ID) {
+                        failNotFound(
+                            errors,
+                            context,
+                            `Unknown volume backup: ${backupId}`,
+                            'backup_not_found'
+                        )
+                    }
+                    return {
+                        backupId,
+                        status: 'succeeded' as const,
+                        checksumVerified: true,
+                        manifestValid: true,
+                        restoredFileCount: 3,
+                        message: `Volume backup ${backupId} drill succeeded`,
+                        run: conformanceVolumeBackupRun(
+                            CONFORMANCE_VOLUME_BACKUP_DRILL_RUN_ID,
+                            backupId,
+                            'drill'
+                        ),
+                    } as never
+                }),
+                delete: implement(
+                    runtimeVolumeBackupsContract.delete,
+                    g04Config
+                ).handler(({ input, errors, context }) => {
+                    assertFeature(errors, 'storage')
+                    assertScope(errors, context, 'storage.write')
+                    const rawId = paramsOfInput(input).backupId
+                    const decoded = decodePathSegment(
+                        typeof rawId === 'string' ? rawId : ''
+                    )
+                    const parsedId =
+                        decoded === undefined
+                            ? undefined
+                            : runtimeVolumeBackupIdParamsSchema.safeParse({
+                                  backupId: decoded,
+                              })
+                    if (!parsedId?.success) {
+                        failInvalid(
+                            errors,
+                            context,
+                            'Invalid volume backup id',
+                            'invalid_backup_id'
+                        )
+                    }
+                    const backupId = parsedId.data.backupId
+                    if (backupId !== CONFORMANCE_VOLUME_BACKUP_ID) {
+                        failNotFound(
+                            errors,
+                            context,
+                            `Unknown volume backup: ${backupId}`,
+                            'backup_not_found'
+                        )
+                    }
+                    return { deleted: true as const, backupId }
+                }),
+            },
+            secretBindings: {
+                bindings: {
+                    list: implement(
+                        runtimePlatformSecretBindingsContract.bindings.list,
+                        g04Config
+                    ).handler(({ input, errors, context }) => {
+                        assertFeature(errors, 'secrets')
+                        assertScope(errors, context, 'secrets.metadata')
+                        const parsed =
+                            runtimePlatformSecretBindingsListQuerySchema.safeParse(
+                                queryOfInput(input)
+                            )
+                        if (!parsed.success) {
+                            failInvalid(
+                                errors,
+                                context,
+                                'Invalid secret bindings list query',
+                                'invalid_query'
+                            )
+                        }
+                        const binding = conformancePlatformSecretBinding()
+                        const bindings =
+                            parsed.data.status === undefined ||
+                            parsed.data.status === binding.status
+                                ? [binding]
+                                : []
+                        return {
+                            bindings: bindings.slice(0, parsed.data.limit),
+                            nextCursor: null,
+                            generatedAt: FIXED_GENERATED_AT,
+                        } as never
+                    }),
+                    resolve: implement(
+                        runtimePlatformSecretBindingsContract.bindings.resolve,
+                        g04Config
+                    ).handler(({ input, errors, context }) => {
+                        assertFeature(errors, 'secrets')
+                        assertScope(errors, context, 'secrets.read')
+                        const parsed =
+                            runtimeSecretBindingResolveInputSchema.safeParse(
+                                bodyOfInput(input)
+                            )
+                        if (!parsed.success) {
+                            failInvalid(
+                                errors,
+                                context,
+                                'Invalid secret binding resolve request',
+                                'invalid_resolve_input'
+                            )
+                        }
+                        const data = parsed.data
+                        if (
+                            data.bindingId !== undefined &&
+                            data.bindingId !==
+                                CONFORMANCE_PLATFORM_SECRET_BINDING_ID
+                        ) {
+                            failNotFound(
+                                errors,
+                                context,
+                                `Unknown secret binding: ${data.bindingId}`,
+                                'binding_not_found'
+                            )
+                        }
+                        const acceptedRefs = new Set([
+                            'platform-secret:BILLING_KEY',
+                            'BILLING_KEY',
+                            `platform-secret:${CONFORMANCE_PLATFORM_SECRET_ID}:v1:BILLING_KEY`,
+                        ])
+                        if (
+                            data.ref !== undefined &&
+                            !acceptedRefs.has(data.ref)
+                        ) {
+                            failNotFound(
+                                errors,
+                                context,
+                                `Unknown secret binding: ${data.ref}`,
+                                'binding_not_found'
+                            )
+                        }
+                        return {
+                            bindingId: CONFORMANCE_PLATFORM_SECRET_BINDING_ID,
+                            ref: 'platform-secret:BILLING_KEY',
+                            secretKind: 'secret' as const,
+                            value: 'conformance-resolved-secret',
+                            platformSecretId: CONFORMANCE_PLATFORM_SECRET_ID,
+                            platformSecretKey: 'BILLING_KEY',
+                            version: 1,
+                            versionId: CONFORMANCE_PLATFORM_SECRET_VERSION_ID,
+                            lease: conformanceSecretLease(
+                                CONFORMANCE_SECRET_RESOLVE_LEASE_ID,
+                                'read'
+                            ),
+                            resolvedAt: FIXED_GENERATED_AT,
+                        } as never
+                    }),
+                },
+                stepUp: {
+                    issue: implement(
+                        runtimePlatformSecretBindingsContract.stepUp.issue,
+                        g04Config
+                    ).handler(({ input, errors, context }) => {
+                        assertFeature(errors, 'secrets')
+                        assertScope(errors, context, 'secrets.read')
+                        const parsed = runtimeStepUpIssueInputSchema.safeParse(
+                            bodyOfInput(input)
+                        )
+                        if (!parsed.success) {
+                            failInvalid(
+                                errors,
+                                context,
+                                'Invalid step-up issue request',
+                                'invalid_step_up_input'
+                            )
+                        }
+                        const data = parsed.data
+                        return {
+                            proof: CONFORMANCE_STEP_UP_PROOF,
+                            proofId: CONFORMANCE_STEP_UP_PROOF_ID,
+                            nonce: 'conformance-nonce',
+                            action: data.action,
+                            resourceRef: data.resourceRef,
+                            issuedAt: FIXED_GENERATED_AT,
+                            expiresAt: isoSecondsAfter(FIXED_GENERATED_AT, 300),
+                        }
+                    }),
+                },
+            },
+            volumeSnapshots: {
+                list: implement(
+                    runtimeVolumeSnapshotsContract.list,
+                    g04Config
+                ).handler(({ input, errors, context }) => {
+                    assertFeature(errors, 'storage')
+                    assertScope(errors, context, 'storage.read')
+                    const parsed =
+                        runtimeVolumeSnapshotsListQuerySchema.safeParse(
+                            queryOfInput(input)
+                        )
+                    if (!parsed.success) {
+                        failInvalid(
+                            errors,
+                            context,
+                            'Invalid volume snapshots list query',
+                            'invalid_query'
+                        )
+                    }
+                    return {
+                        operations: [
+                            conformanceVolumeSnapshotOperation(),
+                        ].slice(0, parsed.data.limit),
+                        nextCursor: null,
+                        generatedAt: FIXED_GENERATED_AT,
+                    } as never
+                }),
+                backup: implement(
+                    runtimeVolumeSnapshotsContract.backup,
+                    g04Config
+                ).handler(({ input, errors, context }) => {
+                    assertFeature(errors, 'storage')
+                    assertScope(errors, context, 'storage.write')
+                    const parsed =
+                        runtimeVolumeSnapshotBackupInputSchema.safeParse(
+                            bodyOfInput(input)
+                        )
+                    if (!parsed.success) {
+                        failInvalid(
+                            errors,
+                            context,
+                            'Invalid volume snapshot backup request',
+                            'invalid_backup_input'
+                        )
+                    }
+                    const data = parsed.data
+                    return {
+                        operation: conformanceVolumeSnapshotOperation({
+                            provider: data.provider,
+                            volumeName: data.volumeName,
+                            snapshotClass:
+                                data.snapshotClass ?? 'csi-snapclass',
+                        }),
+                    } as never
+                }),
+                restore: implement(
+                    runtimeVolumeSnapshotsContract.restore,
+                    g04Config
+                ).handler(({ input, errors, context }) => {
+                    assertFeature(errors, 'storage')
+                    assertScope(errors, context, 'storage.write')
+                    const parsed =
+                        runtimeVolumeSnapshotRestoreInputSchema.safeParse(
+                            bodyOfInput(input)
+                        )
+                    if (!parsed.success) {
+                        failInvalid(
+                            errors,
+                            context,
+                            'Volume snapshot restore requires confirm: true',
+                            'invalid_restore_input'
+                        )
+                    }
+                    const rawId = paramsOfInput(input).operationId
+                    const decoded = decodePathSegment(
+                        typeof rawId === 'string' ? rawId : ''
+                    )
+                    const parsedId =
+                        decoded === undefined
+                            ? undefined
+                            : runtimeVolumeSnapshotOperationIdParamsSchema.safeParse(
+                                  { operationId: decoded }
+                              )
+                    if (!parsedId?.success) {
+                        failInvalid(
+                            errors,
+                            context,
+                            'Invalid volume snapshot operation id',
+                            'invalid_operation_id'
+                        )
+                    }
+                    const operationId = parsedId.data.operationId
+                    if (
+                        operationId !== CONFORMANCE_VOLUME_SNAPSHOT_OPERATION_ID
+                    ) {
+                        failNotFound(
+                            errors,
+                            context,
+                            `Unknown volume snapshot operation: ${operationId}`,
+                            'operation_not_found'
+                        )
+                    }
+                    return {
+                        operation: conformanceVolumeSnapshotOperation({
+                            kind: 'restore',
+                            restoreTargetVolume:
+                                parsed.data.targetVolumeName ?? 'data',
+                        }),
+                    } as never
+                }),
+                delete: implement(
+                    runtimeVolumeSnapshotsContract.delete,
+                    g04Config
+                ).handler(({ input, errors, context }) => {
+                    assertFeature(errors, 'storage')
+                    assertScope(errors, context, 'storage.write')
+                    const rawId = paramsOfInput(input).operationId
+                    const decoded = decodePathSegment(
+                        typeof rawId === 'string' ? rawId : ''
+                    )
+                    const parsedId =
+                        decoded === undefined
+                            ? undefined
+                            : runtimeVolumeSnapshotOperationIdParamsSchema.safeParse(
+                                  { operationId: decoded }
+                              )
+                    if (!parsedId?.success) {
+                        failInvalid(
+                            errors,
+                            context,
+                            'Invalid volume snapshot operation id',
+                            'invalid_operation_id'
+                        )
+                    }
+                    const operationId = parsedId.data.operationId
+                    if (
+                        operationId !== CONFORMANCE_VOLUME_SNAPSHOT_OPERATION_ID
+                    ) {
+                        failNotFound(
+                            errors,
+                            context,
+                            `Unknown volume snapshot operation: ${operationId}`,
+                            'operation_not_found'
+                        )
+                    }
+                    return {
+                        deleted: true as const,
+                        operation: conformanceVolumeSnapshotOperation({
+                            kind: 'delete',
+                        }),
+                    } as never
+                }),
             },
             processes: {
                 list: implement(
@@ -3498,6 +6444,320 @@ export class FakeRuntimeAgent {
                         },
                         generatedAt: FIXED_GENERATED_AT,
                     } as never
+                }),
+                policy: {
+                    get: implement(
+                        runtimeProcessesContract.policy.get,
+                        g04Config
+                    ).handler(({ errors, context }) => {
+                        assertFeature(errors, 'processes')
+                        assertScope(errors, context, 'processes.read')
+                        return structuredClone(processPolicy) as never
+                    }),
+                    update: implement(
+                        runtimeProcessesContract.policy.update,
+                        g04Config
+                    ).handler(({ input, errors, context }) => {
+                        assertFeature(errors, 'processes')
+                        assertScope(errors, context, 'processes.write')
+                        const parsed =
+                            runtimeProcessPolicyUpdateInputSchema.safeParse(
+                                bodyOfInput(input)
+                            )
+                        if (!parsed.success) {
+                            failWith(
+                                errors,
+                                'INVALID_ARGUMENT',
+                                context,
+                                400,
+                                'INVALID_ARGUMENT',
+                                'Invalid process policy update request',
+                                'invalid_policy_input'
+                            )
+                        }
+                        const body = parsed.data
+                        const hash = hashJson(body)
+                        const replay = replayMutation(
+                            errors,
+                            context,
+                            'processes.policy.update',
+                            hash
+                        )
+                        if (replay !== undefined) return replay as never
+                        const weaken = (field: string, message: string) => {
+                            failWith(
+                                errors,
+                                'FAILED_PRECONDITION',
+                                context,
+                                412,
+                                'FAILED_PRECONDITION',
+                                message,
+                                'hardening_policy_weakening_forbidden',
+                                {
+                                    retryable: false,
+                                    details: {
+                                        field,
+                                        dependency: 'process-policy',
+                                        manualPath:
+                                            CONFORMANCE_HARDENING_MANUAL_PATH,
+                                    },
+                                }
+                            )
+                        }
+                        if (body.runAsUid !== undefined && body.runAsUid <= 0)
+                            weaken(
+                                'runAsUid',
+                                'Process policy cannot run as root'
+                            )
+                        if (body.runAsGid !== undefined && body.runAsGid <= 0)
+                            weaken(
+                                'runAsGid',
+                                'Process policy cannot run as root'
+                            )
+                        if (body.privileged === true)
+                            weaken(
+                                'privileged',
+                                'Process policy cannot enable privileged containers'
+                            )
+                        if (
+                            body.capabilitiesAdd !== undefined &&
+                            body.capabilitiesAdd.length > 0
+                        )
+                            weaken(
+                                'capabilitiesAdd',
+                                'Process policy cannot add capabilities'
+                            )
+                        if (body.readonlyRootfs === false)
+                            weaken(
+                                'readonlyRootfs',
+                                'Process policy must keep the root filesystem read-only'
+                            )
+                        if (body.noNewPrivileges === false)
+                            weaken(
+                                'noNewPrivileges',
+                                'Process policy must keep no-new-privileges enabled'
+                            )
+                        if (
+                            body.seccompProfile !== undefined &&
+                            body.seccompProfile !== 'RuntimeDefault'
+                        )
+                            weaken(
+                                'seccompProfile',
+                                'Process policy must keep the RuntimeDefault seccomp profile'
+                            )
+                        if (
+                            body.capabilitiesDrop !== undefined &&
+                            !body.capabilitiesDrop.includes('ALL')
+                        ) {
+                            failWith(
+                                errors,
+                                'FAILED_PRECONDITION',
+                                context,
+                                412,
+                                'FAILED_PRECONDITION',
+                                'Process policy must drop ALL Linux capabilities',
+                                'capabilities_drop_required',
+                                {
+                                    retryable: false,
+                                    details: {
+                                        field: 'capabilitiesDrop',
+                                        dependency: 'process-policy',
+                                        manualPath:
+                                            CONFORMANCE_HARDENING_MANUAL_PATH,
+                                    },
+                                }
+                            )
+                        }
+                        if (
+                            body.revision !== undefined &&
+                            body.revision !== Number(processPolicy.revision)
+                        ) {
+                            failWith(
+                                errors,
+                                'CONFLICT',
+                                context,
+                                409,
+                                'CONFLICT',
+                                'Process policy revision conflict',
+                                'row_version_conflict',
+                                {
+                                    retryable: false,
+                                    details: {
+                                        currentRevision: processPolicy.revision,
+                                    },
+                                }
+                            )
+                        }
+                        const { revision: _revision, ...patch } = body
+                        processPolicy = {
+                            ...processPolicy,
+                            ...patch,
+                            revision: Number(processPolicy.revision ?? 1) + 1,
+                        }
+                        rememberMutation(
+                            context,
+                            'processes.policy.update',
+                            hash,
+                            processPolicy
+                        )
+                        return structuredClone(processPolicy) as never
+                    }),
+                },
+                start: implement(
+                    runtimeProcessesContract.start,
+                    g04Config
+                ).handler(({ input, errors, context }) => {
+                    assertFeature(errors, 'processes')
+                    assertScope(errors, context, 'processes.write')
+                    const rawId = paramsOfInput(input).processId
+                    const processId = decodePathSegment(
+                        typeof rawId === 'string' ? rawId : ''
+                    )
+                    if (processId === undefined || !isUuid(processId)) {
+                        failWith(
+                            errors,
+                            'INVALID_ARGUMENT',
+                            context,
+                            400,
+                            'INVALID_ARGUMENT',
+                            'Invalid process id',
+                            'invalid_process_id'
+                        )
+                    }
+                    const hash = hashJson({ action: 'start', processId })
+                    const replay = replayMutation(
+                        errors,
+                        context,
+                        'processes.start',
+                        hash
+                    )
+                    if (replay !== undefined) return replay as never
+                    const process = processes.get(processId)
+                    if (process === undefined) {
+                        failWith(
+                            errors,
+                            'NOT_FOUND',
+                            context,
+                            404,
+                            'NOT_FOUND',
+                            `Unknown process: ${processId}`,
+                            'process_not_found'
+                        )
+                    }
+                    if (testCaseOf(context) === 'engine') {
+                        failWith(
+                            errors,
+                            'UNAVAILABLE',
+                            context,
+                            503,
+                            'UNAVAILABLE',
+                            'Container engine is unavailable',
+                            'process_engine_unavailable',
+                            { retryable: true }
+                        )
+                    }
+                    process.status = 'running'
+                    process.stoppedAt = null
+                    process.lastError = null
+                    process.updatedAt = FIXED_GENERATED_AT
+                    rememberMutation(context, 'processes.start', hash, process)
+                    return structuredClone(process) as never
+                }),
+                signal: implement(
+                    runtimeProcessesContract.signal,
+                    g04Config
+                ).handler(({ input, errors, context }) => {
+                    assertFeature(errors, 'processes')
+                    assertScope(errors, context, 'processes.write')
+                    const rawId = paramsOfInput(input).processId
+                    const processId = decodePathSegment(
+                        typeof rawId === 'string' ? rawId : ''
+                    )
+                    if (processId === undefined || !isUuid(processId)) {
+                        failWith(
+                            errors,
+                            'INVALID_ARGUMENT',
+                            context,
+                            400,
+                            'INVALID_ARGUMENT',
+                            'Invalid process id',
+                            'invalid_process_id'
+                        )
+                    }
+                    const parsedSignal = runtimeProcessSignalSchema.safeParse(
+                        bodyOfInput(input)
+                    )
+                    if (!parsedSignal.success) {
+                        failWith(
+                            errors,
+                            'INVALID_ARGUMENT',
+                            context,
+                            400,
+                            'INVALID_ARGUMENT',
+                            'Invalid process signal request',
+                            'invalid_signal'
+                        )
+                    }
+                    const signal = parsedSignal.data.signal
+                    const hash = hashJson({
+                        action: 'signal',
+                        processId,
+                        signal,
+                    })
+                    const replay = replayMutation(
+                        errors,
+                        context,
+                        'processes.signal',
+                        hash
+                    )
+                    if (replay !== undefined) return replay as never
+                    const process = processes.get(processId)
+                    if (process === undefined) {
+                        failWith(
+                            errors,
+                            'NOT_FOUND',
+                            context,
+                            404,
+                            'NOT_FOUND',
+                            `Unknown process: ${processId}`,
+                            'process_not_found'
+                        )
+                    }
+                    if (process.status !== 'running') {
+                        failWith(
+                            errors,
+                            'FAILED_PRECONDITION',
+                            context,
+                            412,
+                            'FAILED_PRECONDITION',
+                            'Process is not running',
+                            'process_not_running',
+                            { retryable: false }
+                        )
+                    }
+                    if (testCaseOf(context) === 'signal-unsupported') {
+                        failWith(
+                            errors,
+                            'FAILED_PRECONDITION',
+                            context,
+                            412,
+                            'FAILED_PRECONDITION',
+                            `Signal ${signal} is not supported by the process engine adapter`,
+                            'signal_unsupported',
+                            {
+                                retryable: false,
+                                details: {
+                                    signal,
+                                    dependency: 'docker-engine',
+                                    manualPath:
+                                        'Operator → Runtime → process engine (use SIGTERM or SIGKILL on the Docker engine adapter)',
+                                },
+                            }
+                        )
+                    }
+                    process.updatedAt = FIXED_GENERATED_AT
+                    rememberMutation(context, 'processes.signal', hash, process)
+                    return structuredClone(process) as never
                 }),
                 get: implement(runtimeProcessesContract.get, g04Config).handler(
                     ({ input, errors, context }) => {
@@ -5638,6 +8898,41 @@ export class FakeRuntimeAgent {
                             count: label === '<50ms' ? 1 : 0,
                         })
                     )
+                    const sources = accessLogSourceFixtures()
+                    if (query.source !== 'all' && query.source !== 'traefik') {
+                        return {
+                            serviceId: principal.serviceId,
+                            window: query.window,
+                            from,
+                            to: FIXED_GENERATED_AT,
+                            generatedAt: FIXED_GENERATED_AT,
+                            totalRequests: 0,
+                            sampleCount: 0,
+                            truncated: false,
+                            nextCursor: null,
+                            statusClasses: {
+                                '1xx': 0,
+                                '2xx': 0,
+                                '3xx': 0,
+                                '4xx': 0,
+                                '5xx': 0,
+                            },
+                            hostnames: [],
+                            paths: [],
+                            latency: {
+                                count: 0,
+                                avgMs: null,
+                                p50Ms: null,
+                                p95Ms: null,
+                                maxMs: null,
+                                buckets: ACCESS_LOG_LATENCY_BUCKETS.map(
+                                    (label) => ({ label, count: 0 })
+                                ),
+                            },
+                            events: [],
+                            sources,
+                        } as never
+                    }
                     const events = [
                         {
                             id: 'al_1',
@@ -5681,7 +8976,1734 @@ export class FakeRuntimeAgent {
                             buckets: latencyBuckets,
                         },
                         events: events.slice(0, query.limit),
+                        sources,
                     } as never
+                }),
+                sources: implement(
+                    runtimeAccessLogRouterContract.sources,
+                    g04Config
+                ).handler(({ errors, context }) => {
+                    assertFeature(errors, 'access_log')
+                    assertScope(errors, context, 'access_log.read')
+                    return {
+                        sources: accessLogSourceFixtures(),
+                        generatedAt: FIXED_GENERATED_AT,
+                    } as never
+                }),
+            },
+            gateway: {
+                tokenExchange: implement(
+                    runtimeGatewayContract.tokenExchange,
+                    g04Config
+                ).handler(({ input, errors, context }) => {
+                    assertFeature(errors, 'gateway')
+                    assertScope(errors, context, 'gateway.exchange')
+                    const rawBody = bodyOfInput(input)
+                    const parsed =
+                        runtimeGatewayTokenExchangeInputSchema.safeParse(
+                            rawBody
+                        )
+                    if (!parsed.success) {
+                        failInvalid(
+                            errors,
+                            context,
+                            'Invalid gateway token exchange request',
+                            'invalid_gateway_exchange_input'
+                        )
+                    }
+                    const hash = hashJson(rawBody)
+                    const replay = replayMutation(
+                        errors,
+                        context,
+                        'gateway.tokenExchange',
+                        hash
+                    )
+                    if (replay !== undefined) return replay as never
+                    const principal = currentPrincipal(
+                        (context as { readonly whoami?: FakeWhoami }).whoami
+                    )
+                    const data = parsed.data
+                    const result = {
+                        sessionId: H04_GATEWAY_SESSION_ID,
+                        token: 'dgs_conformance_session_token',
+                        tokenType: 'Bearer',
+                        principalKind: 'workload',
+                        workloadId: principal.workloadId,
+                        serviceId: principal.serviceId,
+                        deploymentId: principal.deploymentId,
+                        appInstanceId: null,
+                        appInstanceLabel: null,
+                        organizationId: principal.organizationId ?? null,
+                        nodeId: principal.node,
+                        audience: data.audience ?? 'runtime-gateway',
+                        scopes:
+                            data.scopes === undefined
+                                ? [...principal.scopes]
+                                : [...data.scopes],
+                        issuedAt: FIXED_GENERATED_AT,
+                        expiresAt: isoSecondsAfter(
+                            FIXED_GENERATED_AT,
+                            data.ttlSeconds
+                        ),
+                        jti: 'jti_conformance_session',
+                    }
+                    rememberMutation(
+                        context,
+                        'gateway.tokenExchange',
+                        hash,
+                        result
+                    )
+                    return result as never
+                }),
+                session: implement(
+                    runtimeGatewayContract.session,
+                    g04Config
+                ).handler(({ errors, context }) => {
+                    assertFeature(errors, 'gateway')
+                    assertScope(errors, context, 'gateway.read')
+                    const session = gatewaySessions.get(H04_GATEWAY_SESSION_ID)
+                    return structuredClone(session) as never
+                }),
+                revoke: implement(
+                    runtimeGatewayContract.revoke,
+                    g04Config
+                ).handler(({ input, errors, context }) => {
+                    assertFeature(errors, 'gateway')
+                    assertScope(errors, context, 'gateway.revoke')
+                    const rawBody = bodyOfInput(input)
+                    const parsed =
+                        runtimeGatewayRevokeInputSchema.safeParse(rawBody)
+                    if (!parsed.success) {
+                        failInvalid(
+                            errors,
+                            context,
+                            'Invalid gateway revoke request',
+                            'invalid_gateway_revoke_input'
+                        )
+                    }
+                    const hash = hashJson(rawBody)
+                    const replay = replayMutation(
+                        errors,
+                        context,
+                        'gateway.revoke',
+                        hash
+                    )
+                    if (replay !== undefined) return replay as never
+                    const data = parsed.data
+                    const sessions = [...gatewaySessions.values()]
+                    let targets = sessions
+                    if (data.sessionId !== undefined) {
+                        const found = gatewaySessions.get(data.sessionId)
+                        if (found === undefined) {
+                            failNotFound(
+                                errors,
+                                context,
+                                `Unknown gateway session: ${data.sessionId}`,
+                                'session_not_found'
+                            )
+                        }
+                        targets = [found]
+                    } else if (data.jti !== undefined) {
+                        targets = sessions.filter(
+                            (session) => session.jti === data.jti
+                        )
+                        if (targets.length === 0) {
+                            failNotFound(
+                                errors,
+                                context,
+                                `Unknown gateway session jti: ${data.jti}`,
+                                'session_not_found'
+                            )
+                        }
+                    } else if (data.all !== true) {
+                        const current = gatewaySessions.get(
+                            H04_GATEWAY_SESSION_ID
+                        )
+                        targets = current === undefined ? [] : [current]
+                    }
+                    const sessionIds = targets.map((session) =>
+                        String(session.sessionId)
+                    )
+                    const result = {
+                        revoked: sessionIds.length,
+                        revokedAt: FIXED_GENERATED_AT,
+                        sessionIds,
+                    }
+                    rememberMutation(context, 'gateway.revoke', hash, result)
+                    return result
+                }),
+            },
+            network: {
+                urls: {
+                    list: implement(
+                        runtimeNetworkContract.urls.list,
+                        g04Config
+                    ).handler(({ errors, context }) => {
+                        assertFeature(errors, 'network')
+                        assertScope(errors, context, 'network.read')
+                        const principal = currentPrincipal(
+                            (context as { readonly whoami?: FakeWhoami }).whoami
+                        )
+                        return {
+                            serviceId: principal.serviceId,
+                            deploymentId: principal.deploymentId,
+                            environment: principal.environment,
+                            organizationId:
+                                principal.organizationId ??
+                                DEFAULT_ORGANIZATION_ID,
+                            urls: [
+                                {
+                                    id: 'url_conformance_route',
+                                    scheme: 'https',
+                                    host: 'api.example.com',
+                                    path: '/',
+                                    url: 'https://api.example.com/',
+                                    targetPort: 8080,
+                                    visibility: 'public',
+                                    lane: 'public',
+                                    source: 'ingress_route',
+                                    status: 'active',
+                                    verification: {
+                                        status: 'verified',
+                                        method: 'dns_txt',
+                                        checkedAt: FIXED_GENERATED_AT,
+                                        verifiedAt: FIXED_GENERATED_AT,
+                                        reason: null,
+                                    },
+                                    ownership: {
+                                        routeId: 'route_conformance_1',
+                                        projectDomainId: null,
+                                        mappingId: null,
+                                        hostnameRequestId: null,
+                                    },
+                                    tls: {
+                                        enabled: true,
+                                        status: 'valid',
+                                        provider: 'letsencrypt',
+                                        issuer: 'CN=Deployer Conformance CA',
+                                        sans: ['api.example.com'],
+                                        notBefore: '2026-01-01T00:00:00.000Z',
+                                        notAfter: '2026-12-31T00:00:00.000Z',
+                                        lastCheckedAt: FIXED_GENERATED_AT,
+                                        source: 'assignment',
+                                        reason: null,
+                                    },
+                                },
+                                {
+                                    id: 'url_conformance_domain',
+                                    scheme: 'https',
+                                    host: 'www.example.com',
+                                    path: '/app',
+                                    url: 'https://www.example.com/app',
+                                    targetPort: 8080,
+                                    visibility: 'public',
+                                    lane: 'public',
+                                    source: 'service_domain_mapping',
+                                    status: 'active',
+                                    verification: {
+                                        status: 'verified',
+                                        method: 'txt_record',
+                                        checkedAt: FIXED_GENERATED_AT,
+                                        verifiedAt: FIXED_GENERATED_AT,
+                                        reason: null,
+                                    },
+                                    ownership: {
+                                        routeId: null,
+                                        projectDomainId: 'pd_conformance_1',
+                                        mappingId: 'map_conformance_1',
+                                        hostnameRequestId: null,
+                                    },
+                                    tls: {
+                                        enabled: true,
+                                        status: 'expiring',
+                                        provider: 'acme',
+                                        issuer: 'CN=Deployer Conformance CA',
+                                        sans: ['www.example.com'],
+                                        notBefore: '2025-12-01T00:00:00.000Z',
+                                        notAfter: '2026-01-10T00:00:00.000Z',
+                                        lastCheckedAt: FIXED_GENERATED_AT,
+                                        source: 'domain_probe',
+                                        reason: 'certificate_expires_soon',
+                                    },
+                                },
+                            ],
+                            sources: [
+                                {
+                                    source: 'ingress',
+                                    status: 'available',
+                                    dependency: null,
+                                    manualPath: null,
+                                    reason: null,
+                                },
+                                {
+                                    source: 'domains',
+                                    status: 'available',
+                                    dependency: null,
+                                    manualPath: null,
+                                    reason: null,
+                                },
+                                {
+                                    source: 'tls',
+                                    status: 'available',
+                                    dependency: null,
+                                    manualPath: null,
+                                    reason: null,
+                                },
+                                {
+                                    source: 'bindings',
+                                    status: 'empty',
+                                    dependency: null,
+                                    manualPath: null,
+                                    reason: null,
+                                },
+                            ],
+                            generatedAt: FIXED_GENERATED_AT,
+                        } as never
+                    }),
+                },
+                hostnames: {
+                    add: implement(
+                        runtimeNetworkContract.hostnames.add,
+                        g04Config
+                    ).handler(({ input, errors, context }) => {
+                        assertFeature(errors, 'network')
+                        assertScope(errors, context, 'network.manage')
+                        const rawBody = bodyOfInput(input)
+                        const parsed =
+                            runtimeAppHostnameAddInputSchema.safeParse(rawBody)
+                        if (!parsed.success) {
+                            failInvalid(
+                                errors,
+                                context,
+                                'Invalid hostname request',
+                                'invalid_hostname_input'
+                            )
+                        }
+                        const hash = hashJson(rawBody)
+                        const replay = replayMutation(
+                            errors,
+                            context,
+                            'network.hostnames.add',
+                            hash
+                        )
+                        if (replay !== undefined) return replay as never
+                        const data = parsed.data
+                        let hostnameRequest: Record<string, unknown> | undefined
+                        for (const candidate of h04Hostnames.values()) {
+                            if (
+                                candidate.host === data.host &&
+                                candidate.status !== 'removed'
+                            ) {
+                                hostnameRequest = candidate
+                                break
+                            }
+                        }
+                        if (hostnameRequest === undefined) {
+                            h04HostnameSequence += 1
+                            const id = nextUuid(h04HostnameSequence)
+                            const recordValue = `deployer-verify-token-${id}`
+                            hostnameRequest = {
+                                id,
+                                host: data.host,
+                                pathPrefix: data.pathPrefix,
+                                scheme: data.scheme,
+                                status: 'pending_verification',
+                                verification: {
+                                    method: 'txt_record',
+                                    recordName: `_deployer-verify.${data.host}`,
+                                    recordValue,
+                                    verifiedAt: null,
+                                    lastCheckedAt: null,
+                                },
+                                routing: {
+                                    status: 'unrouted',
+                                    provider: null,
+                                    ref: null,
+                                    refusal: null,
+                                },
+                                createdAt: FIXED_GENERATED_AT,
+                                updatedAt: FIXED_GENERATED_AT,
+                            }
+                            h04Hostnames.set(id, hostnameRequest)
+                        }
+                        const verification =
+                            hostnameRequest.verification as Record<
+                                string,
+                                unknown
+                            >
+                        const recordName = String(verification.recordName)
+                        const recordValue = String(verification.recordValue)
+                        const result = {
+                            request: structuredClone(hostnameRequest),
+                            recordName,
+                            recordValue,
+                            instructions: `Create a DNS TXT record ${recordName} with value ${recordValue}, then call network.hostnames.verify.`,
+                            routingDependency: 'project-domain-manager',
+                            routingManualPath: H04_ROUTING_MANUAL_PATH,
+                        }
+                        rememberMutation(
+                            context,
+                            'network.hostnames.add',
+                            hash,
+                            result
+                        )
+                        return result as never
+                    }),
+                    verify: implement(
+                        runtimeNetworkContract.hostnames.verify,
+                        g04Config
+                    ).handler(({ input, errors, context }) => {
+                        assertFeature(errors, 'network')
+                        assertScope(errors, context, 'network.manage')
+                        const parsedParams =
+                            runtimeAppHostnameParamsSchema.safeParse(
+                                paramsOfInput(input)
+                            )
+                        if (!parsedParams.success) {
+                            failInvalid(
+                                errors,
+                                context,
+                                'Invalid hostname request id',
+                                'invalid_request_id'
+                            )
+                        }
+                        const requestUuid = parsedParams.data.requestId
+                        const hash = hashJson({
+                            operation: 'network.hostnames.verify',
+                            requestId: requestUuid,
+                        })
+                        const replay = replayMutation(
+                            errors,
+                            context,
+                            'network.hostnames.verify',
+                            hash
+                        )
+                        if (replay !== undefined) return replay as never
+                        const hostnameRequest = h04Hostnames.get(requestUuid)
+                        if (hostnameRequest === undefined) {
+                            failNotFound(
+                                errors,
+                                context,
+                                `Unknown hostname request: ${requestUuid}`,
+                                'hostname_not_found'
+                            )
+                        }
+                        hostnameRequest.status = 'verified_unrouted'
+                        const verification =
+                            hostnameRequest.verification as Record<
+                                string,
+                                unknown
+                            >
+                        verification.verifiedAt = FIXED_GENERATED_AT
+                        verification.lastCheckedAt = FIXED_GENERATED_AT
+                        hostnameRequest.routing = {
+                            status: 'routing_refused',
+                            provider: null,
+                            ref: null,
+                            refusal: {
+                                code: 'hostname_routing_unavailable',
+                                dependency: 'project-domain-manager',
+                                manualPath: H04_ROUTING_MANUAL_PATH,
+                                message:
+                                    'Hostname DNS TXT verification succeeded, but no route provider is configured; add the route manually.',
+                            },
+                        }
+                        hostnameRequest.updatedAt = FIXED_GENERATED_AT
+                        const result = {
+                            request: structuredClone(hostnameRequest),
+                            verification: {
+                                ok: true,
+                                reason: null,
+                                checkedAt: FIXED_GENERATED_AT,
+                                recordName: String(verification.recordName),
+                                recordValue:
+                                    verification.recordValue === undefined
+                                        ? null
+                                        : verification.recordValue,
+                            },
+                        }
+                        rememberMutation(
+                            context,
+                            'network.hostnames.verify',
+                            hash,
+                            result
+                        )
+                        return result as never
+                    }),
+                    remove: implement(
+                        runtimeNetworkContract.hostnames.remove,
+                        g04Config
+                    ).handler(({ input, errors, context }) => {
+                        assertFeature(errors, 'network')
+                        assertScope(errors, context, 'network.manage')
+                        const parsedParams =
+                            runtimeAppHostnameParamsSchema.safeParse(
+                                paramsOfInput(input)
+                            )
+                        if (!parsedParams.success) {
+                            failInvalid(
+                                errors,
+                                context,
+                                'Invalid hostname request id',
+                                'invalid_request_id'
+                            )
+                        }
+                        const requestUuid = parsedParams.data.requestId
+                        const hash = hashJson({
+                            operation: 'network.hostnames.remove',
+                            requestId: requestUuid,
+                        })
+                        const replay = replayMutation(
+                            errors,
+                            context,
+                            'network.hostnames.remove',
+                            hash
+                        )
+                        if (replay !== undefined) return replay as never
+                        const hostnameRequest = h04Hostnames.get(requestUuid)
+                        if (hostnameRequest === undefined) {
+                            failNotFound(
+                                errors,
+                                context,
+                                `Unknown hostname request: ${requestUuid}`,
+                                'hostname_not_found'
+                            )
+                        }
+                        hostnameRequest.status = 'removed'
+                        hostnameRequest.routing = {
+                            status: 'removed',
+                            provider: null,
+                            ref: null,
+                            refusal: null,
+                        }
+                        hostnameRequest.updatedAt = FIXED_GENERATED_AT
+                        const result = { removed: true }
+                        rememberMutation(
+                            context,
+                            'network.hostnames.remove',
+                            hash,
+                            result
+                        )
+                        return result as never
+                    }),
+                },
+                ports: {
+                    list: implement(
+                        runtimeNetworkContract.ports.list,
+                        g04Config
+                    ).handler(({ errors, context }) => {
+                        assertFeature(errors, 'network')
+                        assertScope(errors, context, 'network.read')
+                        const principal = currentPrincipal(
+                            (context as { readonly whoami?: FakeWhoami }).whoami
+                        )
+                        const publication = h04Publications.get(
+                            H04_PORT_SEED_PUBLICATION_ID
+                        )
+                        return {
+                            serviceId: principal.serviceId,
+                            deploymentId: principal.deploymentId,
+                            environment: principal.environment,
+                            publications: [structuredClone(publication)],
+                            quota: { maxActive: 8, active: 1 },
+                            generatedAt: FIXED_GENERATED_AT,
+                        } as never
+                    }),
+                    allocate: implement(
+                        runtimeNetworkContract.ports.allocate,
+                        g04Config
+                    ).handler(({ input, errors, context }) => {
+                        assertFeature(errors, 'network')
+                        assertScope(errors, context, 'network.manage')
+                        const rawBody = bodyOfInput(input)
+                        const parsed =
+                            runtimeAppPortAllocateInputSchema.safeParse(rawBody)
+                        if (!parsed.success) {
+                            failInvalid(
+                                errors,
+                                context,
+                                'Invalid port allocation request',
+                                'invalid_port_allocate_input'
+                            )
+                        }
+                        const hash = hashJson(rawBody)
+                        const replay = replayMutation(
+                            errors,
+                            context,
+                            'network.ports.allocate',
+                            hash
+                        )
+                        if (replay !== undefined) return replay as never
+                        const data = parsed.data
+                        h04PublicationSequence += 1
+                        const sequence = h04PublicationSequence
+                        const id = nextUuid(sequence)
+                        const publication = {
+                            id,
+                            leaseId: nextUuid(0xa00 + sequence),
+                            targetPort: data.targetPort,
+                            publicPort: 30081 + (sequence - 0x923),
+                            publicHost:
+                                data.publicHost ?? 'ports.conformance.example',
+                            protocol: data.protocol,
+                            publicUrl: null,
+                            status: 'allocated',
+                            processId: data.processId ?? null,
+                            sidecarId: data.sidecarId ?? null,
+                            ingress: {
+                                provider: null,
+                                routeId: null,
+                                routeName: null,
+                            },
+                            refusal: null,
+                            expiresAt: isoSecondsAfter(
+                                FIXED_GENERATED_AT,
+                                data.ttlSeconds
+                            ),
+                            releasedAt: null,
+                            createdAt: FIXED_GENERATED_AT,
+                            updatedAt: FIXED_GENERATED_AT,
+                        }
+                        h04Publications.set(id, publication)
+                        const result = structuredClone(publication)
+                        rememberMutation(
+                            context,
+                            'network.ports.allocate',
+                            hash,
+                            result
+                        )
+                        return result as never
+                    }),
+                    expose: implement(
+                        runtimeNetworkContract.ports.expose,
+                        g04Config
+                    ).handler(({ input, errors, context }) => {
+                        assertFeature(errors, 'network')
+                        assertScope(errors, context, 'network.manage')
+                        const parsedParams =
+                            runtimeAppPortPublicationParamsSchema.safeParse(
+                                paramsOfInput(input)
+                            )
+                        if (!parsedParams.success) {
+                            failInvalid(
+                                errors,
+                                context,
+                                'Invalid publication id',
+                                'invalid_publication_id'
+                            )
+                        }
+                        const publicationId = parsedParams.data.publicationId
+                        const rawBody = bodyOfInput(input)
+                        const parsed =
+                            runtimeAppPortExposeInputSchema.safeParse(rawBody)
+                        if (!parsed.success) {
+                            failInvalid(
+                                errors,
+                                context,
+                                'Invalid port expose request',
+                                'invalid_port_expose_input'
+                            )
+                        }
+                        const hash = hashJson({
+                            publicationId,
+                            body: rawBody,
+                        })
+                        const replay = replayMutation(
+                            errors,
+                            context,
+                            'network.ports.expose',
+                            hash
+                        )
+                        if (replay !== undefined) return replay as never
+                        const publication = h04Publications.get(publicationId)
+                        if (publication === undefined) {
+                            failNotFound(
+                                errors,
+                                context,
+                                `Unknown port publication: ${publicationId}`,
+                                'publication_not_found'
+                            )
+                        }
+                        if (
+                            publication.status === 'released' ||
+                            publication.status === 'expired'
+                        ) {
+                            failWith(
+                                errors,
+                                'FAILED_PRECONDITION',
+                                context,
+                                412,
+                                'FAILED_PRECONDITION',
+                                'Port publication is no longer active',
+                                'publication_not_active',
+                                { retryable: false }
+                            )
+                        }
+                        const host =
+                            parsed.data.publicHost ??
+                            String(publication.publicHost)
+                        publication.publicHost = host
+                        publication.publicUrl = `https://${host}:${String(publication.publicPort)}`
+                        publication.status = 'exposed'
+                        publication.ingress = {
+                            provider: 'traefik',
+                            routeId: 'route_port_conformance',
+                            routeName: `public-port-${String(publication.publicPort)}`,
+                        }
+                        publication.refusal = null
+                        publication.updatedAt = FIXED_GENERATED_AT
+                        const result = structuredClone(publication)
+                        rememberMutation(
+                            context,
+                            'network.ports.expose',
+                            hash,
+                            result
+                        )
+                        return result as never
+                    }),
+                    release: implement(
+                        runtimeNetworkContract.ports.release,
+                        g04Config
+                    ).handler(({ input, errors, context }) => {
+                        assertFeature(errors, 'network')
+                        assertScope(errors, context, 'network.manage')
+                        const parsedParams =
+                            runtimeAppPortPublicationParamsSchema.safeParse(
+                                paramsOfInput(input)
+                            )
+                        if (!parsedParams.success) {
+                            failInvalid(
+                                errors,
+                                context,
+                                'Invalid publication id',
+                                'invalid_publication_id'
+                            )
+                        }
+                        const publicationId = parsedParams.data.publicationId
+                        const hash = hashJson({
+                            operation: 'network.ports.release',
+                            publicationId,
+                        })
+                        const replay = replayMutation(
+                            errors,
+                            context,
+                            'network.ports.release',
+                            hash
+                        )
+                        if (replay !== undefined) return replay as never
+                        const publication = h04Publications.get(publicationId)
+                        if (publication === undefined) {
+                            failNotFound(
+                                errors,
+                                context,
+                                `Unknown port publication: ${publicationId}`,
+                                'publication_not_found'
+                            )
+                        }
+                        publication.status = 'released'
+                        publication.publicUrl = null
+                        publication.ingress = {
+                            provider: null,
+                            routeId: null,
+                            routeName: null,
+                        }
+                        publication.refusal = null
+                        publication.releasedAt = FIXED_GENERATED_AT
+                        publication.updatedAt = FIXED_GENERATED_AT
+                        const result = structuredClone(publication)
+                        rememberMutation(
+                            context,
+                            'network.ports.release',
+                            hash,
+                            result
+                        )
+                        return result as never
+                    }),
+                },
+            },
+            webhooks: {
+                inbound: {
+                    list: implement(
+                        runtimeWebhooksContract.inbound.list,
+                        g04Config
+                    ).handler(({ errors, context }) => {
+                        assertFeature(errors, 'webhooks')
+                        assertScope(errors, context, 'webhooks.read')
+                        const principal = currentPrincipal(
+                            (context as { readonly whoami?: FakeWhoami }).whoami
+                        )
+                        const endpoint = h04WebhookEndpoints.get(
+                            H04_WEBHOOK_SEED_ENDPOINT_ID
+                        )
+                        return {
+                            serviceId: principal.serviceId,
+                            deploymentId: principal.deploymentId,
+                            environment: principal.environment,
+                            endpoints: [structuredClone(endpoint)],
+                            generatedAt: FIXED_GENERATED_AT,
+                        } as never
+                    }),
+                    create: implement(
+                        runtimeWebhooksContract.inbound.create,
+                        g04Config
+                    ).handler(({ input, errors, context }) => {
+                        assertFeature(errors, 'webhooks')
+                        assertScope(errors, context, 'webhooks.manage')
+                        const rawBody = bodyOfInput(input)
+                        const parsed =
+                            runtimeWebhookEndpointCreateInputSchema.safeParse(
+                                rawBody
+                            )
+                        if (!parsed.success) {
+                            failInvalid(
+                                errors,
+                                context,
+                                'Invalid inbound webhook endpoint request',
+                                'invalid_webhook_endpoint_input'
+                            )
+                        }
+                        const hash = hashJson(rawBody)
+                        const replay = replayMutation(
+                            errors,
+                            context,
+                            'webhooks.inbound.create',
+                            hash
+                        )
+                        if (replay !== undefined) return replay as never
+                        const data = parsed.data
+                        h04WebhookEndpointSequence += 1
+                        const id = nextUuid(h04WebhookEndpointSequence)
+                        const publicToken = 'whpub_conformance_inbound_created'
+                        const publicPath = `/app-webhooks/inbound/${publicToken}`
+                        const endpoint = {
+                            id,
+                            name: data.name,
+                            enabled: data.enabled,
+                            eventFilters: [...data.eventFilters],
+                            maxBodyBytes: data.maxBodyBytes,
+                            rateLimitPerMinute: data.rateLimitPerMinute,
+                            forwardTimeoutMs: data.forwardTimeoutMs,
+                            publicPath,
+                            publicBaseUrlConfigured: false,
+                            signingSecretRotatedAt: null,
+                            createdAt: FIXED_GENERATED_AT,
+                            updatedAt: FIXED_GENERATED_AT,
+                        }
+                        h04WebhookEndpoints.set(id, endpoint)
+                        const result = {
+                            endpoint: structuredClone(endpoint),
+                            publicToken,
+                            publicPath,
+                            signingSecret: 'whsec_conformance_inbound_secret',
+                            webhookSecretHeader: 'x-deployer-webhook-secret',
+                            signatureHeader: 'x-deployer-signature',
+                        }
+                        rememberMutation(
+                            context,
+                            'webhooks.inbound.create',
+                            hash,
+                            result
+                        )
+                        return result
+                    }),
+                    rotateSecret: implement(
+                        runtimeWebhooksContract.inbound.rotateSecret,
+                        g04Config
+                    ).handler(({ input, errors, context }) => {
+                        assertFeature(errors, 'webhooks')
+                        assertScope(errors, context, 'webhooks.manage')
+                        const parsedParams =
+                            runtimeWebhookEndpointParamsSchema.safeParse(
+                                paramsOfInput(input)
+                            )
+                        if (!parsedParams.success) {
+                            failInvalid(
+                                errors,
+                                context,
+                                'Invalid webhook endpoint id',
+                                'invalid_endpoint_id'
+                            )
+                        }
+                        const endpointId = parsedParams.data.endpointId
+                        const rawBody = bodyOfInput(input)
+                        const parsed =
+                            runtimeWebhookEndpointRotateSecretInputSchema.safeParse(
+                                rawBody
+                            )
+                        if (!parsed.success) {
+                            failInvalid(
+                                errors,
+                                context,
+                                'Invalid rotate secret request',
+                                'invalid_rotate_secret_input'
+                            )
+                        }
+                        const hash = hashJson({ endpointId, body: rawBody })
+                        const replay = replayMutation(
+                            errors,
+                            context,
+                            'webhooks.inbound.rotateSecret',
+                            hash
+                        )
+                        if (replay !== undefined) return replay as never
+                        const endpoint = h04WebhookEndpoints.get(endpointId)
+                        if (endpoint === undefined) {
+                            failNotFound(
+                                errors,
+                                context,
+                                `Unknown webhook endpoint: ${endpointId}`,
+                                'webhook_endpoint_not_found'
+                            )
+                        }
+                        endpoint.signingSecretRotatedAt = FIXED_GENERATED_AT
+                        endpoint.updatedAt = FIXED_GENERATED_AT
+                        let publicToken: string | null = null
+                        let publicPath: string | null = null
+                        if (parsed.data.rotateToken) {
+                            publicToken = 'whpub_conformance_inbound_rotated'
+                            publicPath = `/app-webhooks/inbound/${publicToken}`
+                            endpoint.publicPath = publicPath
+                        }
+                        const result = {
+                            endpoint: structuredClone(endpoint),
+                            signingSecret:
+                                'whsec_conformance_inbound_secret_rotated',
+                            publicToken,
+                            publicPath,
+                        }
+                        rememberMutation(
+                            context,
+                            'webhooks.inbound.rotateSecret',
+                            hash,
+                            result
+                        )
+                        return result as never
+                    }),
+                    delete: implement(
+                        runtimeWebhooksContract.inbound.delete,
+                        g04Config
+                    ).handler(({ input, errors, context }) => {
+                        assertFeature(errors, 'webhooks')
+                        assertScope(errors, context, 'webhooks.manage')
+                        const parsedParams =
+                            runtimeWebhookEndpointParamsSchema.safeParse(
+                                paramsOfInput(input)
+                            )
+                        if (!parsedParams.success) {
+                            failInvalid(
+                                errors,
+                                context,
+                                'Invalid webhook endpoint id',
+                                'invalid_endpoint_id'
+                            )
+                        }
+                        const endpointId = parsedParams.data.endpointId
+                        const hash = hashJson({
+                            operation: 'webhooks.inbound.delete',
+                            endpointId,
+                        })
+                        const replay = replayMutation(
+                            errors,
+                            context,
+                            'webhooks.inbound.delete',
+                            hash
+                        )
+                        if (replay !== undefined) return replay as never
+                        if (h04WebhookEndpoints.get(endpointId) === undefined) {
+                            failNotFound(
+                                errors,
+                                context,
+                                `Unknown webhook endpoint: ${endpointId}`,
+                                'webhook_endpoint_not_found'
+                            )
+                        }
+                        h04WebhookEndpoints.delete(endpointId)
+                        const result = { deleted: true }
+                        rememberMutation(
+                            context,
+                            'webhooks.inbound.delete',
+                            hash,
+                            result
+                        )
+                        return result as never
+                    }),
+                    deliveries: implement(
+                        runtimeWebhooksContract.inbound.deliveries,
+                        g04Config
+                    ).handler(({ input, errors, context }) => {
+                        assertFeature(errors, 'webhooks')
+                        assertScope(errors, context, 'webhooks.read')
+                        const parsedQuery =
+                            runtimeWebhookInboundDeliveriesQuerySchema.safeParse(
+                                queryOfInput(input)
+                            )
+                        if (!parsedQuery.success) {
+                            failInvalid(
+                                errors,
+                                context,
+                                'Invalid webhook deliveries query',
+                                'invalid_query'
+                            )
+                        }
+                        return {
+                            deliveries: [
+                                {
+                                    id: '00000000-0000-4000-8000-000000000951',
+                                    endpointId: H04_WEBHOOK_SEED_ENDPOINT_ID,
+                                    eventType: 'deployer.deployment.updated',
+                                    idempotencyKey: null,
+                                    status: 'forwarded',
+                                    signatureVerified: true,
+                                    bodySha256: `sha256:${'d'.repeat(64)}`,
+                                    bodySizeBytes: 42,
+                                    httpStatus: 200,
+                                    forwardStatusCode: 200,
+                                    attempts: 1,
+                                    durationMs: 12,
+                                    lastError: null,
+                                    refusal: null,
+                                    receivedAt: FIXED_GENERATED_AT,
+                                    completedAt: FIXED_GENERATED_AT,
+                                },
+                            ],
+                            nextCursor: null,
+                            generatedAt: FIXED_GENERATED_AT,
+                        } as never
+                    }),
+                },
+                outbound: {
+                    list: implement(
+                        runtimeWebhooksContract.outbound.list,
+                        g04Config
+                    ).handler(({ errors, context }) => {
+                        assertFeature(errors, 'webhooks')
+                        assertScope(errors, context, 'webhooks.read')
+                        const principal = currentPrincipal(
+                            (context as { readonly whoami?: FakeWhoami }).whoami
+                        )
+                        const subscription = h04WebhookSubscriptions.get(
+                            H04_WEBHOOK_SEED_SUBSCRIPTION_ID
+                        )
+                        return {
+                            serviceId: principal.serviceId,
+                            deploymentId: principal.deploymentId,
+                            environment: principal.environment,
+                            subscriptions: [structuredClone(subscription)],
+                            generatedAt: FIXED_GENERATED_AT,
+                        } as never
+                    }),
+                    create: implement(
+                        runtimeWebhooksContract.outbound.create,
+                        g04Config
+                    ).handler(({ input, errors, context }) => {
+                        assertFeature(errors, 'webhooks')
+                        assertScope(errors, context, 'webhooks.manage')
+                        const rawBody = bodyOfInput(input)
+                        const parsed =
+                            runtimeWebhookSubscriptionCreateInputSchema.safeParse(
+                                rawBody
+                            )
+                        if (!parsed.success) {
+                            failInvalid(
+                                errors,
+                                context,
+                                'Invalid outbound webhook subscription request',
+                                'invalid_webhook_subscription_input'
+                            )
+                        }
+                        const data = parsed.data
+                        let hostname: string
+                        try {
+                            hostname = new URL(data.url).hostname.toLowerCase()
+                        } catch {
+                            hostname = ''
+                        }
+                        const blocked =
+                            hostname === '' ||
+                            hostname === 'localhost' ||
+                            hostname === '127.0.0.1' ||
+                            hostname === '0.0.0.0' ||
+                            hostname === '::1' ||
+                            hostname.endsWith('.localhost') ||
+                            hostname.startsWith('10.') ||
+                            hostname.startsWith('169.254.') ||
+                            hostname.startsWith('192.168.') ||
+                            /^172\.(?:1[6-9]|2\d|3[01])\./.test(hostname)
+                        if (blocked) {
+                            failInvalid(
+                                errors,
+                                context,
+                                'Webhook URL targets a blocked private or loopback address',
+                                'webhook_url_blocked'
+                            )
+                        }
+                        const hash = hashJson(rawBody)
+                        const replay = replayMutation(
+                            errors,
+                            context,
+                            'webhooks.outbound.create',
+                            hash
+                        )
+                        if (replay !== undefined) return replay as never
+                        h04WebhookSubscriptionSequence += 1
+                        const id = nextUuid(h04WebhookSubscriptionSequence)
+                        const subscription = {
+                            id,
+                            name: data.name,
+                            url: data.url,
+                            enabled: data.enabled,
+                            eventFilters: [...data.eventFilters],
+                            timeoutMs: data.timeoutMs,
+                            maxAttempts: data.maxAttempts,
+                            backoffBaseMs: data.backoffBaseMs,
+                            backoffMaxMs: data.backoffMaxMs,
+                            secretRotatedAt: null,
+                            createdAt: FIXED_GENERATED_AT,
+                            updatedAt: FIXED_GENERATED_AT,
+                        }
+                        h04WebhookSubscriptions.set(id, subscription)
+                        const result = {
+                            subscription: structuredClone(subscription),
+                            signingSecret: 'whsec_conformance_outbound_secret',
+                            signatureHeader: 'x-deployer-signature',
+                        }
+                        rememberMutation(
+                            context,
+                            'webhooks.outbound.create',
+                            hash,
+                            result
+                        )
+                        return result
+                    }),
+                    delete: implement(
+                        runtimeWebhooksContract.outbound.delete,
+                        g04Config
+                    ).handler(({ input, errors, context }) => {
+                        assertFeature(errors, 'webhooks')
+                        assertScope(errors, context, 'webhooks.manage')
+                        const parsedParams =
+                            runtimeWebhookSubscriptionParamsSchema.safeParse(
+                                paramsOfInput(input)
+                            )
+                        if (!parsedParams.success) {
+                            failInvalid(
+                                errors,
+                                context,
+                                'Invalid webhook subscription id',
+                                'invalid_subscription_id'
+                            )
+                        }
+                        const subscriptionId = parsedParams.data.subscriptionId
+                        const hash = hashJson({
+                            operation: 'webhooks.outbound.delete',
+                            subscriptionId,
+                        })
+                        const replay = replayMutation(
+                            errors,
+                            context,
+                            'webhooks.outbound.delete',
+                            hash
+                        )
+                        if (replay !== undefined) return replay as never
+                        if (
+                            h04WebhookSubscriptions.get(subscriptionId) ===
+                            undefined
+                        ) {
+                            failNotFound(
+                                errors,
+                                context,
+                                `Unknown webhook subscription: ${subscriptionId}`,
+                                'webhook_subscription_not_found'
+                            )
+                        }
+                        h04WebhookSubscriptions.delete(subscriptionId)
+                        const result = { deleted: true }
+                        rememberMutation(
+                            context,
+                            'webhooks.outbound.delete',
+                            hash,
+                            result
+                        )
+                        return result as never
+                    }),
+                    deliveries: implement(
+                        runtimeWebhooksContract.outbound.deliveries,
+                        g04Config
+                    ).handler(({ input, errors, context }) => {
+                        assertFeature(errors, 'webhooks')
+                        assertScope(errors, context, 'webhooks.read')
+                        const parsedQuery =
+                            runtimeWebhookOutboundDeliveriesQuerySchema.safeParse(
+                                queryOfInput(input)
+                            )
+                        if (!parsedQuery.success) {
+                            failInvalid(
+                                errors,
+                                context,
+                                'Invalid webhook deliveries query',
+                                'invalid_query'
+                            )
+                        }
+                        return {
+                            deliveries: [
+                                {
+                                    id: '00000000-0000-4000-8000-000000000961',
+                                    subscriptionId:
+                                        H04_WEBHOOK_SEED_SUBSCRIPTION_ID,
+                                    eventId: 'evt_seed_1',
+                                    eventType: 'deployer.lifecycle.event',
+                                    payload: { ok: true },
+                                    status: 'delivered',
+                                    attempts: 1,
+                                    maxAttempts: 5,
+                                    nextAttemptAt: null,
+                                    lastStatusCode: 202,
+                                    lastError: null,
+                                    refusal: null,
+                                    deliveredAt: FIXED_GENERATED_AT,
+                                    completedAt: FIXED_GENERATED_AT,
+                                    createdAt: FIXED_GENERATED_AT,
+                                    updatedAt: FIXED_GENERATED_AT,
+                                },
+                            ],
+                            nextCursor: null,
+                            generatedAt: FIXED_GENERATED_AT,
+                        } as never
+                    }),
+                },
+            },
+            cdn: {
+                purges: {
+                    create: implement(
+                        runtimeCdnContract.purges.create,
+                        g04Config
+                    ).handler(({ input, errors, context }) => {
+                        assertFeature(errors, 'cdn')
+                        assertScope(errors, context, 'cdn.write')
+                        const rawBody = bodyOfInput(input)
+                        const parsed =
+                            runtimeCdnPurgeCreateInputSchema.safeParse(rawBody)
+                        if (!parsed.success) {
+                            failInvalid(
+                                errors,
+                                context,
+                                'Invalid CDN purge request',
+                                'invalid_cdn_purge_input'
+                            )
+                        }
+                        const hash = hashJson(rawBody)
+                        const replay = replayMutation(
+                            errors,
+                            context,
+                            'cdn.purges.create',
+                            hash
+                        )
+                        if (replay !== undefined) return replay as never
+                        const data = parsed.data
+                        const plan = {
+                            hosts: ['api.example.com'],
+                            configs: [
+                                {
+                                    configId: H04_CDN_CONFIG_ID,
+                                    host: 'api.example.com',
+                                    provider: 'cloudflare',
+                                },
+                            ],
+                            providerConfigured: true,
+                            refusal: null,
+                        }
+                        if (data.dryRun) {
+                            const dryResult = {
+                                request: null,
+                                dryRun: true,
+                                plan,
+                            }
+                            rememberMutation(
+                                context,
+                                'cdn.purges.create',
+                                hash,
+                                dryResult
+                            )
+                            return dryResult
+                        }
+                        h04CdnPurgeSequence += 1
+                        const id = nextUuid(h04CdnPurgeSequence)
+                        const targets: Record<string, unknown> = {}
+                        if (data.urls !== undefined)
+                            targets.urls = [...data.urls]
+                        if (data.tags !== undefined)
+                            targets.tags = [...data.tags]
+                        if (data.prefixes !== undefined)
+                            targets.prefixes = [...data.prefixes]
+                        const purgeRequest = {
+                            id,
+                            kind: data.kind,
+                            targets,
+                            hosts: ['api.example.com'],
+                            configIds: [H04_CDN_CONFIG_ID],
+                            status: 'succeeded',
+                            hostResults: [
+                                {
+                                    host: 'api.example.com',
+                                    configId: H04_CDN_CONFIG_ID,
+                                    provider: 'cloudflare',
+                                    status: 'purged',
+                                    reasonCode: null,
+                                    detail: {},
+                                },
+                            ],
+                            refusal: null,
+                            idempotencyKey: idempotencyKeyOf(context) ?? null,
+                            requestFingerprint: hash,
+                            createdAt: FIXED_GENERATED_AT,
+                            updatedAt: FIXED_GENERATED_AT,
+                            completedAt: FIXED_GENERATED_AT,
+                        }
+                        h04CdnPurges.set(id, purgeRequest)
+                        const result = {
+                            request: structuredClone(purgeRequest),
+                            dryRun: false,
+                            plan,
+                        }
+                        rememberMutation(
+                            context,
+                            'cdn.purges.create',
+                            hash,
+                            result
+                        )
+                        return result as never
+                    }),
+                    list: implement(
+                        runtimeCdnContract.purges.list,
+                        g04Config
+                    ).handler(({ input, errors, context }) => {
+                        assertFeature(errors, 'cdn')
+                        assertScope(errors, context, 'cdn.read')
+                        const parsedQuery =
+                            runtimeCdnPurgeListQuerySchema.safeParse(
+                                queryOfInput(input)
+                            )
+                        if (!parsedQuery.success) {
+                            failInvalid(
+                                errors,
+                                context,
+                                'Invalid CDN purge list query',
+                                'invalid_query'
+                            )
+                        }
+                        const seeded = h04CdnPurges.get(H04_CDN_SEED_PURGE_ID)
+                        const status = parsedQuery.data.status
+                        const purges =
+                            status === undefined || status === 'succeeded'
+                                ? [structuredClone(seeded)]
+                                : []
+                        return {
+                            purges,
+                            nextCursor: null,
+                            generatedAt: FIXED_GENERATED_AT,
+                        } as never
+                    }),
+                    get: implement(
+                        runtimeCdnContract.purges.get,
+                        g04Config
+                    ).handler(({ input, errors, context }) => {
+                        assertFeature(errors, 'cdn')
+                        assertScope(errors, context, 'cdn.read')
+                        const parsedParams =
+                            runtimeCdnPurgeParamsSchema.safeParse(
+                                paramsOfInput(input)
+                            )
+                        if (!parsedParams.success) {
+                            failInvalid(
+                                errors,
+                                context,
+                                'Invalid CDN purge id',
+                                'invalid_purge_id'
+                            )
+                        }
+                        const purgeId = parsedParams.data.purgeId
+                        const purgeRequest = h04CdnPurges.get(purgeId)
+                        if (purgeRequest === undefined) {
+                            failNotFound(
+                                errors,
+                                context,
+                                `Unknown CDN purge request: ${purgeId}`,
+                                'purge_not_found'
+                            )
+                        }
+                        return structuredClone(purgeRequest) as never
+                    }),
+                },
+            },
+            sidecars: {
+                list: implement(
+                    runtimeSidecarsContract.list,
+                    g04Config
+                ).handler(({ errors, context }) => {
+                    assertFeature(errors, 'sidecars')
+                    assertScope(errors, context, 'sidecars.read')
+                    const principal = currentPrincipal(
+                        (context as { readonly whoami?: FakeWhoami }).whoami
+                    )
+                    const sidecar = h04Sidecars.get(H04_SIDECAR_SEED_ID)
+                    return {
+                        serviceId: principal.serviceId,
+                        deploymentId: principal.deploymentId,
+                        environment: principal.environment,
+                        sidecars: [structuredClone(sidecar)],
+                        quota: { maxSidecars: 4, active: 1 },
+                        generatedAt: FIXED_GENERATED_AT,
+                    } as never
+                }),
+                create: implement(
+                    runtimeSidecarsContract.create,
+                    g04Config
+                ).handler(({ input, errors, context }) => {
+                    assertFeature(errors, 'sidecars')
+                    assertScope(errors, context, 'sidecars.manage')
+                    const rawBody = bodyOfInput(input)
+                    const parsed =
+                        runtimeSidecarCreateInputSchema.safeParse(rawBody)
+                    if (!parsed.success) {
+                        failInvalid(
+                            errors,
+                            context,
+                            'Invalid sidecar create request',
+                            'invalid_sidecar_input'
+                        )
+                    }
+                    const data = parsed.data
+                    const hardening = data.hardening
+                    const weakensHardening =
+                        hardening !== undefined &&
+                        (hardening.privileged === true ||
+                            hardening.runAsUid === 0 ||
+                            (hardening.capabilitiesAdd !== undefined &&
+                                hardening.capabilitiesAdd.length > 0) ||
+                            hardening.readonlyRootfs === false ||
+                            hardening.noNewPrivileges === false ||
+                            (hardening.seccompProfile !== undefined &&
+                                hardening.seccompProfile !== 'RuntimeDefault'))
+                    if (weakensHardening) {
+                        failInvalid(
+                            errors,
+                            context,
+                            'Sidecar hardening cannot weaken the workload policy',
+                            'hardening_weakened'
+                        )
+                    }
+                    const hash = hashJson(rawBody)
+                    const replay = replayMutation(
+                        errors,
+                        context,
+                        'sidecars.create',
+                        hash
+                    )
+                    if (replay !== undefined) return replay as never
+                    h04SidecarSequence += 1
+                    const id = nextUuid(h04SidecarSequence)
+                    const digest = data.image.slice(
+                        data.image.lastIndexOf('@') + 1
+                    )
+                    const spec: Record<string, unknown> = {
+                        restartPolicy: data.restartPolicy,
+                        ttlSeconds: data.ttlSeconds,
+                    }
+                    if (data.env !== undefined) spec.env = data.env
+                    if (data.envRefs !== undefined) spec.envRefs = data.envRefs
+                    if (data.ports !== undefined) spec.ports = data.ports
+                    if (data.volumes !== undefined) spec.volumes = data.volumes
+                    if (data.resources !== undefined)
+                        spec.resources = data.resources
+                    if (data.hardening !== undefined)
+                        spec.hardening = data.hardening
+                    if (data.readiness !== undefined)
+                        spec.readiness = data.readiness
+                    const principal = currentPrincipal(
+                        (context as { readonly whoami?: FakeWhoami }).whoami
+                    )
+                    const sidecar = {
+                        id,
+                        serviceId: principal.serviceId,
+                        deploymentId: principal.deploymentId,
+                        environment: principal.environment,
+                        workloadId: principal.workloadId,
+                        nodeId: principal.node,
+                        parentProcessId: data.parentProcessId ?? null,
+                        name: data.name ?? 'conformance-sidecar-created',
+                        image: data.image,
+                        imageDigest: digest,
+                        command: [...data.command],
+                        status: 'running',
+                        containerId: `ctr_${id.replace(/-/g, '').slice(-12)}`,
+                        exitCode: null,
+                        restartCount: 0,
+                        pidsLimit: data.resources?.pidsLimit ?? 256,
+                        memoryBytes: data.resources?.memoryBytes ?? 268_435_456,
+                        nanoCpus: data.resources?.nanoCpus ?? 500_000_000,
+                        diskBytes: data.resources?.diskBytes ?? 1_073_741_824,
+                        spec,
+                        ownershipLabels: {
+                            'deployer.managed-by': 'runtime',
+                            'deployer.service-id': principal.serviceId,
+                            'deployer.deployment-id': principal.deploymentId,
+                            'deployer.environment': principal.environment,
+                            'deployer.workload-id': principal.workloadId,
+                        },
+                        expiresAt: isoSecondsAfter(
+                            FIXED_GENERATED_AT,
+                            data.ttlSeconds
+                        ),
+                        stoppedAt: null,
+                        removedAt: null,
+                        lastError: null,
+                        health: {
+                            status: 'healthy',
+                            source: 'engine',
+                            reason: null,
+                        },
+                        createdAt: FIXED_GENERATED_AT,
+                        updatedAt: FIXED_GENERATED_AT,
+                    }
+                    h04Sidecars.set(id, sidecar)
+                    const result = structuredClone(sidecar)
+                    rememberMutation(context, 'sidecars.create', hash, result)
+                    return result as never
+                }),
+                get: implement(runtimeSidecarsContract.get, g04Config).handler(
+                    ({ input, errors, context }) => {
+                        assertFeature(errors, 'sidecars')
+                        assertScope(errors, context, 'sidecars.read')
+                        const parsedParams =
+                            runtimeSidecarParamsSchema.safeParse(
+                                paramsOfInput(input)
+                            )
+                        if (!parsedParams.success) {
+                            failInvalid(
+                                errors,
+                                context,
+                                'Invalid sidecar id',
+                                'invalid_sidecar_id'
+                            )
+                        }
+                        const sidecar = h04Sidecars.get(
+                            parsedParams.data.sidecarId
+                        )
+                        if (sidecar === undefined) {
+                            failNotFound(
+                                errors,
+                                context,
+                                `Unknown sidecar: ${parsedParams.data.sidecarId}`,
+                                'sidecar_not_found'
+                            )
+                        }
+                        return structuredClone(sidecar) as never
+                    }
+                ),
+                start: implement(
+                    runtimeSidecarsContract.start,
+                    g04Config
+                ).handler(({ input, errors, context }) => {
+                    assertFeature(errors, 'sidecars')
+                    assertScope(errors, context, 'sidecars.manage')
+                    const parsedParams = runtimeSidecarParamsSchema.safeParse(
+                        paramsOfInput(input)
+                    )
+                    if (!parsedParams.success) {
+                        failInvalid(
+                            errors,
+                            context,
+                            'Invalid sidecar id',
+                            'invalid_sidecar_id'
+                        )
+                    }
+                    const sidecarId = parsedParams.data.sidecarId
+                    const hash = hashJson({
+                        operation: 'sidecars.start',
+                        sidecarId,
+                    })
+                    const replay = replayMutation(
+                        errors,
+                        context,
+                        'sidecars.start',
+                        hash
+                    )
+                    if (replay !== undefined) return replay as never
+                    const sidecar = h04Sidecars.get(sidecarId)
+                    if (sidecar === undefined) {
+                        failNotFound(
+                            errors,
+                            context,
+                            `Unknown sidecar: ${sidecarId}`,
+                            'sidecar_not_found'
+                        )
+                    }
+                    sidecar.status = 'running'
+                    sidecar.stoppedAt = null
+                    sidecar.lastError = null
+                    sidecar.health = {
+                        status: 'healthy',
+                        source: 'engine',
+                        reason: null,
+                    }
+                    sidecar.updatedAt = FIXED_GENERATED_AT
+                    const result = structuredClone(sidecar)
+                    rememberMutation(context, 'sidecars.start', hash, result)
+                    return result as never
+                }),
+                stop: implement(
+                    runtimeSidecarsContract.stop,
+                    g04Config
+                ).handler(({ input, errors, context }) => {
+                    assertFeature(errors, 'sidecars')
+                    assertScope(errors, context, 'sidecars.manage')
+                    const parsedParams = runtimeSidecarParamsSchema.safeParse(
+                        paramsOfInput(input)
+                    )
+                    if (!parsedParams.success) {
+                        failInvalid(
+                            errors,
+                            context,
+                            'Invalid sidecar id',
+                            'invalid_sidecar_id'
+                        )
+                    }
+                    const sidecarId = parsedParams.data.sidecarId
+                    const hash = hashJson({
+                        operation: 'sidecars.stop',
+                        sidecarId,
+                    })
+                    const replay = replayMutation(
+                        errors,
+                        context,
+                        'sidecars.stop',
+                        hash
+                    )
+                    if (replay !== undefined) return replay as never
+                    const sidecar = h04Sidecars.get(sidecarId)
+                    if (sidecar === undefined) {
+                        failNotFound(
+                            errors,
+                            context,
+                            `Unknown sidecar: ${sidecarId}`,
+                            'sidecar_not_found'
+                        )
+                    }
+                    sidecar.status = 'stopped'
+                    sidecar.exitCode = 0
+                    sidecar.stoppedAt = FIXED_GENERATED_AT
+                    sidecar.health = {
+                        status: 'unknown',
+                        source: 'none',
+                        reason: 'sidecar_stopped',
+                    }
+                    sidecar.updatedAt = FIXED_GENERATED_AT
+                    const result = structuredClone(sidecar)
+                    rememberMutation(context, 'sidecars.stop', hash, result)
+                    return result as never
+                }),
+                logs: implement(
+                    runtimeSidecarsContract.logs,
+                    g04Config
+                ).handler(({ input, errors, context }) => {
+                    assertFeature(errors, 'sidecars')
+                    assertScope(errors, context, 'sidecars.read')
+                    const parsedParams = runtimeSidecarParamsSchema.safeParse(
+                        paramsOfInput(input)
+                    )
+                    if (!parsedParams.success) {
+                        failInvalid(
+                            errors,
+                            context,
+                            'Invalid sidecar id',
+                            'invalid_sidecar_id'
+                        )
+                    }
+                    const parsedQuery = runtimeSidecarLogsQuerySchema.safeParse(
+                        queryOfInput(input)
+                    )
+                    if (!parsedQuery.success) {
+                        failInvalid(
+                            errors,
+                            context,
+                            'Invalid sidecar logs query',
+                            'invalid_query'
+                        )
+                    }
+                    const sidecarId = parsedParams.data.sidecarId
+                    if (!h04Sidecars.has(sidecarId)) {
+                        failNotFound(
+                            errors,
+                            context,
+                            `Unknown sidecar: ${sidecarId}`,
+                            'sidecar_not_found'
+                        )
+                    }
+                    const lines =
+                        parsedQuery.data.tail === 0
+                            ? []
+                            : [
+                                  {
+                                      id: 'slog_conformance_1',
+                                      sidecarId,
+                                      at: FIXED_GENERATED_AT,
+                                      stream: 'stdout',
+                                      level: 'info',
+                                      message:
+                                          'sidecar started [secret redacted]',
+                                  },
+                              ]
+                    return {
+                        sidecarId,
+                        lines,
+                        generatedAt: FIXED_GENERATED_AT,
+                    } as never
+                }),
+                remove: implement(
+                    runtimeSidecarsContract.remove,
+                    g04Config
+                ).handler(({ input, errors, context }) => {
+                    assertFeature(errors, 'sidecars')
+                    assertScope(errors, context, 'sidecars.manage')
+                    const parsedParams = runtimeSidecarParamsSchema.safeParse(
+                        paramsOfInput(input)
+                    )
+                    if (!parsedParams.success) {
+                        failInvalid(
+                            errors,
+                            context,
+                            'Invalid sidecar id',
+                            'invalid_sidecar_id'
+                        )
+                    }
+                    const sidecarId = parsedParams.data.sidecarId
+                    const hash = hashJson({
+                        operation: 'sidecars.remove',
+                        sidecarId,
+                    })
+                    const replay = replayMutation(
+                        errors,
+                        context,
+                        'sidecars.remove',
+                        hash
+                    )
+                    if (replay !== undefined) return replay as never
+                    const sidecar = h04Sidecars.get(sidecarId)
+                    if (sidecar === undefined) {
+                        failNotFound(
+                            errors,
+                            context,
+                            `Unknown sidecar: ${sidecarId}`,
+                            'sidecar_not_found'
+                        )
+                    }
+                    sidecar.status = 'removed'
+                    sidecar.removedAt = FIXED_GENERATED_AT
+                    sidecar.stoppedAt = sidecar.stoppedAt ?? FIXED_GENERATED_AT
+                    sidecar.updatedAt = FIXED_GENERATED_AT
+                    const result = { removed: true }
+                    rememberMutation(context, 'sidecars.remove', hash, result)
+                    return result as never
                 }),
             },
         })
@@ -6047,6 +11069,90 @@ export class FakeRuntimeAgent {
                             code: 'FAILED_PRECONDITION',
                             message:
                                 'Process log stream cursor is beyond retention',
+                            reason: 'cursor_expired',
+                            retryable: false,
+                            requestId,
+                        })
+                        return
+                    }
+                }
+            }
+            if (method === 'GET' && pathname === '/api/v1/logs/tail') {
+                if (
+                    !streamFeatureAllowed('logs') ||
+                    !streamScopeAllowed('logs.read')
+                ) {
+                    return
+                }
+                const parsedUrl = new URL(url, 'http://deployer')
+                const rawLastEventId = request.headers['last-event-id']
+                const headerCursor = Array.isArray(rawLastEventId)
+                    ? rawLastEventId[0]
+                    : rawLastEventId
+                const cursor =
+                    parsedUrl.searchParams.get('after') ??
+                    headerCursor ??
+                    undefined
+                if (cursor !== undefined && cursor !== '') {
+                    const match = /^tail_([0-9]+)$/u.exec(cursor)
+                    if (match === null) {
+                        writeJson(response, 400, {
+                            code: 'INVALID_ARGUMENT',
+                            message: 'Invalid log tail cursor',
+                            reason: 'invalid_cursor',
+                            requestId,
+                        })
+                        return
+                    }
+                    const numeric = Number.parseInt(match[1] ?? '', 10)
+                    if (!Number.isSafeInteger(numeric) || numeric < 1) {
+                        writeJson(response, 412, {
+                            code: 'FAILED_PRECONDITION',
+                            message: 'Log tail cursor is beyond retention',
+                            reason: 'cursor_expired',
+                            retryable: false,
+                            details: { retainedAfter: 'tail_1' },
+                            requestId,
+                        })
+                        return
+                    }
+                }
+            }
+            if (method === 'GET' && pathname === '/api/v1/metrics/stream') {
+                if (
+                    !streamFeatureAllowed('metrics') ||
+                    !streamScopeAllowed('metrics.read')
+                ) {
+                    return
+                }
+                const parsedUrl = new URL(url, 'http://deployer')
+                const rawLastEventId = request.headers['last-event-id']
+                const headerCursor = Array.isArray(rawLastEventId)
+                    ? rawLastEventId[0]
+                    : rawLastEventId
+                const cursor =
+                    parsedUrl.searchParams.get('after') ??
+                    headerCursor ??
+                    undefined
+                if (cursor !== undefined && cursor !== '') {
+                    const decoded = decodeRuntimeMetricCursor(cursor)
+                    if (decoded === null) {
+                        writeJson(response, 400, {
+                            code: 'INVALID_ARGUMENT',
+                            message: 'Invalid metric stream cursor',
+                            reason: 'invalid_cursor',
+                            requestId,
+                        })
+                        return
+                    }
+                    if (
+                        !METRIC_STREAM_SAMPLES.some(
+                            (sample) => sample.id === decoded.id
+                        )
+                    ) {
+                        writeJson(response, 412, {
+                            code: 'FAILED_PRECONDITION',
+                            message: 'Metric stream cursor is beyond retention',
                             reason: 'cursor_expired',
                             retryable: false,
                             requestId,
@@ -7029,9 +12135,21 @@ export class FakeRuntimeAgent {
                         )
                         return
                     }
-                    if (
-                        requestHeader('x-deployer-test-case') === 'no-samples'
-                    ) {
+                    const testCase = requestHeader('x-deployer-test-case')
+                    if (testCase === 'quota-policy-unavailable') {
+                        sendError(
+                            response,
+                            requestId,
+                            503,
+                            'UNAVAILABLE',
+                            'Runtime quota policy is unavailable',
+                            'quota_policy_unavailable',
+                            { retryable: true }
+                        )
+                        return
+                    }
+                    const quotaBase = quotaSummaryFor(testCase)
+                    if (testCase === 'no-samples') {
                         writeJson(response, 200, {
                             range,
                             bucketSeconds: 60,
@@ -7040,7 +12158,7 @@ export class FakeRuntimeAgent {
                             sampleCount: 0,
                             generatedAt: FIXED_GENERATED_AT,
                             quota: {
-                                ...RUNTIME_USAGE_QUOTA_DEFAULTS,
+                                ...quotaBase,
                                 used: { requests: null, mutations: null },
                                 remaining: { requests: null, mutations: null },
                             },
@@ -7084,9 +12202,12 @@ export class FakeRuntimeAgent {
                         sampleCount: 2,
                         generatedAt: FIXED_GENERATED_AT,
                         quota: {
-                            ...RUNTIME_USAGE_QUOTA_DEFAULTS,
+                            ...quotaBase,
                             used: { requests: 5, mutations: 1 },
-                            remaining: { requests: 115, mutations: 29 },
+                            remaining: {
+                                requests: quotaBase.requestMax - 5,
+                                mutations: quotaBase.mutationMax - 1,
+                            },
                         },
                     })
                     return
@@ -7467,6 +12588,8 @@ export class FakeRuntimeAgent {
                     context: {
                         requestId,
                         url,
+                        requestHeaders: request.headers,
+                        response,
                         ...(streamIndex === undefined ? {} : { streamIndex }),
                         ...(principalScopes === undefined
                             ? {}

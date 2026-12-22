@@ -1,5 +1,5 @@
-import type { Permission, ScopeKind } from './definition'
 import type { CredentialConstraint, MfaMethods } from './actor/actor'
+import type { Permission, ScopeKind } from './definition'
 
 /** A place a permission is checked in: the platform, or one project and everything under it. */
 export interface Scope {
@@ -60,26 +60,84 @@ export interface Actor {
     readonly credential?: CredentialConstraint
     /** Enrolled second factors, for the organisation MFA policy (`AUTH-064`). Absent means unknown. */
     readonly mfa?: MfaMethods
+    /**
+     * The organisation the request acts in, when the resolver already knows it. Absent falls back to the process's
+     * tenant context; an organisation-scoped MFA policy (`AUTH-064`) is merged for the active tenant.
+     */
+    readonly organizationId?: string | null
 }
+
+export type EnvironmentKind = 'production' | 'staging' | 'preview' | 'dev'
 
 /** Facts a condition may read. Kept small on purpose: everything here is already loaded for the decision. */
 export interface Facts {
     readonly actorId: string
     readonly ownerId?: string | null
-    readonly environmentKind?:
-        'production' | 'staging' | 'preview' | 'dev' | null
+    readonly environmentKind?: EnvironmentKind | null
+    /** The client address, when the transport can prove it (`trusted_proxy_client_ip`). */
+    readonly ip?: string
     readonly now: number
 }
+
+/** Persisted grant-condition kinds (`AUTHZ-002`, `AUTHZ-053`). `unknown` is the fail-closed wrapper. */
+export type GrantConditionKind =
+    | 'owner'
+    | 'environment'
+    | 'time'
+    | 'ip'
+    | 'cidr'
+    | 'ip-range'
+    | 'weekday'
+    | 'unknown'
+
+export type TypedGrantConditionKind = Exclude<GrantConditionKind, 'unknown'>
+
+/** A typed persisted condition, as the evaluator reads it. */
+export interface GrantCondition {
+    readonly kind: GrantConditionKind
+    readonly params: Readonly<Record<string, unknown>>
+}
+
+/** Why a condition refused a decision. Pinned by the contract and explain output. */
+export type ConditionRefusal =
+    | 'missing-request-fact'
+    | 'client_ip_unavailable'
+    | 'unknown-condition'
+    | 'condition-not-met'
+
+export type ConditionVerdict =
+    | { readonly ok: true }
+    | {
+          readonly ok: false
+          readonly refusal: ConditionRefusal
+          readonly reason: string
+      }
 
 export type Condition =
     /** Only the owner of the resource. */
     | { readonly ownerOnly: true }
     /** Anywhere except these environment kinds (e.g. no deploys to production). */
     | {
-          readonly notEnvironment?: readonly (
-              'production' | 'staging' | 'preview' | 'dev'
-          )[]
+          readonly notEnvironment?: readonly EnvironmentKind[]
       }
+    /** A typed persisted condition (`owner`, `environment`, `time`, `ip`, `cidr`, `ip-range`, `weekday`, `unknown`). */
+    | GrantCondition
+
+export type PermissionViolationCode =
+    | 'client_ip_unavailable'
+    | 'node_selector_unresolved'
+    | 'condition_not_met'
+    | 'unknown_condition'
+    | 'missing_request_fact'
+
+/** A typed fail-closed refusal reported by explain/simulate and live snapshot reads. */
+export interface PermissionViolation {
+    readonly code: PermissionViolationCode
+    readonly permission: string | null
+    readonly grantId: string | null
+    readonly dependency: string | null
+    readonly detail: string
+}
 
 export interface Decision {
     readonly allowed: boolean
@@ -87,6 +145,8 @@ export interface Decision {
     readonly reason: string
     readonly permission: Permission
     readonly scope: Scope
+    /** Set when a condition refused the decision. */
+    readonly conditionRefusal?: ConditionRefusal | null
 }
 
 /** A refusal the gate raises; mapped to `FORBIDDEN` at the transport. */

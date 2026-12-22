@@ -1,9 +1,8 @@
 import { createGlobalModule, effectHostProvider } from '@deployer/nest-effect'
 import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { ProjectDomainModule } from '@/modules/project/project.module'
-
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { ActivityController } from './controllers/activity.controller'
 import { ActivityStore } from './repositories/activity.repository'

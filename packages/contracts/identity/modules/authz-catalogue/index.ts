@@ -23,6 +23,31 @@ export const authzCatalogueRoleSchema = z.object({
     resourceId: z.string().nullable().optional(),
 })
 
+/** Typed grant condition, as the capability snapshot carries it (`AUTHZ-053`). */
+export const authzCatalogueConditionSchema = z.union([
+    z.object({ ownerOnly: z.literal(true) }).strict(),
+    z
+        .object({
+            notEnvironment: z
+                .array(z.enum(['production', 'staging', 'preview', 'dev']))
+                .optional(),
+        })
+        .strict(),
+    z.object({
+        kind: z.enum([
+            'owner',
+            'environment',
+            'time',
+            'ip',
+            'cidr',
+            'ip-range',
+            'weekday',
+            'unknown',
+        ]),
+        params: z.record(z.string(), z.unknown()),
+    }),
+])
+
 /** One live custom-role assignment, as the capability snapshot carries it (`FEAT-112`). */
 export const authzCatalogueAssignmentSchema = z.object({
     id: z.string(),
@@ -34,6 +59,25 @@ export const authzCatalogueAssignmentSchema = z.object({
         id: z.string().optional(),
     }),
     effect: z.enum(['allow', 'deny']),
+    /** Typed condition; absent means unconditional. */
+    condition: authzCatalogueConditionSchema.optional(),
+    /** Original `scope_selector` match for a node-selector assignment, when known. */
+    scopeSelector: z.record(z.string(), z.string()).optional(),
+})
+
+/** A fail-closed refusal seen while reading the catalogue (for example an unresolved node selector). */
+export const authzCatalogueViolationSchema = z.object({
+    code: z.enum([
+        'client_ip_unavailable',
+        'node_selector_unresolved',
+        'condition_not_met',
+        'unknown_condition',
+        'missing_request_fact',
+    ]),
+    permission: z.string().nullable(),
+    grantId: z.string().nullable(),
+    dependency: z.string().nullable(),
+    detail: z.string(),
 })
 
 /**
@@ -63,6 +107,10 @@ export const authzCatalogueSnapshotSchema = z.object({
     modes: z.record(z.string(), z.enum(['shadow', 'enforce'])).optional(),
     killSwitch: z.literal('shadow').nullable().optional(),
     mfaPolicy: authzCatalogueMfaPolicySchema.nullable().optional(),
+    mfaOrganizationPolicies: z
+        .record(z.string(), authzCatalogueMfaPolicySchema)
+        .optional(),
+    violations: z.array(authzCatalogueViolationSchema).optional(),
 })
 
 export type AuthzCatalogueSnapshot = z.infer<

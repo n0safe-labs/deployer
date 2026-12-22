@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 
+import { runWithTenant } from '../../modules/tenant/tenant-context'
 import {
     clearRoleSnapshot,
     installRoleSnapshot,
@@ -9,7 +10,9 @@ import {
     accessPolicy,
     actorCeilingStore,
     armAuthzEnforce,
+    effectiveMfaPolicyFor,
     installAuthzSettings,
+    installMfaOrganizationPolicies,
     installMfaPolicy,
     roleTableStore,
 } from './access-policy'
@@ -26,6 +29,7 @@ describe('roleTableStore', () => {
     afterEach(() => {
         clearRoleSnapshot()
         installMfaPolicy(null)
+        installMfaOrganizationPolicies({})
     })
 
     it('answers a platform role from the shipped table before any snapshot exists', async () => {
@@ -380,5 +384,293 @@ describe('per-area enforce is gated on proved coverage', () => {
             if (previous === undefined) delete process.env.AUTHZ_MODE
             else process.env.AUTHZ_MODE = previous
         }
+    })
+})
+
+describe('organisation MFA policy live enforcement', () => {
+    afterEach(() => {
+        clearRoleSnapshot()
+        installMfaPolicy(null)
+        installMfaOrganizationPolicies({})
+    })
+
+    const platformOperator = () => {
+        installRoleSnapshot(14, [
+            {
+                name: 'operator',
+                permissions: ['project:read', 'service:deploy'],
+            },
+            { name: 'user', permissions: ['project:read', 'service:deploy'] },
+        ])
+    }
+
+    it('merges the platform floor with an organisation override without weakening it', () => {
+        installMfaPolicy({
+            enabled: true,
+            factor: 'passkey',
+            roles: ['operator'],
+            projects: [],
+        })
+        installMfaOrganizationPolicies({
+            'org-1': {
+                enabled: true,
+                factor: 'totp',
+                roles: ['owner'],
+                projects: ['p-1'],
+            },
+        })
+        expect(effectiveMfaPolicyFor('org-1')).toMatchObject({
+            enabled: true,
+            factor: 'passkey',
+            roles: ['operator', 'owner'],
+            // The platform floor covers every project (`[]`), which stays stricter than the org's subset.
+            projects: [],
+        })
+        expect(effectiveMfaPolicyFor('org-2')).toMatchObject({
+            enabled: true,
+            factor: 'passkey',
+            roles: ['operator'],
+            projects: [],
+        })
+        expect(effectiveMfaPolicyFor()).toMatchObject({
+            enabled: true,
+            factor: 'passkey',
+        })
+    })
+
+    it('denies mutations for an actor in the organisation lacking the required factor, and allows a satisfying one', async () => {
+        platformOperator()
+        installMfaOrganizationPolicies({
+            'org-1': {
+                enabled: true,
+                factor: 'passkey',
+                roles: ['operator'],
+                projects: [],
+            },
+        })
+        const store = roleTableStore()
+        const outstanding = await store.capabilities(
+            {
+                id: 'u1',
+                role: 'operator',
+                organizationId: 'org-1',
+                mfa: { totp: true, passkey: false },
+            },
+            { kind: 'platform' }
+        )
+        const satisfied = await store.capabilities(
+            {
+                id: 'u1',
+                role: 'operator',
+                organizationId: 'org-1',
+                mfa: { totp: false, passkey: true },
+            },
+            { kind: 'platform' }
+        )
+
+        const otherOrganization = await store.capabilities(
+            {
+                id: 'u1',
+                role: 'operator',
+                organizationId: 'org-2',
+                mfa: { totp: false, passkey: false },
+            },
+            { kind: 'platform' }
+        )
+
+        expect(outstanding.permissions).toEqual(['project:read'])
+        expect(outstanding.sources).toContain('mfa policy')
+        expect(satisfied.permissions).toEqual([
+            'project:read',
+            'service:deploy',
+        ])
+        expect(otherOrganization.permissions).toEqual([
+            'project:read',
+            'service:deploy',
+        ])
+    })
+
+    it('cannot let an organisation override weaken the platform floor', async () => {
+        platformOperator()
+        installMfaPolicy({
+            enabled: true,
+            factor: 'passkey',
+            roles: ['operator'],
+            projects: [],
+        })
+        installMfaOrganizationPolicies({
+            'org-1': {
+                enabled: true,
+                factor: 'totp',
+                roles: ['operator'],
+                projects: [],
+            },
+        })
+        const store = roleTableStore()
+        const totpOnly = await store.capabilities(
+            {
+                id: 'u1',
+                role: 'operator',
+                organizationId: 'org-1',
+                mfa: { totp: true, passkey: false },
+            },
+            { kind: 'platform' }
+        )
+        const passkey = await store.capabilities(
+            {
+                id: 'u1',
+                role: 'operator',
+                organizationId: 'org-1',
+                mfa: { totp: false, passkey: true },
+            },
+            { kind: 'platform' }
+        )
+
+        expect(totpOnly.permissions).toEqual(['project:read'])
+        expect(totpOnly.sources).toContain('mfa policy')
+        expect(passkey.permissions).toEqual(['project:read', 'service:deploy'])
+    })
+
+    it('honours the organisation policy role and project scope, leaving other roles and projects untouched', async () => {
+        installMfaOrganizationPolicies({
+            'org-1': {
+                enabled: true,
+                factor: 'totp',
+                roles: ['operator'],
+                projects: [],
+            },
+        })
+        platformOperator()
+        const store = roleTableStore()
+        const otherRole = await store.capabilities(
+            { id: 'u1', role: 'user', organizationId: 'org-1' },
+            { kind: 'platform' }
+        )
+        expect(otherRole.permissions).toEqual([
+            'project:read',
+            'service:deploy',
+        ])
+
+        clearRoleSnapshot()
+        installRoleSnapshot(
+            15,
+            [
+                {
+                    name: 'operator',
+                    permissions: ['service:deploy'],
+                    scope: 'project',
+                },
+            ],
+            [
+                {
+                    id: 'g-p1',
+                    subjectType: 'user',
+                    subjectId: 'u1',
+                    role: 'operator',
+                    scope: { kind: 'project', id: 'p-1' },
+                    effect: 'allow',
+                },
+                {
+                    id: 'g-p2',
+                    subjectType: 'user',
+                    subjectId: 'u1',
+                    role: 'operator',
+                    scope: { kind: 'project', id: 'p-2' },
+                    effect: 'allow',
+                },
+            ]
+        )
+        installMfaOrganizationPolicies({
+            'org-1': {
+                enabled: true,
+                factor: 'totp',
+                roles: ['operator'],
+                projects: ['p-1'],
+            },
+        })
+        const inScope = await store.capabilities(
+            {
+                id: 'u1',
+                role: 'operator',
+                organizationId: 'org-1',
+            },
+            { kind: 'project', id: 'p-1' }
+        )
+        const outOfScope = await store.capabilities(
+            {
+                id: 'u1',
+                role: 'operator',
+                organizationId: 'org-1',
+            },
+            { kind: 'project', id: 'p-2' }
+        )
+        expect(inScope.permissions).toEqual([])
+        expect(inScope.sources).toContain('mfa policy')
+        expect(outOfScope.permissions).toEqual(['service:deploy'])
+    })
+
+    it('still enforces the platform policy when the org row is disabled', async () => {
+        platformOperator()
+        installMfaPolicy({
+            enabled: true,
+            factor: 'passkey',
+            roles: ['operator'],
+            projects: [],
+        })
+        installMfaOrganizationPolicies({
+            'org-1': {
+                enabled: false,
+                factor: 'either',
+                roles: ['operator'],
+                projects: [],
+            },
+        })
+        const store = roleTableStore()
+        const otherOrg = await store.capabilities(
+            { id: 'u1', role: 'operator', organizationId: 'org-2' },
+            { kind: 'platform' }
+        )
+        const disabledOrg = await store.capabilities(
+            { id: 'u1', role: 'operator', organizationId: 'org-1' },
+            { kind: 'platform' }
+        )
+        expect(otherOrg.permissions).toEqual(['project:read'])
+        expect(otherOrg.sources).toContain('mfa policy')
+        expect(disabledOrg.permissions).toEqual(['project:read'])
+        expect(disabledOrg.sources).toContain('mfa policy')
+    })
+
+    it('falls back to the disabled default when neither layer exists and reads the active tenant from ALS', async () => {
+        platformOperator()
+        installMfaPolicy(null)
+        const store = roleTableStore()
+        const otherOrg = await store.capabilities(
+            { id: 'u1', role: 'operator', organizationId: 'org-2' },
+            { kind: 'platform' }
+        )
+        expect(otherOrg.permissions).toEqual(['project:read', 'service:deploy'])
+        expect(effectiveMfaPolicyFor('org-1')).toMatchObject({
+            enabled: false,
+            factor: 'either',
+            roles: [],
+            projects: [],
+        })
+
+        installMfaOrganizationPolicies({
+            'org-1': {
+                enabled: true,
+                factor: 'passkey',
+                roles: ['operator'],
+                projects: [],
+            },
+        })
+        const viaAls = await runWithTenant('org-1', () =>
+            store.capabilities(
+                { id: 'u1', role: 'operator' },
+                { kind: 'platform' }
+            )
+        )
+        expect(viaAls.permissions).toEqual(['project:read'])
+        expect(viaAls.sources).toContain('mfa policy')
     })
 })

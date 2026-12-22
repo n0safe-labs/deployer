@@ -1,0 +1,40 @@
+{
+    "name": "unary-network-ports-allocate",
+    "category": "unary",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/network/ports",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json"
+        },
+        "body": "{\"targetPort\":9090}"
+    },
+    "expect": {
+        "status": 200,
+        "json": {
+            "id": "00000000-0000-4000-8000-000000000923",
+            "leaseId": "00000000-0000-4000-8000-000000001323",
+            "targetPort": 9090,
+            "publicPort": 30081,
+            "publicHost": "ports.conformance.example",
+            "protocol": "tcp",
+            "publicUrl": null,
+            "status": "allocated",
+            "processId": null,
+            "sidecarId": null,
+            "ingress": {
+                "provider": null,
+                "routeId": null,
+                "routeName": null
+            },
+            "refusal": null,
+            "expiresAt": "2026-01-02T01:00:00.000Z",
+            "releasedAt": null,
+            "createdAt": "2026-01-02T00:00:00.000Z",
+            "updatedAt": "2026-01-02T00:00:00.000Z"
+        }
+    },
+    "requires": "fake-agent"
+}

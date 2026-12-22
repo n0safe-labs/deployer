@@ -41,6 +41,7 @@ import type { RuntimeGovernanceStoreShape } from '../local/runtime-audit-store/r
 import type { MeshDirectoryShape } from '../modules/mesh/services/directory/directory.service'
 import type { NodeIdentity } from '../modules/mesh/services/node-identity.service'
 import type { NodeState } from '../modules/node/services/node-state/node-state.service'
+import type { RuntimeQuotaPolicyServiceShape } from '../modules/runtime/services/runtime-quota-policy.service'
 import type { INestApplication } from '@nestjs/common'
 import type { TestingModule } from '@nestjs/testing'
 import type { AddressInfo } from 'node:net'
@@ -63,6 +64,7 @@ const ALL_SCOPES = [
     'logs.read',
     'logs.write',
     'metrics.read',
+    'metrics.write',
     'usage.read',
     'health.read',
     'health.report',
@@ -105,6 +107,11 @@ const ALL_FEATURES = [
     'events',
     'auth',
     'access_log',
+    'gateway',
+    'network',
+    'webhooks',
+    'cdn',
+    'sidecars',
 ] as const
 const FIXED_UPDATED_AT = '2026-01-01T00:00:00.000Z'
 const FIXED_STARTED_AT = '2026-01-02T00:00:00.000Z'
@@ -396,6 +403,7 @@ type StubState = {
     deploymentDown: boolean
     configDown: boolean
     flagsDown: boolean
+    quotaPolicyDown: boolean
     evaluations: number
     evaluateBodies: unknown[]
     evaluateSubjects: (string | undefined)[]
@@ -453,6 +461,7 @@ const freshStubState = (): StubState => ({
     deploymentDown: false,
     configDown: false,
     flagsDown: false,
+    quotaPolicyDown: false,
     evaluations: 0,
     evaluateBodies: [],
     evaluateSubjects: [],
@@ -609,6 +618,15 @@ async function startStubServer(): Promise<{
             }
 
             if (method === 'GET' && path === '/app/v1/runtime/quota-policy') {
+                if (state.quotaPolicyDown) {
+                    canonicalError(
+                        response,
+                        503,
+                        'UNAVAILABLE',
+                        'Runtime quota policy unavailable'
+                    )
+                    return
+                }
                 sendJson(response, 200, {
                     config: {
                         requestWindowMs: 60_000,
@@ -619,11 +637,11 @@ async function startStubServer(): Promise<{
                         maxStreams: 2,
                         leaseRetryAfterMs: 1_000,
                     },
-                    source: 'default',
-                    policyId: null,
-                    scopeKind: null,
-                    scopeRef: null,
-                    revision: null,
+                    source: 'policy',
+                    policyId: 'quota-policy-foundation-1',
+                    scopeKind: 'workload',
+                    scopeRef: WORKLOAD_ID,
+                    revision: 2,
                 })
                 return
             }
@@ -1896,6 +1914,7 @@ describe('runtime foundation integration over the Unix socket', () => {
         stub.state.deploymentDown = false
         stub.state.configDown = false
         stub.state.flagsDown = false
+        stub.state.quotaPolicyDown = false
         stub.state.evaluations = 0
         stub.state.evaluateBodies = []
         stub.state.evaluateSubjects = []
@@ -2195,6 +2214,34 @@ describe('runtime foundation integration over the Unix socket', () => {
         expect(whoami).toMatchObject({
             organizationId: ORG_ID,
             environmentId: ENV_ID,
+            gen: 1,
+            exp: expect.any(Number),
+            jti: 'credential-runtime',
+            aud: 'deployer-runtime',
+            nodes: ['node-a'],
+            features: [...ALL_FEATURES],
+            effectivePolicy: {
+                allowedFeatures: [...ALL_FEATURES],
+                deniedProcedures: [],
+                allowedScopes: [...ALL_SCOPES],
+                scopeKind: 'organization',
+                scopeRef: ORG_ID,
+                revision: 1,
+            },
+            quota: {
+                source: 'runtime_policy',
+                requestWindowMs: 60_000,
+                requestMax: 120,
+                mutationWindowMs: 60_000,
+                mutationMax: 30,
+                maxConcurrency: 8,
+                maxStreams: 2,
+                policyId: 'quota-policy-foundation-1',
+                scopeKind: 'workload',
+                scopeRef: WORKLOAD_ID,
+                revision: 2,
+                fetchedAt: expect.any(String),
+            },
         })
 
         const deploymentCall = stub.seen
@@ -2611,6 +2658,12 @@ describe('runtime foundation integration over the Unix socket', () => {
                     requests: number | null
                     mutations: number | null
                 }
+                source: string
+                policyId?: string | null
+                scopeKind?: string | null
+                scopeRef?: string | null
+                revision?: number | null
+                fetchedAt?: string
                 requestMax: number
                 mutationMax: number
             }
@@ -2618,6 +2671,16 @@ describe('runtime foundation integration over the Unix socket', () => {
         expect(usageBody.range).toBe('24h')
         expect(usageBody.bucketSeconds).toBe(60)
         expect(usageBody.sampleCount).toBeGreaterThanOrEqual(1)
+        expect(usageBody.quota).toMatchObject({
+            source: 'runtime_policy',
+            policyId: 'quota-policy-foundation-1',
+            scopeKind: 'workload',
+            scopeRef: WORKLOAD_ID,
+            revision: 2,
+            requestMax: 120,
+            mutationMax: 30,
+        })
+        expect(usageBody.quota.fetchedAt).toEqual(expect.any(String))
         expect(usageBody.quota.used.requests).not.toBeNull()
         expect(usageBody.quota.remaining.requests).toBe(
             Math.max(
@@ -2645,6 +2708,50 @@ describe('runtime foundation integration over the Unix socket', () => {
             .at(-1)
         expect(usageGetCall?.url).toContain('range=24h')
         expect(usageGetCall?.validAssertion).toBe(true)
+    })
+
+    it('maps quota policy failures to typed UNAVAILABLE usage errors and omits whoami quota', async () => {
+        const { RuntimeQuotaPolicyService } =
+            await import('../modules/runtime/services/runtime-quota-policy.service')
+        const quotaPolicy =
+            bootedRuntime.moduleRef.get<RuntimeQuotaPolicyServiceShape>(
+                RuntimeQuotaPolicyService,
+                { strict: false }
+            )
+        quotaPolicy.invalidate()
+        stub.state.quotaPolicyDown = true
+        try {
+            const failure = await client.usage
+                .get()
+                .catch((error: unknown) => error)
+            expect(failure).toBeInstanceOf(RuntimeHttpError)
+            if (failure instanceof RuntimeHttpError) {
+                expect(failure.status).toBe(503)
+                expect(failure.code).toBe('UNAVAILABLE')
+                const details = failure.details as
+                    { reason?: unknown } | undefined
+                const body = failure.body as
+                    | { reason?: unknown; details?: { reason?: unknown } }
+                    | undefined
+                expect(
+                    details?.reason ?? body?.reason ?? body?.details?.reason
+                ).toBe('quota_policy_unavailable')
+            }
+
+            const whoami = await client.whoami()
+            expect(whoami).toMatchObject({
+                organizationId: ORG_ID,
+                environmentId: ENV_ID,
+                effectivePolicy: {
+                    scopeKind: 'organization',
+                    scopeRef: ORG_ID,
+                },
+            })
+            expect(whoami.quota).toBeUndefined()
+        } finally {
+            stub.state.quotaPolicyDown = false
+            quotaPolicy.invalidate()
+        }
     })
 
     it('serves storage volumes, presigns and credential redemption with scoped assertions and redacted idempotency', async () => {

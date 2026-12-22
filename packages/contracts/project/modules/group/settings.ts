@@ -12,6 +12,26 @@ import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
  * service settings use, and an `enforced` flag that locks the value below this group.
  */
 
+export const groupAllowSchema = z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('values'), values: z.array(z.string()) }),
+    z.object({
+        kind: z.literal('range'),
+        min: z.number().optional(),
+        max: z.number().optional(),
+    }),
+])
+export type GroupAllowView = z.output<typeof groupAllowSchema>
+
+export const groupSettingAllowSchema = z.object({
+    id: z.uuid(),
+    groupId: z.uuid(),
+    key: z.string(),
+    /** A group value may be scoped to any environment NAME (they are free-form since 0057). */
+    envKind: z.string().nullable(),
+    allow: groupAllowSchema,
+})
+export type GroupSettingAllowView = z.output<typeof groupSettingAllowSchema>
+
 export const groupSettingRowViewSchema = z.object({
     id: z.uuid(),
     groupId: z.uuid(),
@@ -37,10 +57,52 @@ export const groupEffectiveValueSchema = z.object({
     enforcedByGroupId: z.uuid().nullable(),
 })
 
+/**
+ * A stored or proposed value outside its effective allow chain. `code` is stable and machine
+ * readable (`not_allowed`, `allow_widen`, `allow_empty`, `allow_excludes_enforced`, ...).
+ */
+export const groupSettingAllowViolationSchema = z.object({
+    code: z.string(),
+    groupId: z.uuid(),
+    groupName: z.string(),
+    key: z.string(),
+    envKind: z.string().nullable(),
+    value: jsonSchema.optional(),
+    policyGroupId: z.uuid().nullable(),
+    policyGroupName: z.string().nullable(),
+    message: z.string(),
+})
+export type GroupSettingAllowViolation = z.output<
+    typeof groupSettingAllowViolationSchema
+>
+
+/** A write or reset refused by an enforced value at this group or above. */
+export const groupSettingEnforcedSchema = z.object({
+    code: z.enum([
+        'enforced',
+        'merge_removes_enforced',
+        'enforce_no_value',
+        'not_enforceable',
+    ]),
+    groupId: z.uuid(),
+    groupName: z.string(),
+    key: z.string(),
+    envKind: z.string().nullable(),
+    value: jsonSchema.optional(),
+    enforcedByGroupId: z.uuid().nullable(),
+    enforcedByGroupName: z.string().nullable(),
+    message: z.string(),
+})
+export type GroupSettingEnforced = z.output<typeof groupSettingEnforcedSchema>
+
 export const groupSettingsViewSchema = z.object({
     groupId: z.uuid(),
     levels: z.array(groupSettingLevelSchema),
     values: z.array(groupEffectiveValueSchema),
+    /** Every narrowing row on the lineage (root first). */
+    allows: z.array(groupSettingAllowSchema).optional(),
+    /** Stored values in the lineage/subtree that fall outside their allow chain. */
+    violations: z.array(groupSettingAllowViolationSchema).optional(),
     /** Optimistic concurrency: send it back on patch. */
     etag: z.string(),
 })
@@ -55,13 +117,35 @@ export const groupSettingsExplainSchema = z.object({
         z.object({
             groupId: z.uuid(),
             name: z.string(),
-            action: z.enum(['set', 'enforced', 'skip-locked', 'unset']),
+            action: z.enum([
+                'set',
+                'enforced',
+                'skip-locked',
+                'skip-excluded',
+                'narrowed',
+                'unset',
+            ]),
             value: jsonSchema.optional(),
+            /** The narrowing written at this level, when the step is `narrowed`. */
+            allow: groupAllowSchema.optional(),
         })
     ),
+    /** The effective intersection of every allow on the lineage, when one narrows the key. */
+    allow: groupAllowSchema.nullable().optional(),
+    /** Alias of `allow` for callers that read the allowed summary under this name. */
+    allowed: groupAllowSchema.nullable().optional(),
+    /** Every violation of this key in the group's lineage/subtree. */
+    violations: z.array(groupSettingAllowViolationSchema).optional(),
 })
 
 export type GroupSettingsExplain = z.output<typeof groupSettingsExplainSchema>
+
+export const groupSettingsViolationsSchema = z.object({
+    items: z.array(groupSettingAllowViolationSchema),
+})
+export type GroupSettingsViolations = z.output<
+    typeof groupSettingsViolationsSchema
+>
 
 const settingsOps = standard.zod(groupSettingsViewSchema, 'groupSettings')
 
@@ -125,10 +209,31 @@ export const groupSettingsExplainContract = standard
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+export const groupSettingsViolationsContract = standard
+    .zod(groupSettingsViolationsSchema, 'groupSettingsViolations')
+    .read({ idFieldName: 'groupId', idSchema: z.uuid() })
+    .path('/groups/{groupId}/settings/violations')
+    .input((b) =>
+        b
+            .params(
+                (p) => p`/groups/${p('groupId', z.uuid())}/settings/violations`
+            )
+            .query(
+                z.object({
+                    /** Restrict violations to one environment lens; absent = every scope. */
+                    envKind: z.string().min(1).optional(),
+                })
+            )
+    )
+    .output(groupSettingsViolationsSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const groupSettingsContract = {
     read: groupSettingsReadContract,
     patch: groupSettingsPatchContract,
     explain: groupSettingsExplainContract,
+    violations: groupSettingsViolationsContract,
 }
 
 export const groupSettingsRouter = oc.router(groupSettingsContract)

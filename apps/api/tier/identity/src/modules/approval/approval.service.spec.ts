@@ -33,6 +33,9 @@ const request = (
     via: null,
     scope: { projectId: 'p-1' },
     actionHash: 'a'.repeat(64),
+    actionType: null,
+    actionId: null,
+    resourceHash: null,
     reason: 'prod hotfix',
     requiredApprovals: 1,
     status: 'pending',
@@ -54,6 +57,8 @@ describe('ApprovalService', () => {
         countApprovers: vi.fn(),
         roleOf: vi.fn(),
         consume: vi.fn(),
+        consumeAction: vi.fn(),
+        findLatestForAction: vi.fn(),
     }
 
     beforeEach(() => {
@@ -64,6 +69,8 @@ describe('ApprovalService', () => {
             Effect.succeed(request({ status: 'approved', approvals: 1 }))
         )
         repo.consume.mockImplementation(() => Effect.succeed(true))
+        repo.consumeAction.mockImplementation(() => Effect.succeed(true))
+        repo.findLatestForAction.mockImplementation(() => Effect.succeed(null))
         repo.expireStale.mockImplementation(() => Effect.void)
         // Two approvers by default: a real two-person rule, so `require` must consume an approval.
         repo.countApprovers.mockImplementation(() => Effect.succeed(2))

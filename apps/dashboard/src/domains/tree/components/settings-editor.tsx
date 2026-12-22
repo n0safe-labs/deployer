@@ -37,6 +37,7 @@ import { SettingsPageNav, pageEntries } from './settings/settings-page-nav'
 import { SettingsEditorSkeleton } from './settings/skeleton'
 import { availabilityMap, editorSpecs } from './settings/spec-model'
 import { useSettingsUrl } from './settings/use-settings-section'
+import { ViolationsPanel } from './settings/violations-panel'
 
 import type { TreeState } from '../core/types'
 import type { Apply, SchemaEditorContext } from './settings/types'
@@ -353,7 +354,7 @@ function Editor({
                         </div>
                     ) : null}
                 </div>
-                {/* narrowing UI slot: the per-row "Limit choices" control and the violations list are added here and in the row's ladder (policy.ts). Not built yet. */}
+                <ViolationsPanel ctx={ctx} />
                 {byEnvironment ? (
                     <ByEnvironment
                         ctx={ctx}

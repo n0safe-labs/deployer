@@ -58,6 +58,20 @@ export type RequestContextInput = {
         readonly user?: {
             readonly id: string
             readonly role?: string | null
+            /**
+             * The API-key ceiling the boundary attached to the resolved user (`AUTH-056`). Carried across
+             * the actor boundary so an access decision can intersect the grants with the key's scope.
+             */
+            readonly credential?: {
+                readonly role?: string | null
+                readonly scope?: unknown
+                readonly permissions?: readonly string[]
+            }
+            /** Enrolled second factors (`AUTH-064`), carried so the MFA policy can decide at the gate. */
+            readonly mfa?: {
+                readonly totp: boolean
+                readonly passkey: boolean
+            }
         } | null
         /**
          * The verified session the request arrived on. `id` is what a step-up is bound to; `impersonatedBy` is read to
@@ -92,11 +106,20 @@ export function actorFromContext(context: RequestContextInput): Actor | null {
         impersonated !== null &&
         impersonated !== undefined &&
         session?.impersonationWrites !== true
-    return Actor.user(
+    const actor = Actor.user(
         user.id,
         readOnly ? 'viewer' : (user.role ?? 'user'),
         session?.id ?? null
     )
+    // The core Actor type is narrow, but the access gate reads the credential ceiling and enrolled factors from the
+    // actor value carried across the request context. Keep them attached without widening the shared core type.
+    const credential = user.credential
+    const mfa = user.mfa
+    return {
+        ...actor,
+        ...(credential === undefined ? {} : { credential }),
+        ...(mfa === undefined ? {} : { mfa }),
+    }
 }
 
 /** The caller's correlation id, or a fresh one when it sent none (or sent an unsafe one). */

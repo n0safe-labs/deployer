@@ -4,12 +4,12 @@ import 'reflect-metadata'
 import { assertRequirementsMet, configureBoundary } from '@deployer/nest-effect'
 
 import { cliModule } from './cli.module'
+import { CommandFactory } from './runtime/command/effect-command'
+import { initialDeployerConfig } from './runtime/config/config'
 import {
     commanderErrorHandler,
     serviceErrorHandler,
 } from './runtime/output-errors/commander-errors'
-import { initialDeployerConfig } from './runtime/config/config'
-import { CommandFactory } from './runtime/command/effect-command'
 import { CLI_VERSION } from './runtime/version'
 
 /**

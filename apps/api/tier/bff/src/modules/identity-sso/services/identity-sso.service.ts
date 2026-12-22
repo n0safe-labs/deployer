@@ -174,6 +174,37 @@ class IdentitySsoServiceImpl {
             return yield* identity.effect.security.updateMfaPolicy(body)
         })
     }
+
+    getOrganizationMfaPolicy(organizationId: string) {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            return yield* identity.effect.security.getOrganizationMfaPolicy({
+                params: { organizationId },
+            })
+        })
+    }
+
+    updateOrganizationMfaPolicy(
+        organizationId: string,
+        body: UpdateMfaPolicyInput
+    ) {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            return yield* identity.effect.security.updateOrganizationMfaPolicy({
+                params: { organizationId },
+                body,
+            })
+        })
+    }
+
+    clearOrganizationMfaPolicy(organizationId: string) {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            return yield* identity.effect.security.clearOrganizationMfaPolicy({
+                params: { organizationId },
+            })
+        })
+    }
 }
 
 export type IdentitySsoServiceShape = IdentitySsoServiceImpl

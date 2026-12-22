@@ -29,6 +29,7 @@ export * from './modules/secret-rotation'
 export * from './modules/edge'
 export * from './modules/cdn'
 export * from './modules/runtime-app/governance'
+export * from './modules/schedule-executors'
 
 import { oc } from '@orpc/contract'
 
@@ -60,6 +61,8 @@ import {
     runtimeQuotaPolicyResolutionContract,
 } from './modules/runtime-app/governance'
 import { scheduleContract } from './modules/schedule'
+import { scheduleExecutorsContract } from './modules/schedule-executors/contracts'
+import { composeStacksContract } from './modules/docker/stacks/contracts'
 import { secretRotationContract } from './modules/secret-rotation'
 import {
     platformSecretsContract,
@@ -110,6 +113,8 @@ export const runtimeContract: {
     cdn: typeof cdnContract
     runtimeGovernance: typeof runtimeGovernanceContract
     quotaPolicyResolution: typeof runtimeQuotaPolicyResolutionContract
+    scheduleExecutors: typeof scheduleExecutorsContract
+    stacks: typeof composeStacksContract
 } = oc.router({
     deployment: deploymentContract,
     metering: meteringContract,
@@ -137,6 +142,8 @@ export const runtimeContract: {
     cdn: cdnContract,
     runtimeGovernance: runtimeGovernanceContract,
     quotaPolicyResolution: runtimeQuotaPolicyResolutionContract,
+    scheduleExecutors: scheduleExecutorsContract,
+    stacks: composeStacksContract,
 })
 
 /** A tiny router for clients that bind one procedure (the full router hits TS7056). */

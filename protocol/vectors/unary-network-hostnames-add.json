@@ -1,0 +1,47 @@
+{
+    "name": "unary-network-hostnames-add",
+    "category": "unary",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/network/hostnames",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json"
+        },
+        "body": "{\"host\":\"app.conformance.example\"}"
+    },
+    "expect": {
+        "status": 200,
+        "json": {
+            "request": {
+                "id": "00000000-0000-4000-8000-000000000911",
+                "host": "app.conformance.example",
+                "pathPrefix": "/",
+                "scheme": "https",
+                "status": "pending_verification",
+                "verification": {
+                    "method": "txt_record",
+                    "recordName": "_deployer-verify.app.conformance.example",
+                    "recordValue": "deployer-verify-conformance-token",
+                    "verifiedAt": null,
+                    "lastCheckedAt": null
+                },
+                "routing": {
+                    "status": "unrouted",
+                    "provider": null,
+                    "ref": null,
+                    "refusal": null
+                },
+                "createdAt": "2026-01-02T00:00:00.000Z",
+                "updatedAt": "2026-01-02T00:00:00.000Z"
+            },
+            "recordName": "_deployer-verify.app.conformance.example",
+            "recordValue": "deployer-verify-conformance-token",
+            "instructions": "Create a DNS TXT record _deployer-verify.app.conformance.example with value deployer-verify-conformance-token, then call network.hostnames.verify.",
+            "routingDependency": "project-domain-manager",
+            "routingManualPath": "Operator → Project → Domains → verify the hostname, then add a route in fleet ingress."
+        }
+    },
+    "requires": "fake-agent"
+}

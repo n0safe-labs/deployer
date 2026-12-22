@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT BY HAND.
  *
  * Regenerate with `bun run sdk:generate` (packages/sdk/scripts/generate-sdk.ts).
- * Source document: apps/api/tier/bff/src/orpc/openapi/snapshot-v1.json (fnv1a64:b80f869bfb23237c).
- * Operations generated: 1058.
+ * Source document: apps/api/tier/bff/src/orpc/openapi/snapshot-v1.json (fnv1a64:2cb89fbc1b500bb7).
+ * Operations generated: 1254.
  * Refused operations (generator refused these; see report):
  * - uploads.create (POST /uploads/archives): uploads.create (POST /uploads/archives) has no application/json request body schema (content types: multipart/form-data)
  */
@@ -399,6 +399,15 @@ export interface Schema0Input {
               operator: 'in'
               value: string[]
           }
+    state?:
+        | {
+              operator: 'eq'
+              value: 'active' | 'draft'
+          }
+        | {
+              operator: 'in'
+              value: ('active' | 'draft')[]
+          }
     type?: {
         operator: 'eq'
         value:
@@ -645,6 +654,7 @@ export type AccessEffectiveResponse = {
         allowed: boolean
         conditionRefusal:
             | 'missing-request-fact'
+            | 'client_ip_unavailable'
             | 'unknown-condition'
             | 'condition-not-met'
             | null
@@ -653,6 +663,18 @@ export type AccessEffectiveResponse = {
         grantId: string | null
         permission: string
         reason: string
+        violations: {
+            code:
+                | 'client_ip_unavailable'
+                | 'node_selector_unresolved'
+                | 'condition_not_met'
+                | 'unknown_condition'
+                | 'missing_request_fact'
+            dependency: string | null
+            detail: string
+            grantId: string | null
+            permission: string | null
+        }[]
     }[]
     denied: string[]
     grants: {
@@ -689,6 +711,18 @@ export type AccessEffectiveResponse = {
         detail: string
         permissions: string[]
         source: 'group' | 'undeclared' | 'unresolved-role'
+    }[]
+    violations: {
+        code:
+            | 'client_ip_unavailable'
+            | 'node_selector_unresolved'
+            | 'condition_not_met'
+            | 'unknown_condition'
+            | 'missing_request_fact'
+        dependency: string | null
+        detail: string
+        grantId: string | null
+        permission: string | null
     }[]
 }
 
@@ -818,6 +852,7 @@ export type AccessInvitationsRevokeResponse = {
 export interface AccessKeysCreateRequest {
     body: {
         expiresInDays: number
+        ipAllowlist?: string[]
         name: string
         role: string
         scope:
@@ -841,6 +876,7 @@ export type AccessKeysCreateResponse = {
         createdAt: string
         expiresAt: string | null
         id: string
+        ipAllowlist: string[]
         lastUsedAt: string | null
         name: string
         permissions: string[]
@@ -873,6 +909,7 @@ export type AccessKeysListResponse = {
         createdAt: string
         expiresAt: string | null
         id: string
+        ipAllowlist: string[]
         lastUsedAt: string | null
         name: string
         permissions: string[]
@@ -920,6 +957,7 @@ export type AccessKeysRenameResponse = {
     createdAt: string
     expiresAt: string | null
     id: string
+    ipAllowlist: string[]
     lastUsedAt: string | null
     name: string
     permissions: string[]
@@ -956,6 +994,7 @@ export interface AccessKeysRotateRequest {
     }
     body?: {
         expiresInDays?: number
+        ipAllowlist?: string[]
         overlapHours?: number
     }
 }
@@ -965,6 +1004,7 @@ export type AccessKeysRotateResponse = {
         createdAt: string
         expiresAt: string | null
         id: string
+        ipAllowlist: string[]
         lastUsedAt: string | null
         name: string
         permissions: string[]
@@ -2020,6 +2060,7 @@ export type AccessSimulateResponse = {
         allowed: boolean
         conditionRefusal:
             | 'missing-request-fact'
+            | 'client_ip_unavailable'
             | 'unknown-condition'
             | 'condition-not-met'
             | null
@@ -2028,6 +2069,18 @@ export type AccessSimulateResponse = {
         grantId: string | null
         permission: string
         reason: string
+        violations: {
+            code:
+                | 'client_ip_unavailable'
+                | 'node_selector_unresolved'
+                | 'condition_not_met'
+                | 'unknown_condition'
+                | 'missing_request_fact'
+            dependency: string | null
+            detail: string
+            grantId: string | null
+            permission: string | null
+        }[]
     }[]
     denied: string[]
     removed: string[]
@@ -2038,6 +2091,18 @@ export type AccessSimulateResponse = {
         detail: string
         permissions: string[]
         source: 'group' | 'undeclared' | 'unresolved-role'
+    }[]
+    violations: {
+        code:
+            | 'client_ip_unavailable'
+            | 'node_selector_unresolved'
+            | 'condition_not_met'
+            | 'unknown_condition'
+            | 'missing_request_fact'
+        dependency: string | null
+        detail: string
+        grantId: string | null
+        permission: string | null
     }[]
 }
 
@@ -2216,6 +2281,732 @@ export interface AccessUsersSetSuspensionRequest {
 export type AccessUsersSetSuspensionResponse = {
     id: string
     suspended: boolean
+}
+
+export interface AccessReviewExtensionAssignmentsCreateRequest {
+    params: {
+        id: string
+    }
+    body: {
+        expiresInHours?: number
+        reviewerUserId: string
+    }
+}
+
+export type AccessReviewExtensionAssignmentsCreateResponse = {
+    assignment: {
+        campaignId: string
+        createdAt: string
+        createdBy: string
+        expiresAt: string
+        id: string
+        reviewerUserId: string
+        revokedAt: string | null
+        revokedBy: string | null
+        status: 'active' | 'expired' | 'revoked'
+    }
+    token: string
+}
+
+export interface AccessReviewExtensionAssignmentsListRequest {
+    params: {
+        id: string
+    }
+}
+
+export type AccessReviewExtensionAssignmentsListResponse = {
+    items: {
+        campaignId: string
+        createdAt: string
+        createdBy: string
+        expiresAt: string
+        id: string
+        reviewerUserId: string
+        revokedAt: string | null
+        revokedBy: string | null
+        status: 'active' | 'expired' | 'revoked'
+    }[]
+}
+
+export interface AccessReviewExtensionAssignmentsRevokeRequest {
+    params: {
+        assignmentId: string
+        id: string
+    }
+    body: {
+        campaignId: string
+        createdAt: string
+        createdBy: string
+        expiresAt: string
+        id: string
+        reviewerUserId: string
+        revokedAt: string | null
+        revokedBy: string | null
+        status: 'active' | 'expired' | 'revoked'
+    }
+}
+
+export type AccessReviewExtensionAssignmentsRevokeResponse = {
+    campaignId: string
+    createdAt: string
+    createdBy: string
+    expiresAt: string
+    id: string
+    reviewerUserId: string
+    revokedAt: string | null
+    revokedBy: string | null
+    status: 'active' | 'expired' | 'revoked'
+}
+
+export type AccessReviewExtensionReminderSettingsGetResponse = {
+    cadenceHours: number
+    configured: boolean
+    enabled: boolean
+    maxRemindersPerCampaign: number
+    organizationId: string
+    updatedAt: string | null
+    updatedBy: string | null
+}
+
+export interface AccessReviewExtensionReminderSettingsUpdateRequest {
+    body: {
+        cadenceHours: number
+        enabled: boolean
+        maxRemindersPerCampaign: number
+    }
+}
+
+export type AccessReviewExtensionReminderSettingsUpdateResponse = {
+    cadenceHours: number
+    configured: boolean
+    enabled: boolean
+    maxRemindersPerCampaign: number
+    organizationId: string
+    updatedAt: string | null
+    updatedBy: string | null
+}
+
+export interface AccessReviewExtensionReviewerAccessDecideRequest {
+    params: {
+        id: string
+        itemId: string
+    }
+    body: {
+        decision: 'keep' | 'revoke' | 'flag'
+        note?: string | null
+        token: string
+    }
+}
+
+export type AccessReviewExtensionReviewerAccessDecideResponse = {
+    appliedAt: string | null
+    applyError: string | null
+    campaignId: string
+    createdAt: string
+    decidedAt: string | null
+    decidedBy: string | null
+    decision: 'keep' | 'revoke' | 'flag' | null
+    effect: 'allow' | 'deny' | null
+    grantKind:
+        | 'organization_member'
+        | 'role_grant'
+        | 'platform_role'
+        | 'project_collaborator'
+        | 'group_grant'
+    groupName: string | null
+    id: string
+    lastUsedAt: string | null
+    note: string | null
+    revocable: boolean
+    revokeBlockedReason: string | null
+    role: string
+    roleLabel: string | null
+    scope:
+        | 'organization'
+        | 'platform'
+        | 'project'
+        | 'group'
+        | 'environment'
+        | 'service'
+        | null
+    scopeId: string | null
+    selfReviewBlocked: boolean
+    source: string | null
+    subjectLabel: string
+}
+
+export interface AccessReviewExtensionReviewerAccessSessionRequest {
+    body: {
+        token: string
+    }
+}
+
+export type AccessReviewExtensionReviewerAccessSessionResponse = {
+    assignmentId: string
+    campaign: {
+        completedAt: string | null
+        counts: {
+            applied: number
+            decided: number
+            failed: number
+            flag: number
+            keep: number
+            revoke: number
+            total: number
+            undecided: number
+        }
+        createdAt: string
+        dueAt: string | null
+        id: string
+        name: string
+        overdue: boolean
+        projectId: string | null
+        recurrence: 'none' | 'monthly' | 'quarterly' | 'annual'
+        roleId: string | null
+        roleName: string | null
+        scope: 'organization' | 'project' | 'role'
+        startedAt: string | null
+        status: 'draft' | 'active' | 'completed' | 'cancelled'
+        updatedAt: string
+    }
+    expiresAt: string
+    items: {
+        appliedAt: string | null
+        applyError: string | null
+        campaignId: string
+        createdAt: string
+        decidedAt: string | null
+        decidedBy: string | null
+        decision: 'keep' | 'revoke' | 'flag' | null
+        effect: 'allow' | 'deny' | null
+        grantKind:
+            | 'organization_member'
+            | 'role_grant'
+            | 'platform_role'
+            | 'project_collaborator'
+            | 'group_grant'
+        groupName: string | null
+        id: string
+        lastUsedAt: string | null
+        note: string | null
+        revocable: boolean
+        revokeBlockedReason: string | null
+        role: string
+        roleLabel: string | null
+        scope:
+            | 'organization'
+            | 'platform'
+            | 'project'
+            | 'group'
+            | 'environment'
+            | 'service'
+            | null
+        scopeId: string | null
+        selfReviewBlocked: boolean
+        source: string | null
+        subjectLabel: string
+    }[]
+    lockReason: 'campaign_not_active' | 'due_passed' | null
+    locked: boolean
+    reviewer: {
+        email: string
+        id: string
+        name: string
+    }
+}
+
+export interface AcmeHttp01AttemptsRequest {
+    params: {
+        id: string
+    }
+}
+
+export type AcmeHttp01AttemptsResponse = {
+    attempts: {
+        actorId: string | null
+        attemptNumber: number
+        error: string | null
+        id: string
+        kind:
+            | 'attempt'
+            | 'transition'
+            | 'refusal'
+            | 'retry'
+            | 'rate_limited'
+            | 'poll'
+            | 'cancel'
+        metadata: Record<string, unknown>
+        occurredAt: string
+        orderId: string
+        orderStatus:
+            | 'pending'
+            | 'ready'
+            | 'processing'
+            | 'valid'
+            | 'invalid'
+            | 'refused'
+            | 'failed'
+            | 'expired'
+            | null
+        refusalCode: string | null
+        refusalDependency: string | null
+        refusalDetail: string | null
+        step: string
+    }[]
+}
+
+export interface AcmeHttp01CancelRequest {
+    params: {
+        id: string
+    }
+    body?: {
+        reason?: string
+    }
+}
+
+export type AcmeHttp01CancelResponse = {
+    accountId: string
+    attemptCount: number
+    authzUrl: string | null
+    backoffUntil: string | null
+    certificateFingerprintSha256: string | null
+    certificateIssuedAt: string | null
+    certificateIssuer: string | null
+    certificateNotAfter: string | null
+    certificateNotBefore: string | null
+    certificatePem: string | null
+    certificateSans: string[]
+    certificateSerial: string | null
+    certificateSubject: string | null
+    certificateUrl: string | null
+    challengeUrl: string | null
+    checkpoint:
+        | 'created'
+        | 'account_ready'
+        | 'order_created'
+        | 'authorization_fetched'
+        | 'challenge_ready'
+        | 'challenge_responded'
+        | 'authorized'
+        | 'finalized'
+        | 'certificate_downloaded'
+        | 'completed'
+    completedAt: string | null
+    createdAt: string
+    domains: string[]
+    error: string | null
+    expiresAt: string | null
+    finalizeUrl: string | null
+    hostname: string
+    id: string
+    idempotencyKey: string
+    orderUrl: string | null
+    ownerId: string | null
+    ownerKind: 'status_page_custom_domain' | 'custom_certificate' | null
+    refusalCode: string | null
+    refusalDependency: string | null
+    refusalDetail: string | null
+    retryAfter: string | null
+    runMetadata: Record<string, unknown>
+    startedAt: string
+    status:
+        | 'pending'
+        | 'ready'
+        | 'processing'
+        | 'valid'
+        | 'invalid'
+        | 'refused'
+        | 'failed'
+        | 'expired'
+    updatedAt: string
+}
+
+export interface AcmeHttp01ListRequest {
+    query?: {
+        hostname?: string
+        limit?: number
+        ownerId?: string
+        ownerKind?: 'status_page_custom_domain' | 'custom_certificate'
+        status?:
+            | 'pending'
+            | 'ready'
+            | 'processing'
+            | 'valid'
+            | 'invalid'
+            | 'refused'
+            | 'failed'
+            | 'expired'
+    }
+}
+
+export type AcmeHttp01ListResponse = {
+    orders: {
+        accountId: string
+        attemptCount: number
+        authzUrl: string | null
+        backoffUntil: string | null
+        certificateFingerprintSha256: string | null
+        certificateIssuedAt: string | null
+        certificateIssuer: string | null
+        certificateNotAfter: string | null
+        certificateNotBefore: string | null
+        certificatePem: string | null
+        certificateSans: string[]
+        certificateSerial: string | null
+        certificateSubject: string | null
+        certificateUrl: string | null
+        challengeUrl: string | null
+        checkpoint:
+            | 'created'
+            | 'account_ready'
+            | 'order_created'
+            | 'authorization_fetched'
+            | 'challenge_ready'
+            | 'challenge_responded'
+            | 'authorized'
+            | 'finalized'
+            | 'certificate_downloaded'
+            | 'completed'
+        completedAt: string | null
+        createdAt: string
+        domains: string[]
+        error: string | null
+        expiresAt: string | null
+        finalizeUrl: string | null
+        hostname: string
+        id: string
+        idempotencyKey: string
+        orderUrl: string | null
+        ownerId: string | null
+        ownerKind: 'status_page_custom_domain' | 'custom_certificate' | null
+        refusalCode: string | null
+        refusalDependency: string | null
+        refusalDetail: string | null
+        retryAfter: string | null
+        runMetadata: Record<string, unknown>
+        startedAt: string
+        status:
+            | 'pending'
+            | 'ready'
+            | 'processing'
+            | 'valid'
+            | 'invalid'
+            | 'refused'
+            | 'failed'
+            | 'expired'
+        updatedAt: string
+    }[]
+}
+
+export interface AcmeHttp01ResumeRequest {
+    params: {
+        id: string
+    }
+    body: {
+        accountId: string
+        attemptCount: number
+        authzUrl: string | null
+        backoffUntil: string | null
+        certificateFingerprintSha256: string | null
+        certificateIssuedAt: string | null
+        certificateIssuer: string | null
+        certificateNotAfter: string | null
+        certificateNotBefore: string | null
+        certificatePem: string | null
+        certificateSans: string[]
+        certificateSerial: string | null
+        certificateSubject: string | null
+        certificateUrl: string | null
+        challengeUrl: string | null
+        checkpoint:
+            | 'created'
+            | 'account_ready'
+            | 'order_created'
+            | 'authorization_fetched'
+            | 'challenge_ready'
+            | 'challenge_responded'
+            | 'authorized'
+            | 'finalized'
+            | 'certificate_downloaded'
+            | 'completed'
+        completedAt: string | null
+        domains: string[]
+        error: string | null
+        expiresAt: string | null
+        finalizeUrl: string | null
+        hostname: string
+        idempotencyKey: string
+        orderUrl: string | null
+        ownerId: string | null
+        ownerKind: 'status_page_custom_domain' | 'custom_certificate' | null
+        refusalCode: string | null
+        refusalDependency: string | null
+        refusalDetail: string | null
+        retryAfter: string | null
+        runMetadata: Record<string, unknown>
+        startedAt: string
+        status:
+            | 'pending'
+            | 'ready'
+            | 'processing'
+            | 'valid'
+            | 'invalid'
+            | 'refused'
+            | 'failed'
+            | 'expired'
+    }
+}
+
+export type AcmeHttp01ResumeResponse = {
+    accountId: string
+    attemptCount: number
+    authzUrl: string | null
+    backoffUntil: string | null
+    certificateFingerprintSha256: string | null
+    certificateIssuedAt: string | null
+    certificateIssuer: string | null
+    certificateNotAfter: string | null
+    certificateNotBefore: string | null
+    certificatePem: string | null
+    certificateSans: string[]
+    certificateSerial: string | null
+    certificateSubject: string | null
+    certificateUrl: string | null
+    challengeUrl: string | null
+    checkpoint:
+        | 'created'
+        | 'account_ready'
+        | 'order_created'
+        | 'authorization_fetched'
+        | 'challenge_ready'
+        | 'challenge_responded'
+        | 'authorized'
+        | 'finalized'
+        | 'certificate_downloaded'
+        | 'completed'
+    completedAt: string | null
+    createdAt: string
+    domains: string[]
+    error: string | null
+    expiresAt: string | null
+    finalizeUrl: string | null
+    hostname: string
+    id: string
+    idempotencyKey: string
+    orderUrl: string | null
+    ownerId: string | null
+    ownerKind: 'status_page_custom_domain' | 'custom_certificate' | null
+    refusalCode: string | null
+    refusalDependency: string | null
+    refusalDetail: string | null
+    retryAfter: string | null
+    runMetadata: Record<string, unknown>
+    startedAt: string
+    status:
+        | 'pending'
+        | 'ready'
+        | 'processing'
+        | 'valid'
+        | 'invalid'
+        | 'refused'
+        | 'failed'
+        | 'expired'
+    updatedAt: string
+}
+
+export interface AcmeHttp01RetryRequest {
+    params: {
+        id: string
+    }
+}
+
+export type AcmeHttp01RetryResponse = {
+    accountId: string
+    attemptCount: number
+    authzUrl: string | null
+    backoffUntil: string | null
+    certificateFingerprintSha256: string | null
+    certificateIssuedAt: string | null
+    certificateIssuer: string | null
+    certificateNotAfter: string | null
+    certificateNotBefore: string | null
+    certificatePem: string | null
+    certificateSans: string[]
+    certificateSerial: string | null
+    certificateSubject: string | null
+    certificateUrl: string | null
+    challengeUrl: string | null
+    checkpoint:
+        | 'created'
+        | 'account_ready'
+        | 'order_created'
+        | 'authorization_fetched'
+        | 'challenge_ready'
+        | 'challenge_responded'
+        | 'authorized'
+        | 'finalized'
+        | 'certificate_downloaded'
+        | 'completed'
+    completedAt: string | null
+    createdAt: string
+    domains: string[]
+    error: string | null
+    expiresAt: string | null
+    finalizeUrl: string | null
+    hostname: string
+    id: string
+    idempotencyKey: string
+    orderUrl: string | null
+    ownerId: string | null
+    ownerKind: 'status_page_custom_domain' | 'custom_certificate' | null
+    refusalCode: string | null
+    refusalDependency: string | null
+    refusalDetail: string | null
+    retryAfter: string | null
+    runMetadata: Record<string, unknown>
+    startedAt: string
+    status:
+        | 'pending'
+        | 'ready'
+        | 'processing'
+        | 'valid'
+        | 'invalid'
+        | 'refused'
+        | 'failed'
+        | 'expired'
+    updatedAt: string
+}
+
+export interface AcmeHttp01StartRequest {
+    body: {
+        contactEmail?: string
+        directoryUrl?: string
+        domains: string[]
+        hostname?: string
+        idempotencyKey: string
+        ownerId?: string
+        ownerKind?: 'status_page_custom_domain' | 'custom_certificate'
+    }
+}
+
+export type AcmeHttp01StartResponse = {
+    accountId: string
+    attemptCount: number
+    authzUrl: string | null
+    backoffUntil: string | null
+    certificateFingerprintSha256: string | null
+    certificateIssuedAt: string | null
+    certificateIssuer: string | null
+    certificateNotAfter: string | null
+    certificateNotBefore: string | null
+    certificatePem: string | null
+    certificateSans: string[]
+    certificateSerial: string | null
+    certificateSubject: string | null
+    certificateUrl: string | null
+    challengeUrl: string | null
+    checkpoint:
+        | 'created'
+        | 'account_ready'
+        | 'order_created'
+        | 'authorization_fetched'
+        | 'challenge_ready'
+        | 'challenge_responded'
+        | 'authorized'
+        | 'finalized'
+        | 'certificate_downloaded'
+        | 'completed'
+    completedAt: string | null
+    createdAt: string
+    domains: string[]
+    error: string | null
+    expiresAt: string | null
+    finalizeUrl: string | null
+    hostname: string
+    id: string
+    idempotencyKey: string
+    orderUrl: string | null
+    ownerId: string | null
+    ownerKind: 'status_page_custom_domain' | 'custom_certificate' | null
+    refusalCode: string | null
+    refusalDependency: string | null
+    refusalDetail: string | null
+    retryAfter: string | null
+    runMetadata: Record<string, unknown>
+    startedAt: string
+    status:
+        | 'pending'
+        | 'ready'
+        | 'processing'
+        | 'valid'
+        | 'invalid'
+        | 'refused'
+        | 'failed'
+        | 'expired'
+    updatedAt: string
+}
+
+export interface AcmeHttp01StatusRequest {
+    params: {
+        id: string
+    }
+}
+
+export type AcmeHttp01StatusResponse = {
+    accountId: string
+    attemptCount: number
+    authzUrl: string | null
+    backoffUntil: string | null
+    certificateFingerprintSha256: string | null
+    certificateIssuedAt: string | null
+    certificateIssuer: string | null
+    certificateNotAfter: string | null
+    certificateNotBefore: string | null
+    certificatePem: string | null
+    certificateSans: string[]
+    certificateSerial: string | null
+    certificateSubject: string | null
+    certificateUrl: string | null
+    challengeUrl: string | null
+    checkpoint:
+        | 'created'
+        | 'account_ready'
+        | 'order_created'
+        | 'authorization_fetched'
+        | 'challenge_ready'
+        | 'challenge_responded'
+        | 'authorized'
+        | 'finalized'
+        | 'certificate_downloaded'
+        | 'completed'
+    completedAt: string | null
+    createdAt: string
+    domains: string[]
+    error: string | null
+    expiresAt: string | null
+    finalizeUrl: string | null
+    hostname: string
+    id: string
+    idempotencyKey: string
+    orderUrl: string | null
+    ownerId: string | null
+    ownerKind: 'status_page_custom_domain' | 'custom_certificate' | null
+    refusalCode: string | null
+    refusalDependency: string | null
+    refusalDetail: string | null
+    retryAfter: string | null
+    runMetadata: Record<string, unknown>
+    startedAt: string
+    status:
+        | 'pending'
+        | 'ready'
+        | 'processing'
+        | 'valid'
+        | 'invalid'
+        | 'refused'
+        | 'failed'
+        | 'expired'
+    updatedAt: string
 }
 
 export interface ActivityListRequest {
@@ -4420,6 +5211,499 @@ export type AuditVerifyResponse = {
     } | null
     checked: number
     ok: boolean
+}
+
+export interface AuditStreamCreateRequest {
+    body: {
+        batchSize?: number
+        config?: {
+            tls?: boolean
+        }
+        credential?: string
+        endpoint: string
+        filter?: {
+            actionPrefixes?: string[]
+            resourceTypePrefixes?: string[]
+            sources: ('platform_audit' | 'auth_audit')[]
+        }
+        kind: 'webhook' | 'splunk_hec' | 'syslog_tcp'
+        name: string
+        organizationId?: string
+        retryPolicy?: {
+            backoffBaseMs: number
+            backoffMaxMs: number
+            maxAttempts: number
+            timeoutMs: number
+        }
+    }
+}
+
+export type AuditStreamCreateResponse = {
+    credential: string | null
+    credentialShownOnce: boolean
+    sink: {
+        batchSize: number
+        config: {
+            tls: boolean
+        }
+        createdAt: string
+        createdBy: string | null
+        enabled: boolean
+        endpoint: string
+        filter: {
+            actionPrefixes: string[]
+            resourceTypePrefixes: string[]
+            sources: ('platform_audit' | 'auth_audit')[]
+        }
+        hasCredential: boolean
+        id: string
+        kind: 'webhook' | 'splunk_hec' | 'syslog_tcp'
+        lastTestAt: string | null
+        lastTestError: string | null
+        lastTestStatus: 'ok' | 'failed' | null
+        name: string
+        organizationId: string | null
+        retryPolicy: {
+            backoffBaseMs: number
+            backoffMaxMs: number
+            maxAttempts: number
+            timeoutMs: number
+        }
+        rowVersion: number
+        scope: 'platform' | 'organization'
+        updatedAt: string
+        updatedBy: string | null
+    }
+}
+
+export interface AuditStreamDeleteRequest {
+    params: {
+        id: string
+    }
+    query: {
+        rowVersion: number
+    }
+}
+
+export type AuditStreamDeleteResponse = {
+    deleted: true
+}
+
+export interface AuditStreamDeliveriesRequest {
+    params: {
+        id: string
+    }
+    query?: {
+        limit?: number
+        source?: 'platform_audit' | 'auth_audit'
+    }
+}
+
+export type AuditStreamDeliveriesResponse = {
+    generatedAt: string
+    items: {
+        attempt: number
+        batchKey: string
+        createdAt: string
+        deliveredAt: string | null
+        error: string | null
+        eventCount: number
+        finishedAt: string
+        firstEventId: number
+        httpStatus: number | null
+        id: string
+        lastEventId: number
+        sinkId: string
+        source: 'platform_audit' | 'auth_audit'
+        startedAt: string
+        status: 'delivered' | 'failed'
+    }[]
+}
+
+export interface AuditStreamDisableRequest {
+    params: {
+        id: string
+    }
+    body: {
+        rowVersion: number
+    }
+}
+
+export type AuditStreamDisableResponse = {
+    batchSize: number
+    config: {
+        tls: boolean
+    }
+    createdAt: string
+    createdBy: string | null
+    enabled: boolean
+    endpoint: string
+    filter: {
+        actionPrefixes: string[]
+        resourceTypePrefixes: string[]
+        sources: ('platform_audit' | 'auth_audit')[]
+    }
+    hasCredential: boolean
+    id: string
+    kind: 'webhook' | 'splunk_hec' | 'syslog_tcp'
+    lastTestAt: string | null
+    lastTestError: string | null
+    lastTestStatus: 'ok' | 'failed' | null
+    name: string
+    organizationId: string | null
+    retryPolicy: {
+        backoffBaseMs: number
+        backoffMaxMs: number
+        maxAttempts: number
+        timeoutMs: number
+    }
+    rowVersion: number
+    scope: 'platform' | 'organization'
+    updatedAt: string
+    updatedBy: string | null
+}
+
+export interface AuditStreamEnableRequest {
+    params: {
+        id: string
+    }
+    body: {
+        rowVersion: number
+    }
+}
+
+export type AuditStreamEnableResponse = {
+    batchSize: number
+    config: {
+        tls: boolean
+    }
+    createdAt: string
+    createdBy: string | null
+    enabled: boolean
+    endpoint: string
+    filter: {
+        actionPrefixes: string[]
+        resourceTypePrefixes: string[]
+        sources: ('platform_audit' | 'auth_audit')[]
+    }
+    hasCredential: boolean
+    id: string
+    kind: 'webhook' | 'splunk_hec' | 'syslog_tcp'
+    lastTestAt: string | null
+    lastTestError: string | null
+    lastTestStatus: 'ok' | 'failed' | null
+    name: string
+    organizationId: string | null
+    retryPolicy: {
+        backoffBaseMs: number
+        backoffMaxMs: number
+        maxAttempts: number
+        timeoutMs: number
+    }
+    rowVersion: number
+    scope: 'platform' | 'organization'
+    updatedAt: string
+    updatedBy: string | null
+}
+
+export interface AuditStreamGetRequest {
+    params: {
+        id: string
+    }
+}
+
+export type AuditStreamGetResponse = {
+    batchSize: number
+    config: {
+        tls: boolean
+    }
+    createdAt: string
+    createdBy: string | null
+    enabled: boolean
+    endpoint: string
+    filter: {
+        actionPrefixes: string[]
+        resourceTypePrefixes: string[]
+        sources: ('platform_audit' | 'auth_audit')[]
+    }
+    hasCredential: boolean
+    id: string
+    kind: 'webhook' | 'splunk_hec' | 'syslog_tcp'
+    lastTestAt: string | null
+    lastTestError: string | null
+    lastTestStatus: 'ok' | 'failed' | null
+    name: string
+    organizationId: string | null
+    retryPolicy: {
+        backoffBaseMs: number
+        backoffMaxMs: number
+        maxAttempts: number
+        timeoutMs: number
+    }
+    rowVersion: number
+    scope: 'platform' | 'organization'
+    updatedAt: string
+    updatedBy: string | null
+}
+
+export interface AuditStreamListRequest {
+    query?: {
+        enabled?: 'true' | 'false'
+        kind?: 'webhook' | 'splunk_hec' | 'syslog_tcp'
+    }
+}
+
+export type AuditStreamListResponse = {
+    items: {
+        batchSize: number
+        config: {
+            tls: boolean
+        }
+        createdAt: string
+        createdBy: string | null
+        enabled: boolean
+        endpoint: string
+        filter: {
+            actionPrefixes: string[]
+            resourceTypePrefixes: string[]
+            sources: ('platform_audit' | 'auth_audit')[]
+        }
+        hasCredential: boolean
+        id: string
+        kind: 'webhook' | 'splunk_hec' | 'syslog_tcp'
+        lastTestAt: string | null
+        lastTestError: string | null
+        lastTestStatus: 'ok' | 'failed' | null
+        name: string
+        organizationId: string | null
+        retryPolicy: {
+            backoffBaseMs: number
+            backoffMaxMs: number
+            maxAttempts: number
+            timeoutMs: number
+        }
+        rowVersion: number
+        scope: 'platform' | 'organization'
+        updatedAt: string
+        updatedBy: string | null
+    }[]
+}
+
+export interface AuditStreamRotateCredentialRequest {
+    params: {
+        id: string
+    }
+    body?: {
+        credential?: string
+    }
+}
+
+export type AuditStreamRotateCredentialResponse = {
+    credential: string | null
+    credentialShownOnce: boolean
+    sink: {
+        batchSize: number
+        config: {
+            tls: boolean
+        }
+        createdAt: string
+        createdBy: string | null
+        enabled: boolean
+        endpoint: string
+        filter: {
+            actionPrefixes: string[]
+            resourceTypePrefixes: string[]
+            sources: ('platform_audit' | 'auth_audit')[]
+        }
+        hasCredential: boolean
+        id: string
+        kind: 'webhook' | 'splunk_hec' | 'syslog_tcp'
+        lastTestAt: string | null
+        lastTestError: string | null
+        lastTestStatus: 'ok' | 'failed' | null
+        name: string
+        organizationId: string | null
+        retryPolicy: {
+            backoffBaseMs: number
+            backoffMaxMs: number
+            maxAttempts: number
+            timeoutMs: number
+        }
+        rowVersion: number
+        scope: 'platform' | 'organization'
+        updatedAt: string
+        updatedBy: string | null
+    }
+}
+
+export interface AuditStreamStatusRequest {
+    params: {
+        id: string
+    }
+}
+
+export type AuditStreamStatusResponse = {
+    checkpoints: {
+        consecutiveFailures: number
+        lagEvents: number | null
+        lastAttemptAt: string | null
+        lastAttemptStatus: 'delivered' | 'failed' | null
+        lastDeliveredAt: string | null
+        lastDeliveredId: number
+        lastError: string | null
+        lastHttpStatus: number | null
+        latestEventId: number | null
+        leaseExpiresAt: string | null
+        leaseOwner: string | null
+        nextAttemptAt: string
+        sinkId: string
+        source: 'platform_audit' | 'auth_audit'
+        updatedAt: string
+    }[]
+    generatedAt: string
+    sink: {
+        batchSize: number
+        config: {
+            tls: boolean
+        }
+        createdAt: string
+        createdBy: string | null
+        enabled: boolean
+        endpoint: string
+        filter: {
+            actionPrefixes: string[]
+            resourceTypePrefixes: string[]
+            sources: ('platform_audit' | 'auth_audit')[]
+        }
+        hasCredential: boolean
+        id: string
+        kind: 'webhook' | 'splunk_hec' | 'syslog_tcp'
+        lastTestAt: string | null
+        lastTestError: string | null
+        lastTestStatus: 'ok' | 'failed' | null
+        name: string
+        organizationId: string | null
+        retryPolicy: {
+            backoffBaseMs: number
+            backoffMaxMs: number
+            maxAttempts: number
+            timeoutMs: number
+        }
+        rowVersion: number
+        scope: 'platform' | 'organization'
+        updatedAt: string
+        updatedBy: string | null
+    }
+}
+
+export interface AuditStreamTestRequest {
+    params: {
+        id: string
+    }
+    body?: {
+        message?: string
+    }
+}
+
+export type AuditStreamTestResponse = {
+    result: {
+        reason: null
+        status: 'ok'
+        testedAt: string
+    }
+    sink: {
+        batchSize: number
+        config: {
+            tls: boolean
+        }
+        createdAt: string
+        createdBy: string | null
+        enabled: boolean
+        endpoint: string
+        filter: {
+            actionPrefixes: string[]
+            resourceTypePrefixes: string[]
+            sources: ('platform_audit' | 'auth_audit')[]
+        }
+        hasCredential: boolean
+        id: string
+        kind: 'webhook' | 'splunk_hec' | 'syslog_tcp'
+        lastTestAt: string | null
+        lastTestError: string | null
+        lastTestStatus: 'ok' | 'failed' | null
+        name: string
+        organizationId: string | null
+        retryPolicy: {
+            backoffBaseMs: number
+            backoffMaxMs: number
+            maxAttempts: number
+            timeoutMs: number
+        }
+        rowVersion: number
+        scope: 'platform' | 'organization'
+        updatedAt: string
+        updatedBy: string | null
+    }
+}
+
+export interface AuditStreamUpdateRequest {
+    params: {
+        id: string
+    }
+    body: {
+        batchSize?: number
+        config?: {
+            tls?: boolean
+        }
+        endpoint?: string
+        filter?: {
+            actionPrefixes?: string[]
+            resourceTypePrefixes?: string[]
+            sources: ('platform_audit' | 'auth_audit')[]
+        }
+        name?: string
+        retryPolicy?: {
+            backoffBaseMs: number
+            backoffMaxMs: number
+            maxAttempts: number
+            timeoutMs: number
+        }
+        rowVersion: number
+    }
+}
+
+export type AuditStreamUpdateResponse = {
+    batchSize: number
+    config: {
+        tls: boolean
+    }
+    createdAt: string
+    createdBy: string | null
+    enabled: boolean
+    endpoint: string
+    filter: {
+        actionPrefixes: string[]
+        resourceTypePrefixes: string[]
+        sources: ('platform_audit' | 'auth_audit')[]
+    }
+    hasCredential: boolean
+    id: string
+    kind: 'webhook' | 'splunk_hec' | 'syslog_tcp'
+    lastTestAt: string | null
+    lastTestError: string | null
+    lastTestStatus: 'ok' | 'failed' | null
+    name: string
+    organizationId: string | null
+    retryPolicy: {
+        backoffBaseMs: number
+        backoffMaxMs: number
+        maxAttempts: number
+        timeoutMs: number
+    }
+    rowVersion: number
+    scope: 'platform' | 'organization'
+    updatedAt: string
+    updatedBy: string | null
 }
 
 export interface AuthForgotPasswordRequest {
@@ -7875,6 +9159,635 @@ export type ConfigSetResponse = {
         id: string
         url: string | null
     } | null
+}
+
+export interface ConfigRepoApplyRequest {
+    body: {
+        commit: string
+        planHash: string
+    }
+}
+
+export type ConfigRepoApplyResponse = {
+    applied: boolean
+    appliedAt: string | null
+    commit: string
+    planHash: string
+    projects: {
+        applied: {
+            action: 'create' | 'update'
+            entity: string
+            name: string
+        }[]
+        project: string
+        projectId: string
+        skipped: {
+            name: string
+            reason: string
+        }[]
+    }[]
+    revisionId: string | null
+}
+
+export interface ConfigRepoConnectRequest {
+    body: {
+        accessToken?: string
+        branch?: string
+        name: string
+        provider?: 'github' | 'gitlab' | 'bitbucket' | 'gitea' | 'generic'
+        remoteUrl: string
+    }
+}
+
+export type ConfigRepoConnectResponse = {
+    connection: {
+        branch: string
+        createdAt: string
+        createdBy: string | null
+        hasAccessToken: boolean
+        id: string
+        isActive: boolean
+        name: string
+        organizationId: string
+        provider: 'github' | 'gitlab' | 'bitbucket' | 'gitea' | 'generic'
+        remoteUrl: string
+        updatedAt: string
+    }
+}
+
+export type ConfigRepoConnectionsResponse = {
+    connections: {
+        branch: string
+        createdAt: string
+        createdBy: string | null
+        hasAccessToken: boolean
+        id: string
+        isActive: boolean
+        name: string
+        organizationId: string
+        provider: 'github' | 'gitlab' | 'bitbucket' | 'gitea' | 'generic'
+        remoteUrl: string
+        updatedAt: string
+    }[]
+}
+
+export interface ConfigRepoDisconnectRequest {
+    body: {
+        connectionId: string
+    }
+}
+
+export type ConfigRepoDisconnectResponse = {
+    connectionId: string
+    disconnected: true
+}
+
+export interface ConfigRepoDriftRequest {
+    body: {
+        commit?: string
+    }
+}
+
+export type ConfigRepoDriftResponse = {
+    commit: string
+    drifted: boolean
+    planHash: string
+    projects: {
+        changes: {
+            action: 'create' | 'update' | 'unchanged' | 'remove' | 'manual'
+            entity: string
+            fields: string[]
+            name: string
+        }[]
+        managed: boolean
+        project: string
+        projectId: string
+    }[]
+    unmanaged: {
+        environments: {
+            name: string
+            project: string
+        }[]
+        projects: string[]
+        services: {
+            name: string
+            project: string
+        }[]
+    }
+}
+
+export interface ConfigRepoHistoryRequest {
+    body: {
+        limit?: number
+    }
+}
+
+export type ConfigRepoHistoryResponse = {
+    revisions: {
+        actualPlanHash: string
+        appliedAt: string
+        appliedBy: string | null
+        authorEmail: string
+        authorName: string
+        commit: string
+        expectedPlanHash: string
+        id: string
+        operation: 'apply' | 'rollback'
+        parents: string[]
+        rollbackOf: string | null
+    }[]
+}
+
+export interface ConfigRepoManagedRequest {
+    body: {
+        project?: string
+        service?: string
+    }
+}
+
+export type ConfigRepoManagedResponse = {
+    resources: {
+        fields: string[]
+        name: string
+        project: string | null
+        resource: 'organization' | 'project' | 'environment' | 'service'
+    }[]
+}
+
+export interface ConfigRepoPlanRequest {
+    body: {
+        commit?: string
+    }
+}
+
+export type ConfigRepoPlanResponse = {
+    commit: string
+    errors: {
+        file: string
+        message: string
+    }[]
+    organization: string | null
+    planHash: string
+    projects: {
+        changes: {
+            action: 'create' | 'update' | 'unchanged' | 'remove' | 'manual'
+            entity:
+                | 'project'
+                | 'environment'
+                | 'group'
+                | 'service'
+                | 'dependency'
+                | 'release'
+                | 'config'
+                | 'lock'
+                | 'domain'
+            fields: {
+                field: string
+                from: unknown
+                to: unknown
+            }[]
+            name: string
+        }[]
+        issues: {
+            message: string
+            path: string
+            severity: 'error' | 'warning' | 'info'
+        }[]
+        manifestHash: string
+        noop: boolean
+        planHash: string
+        preview: {
+            roots: {
+                nodes: {
+                    depth: number
+                    path: string
+                    reason?: string
+                    resolution:
+                        | 'root'
+                        | 'linked-preview'
+                        | 'fixed'
+                        | 'mock'
+                        | 'derive'
+                        | 'shared'
+                        | 'staging'
+                        | 'isolated'
+                        | 'ephemeral'
+                        | 'external'
+                    service: string
+                    targetEnvironment?: string
+                }[]
+                service: string
+            }[]
+            strategy: 'per-pr' | 'per-branch' | 'disabled'
+            ttlHours: number
+        } | null
+        project: string
+        projectId: string | null
+        resolvedConfig: {
+            project: Record<string, string | number | boolean | null>
+            services: Record<
+                string,
+                Record<string, string | number | boolean | null>
+            >
+        }
+        summary: {
+            create: number
+            errors: number
+            manual: number
+            remove: number
+            unchanged: number
+            update: number
+        }
+    }[]
+    summary: {
+        create: number
+        errors: number
+        unchanged: number
+        update: number
+    }
+    trust: {
+        signerFingerprint: string | null
+        status: 'trusted' | 'untrusted'
+        via: 'signature' | 'author' | 'open' | null
+    }
+}
+
+export interface ConfigRepoPublishRequest {
+    body: {
+        baseCommit?: string | null
+        branch?: string
+        files: {
+            content: string
+            path: string
+        }[]
+        message: string
+        mode?: 'push' | 'pull-request'
+        previewHash: string
+    }
+}
+
+export type ConfigRepoPublishResponse = {
+    branch: string
+    commit: string
+    compareUrl: string | null
+    mode: 'push' | 'pull-request'
+    previewHash: string
+    publishedAt: string
+    pullRequestCreated: boolean
+    pullRequestUrl: string | null
+    pushed: boolean
+}
+
+export interface ConfigRepoPublishPreviewRequest {
+    body: {
+        branch?: string
+        files: {
+            content: string
+            path: string
+        }[]
+        message?: string
+        mode?: 'push' | 'pull-request'
+    }
+}
+
+export type ConfigRepoPublishPreviewResponse = {
+    baseCommit: string | null
+    blockers: string[]
+    branch: string
+    canPublish: boolean
+    dirty: boolean
+    fileDiff: {
+        path: string
+        status: 'added' | 'modified' | 'unchanged'
+    }[]
+    files: {
+        content: string
+        path: string
+    }[]
+    mode: 'push' | 'pull-request'
+    previewHash: string
+}
+
+export interface ConfigRepoRollbackRequest {
+    body: {
+        planHash?: string
+        toCommit: string
+    }
+}
+
+export type ConfigRepoRollbackResponse = {
+    applied: boolean
+    appliedAt: string | null
+    commit: string
+    planHash: string
+    projects: {
+        applied: {
+            action: 'create' | 'update'
+            entity: string
+            name: string
+        }[]
+        project: string
+        projectId: string
+        skipped: {
+            name: string
+            reason: string
+        }[]
+    }[]
+    revisionId: string | null
+    rolledBackTo: string
+}
+
+export type ConfigRepoStatusResponse = {
+    branch: string
+    dirty: boolean
+    head: {
+        authorEmail: string
+        authorName: string
+        authoredAt: string
+        parents: string[]
+        sha: string
+        subject: string
+        trust: {
+            signerFingerprint: string | null
+            status: 'trusted' | 'untrusted'
+            via: 'signature' | 'author' | 'open' | null
+        }
+    } | null
+    policy: {
+        allowUntrusted: boolean
+        trustedAuthors: string[]
+        trustedSigners: string[]
+    }
+    remoteUrl: string | null
+    revisionCount: number
+}
+
+export interface ConfigRepoSyncRequest {
+    body: {
+        branch?: string
+    }
+}
+
+export type ConfigRepoSyncResponse = {
+    from: string | null
+    remoteUrl: string
+    to: string | null
+    updated: boolean
+}
+
+export interface ConnectorsCreateRequest {
+    body: {
+        database: string
+        dialect: 'postgres' | 'postgresql' | 'mysql' | 'sqlite'
+        host?: string | null
+        name: string
+        options?: Record<string, unknown>
+        password?: string
+        port?: number | null
+        projectId?: string | null
+        sslMode?: 'disable' | 'prefer' | 'require' | 'verify-ca' | 'verify-full'
+        username?: string | null
+    }
+}
+
+export type ConnectorsCreateResponse = {
+    createdAt: string
+    createdBy: string | null
+    database: string
+    dialect: 'postgres' | 'mysql' | 'sqlite'
+    hasSecret: boolean
+    host: string | null
+    id: string
+    lastTestResult: {
+        reason: string | null
+        status: 'ok' | 'failed'
+    } | null
+    lastTestedAt: string | null
+    name: string
+    options: Record<string, unknown>
+    organizationId: string
+    port: number | null
+    projectId: string | null
+    rowVersion: number
+    sslMode: 'disable' | 'prefer' | 'require' | 'verify-ca' | 'verify-full'
+    status: 'untested' | 'ok' | 'failed'
+    updatedAt: string
+    updatedBy: string | null
+    username: string | null
+}
+
+export interface ConnectorsDeleteRequest {
+    params: {
+        id: string
+    }
+    query?: {
+        rowVersion?: number
+    }
+}
+
+export type ConnectorsDeleteResponse = {
+    deleted: true
+}
+
+export interface ConnectorsGetRequest {
+    params: {
+        id: string
+    }
+}
+
+export type ConnectorsGetResponse = {
+    createdAt: string
+    createdBy: string | null
+    database: string
+    dialect: 'postgres' | 'mysql' | 'sqlite'
+    hasSecret: boolean
+    host: string | null
+    id: string
+    lastTestResult: {
+        reason: string | null
+        status: 'ok' | 'failed'
+    } | null
+    lastTestedAt: string | null
+    name: string
+    options: Record<string, unknown>
+    organizationId: string
+    port: number | null
+    projectId: string | null
+    rowVersion: number
+    sslMode: 'disable' | 'prefer' | 'require' | 'verify-ca' | 'verify-full'
+    status: 'untested' | 'ok' | 'failed'
+    updatedAt: string
+    updatedBy: string | null
+    username: string | null
+}
+
+export interface ConnectorsHistoryRequest {
+    params: {
+        id: string
+    }
+    query?: {
+        limit?: number
+    }
+}
+
+export type ConnectorsHistoryResponse = {
+    items: {
+        actorId: string
+        connectorId: string
+        createdAt: string
+        durationMs: number
+        error: string | null
+        id: string
+        organizationId: string
+        rowCount: number | null
+        sql: string
+        status: 'ok' | 'refused' | 'failed' | 'error'
+    }[]
+}
+
+export interface ConnectorsListRequest {
+    query?: {
+        dialect?: 'postgres' | 'mysql' | 'sqlite'
+        limit?: number
+        projectId?: string
+        status?: 'untested' | 'ok' | 'failed'
+    }
+}
+
+export type ConnectorsListResponse = {
+    items: {
+        createdAt: string
+        createdBy: string | null
+        database: string
+        dialect: 'postgres' | 'mysql' | 'sqlite'
+        hasSecret: boolean
+        host: string | null
+        id: string
+        lastTestResult: {
+            reason: string | null
+            status: 'ok' | 'failed'
+        } | null
+        lastTestedAt: string | null
+        name: string
+        options: Record<string, unknown>
+        organizationId: string
+        port: number | null
+        projectId: string | null
+        rowVersion: number
+        sslMode: 'disable' | 'prefer' | 'require' | 'verify-ca' | 'verify-full'
+        status: 'untested' | 'ok' | 'failed'
+        updatedAt: string
+        updatedBy: string | null
+        username: string | null
+    }[]
+}
+
+export interface ConnectorsQueryRequest {
+    params: {
+        id: string
+    }
+    body: {
+        maxRows?: number
+        sql: string
+        timeoutMs?: number
+    }
+}
+
+export type ConnectorsQueryResponse = {
+    audit: {
+        actorId: string
+        createdAt: string
+        historyId: string
+    }
+    columns: string[]
+    durationMs: number
+    rowCount: number
+    rows: Record<string, unknown>[]
+    truncated: boolean
+}
+
+export interface ConnectorsTestRequest {
+    params: {
+        id: string
+    }
+}
+
+export type ConnectorsTestResponse = {
+    connector: {
+        createdAt: string
+        createdBy: string | null
+        database: string
+        dialect: 'postgres' | 'mysql' | 'sqlite'
+        hasSecret: boolean
+        host: string | null
+        id: string
+        lastTestResult: {
+            reason: string | null
+            status: 'ok' | 'failed'
+        } | null
+        lastTestedAt: string | null
+        name: string
+        options: Record<string, unknown>
+        organizationId: string
+        port: number | null
+        projectId: string | null
+        rowVersion: number
+        sslMode: 'disable' | 'prefer' | 'require' | 'verify-ca' | 'verify-full'
+        status: 'untested' | 'ok' | 'failed'
+        updatedAt: string
+        updatedBy: string | null
+        username: string | null
+    }
+    result: {
+        reason: string | null
+        status: 'ok' | 'failed'
+        testedAt: string
+    }
+}
+
+export interface ConnectorsUpdateRequest {
+    params: {
+        id: string
+    }
+    body: {
+        database?: string
+        dialect?: 'postgres' | 'postgresql' | 'mysql' | 'sqlite'
+        host?: string | null
+        name?: string
+        options?: Record<string, unknown>
+        password?: string
+        port?: number | null
+        projectId?: string | null
+        rowVersion: number
+        sslMode?: 'disable' | 'prefer' | 'require' | 'verify-ca' | 'verify-full'
+        username?: string | null
+    }
+}
+
+export type ConnectorsUpdateResponse = {
+    createdAt: string
+    createdBy: string | null
+    database: string
+    dialect: 'postgres' | 'mysql' | 'sqlite'
+    hasSecret: boolean
+    host: string | null
+    id: string
+    lastTestResult: {
+        reason: string | null
+        status: 'ok' | 'failed'
+    } | null
+    lastTestedAt: string | null
+    name: string
+    options: Record<string, unknown>
+    organizationId: string
+    port: number | null
+    projectId: string | null
+    rowVersion: number
+    sslMode: 'disable' | 'prefer' | 'require' | 'verify-ca' | 'verify-full'
+    status: 'untested' | 'ok' | 'failed'
+    updatedAt: string
+    updatedBy: string | null
+    username: string | null
 }
 
 export interface ContainersDetailRequest {
@@ -13170,6 +15083,820 @@ export type EnvironmentsPauseResumeResponse = {
     status: 'healthy' | 'updating' | 'error' | 'pending' | 'inactive'
 }
 
+export interface FailoverExecutionCreateRequest {
+    body: {
+        environmentId?: string | null
+        fromRegion: string
+        idempotencyKey: string
+        maxReplicationLagSeconds?: number
+        mode?: 'live' | 'drill'
+        projectId?: string | null
+        toRegion: string
+    }
+}
+
+export type FailoverExecutionCreateResponse = {
+    checkpoint: Record<string, unknown>
+    createdAt: string
+    createdBy: string
+    environmentId: string | null
+    finishedAt: string | null
+    fromRegion: string
+    id: string
+    idempotencyKey: string
+    mode: 'live' | 'drill'
+    organizationId: string
+    plan: Record<string, unknown>
+    preflight: {
+        checkedAt: string
+        refusal: {
+            code: string
+            dependency: string
+            manualPath: string
+            reason: string
+        } | null
+        status: 'passed' | 'refused'
+        steps: {
+            dependency: string | null
+            detail: string
+            key: string
+            refusal: {
+                code: string
+                dependency: string
+                manualPath: string
+                reason: string
+            } | null
+            status: 'passed' | 'failed' | 'blocked' | 'simulated'
+        }[]
+    } | null
+    preflightStatus: 'pending' | 'passed' | 'refused'
+    projectId: string | null
+    refusal: {
+        code: string
+        dependency: string
+        manualPath: string
+        reason: string
+    } | null
+    rowVersion: number
+    simulation: boolean
+    startedAt: string | null
+    status:
+        | 'pending'
+        | 'running'
+        | 'succeeded'
+        | 'partial'
+        | 'failed'
+        | 'rolled_back'
+        | 'rollback_failed'
+        | 'refused'
+    steps: {
+        attempts: number
+        createdAt: string
+        dependency: string | null
+        detail: string
+        executionId: string
+        finishedAt: string | null
+        id: string
+        idempotencyKey: string
+        kind: 'preflight' | 'execution' | 'compensation'
+        output: Record<string, unknown>
+        refusal: {
+            code: string
+            dependency: string
+            manualPath: string
+            reason: string
+        } | null
+        sequence: number
+        simulation: boolean
+        startedAt: string | null
+        status:
+            | 'pending'
+            | 'running'
+            | 'passed'
+            | 'failed'
+            | 'blocked'
+            | 'simulated'
+            | 'succeeded'
+            | 'skipped'
+            | 'compensated'
+            | 'compensation_failed'
+        stepKey: string
+        updatedAt: string
+    }[]
+    toRegion: string
+    updatedAt: string
+}
+
+export interface FailoverExecutionCreateDrillRequest {
+    body: {
+        checklist?: string[]
+        environmentId?: string | null
+        fromRegion: string
+        idempotencyKey: string
+        notes?: string
+        projectId?: string | null
+        scenario: string
+        toRegion: string
+    }
+}
+
+export type FailoverExecutionCreateDrillResponse = {
+    checklist: string[]
+    createdAt: string
+    createdBy: string
+    environmentId: string | null
+    executionId: string | null
+    fromRegion: string
+    id: string
+    notes: string
+    organizationId: string
+    projectId: string | null
+    results: Record<string, unknown>
+    scenario: string
+    simulation: true
+    status: 'planned' | 'running' | 'completed' | 'blocked' | 'failed'
+    toRegion: string
+    updatedAt: string
+}
+
+export interface FailoverExecutionGetRequest {
+    query: {
+        executionId: string
+    }
+}
+
+export type FailoverExecutionGetResponse = {
+    checkpoint: Record<string, unknown>
+    createdAt: string
+    createdBy: string
+    environmentId: string | null
+    finishedAt: string | null
+    fromRegion: string
+    id: string
+    idempotencyKey: string
+    mode: 'live' | 'drill'
+    organizationId: string
+    plan: Record<string, unknown>
+    preflight: {
+        checkedAt: string
+        refusal: {
+            code: string
+            dependency: string
+            manualPath: string
+            reason: string
+        } | null
+        status: 'passed' | 'refused'
+        steps: {
+            dependency: string | null
+            detail: string
+            key: string
+            refusal: {
+                code: string
+                dependency: string
+                manualPath: string
+                reason: string
+            } | null
+            status: 'passed' | 'failed' | 'blocked' | 'simulated'
+        }[]
+    } | null
+    preflightStatus: 'pending' | 'passed' | 'refused'
+    projectId: string | null
+    refusal: {
+        code: string
+        dependency: string
+        manualPath: string
+        reason: string
+    } | null
+    rowVersion: number
+    simulation: boolean
+    startedAt: string | null
+    status:
+        | 'pending'
+        | 'running'
+        | 'succeeded'
+        | 'partial'
+        | 'failed'
+        | 'rolled_back'
+        | 'rollback_failed'
+        | 'refused'
+    steps: {
+        attempts: number
+        createdAt: string
+        dependency: string | null
+        detail: string
+        executionId: string
+        finishedAt: string | null
+        id: string
+        idempotencyKey: string
+        kind: 'preflight' | 'execution' | 'compensation'
+        output: Record<string, unknown>
+        refusal: {
+            code: string
+            dependency: string
+            manualPath: string
+            reason: string
+        } | null
+        sequence: number
+        simulation: boolean
+        startedAt: string | null
+        status:
+            | 'pending'
+            | 'running'
+            | 'passed'
+            | 'failed'
+            | 'blocked'
+            | 'simulated'
+            | 'succeeded'
+            | 'skipped'
+            | 'compensated'
+            | 'compensation_failed'
+        stepKey: string
+        updatedAt: string
+    }[]
+    toRegion: string
+    updatedAt: string
+}
+
+export interface FailoverExecutionGetDrillRequest {
+    query: {
+        drillId: string
+    }
+}
+
+export type FailoverExecutionGetDrillResponse = {
+    checklist: string[]
+    createdAt: string
+    createdBy: string
+    environmentId: string | null
+    executionId: string | null
+    fromRegion: string
+    id: string
+    notes: string
+    organizationId: string
+    projectId: string | null
+    results: Record<string, unknown>
+    scenario: string
+    simulation: true
+    status: 'planned' | 'running' | 'completed' | 'blocked' | 'failed'
+    toRegion: string
+    updatedAt: string
+}
+
+export interface FailoverExecutionListRequest {
+    query?: {
+        environmentId?: string
+        limit?: number
+        mode?: 'live' | 'drill'
+        status?:
+            | 'pending'
+            | 'running'
+            | 'succeeded'
+            | 'partial'
+            | 'failed'
+            | 'rolled_back'
+            | 'rollback_failed'
+            | 'refused'
+    }
+}
+
+export type FailoverExecutionListResponse = {
+    checkpoint: Record<string, unknown>
+    createdAt: string
+    createdBy: string
+    environmentId: string | null
+    finishedAt: string | null
+    fromRegion: string
+    id: string
+    idempotencyKey: string
+    mode: 'live' | 'drill'
+    organizationId: string
+    plan: Record<string, unknown>
+    preflight: {
+        checkedAt: string
+        refusal: {
+            code: string
+            dependency: string
+            manualPath: string
+            reason: string
+        } | null
+        status: 'passed' | 'refused'
+        steps: {
+            dependency: string | null
+            detail: string
+            key: string
+            refusal: {
+                code: string
+                dependency: string
+                manualPath: string
+                reason: string
+            } | null
+            status: 'passed' | 'failed' | 'blocked' | 'simulated'
+        }[]
+    } | null
+    preflightStatus: 'pending' | 'passed' | 'refused'
+    projectId: string | null
+    refusal: {
+        code: string
+        dependency: string
+        manualPath: string
+        reason: string
+    } | null
+    rowVersion: number
+    simulation: boolean
+    startedAt: string | null
+    status:
+        | 'pending'
+        | 'running'
+        | 'succeeded'
+        | 'partial'
+        | 'failed'
+        | 'rolled_back'
+        | 'rollback_failed'
+        | 'refused'
+    steps: {
+        attempts: number
+        createdAt: string
+        dependency: string | null
+        detail: string
+        executionId: string
+        finishedAt: string | null
+        id: string
+        idempotencyKey: string
+        kind: 'preflight' | 'execution' | 'compensation'
+        output: Record<string, unknown>
+        refusal: {
+            code: string
+            dependency: string
+            manualPath: string
+            reason: string
+        } | null
+        sequence: number
+        simulation: boolean
+        startedAt: string | null
+        status:
+            | 'pending'
+            | 'running'
+            | 'passed'
+            | 'failed'
+            | 'blocked'
+            | 'simulated'
+            | 'succeeded'
+            | 'skipped'
+            | 'compensated'
+            | 'compensation_failed'
+        stepKey: string
+        updatedAt: string
+    }[]
+    toRegion: string
+    updatedAt: string
+}[]
+
+export interface FailoverExecutionListDrillsRequest {
+    query?: {
+        environmentId?: string
+        limit?: number
+        status?: 'planned' | 'running' | 'completed' | 'blocked' | 'failed'
+    }
+}
+
+export type FailoverExecutionListDrillsResponse = {
+    checklist: string[]
+    createdAt: string
+    createdBy: string
+    environmentId: string | null
+    executionId: string | null
+    fromRegion: string
+    id: string
+    notes: string
+    organizationId: string
+    projectId: string | null
+    results: Record<string, unknown>
+    scenario: string
+    simulation: true
+    status: 'planned' | 'running' | 'completed' | 'blocked' | 'failed'
+    toRegion: string
+    updatedAt: string
+}[]
+
+export interface FailoverExecutionResumeRequest {
+    body: {
+        executionId: string
+        idempotencyKey: string
+    }
+}
+
+export type FailoverExecutionResumeResponse = {
+    checkpoint: Record<string, unknown>
+    createdAt: string
+    createdBy: string
+    environmentId: string | null
+    finishedAt: string | null
+    fromRegion: string
+    id: string
+    idempotencyKey: string
+    mode: 'live' | 'drill'
+    organizationId: string
+    plan: Record<string, unknown>
+    preflight: {
+        checkedAt: string
+        refusal: {
+            code: string
+            dependency: string
+            manualPath: string
+            reason: string
+        } | null
+        status: 'passed' | 'refused'
+        steps: {
+            dependency: string | null
+            detail: string
+            key: string
+            refusal: {
+                code: string
+                dependency: string
+                manualPath: string
+                reason: string
+            } | null
+            status: 'passed' | 'failed' | 'blocked' | 'simulated'
+        }[]
+    } | null
+    preflightStatus: 'pending' | 'passed' | 'refused'
+    projectId: string | null
+    refusal: {
+        code: string
+        dependency: string
+        manualPath: string
+        reason: string
+    } | null
+    rowVersion: number
+    simulation: boolean
+    startedAt: string | null
+    status:
+        | 'pending'
+        | 'running'
+        | 'succeeded'
+        | 'partial'
+        | 'failed'
+        | 'rolled_back'
+        | 'rollback_failed'
+        | 'refused'
+    steps: {
+        attempts: number
+        createdAt: string
+        dependency: string | null
+        detail: string
+        executionId: string
+        finishedAt: string | null
+        id: string
+        idempotencyKey: string
+        kind: 'preflight' | 'execution' | 'compensation'
+        output: Record<string, unknown>
+        refusal: {
+            code: string
+            dependency: string
+            manualPath: string
+            reason: string
+        } | null
+        sequence: number
+        simulation: boolean
+        startedAt: string | null
+        status:
+            | 'pending'
+            | 'running'
+            | 'passed'
+            | 'failed'
+            | 'blocked'
+            | 'simulated'
+            | 'succeeded'
+            | 'skipped'
+            | 'compensated'
+            | 'compensation_failed'
+        stepKey: string
+        updatedAt: string
+    }[]
+    toRegion: string
+    updatedAt: string
+}
+
+export interface FailoverExecutionRollbackRequest {
+    body: {
+        executionId: string
+        idempotencyKey: string
+    }
+}
+
+export type FailoverExecutionRollbackResponse = {
+    checkpoint: Record<string, unknown>
+    createdAt: string
+    createdBy: string
+    environmentId: string | null
+    finishedAt: string | null
+    fromRegion: string
+    id: string
+    idempotencyKey: string
+    mode: 'live' | 'drill'
+    organizationId: string
+    plan: Record<string, unknown>
+    preflight: {
+        checkedAt: string
+        refusal: {
+            code: string
+            dependency: string
+            manualPath: string
+            reason: string
+        } | null
+        status: 'passed' | 'refused'
+        steps: {
+            dependency: string | null
+            detail: string
+            key: string
+            refusal: {
+                code: string
+                dependency: string
+                manualPath: string
+                reason: string
+            } | null
+            status: 'passed' | 'failed' | 'blocked' | 'simulated'
+        }[]
+    } | null
+    preflightStatus: 'pending' | 'passed' | 'refused'
+    projectId: string | null
+    refusal: {
+        code: string
+        dependency: string
+        manualPath: string
+        reason: string
+    } | null
+    rowVersion: number
+    simulation: boolean
+    startedAt: string | null
+    status:
+        | 'pending'
+        | 'running'
+        | 'succeeded'
+        | 'partial'
+        | 'failed'
+        | 'rolled_back'
+        | 'rollback_failed'
+        | 'refused'
+    steps: {
+        attempts: number
+        createdAt: string
+        dependency: string | null
+        detail: string
+        executionId: string
+        finishedAt: string | null
+        id: string
+        idempotencyKey: string
+        kind: 'preflight' | 'execution' | 'compensation'
+        output: Record<string, unknown>
+        refusal: {
+            code: string
+            dependency: string
+            manualPath: string
+            reason: string
+        } | null
+        sequence: number
+        simulation: boolean
+        startedAt: string | null
+        status:
+            | 'pending'
+            | 'running'
+            | 'passed'
+            | 'failed'
+            | 'blocked'
+            | 'simulated'
+            | 'succeeded'
+            | 'skipped'
+            | 'compensated'
+            | 'compensation_failed'
+        stepKey: string
+        updatedAt: string
+    }[]
+    toRegion: string
+    updatedAt: string
+}
+
+export interface FailoverExecutionRunDrillRequest {
+    body: {
+        drillId: string
+        idempotencyKey: string
+    }
+}
+
+export type FailoverExecutionRunDrillResponse = {
+    checklist: string[]
+    createdAt: string
+    createdBy: string
+    environmentId: string | null
+    executionId: string | null
+    fromRegion: string
+    id: string
+    notes: string
+    organizationId: string
+    projectId: string | null
+    results: Record<string, unknown>
+    scenario: string
+    simulation: true
+    status: 'planned' | 'running' | 'completed' | 'blocked' | 'failed'
+    toRegion: string
+    updatedAt: string
+}
+
+export interface FailoverExecutionStartRequest {
+    body: {
+        executionId: string
+        idempotencyKey: string
+    }
+}
+
+export type FailoverExecutionStartResponse = {
+    checkpoint: Record<string, unknown>
+    createdAt: string
+    createdBy: string
+    environmentId: string | null
+    finishedAt: string | null
+    fromRegion: string
+    id: string
+    idempotencyKey: string
+    mode: 'live' | 'drill'
+    organizationId: string
+    plan: Record<string, unknown>
+    preflight: {
+        checkedAt: string
+        refusal: {
+            code: string
+            dependency: string
+            manualPath: string
+            reason: string
+        } | null
+        status: 'passed' | 'refused'
+        steps: {
+            dependency: string | null
+            detail: string
+            key: string
+            refusal: {
+                code: string
+                dependency: string
+                manualPath: string
+                reason: string
+            } | null
+            status: 'passed' | 'failed' | 'blocked' | 'simulated'
+        }[]
+    } | null
+    preflightStatus: 'pending' | 'passed' | 'refused'
+    projectId: string | null
+    refusal: {
+        code: string
+        dependency: string
+        manualPath: string
+        reason: string
+    } | null
+    rowVersion: number
+    simulation: boolean
+    startedAt: string | null
+    status:
+        | 'pending'
+        | 'running'
+        | 'succeeded'
+        | 'partial'
+        | 'failed'
+        | 'rolled_back'
+        | 'rollback_failed'
+        | 'refused'
+    steps: {
+        attempts: number
+        createdAt: string
+        dependency: string | null
+        detail: string
+        executionId: string
+        finishedAt: string | null
+        id: string
+        idempotencyKey: string
+        kind: 'preflight' | 'execution' | 'compensation'
+        output: Record<string, unknown>
+        refusal: {
+            code: string
+            dependency: string
+            manualPath: string
+            reason: string
+        } | null
+        sequence: number
+        simulation: boolean
+        startedAt: string | null
+        status:
+            | 'pending'
+            | 'running'
+            | 'passed'
+            | 'failed'
+            | 'blocked'
+            | 'simulated'
+            | 'succeeded'
+            | 'skipped'
+            | 'compensated'
+            | 'compensation_failed'
+        stepKey: string
+        updatedAt: string
+    }[]
+    toRegion: string
+    updatedAt: string
+}
+
+export interface FlagsApproveRequest {
+    params: {
+        scheduleId: string
+    }
+    body?: {
+        note?: string
+    }
+}
+
+export type FlagsApproveResponse = {
+    appliedAt: string | null
+    appliedBy: string | null
+    approvedAt: string | null
+    approvedBy: string | null
+    baseRowVersion: number
+    cancelNote: string
+    cancelledAt: string | null
+    cancelledBy: string | null
+    createdAt: string
+    failureCode:
+        'flag_change_pending_approval' | 'flag_schedule_conflict' | null
+    failureReason: string | null
+    flagId: string
+    flagScopeKind: 'platform' | 'project' | 'environment' | 'service'
+    id: string
+    note: string
+    patch: {
+        description?: string
+        enabled?: boolean
+        kind?: 'boolean' | 'string' | 'number' | 'json'
+        name?: string
+        priority?: number
+        rolloutPercentage?: number
+        value?: boolean | string | number | unknown[] | Record<string, unknown>
+    }
+    requestedBy: string
+    scheduledFor: string
+    scopeRef: string
+    status:
+        | 'pending_approval'
+        | 'approved'
+        | 'applied'
+        | 'rejected'
+        | 'cancelled'
+        | 'refused'
+    updatedAt: string
+}
+
+export interface FlagsCancelRequest {
+    params: {
+        scheduleId: string
+    }
+    body?: {
+        note?: string
+    }
+}
+
+export type FlagsCancelResponse = {
+    appliedAt: string | null
+    appliedBy: string | null
+    approvedAt: string | null
+    approvedBy: string | null
+    baseRowVersion: number
+    cancelNote: string
+    cancelledAt: string | null
+    cancelledBy: string | null
+    createdAt: string
+    failureCode:
+        'flag_change_pending_approval' | 'flag_schedule_conflict' | null
+    failureReason: string | null
+    flagId: string
+    flagScopeKind: 'platform' | 'project' | 'environment' | 'service'
+    id: string
+    note: string
+    patch: {
+        description?: string
+        enabled?: boolean
+        kind?: 'boolean' | 'string' | 'number' | 'json'
+        name?: string
+        priority?: number
+        rolloutPercentage?: number
+        value?: boolean | string | number | unknown[] | Record<string, unknown>
+    }
+    requestedBy: string
+    scheduledFor: string
+    scopeRef: string
+    status:
+        | 'pending_approval'
+        | 'approved'
+        | 'applied'
+        | 'rejected'
+        | 'cancelled'
+        | 'refused'
+    updatedAt: string
+}
+
 export interface FlagsCreateRequest {
     body: {
         description?: string
@@ -13208,6 +15935,34 @@ export type FlagsCreateResponse = {
     updatedAt: string
     updatedBy: string | null
     value: boolean | string | number | unknown[] | Record<string, unknown>
+}
+
+export interface FlagsCreateDelegationRequest {
+    body: {
+        delegateId: string
+        delegatorId: string
+        expiresAt: string
+        flagId?: string | null
+        note?: string
+        scopeKind?: 'organization' | 'flag'
+        startsAt?: string
+    }
+}
+
+export type FlagsCreateDelegationResponse = {
+    createdAt: string
+    createdBy: string
+    delegateId: string
+    delegatorId: string
+    expiresAt: string
+    flagId: string | null
+    id: string
+    note: string
+    revokedAt: string | null
+    revokedBy: string | null
+    scopeKind: 'organization' | 'flag'
+    startsAt: string
+    updatedAt: string
 }
 
 export interface FlagsDeleteRequest {
@@ -13374,6 +16129,253 @@ export type FlagsListResponse = {
         updatedAt: string
         updatedBy: string | null
         value: boolean | string | number | unknown[] | Record<string, unknown>
+    }[]
+}
+
+export type FlagsListDelegationsResponse = {
+    generatedAt: string
+    items: {
+        createdAt: string
+        createdBy: string
+        delegateId: string
+        delegatorId: string
+        expiresAt: string
+        flagId: string | null
+        id: string
+        note: string
+        revokedAt: string | null
+        revokedBy: string | null
+        scopeKind: 'organization' | 'flag'
+        startsAt: string
+        updatedAt: string
+    }[]
+}
+
+export interface FlagsListDueRequest {
+    query?: {
+        flagId?: string
+    }
+}
+
+export type FlagsListDueResponse = {
+    generatedAt: string
+    items: {
+        appliedAt: string | null
+        appliedBy: string | null
+        approvedAt: string | null
+        approvedBy: string | null
+        baseRowVersion: number
+        cancelNote: string
+        cancelledAt: string | null
+        cancelledBy: string | null
+        createdAt: string
+        failureCode:
+            'flag_change_pending_approval' | 'flag_schedule_conflict' | null
+        failureReason: string | null
+        flagId: string
+        flagScopeKind: 'platform' | 'project' | 'environment' | 'service'
+        id: string
+        note: string
+        patch: {
+            description?: string
+            enabled?: boolean
+            kind?: 'boolean' | 'string' | 'number' | 'json'
+            name?: string
+            priority?: number
+            rolloutPercentage?: number
+            value?:
+                boolean | string | number | unknown[] | Record<string, unknown>
+        }
+        requestedBy: string
+        scheduledFor: string
+        scopeRef: string
+        status:
+            | 'pending_approval'
+            | 'approved'
+            | 'applied'
+            | 'rejected'
+            | 'cancelled'
+            | 'refused'
+        updatedAt: string
+    }[]
+}
+
+export interface FlagsRejectRequest {
+    params: {
+        scheduleId: string
+    }
+    body: {
+        reason: string
+    }
+}
+
+export type FlagsRejectResponse = {
+    appliedAt: string | null
+    appliedBy: string | null
+    approvedAt: string | null
+    approvedBy: string | null
+    baseRowVersion: number
+    cancelNote: string
+    cancelledAt: string | null
+    cancelledBy: string | null
+    createdAt: string
+    failureCode:
+        'flag_change_pending_approval' | 'flag_schedule_conflict' | null
+    failureReason: string | null
+    flagId: string
+    flagScopeKind: 'platform' | 'project' | 'environment' | 'service'
+    id: string
+    note: string
+    patch: {
+        description?: string
+        enabled?: boolean
+        kind?: 'boolean' | 'string' | 'number' | 'json'
+        name?: string
+        priority?: number
+        rolloutPercentage?: number
+        value?: boolean | string | number | unknown[] | Record<string, unknown>
+    }
+    requestedBy: string
+    scheduledFor: string
+    scopeRef: string
+    status:
+        | 'pending_approval'
+        | 'approved'
+        | 'applied'
+        | 'rejected'
+        | 'cancelled'
+        | 'refused'
+    updatedAt: string
+}
+
+export interface FlagsRevokeDelegationRequest {
+    params: {
+        id: string
+    }
+}
+
+export type FlagsRevokeDelegationResponse = {
+    createdAt: string
+    createdBy: string
+    delegateId: string
+    delegatorId: string
+    expiresAt: string
+    flagId: string | null
+    id: string
+    note: string
+    revokedAt: string | null
+    revokedBy: string | null
+    scopeKind: 'organization' | 'flag'
+    startsAt: string
+    updatedAt: string
+}
+
+export interface FlagsScheduleRequest {
+    params: {
+        id: string
+    }
+    body: {
+        note?: string
+        patch: {
+            description?: string
+            enabled?: boolean
+            kind?: 'boolean' | 'string' | 'number' | 'json'
+            name?: string
+            priority?: number
+            rolloutPercentage?: number
+            value?:
+                boolean | string | number | unknown[] | Record<string, unknown>
+        }
+        rowVersion: number
+        scheduledFor: string
+    }
+}
+
+export type FlagsScheduleResponse = {
+    appliedAt: string | null
+    appliedBy: string | null
+    approvedAt: string | null
+    approvedBy: string | null
+    baseRowVersion: number
+    cancelNote: string
+    cancelledAt: string | null
+    cancelledBy: string | null
+    createdAt: string
+    failureCode:
+        'flag_change_pending_approval' | 'flag_schedule_conflict' | null
+    failureReason: string | null
+    flagId: string
+    flagScopeKind: 'platform' | 'project' | 'environment' | 'service'
+    id: string
+    note: string
+    patch: {
+        description?: string
+        enabled?: boolean
+        kind?: 'boolean' | 'string' | 'number' | 'json'
+        name?: string
+        priority?: number
+        rolloutPercentage?: number
+        value?: boolean | string | number | unknown[] | Record<string, unknown>
+    }
+    requestedBy: string
+    scheduledFor: string
+    scopeRef: string
+    status:
+        | 'pending_approval'
+        | 'approved'
+        | 'applied'
+        | 'rejected'
+        | 'cancelled'
+        | 'refused'
+    updatedAt: string
+}
+
+export interface FlagsSchedulesRequest {
+    params: {
+        id: string
+    }
+}
+
+export type FlagsSchedulesResponse = {
+    generatedAt: string
+    items: {
+        appliedAt: string | null
+        appliedBy: string | null
+        approvedAt: string | null
+        approvedBy: string | null
+        baseRowVersion: number
+        cancelNote: string
+        cancelledAt: string | null
+        cancelledBy: string | null
+        createdAt: string
+        failureCode:
+            'flag_change_pending_approval' | 'flag_schedule_conflict' | null
+        failureReason: string | null
+        flagId: string
+        flagScopeKind: 'platform' | 'project' | 'environment' | 'service'
+        id: string
+        note: string
+        patch: {
+            description?: string
+            enabled?: boolean
+            kind?: 'boolean' | 'string' | 'number' | 'json'
+            name?: string
+            priority?: number
+            rolloutPercentage?: number
+            value?:
+                boolean | string | number | unknown[] | Record<string, unknown>
+        }
+        requestedBy: string
+        scheduledFor: string
+        scopeRef: string
+        status:
+            | 'pending_approval'
+            | 'approved'
+            | 'applied'
+            | 'rejected'
+            | 'cancelled'
+            | 'refused'
+        updatedAt: string
     }[]
 }
 
@@ -15575,15 +18577,64 @@ export interface GroupsSettingsExplainRequest {
 }
 
 export type GroupsSettingsExplainResponse = {
+    allow?:
+        | {
+              kind: 'values'
+              values: string[]
+          }
+        | {
+              kind: 'range'
+              max?: number
+              min?: number
+          }
+        | null
+    allowed?:
+        | {
+              kind: 'values'
+              values: string[]
+          }
+        | {
+              kind: 'range'
+              max?: number
+              min?: number
+          }
+        | null
     key: string
     sourceGroupId: string | null
     steps: {
-        action: 'set' | 'enforced' | 'skip-locked' | 'unset'
+        action:
+            | 'set'
+            | 'enforced'
+            | 'skip-locked'
+            | 'skip-excluded'
+            | 'narrowed'
+            | 'unset'
+        allow?:
+            | {
+                  kind: 'values'
+                  values: string[]
+              }
+            | {
+                  kind: 'range'
+                  max?: number
+                  min?: number
+              }
         groupId: string
         name: string
         value?: Schema0Output
     }[]
     value: Schema0Output | null
+    violations?: {
+        code: string
+        envKind: string | null
+        groupId: string
+        groupName: string
+        key: string
+        message: string
+        policyGroupId: string | null
+        policyGroupName: string | null
+        value?: Schema0Output
+    }[]
 }
 
 export interface GroupsSettingsPatchRequest {
@@ -15600,6 +18651,22 @@ export interface GroupsSettingsPatchRequest {
 }
 
 export type GroupsSettingsPatchResponse = {
+    allows?: {
+        allow:
+            | {
+                  kind: 'values'
+                  values: string[]
+              }
+            | {
+                  kind: 'range'
+                  max?: number
+                  min?: number
+              }
+        envKind: string | null
+        groupId: string
+        id: string
+        key: string
+    }[]
     etag: string
     groupId: string
     levels: {
@@ -15622,6 +18689,17 @@ export type GroupsSettingsPatchResponse = {
         sourceGroupId: string
         sourceGroupName: string
         value: Schema0Output
+    }[]
+    violations?: {
+        code: string
+        envKind: string | null
+        groupId: string
+        groupName: string
+        key: string
+        message: string
+        policyGroupId: string | null
+        policyGroupName: string | null
+        value?: Schema0Output
     }[]
 }
 
@@ -15635,6 +18713,22 @@ export interface GroupsSettingsReadRequest {
 }
 
 export type GroupsSettingsReadResponse = {
+    allows?: {
+        allow:
+            | {
+                  kind: 'values'
+                  values: string[]
+              }
+            | {
+                  kind: 'range'
+                  max?: number
+                  min?: number
+              }
+        envKind: string | null
+        groupId: string
+        id: string
+        key: string
+    }[]
     etag: string
     groupId: string
     levels: {
@@ -15657,6 +18751,40 @@ export type GroupsSettingsReadResponse = {
         sourceGroupId: string
         sourceGroupName: string
         value: Schema0Output
+    }[]
+    violations?: {
+        code: string
+        envKind: string | null
+        groupId: string
+        groupName: string
+        key: string
+        message: string
+        policyGroupId: string | null
+        policyGroupName: string | null
+        value?: Schema0Output
+    }[]
+}
+
+export interface GroupsSettingsViolationsRequest {
+    params: {
+        groupId: string
+    }
+    query?: {
+        envKind?: string
+    }
+}
+
+export type GroupsSettingsViolationsResponse = {
+    items: {
+        code: string
+        envKind: string | null
+        groupId: string
+        groupName: string
+        key: string
+        message: string
+        policyGroupId: string | null
+        policyGroupName: string | null
+        value?: Schema0Output
     }[]
 }
 
@@ -16416,6 +19544,40 @@ export type IdentitySsoScimTokensRevokeResponse = {
     revoked: true
 }
 
+export interface IdentitySsoSecurityPolicyClearOrganizationRequest {
+    params: {
+        organizationId: string
+    }
+}
+
+export type IdentitySsoSecurityPolicyClearOrganizationResponse = {
+    effective: {
+        enabled: boolean
+        factor: 'totp' | 'passkey' | 'either'
+        projects: string[]
+        roles: string[]
+        updatedAt: string | null
+        updatedBy: string | null
+    }
+    organization: {
+        enabled: boolean
+        factor: 'totp' | 'passkey' | 'either'
+        projects: string[]
+        roles: string[]
+        updatedAt: string | null
+        updatedBy: string | null
+    } | null
+    organizationId: string
+    platform: {
+        enabled: boolean
+        factor: 'totp' | 'passkey' | 'either'
+        projects: string[]
+        roles: string[]
+        updatedAt: string | null
+        updatedBy: string | null
+    } | null
+}
+
 export type IdentitySsoSecurityPolicyGetResponse = {
     enabled: boolean
     factor: 'totp' | 'passkey' | 'either'
@@ -16423,6 +19585,40 @@ export type IdentitySsoSecurityPolicyGetResponse = {
     roles: string[]
     updatedAt: string | null
     updatedBy: string | null
+}
+
+export interface IdentitySsoSecurityPolicyGetOrganizationRequest {
+    params: {
+        organizationId: string
+    }
+}
+
+export type IdentitySsoSecurityPolicyGetOrganizationResponse = {
+    effective: {
+        enabled: boolean
+        factor: 'totp' | 'passkey' | 'either'
+        projects: string[]
+        roles: string[]
+        updatedAt: string | null
+        updatedBy: string | null
+    }
+    organization: {
+        enabled: boolean
+        factor: 'totp' | 'passkey' | 'either'
+        projects: string[]
+        roles: string[]
+        updatedAt: string | null
+        updatedBy: string | null
+    } | null
+    organizationId: string
+    platform: {
+        enabled: boolean
+        factor: 'totp' | 'passkey' | 'either'
+        projects: string[]
+        roles: string[]
+        updatedAt: string | null
+        updatedBy: string | null
+    } | null
 }
 
 export interface IdentitySsoSecurityPolicyUpdateRequest {
@@ -16443,6 +19639,388 @@ export type IdentitySsoSecurityPolicyUpdateResponse = {
     updatedBy: string | null
 }
 
+export interface IdentitySsoSecurityPolicyUpdateOrganizationRequest {
+    params: {
+        organizationId: string
+    }
+    body: {
+        enabled: boolean
+        factor: 'totp' | 'passkey' | 'either'
+        projects?: string[]
+        roles?: string[]
+    }
+}
+
+export type IdentitySsoSecurityPolicyUpdateOrganizationResponse = {
+    effective: {
+        enabled: boolean
+        factor: 'totp' | 'passkey' | 'either'
+        projects: string[]
+        roles: string[]
+        updatedAt: string | null
+        updatedBy: string | null
+    }
+    organization: {
+        enabled: boolean
+        factor: 'totp' | 'passkey' | 'either'
+        projects: string[]
+        roles: string[]
+        updatedAt: string | null
+        updatedBy: string | null
+    } | null
+    organizationId: string
+    platform: {
+        enabled: boolean
+        factor: 'totp' | 'passkey' | 'either'
+        projects: string[]
+        roles: string[]
+        updatedAt: string | null
+        updatedBy: string | null
+    } | null
+}
+
+export interface InboundWebhooksCreateRequest {
+    body: {
+        authMode?: 'hmac_sha256' | 'bearer'
+        enabled?: boolean
+        eventTypes: string[]
+        maxPayloadBytes?: number
+        name: string
+        projectId?: string | null
+        rateLimitPerMinute?: number
+        runbookId?: string | null
+        runbookTriggerConfig?: {
+            dedupeKey?: string
+            reason?: string
+        }
+        secret?: string
+    }
+}
+
+export type InboundWebhooksCreateResponse = {
+    endpoint: {
+        authMode: 'hmac_sha256' | 'bearer'
+        createdAt: string
+        createdBy: string | null
+        enabled: boolean
+        eventTypes: string[]
+        id: string
+        maxPayloadBytes: number
+        name: string
+        organizationId: string
+        previousSecretExpiresAt: string | null
+        projectId: string | null
+        rateLimitPerMinute: number
+        rowVersion: number
+        runbookId: string | null
+        runbookTriggerConfig: Record<string, unknown>
+        secretConfigured: boolean
+        secretRotatedAt: string | null
+        updatedAt: string
+        updatedBy: string | null
+    }
+    secret: string
+}
+
+export interface InboundWebhooksDeleteRequest {
+    params: {
+        id: string
+    }
+}
+
+export type InboundWebhooksDeleteResponse = {
+    deleted: true
+}
+
+export interface InboundWebhooksDisableRequest {
+    params: {
+        id: string
+    }
+    body?: {
+        expectedRowVersion?: number
+    }
+}
+
+export type InboundWebhooksDisableResponse = {
+    authMode: 'hmac_sha256' | 'bearer'
+    createdAt: string
+    createdBy: string | null
+    enabled: boolean
+    eventTypes: string[]
+    id: string
+    maxPayloadBytes: number
+    name: string
+    organizationId: string
+    previousSecretExpiresAt: string | null
+    projectId: string | null
+    rateLimitPerMinute: number
+    rowVersion: number
+    runbookId: string | null
+    runbookTriggerConfig: Record<string, unknown>
+    secretConfigured: boolean
+    secretRotatedAt: string | null
+    updatedAt: string
+    updatedBy: string | null
+}
+
+export interface InboundWebhooksEnableRequest {
+    params: {
+        id: string
+    }
+    body?: {
+        expectedRowVersion?: number
+    }
+}
+
+export type InboundWebhooksEnableResponse = {
+    authMode: 'hmac_sha256' | 'bearer'
+    createdAt: string
+    createdBy: string | null
+    enabled: boolean
+    eventTypes: string[]
+    id: string
+    maxPayloadBytes: number
+    name: string
+    organizationId: string
+    previousSecretExpiresAt: string | null
+    projectId: string | null
+    rateLimitPerMinute: number
+    rowVersion: number
+    runbookId: string | null
+    runbookTriggerConfig: Record<string, unknown>
+    secretConfigured: boolean
+    secretRotatedAt: string | null
+    updatedAt: string
+    updatedBy: string | null
+}
+
+export interface InboundWebhooksGetRequest {
+    params: {
+        id: string
+    }
+}
+
+export type InboundWebhooksGetResponse = {
+    authMode: 'hmac_sha256' | 'bearer'
+    createdAt: string
+    createdBy: string | null
+    enabled: boolean
+    eventTypes: string[]
+    id: string
+    maxPayloadBytes: number
+    name: string
+    organizationId: string
+    previousSecretExpiresAt: string | null
+    projectId: string | null
+    rateLimitPerMinute: number
+    rowVersion: number
+    runbookId: string | null
+    runbookTriggerConfig: Record<string, unknown>
+    secretConfigured: boolean
+    secretRotatedAt: string | null
+    updatedAt: string
+    updatedBy: string | null
+}
+
+export interface InboundWebhooksGetEventRequest {
+    params: {
+        eventId: string
+    }
+}
+
+export type InboundWebhooksGetEventResponse = {
+    attempts: number
+    endpointId: string
+    error: string | null
+    eventType: string
+    id: string
+    idempotencyKey: string | null
+    matchedRunbookId: string | null
+    organizationId: string
+    payload: Record<string, unknown>
+    payloadBytes: number
+    processedAt: string | null
+    receivedAt: string
+    runbookRunId: string | null
+    sourceIp: string | null
+    status:
+        | 'received'
+        | 'verified'
+        | 'duplicate'
+        | 'rejected'
+        | 'unmatched'
+        | 'triggered'
+        | 'trigger_failed'
+        | 'rate_limited'
+}
+
+export type InboundWebhooksListResponse = {
+    items: {
+        authMode: 'hmac_sha256' | 'bearer'
+        createdAt: string
+        createdBy: string | null
+        enabled: boolean
+        eventTypes: string[]
+        id: string
+        maxPayloadBytes: number
+        name: string
+        organizationId: string
+        previousSecretExpiresAt: string | null
+        projectId: string | null
+        rateLimitPerMinute: number
+        rowVersion: number
+        runbookId: string | null
+        runbookTriggerConfig: Record<string, unknown>
+        secretConfigured: boolean
+        secretRotatedAt: string | null
+        updatedAt: string
+        updatedBy: string | null
+    }[]
+}
+
+export interface InboundWebhooksListEventsRequest {
+    query?: {
+        endpointId?: string
+        limit?: number
+        status?:
+            | 'received'
+            | 'verified'
+            | 'duplicate'
+            | 'rejected'
+            | 'unmatched'
+            | 'triggered'
+            | 'trigger_failed'
+            | 'rate_limited'
+    }
+}
+
+export type InboundWebhooksListEventsResponse = {
+    items: {
+        attempts: number
+        endpointId: string
+        error: string | null
+        eventType: string
+        id: string
+        idempotencyKey: string | null
+        matchedRunbookId: string | null
+        organizationId: string
+        payload: Record<string, unknown>
+        payloadBytes: number
+        processedAt: string | null
+        receivedAt: string
+        runbookRunId: string | null
+        sourceIp: string | null
+        status:
+            | 'received'
+            | 'verified'
+            | 'duplicate'
+            | 'rejected'
+            | 'unmatched'
+            | 'triggered'
+            | 'trigger_failed'
+            | 'rate_limited'
+    }[]
+}
+
+export interface InboundWebhooksRotateSecretRequest {
+    params: {
+        id: string
+    }
+    body?: {
+        expectedRowVersion?: number
+        graceSeconds?: number
+        secret?: string
+    }
+}
+
+export type InboundWebhooksRotateSecretResponse = {
+    endpoint: {
+        authMode: 'hmac_sha256' | 'bearer'
+        createdAt: string
+        createdBy: string | null
+        enabled: boolean
+        eventTypes: string[]
+        id: string
+        maxPayloadBytes: number
+        name: string
+        organizationId: string
+        previousSecretExpiresAt: string | null
+        projectId: string | null
+        rateLimitPerMinute: number
+        rowVersion: number
+        runbookId: string | null
+        runbookTriggerConfig: Record<string, unknown>
+        secretConfigured: boolean
+        secretRotatedAt: string | null
+        updatedAt: string
+        updatedBy: string | null
+    }
+    previousSecretExpiresAt: string | null
+    secret: string
+}
+
+export interface InboundWebhooksTestRequest {
+    params: {
+        id: string
+    }
+}
+
+export type InboundWebhooksTestResponse = {
+    checkedAt: string
+    endpointId: string
+    ok: true
+    reason: string | null
+    runbook: {
+        enabled: boolean
+        id: string
+        name: string
+        triggerKind: 'webhook'
+    } | null
+}
+
+export interface InboundWebhooksUpdateRequest {
+    params: {
+        id: string
+    }
+    body: {
+        authMode?: 'hmac_sha256' | 'bearer'
+        enabled?: boolean
+        eventTypes?: string[]
+        expectedRowVersion: number
+        maxPayloadBytes?: number
+        name?: string
+        projectId?: string | null
+        rateLimitPerMinute?: number
+        runbookId?: string | null
+        runbookTriggerConfig?: {
+            dedupeKey?: string
+            reason?: string
+        }
+    }
+}
+
+export type InboundWebhooksUpdateResponse = {
+    authMode: 'hmac_sha256' | 'bearer'
+    createdAt: string
+    createdBy: string | null
+    enabled: boolean
+    eventTypes: string[]
+    id: string
+    maxPayloadBytes: number
+    name: string
+    organizationId: string
+    previousSecretExpiresAt: string | null
+    projectId: string | null
+    rateLimitPerMinute: number
+    rowVersion: number
+    runbookId: string | null
+    runbookTriggerConfig: Record<string, unknown>
+    secretConfigured: boolean
+    secretRotatedAt: string | null
+    updatedAt: string
+    updatedBy: string | null
+}
+
 export interface InboxApprovalDecideRequest {
     params: {
         id: string
@@ -16454,18 +20032,29 @@ export interface InboxApprovalDecideRequest {
 }
 
 export type InboxApprovalDecideResponse = {
+    actionId?: string | null
+    actionType?: string | null
     approvals: number
+    consumedAt?: string | null
+    expired?: boolean
+    expiresAt?: string
     id: string
     requiredApprovals: number
+    resourceHash?: string | null
     status: 'pending' | 'approved' | 'denied' | 'expired' | 'consumed'
+    to?: string
 }
 
 export type InboxApprovalListResponse = {
     generatedAt: string
     items: {
         actionHash: string
+        actionId?: string | null
+        actionType?: string | null
         approvals: number
+        consumedAt?: string | null
         createdAt: string
+        expired?: boolean
         expiresAt: string
         id: string
         isOwn: boolean
@@ -16473,7 +20062,10 @@ export type InboxApprovalListResponse = {
         reason: string
         requesterName: string | null
         requiredApprovals: number
+        resourceHash?: string | null
         scope: Record<string, unknown>
+        status?: 'pending' | 'approved' | 'denied' | 'expired' | 'consumed'
+        to?: string
     }[]
     notChecked: 'approvals'[]
 }
@@ -20006,6 +23598,315 @@ export type MetricsTraceStatusResponse = {
     store: 'tempo'
 }
 
+export interface MonitorsCreateRequest {
+    body: {
+        description?: string
+        expectedIntervalSeconds: number
+        graceSeconds?: number
+        name: string
+        projectId?: string | null
+        serviceId?: string | null
+    }
+}
+
+export type MonitorsCreateResponse = {
+    monitor: {
+        createdAt: string
+        createdBy: string | null
+        description: string
+        expectedIntervalSeconds: number
+        graceSeconds: number
+        id: string
+        lastPingAt: string | null
+        lastStateChangedAt: string | null
+        name: string
+        pausedAt: string | null
+        projectId: string | null
+        revokedAt: string | null
+        serviceId: string | null
+        state: 'unknown' | 'healthy' | 'late' | 'down'
+        status: 'active' | 'paused' | 'revoked'
+        updatedAt: string
+        updatedBy: string | null
+    }
+    ping: {
+        pingToken: string
+        pingUrl: string
+        tokenShownOnce: true
+    }
+}
+
+export interface MonitorsDeleteRequest {
+    params: {
+        id: string
+    }
+}
+
+export type MonitorsDeleteResponse = {
+    deleted: true
+}
+
+export interface MonitorsGetRequest {
+    params: {
+        id: string
+    }
+}
+
+export type MonitorsGetResponse = {
+    createdAt: string
+    createdBy: string | null
+    description: string
+    expectedIntervalSeconds: number
+    graceSeconds: number
+    id: string
+    lastPingAt: string | null
+    lastStateChangedAt: string | null
+    name: string
+    pausedAt: string | null
+    projectId: string | null
+    revokedAt: string | null
+    serviceId: string | null
+    state: 'unknown' | 'healthy' | 'late' | 'down'
+    status: 'active' | 'paused' | 'revoked'
+    updatedAt: string
+    updatedBy: string | null
+}
+
+export interface MonitorsHistoryRequest {
+    params: {
+        id: string
+    }
+    query?: {
+        limit?: number
+    }
+}
+
+export type MonitorsHistoryResponse = {
+    generatedAt: string
+    items: {
+        id: number
+        monitorId: string
+        receivedAt: string
+        source: string | null
+        userAgent: string | null
+    }[]
+    limit: number
+}
+
+export type MonitorsListResponse = {
+    generatedAt: string
+    items: {
+        createdAt: string
+        createdBy: string | null
+        description: string
+        expectedIntervalSeconds: number
+        graceSeconds: number
+        id: string
+        lastPingAt: string | null
+        lastStateChangedAt: string | null
+        name: string
+        pausedAt: string | null
+        projectId: string | null
+        revokedAt: string | null
+        serviceId: string | null
+        state: 'unknown' | 'healthy' | 'late' | 'down'
+        status: 'active' | 'paused' | 'revoked'
+        updatedAt: string
+        updatedBy: string | null
+    }[]
+}
+
+export interface MonitorsPauseRequest {
+    params: {
+        id: string
+    }
+}
+
+export type MonitorsPauseResponse = {
+    createdAt: string
+    createdBy: string | null
+    description: string
+    expectedIntervalSeconds: number
+    graceSeconds: number
+    id: string
+    lastPingAt: string | null
+    lastStateChangedAt: string | null
+    name: string
+    pausedAt: string | null
+    projectId: string | null
+    revokedAt: string | null
+    serviceId: string | null
+    state: 'unknown' | 'healthy' | 'late' | 'down'
+    status: 'active' | 'paused' | 'revoked'
+    updatedAt: string
+    updatedBy: string | null
+}
+
+export interface MonitorsResumeRequest {
+    params: {
+        id: string
+    }
+}
+
+export type MonitorsResumeResponse = {
+    createdAt: string
+    createdBy: string | null
+    description: string
+    expectedIntervalSeconds: number
+    graceSeconds: number
+    id: string
+    lastPingAt: string | null
+    lastStateChangedAt: string | null
+    name: string
+    pausedAt: string | null
+    projectId: string | null
+    revokedAt: string | null
+    serviceId: string | null
+    state: 'unknown' | 'healthy' | 'late' | 'down'
+    status: 'active' | 'paused' | 'revoked'
+    updatedAt: string
+    updatedBy: string | null
+}
+
+export interface MonitorsRevokeRequest {
+    params: {
+        id: string
+    }
+}
+
+export type MonitorsRevokeResponse = {
+    createdAt: string
+    createdBy: string | null
+    description: string
+    expectedIntervalSeconds: number
+    graceSeconds: number
+    id: string
+    lastPingAt: string | null
+    lastStateChangedAt: string | null
+    name: string
+    pausedAt: string | null
+    projectId: string | null
+    revokedAt: string | null
+    serviceId: string | null
+    state: 'unknown' | 'healthy' | 'late' | 'down'
+    status: 'active' | 'paused' | 'revoked'
+    updatedAt: string
+    updatedBy: string | null
+}
+
+export interface MonitorsRotateTokenRequest {
+    params: {
+        id: string
+    }
+}
+
+export type MonitorsRotateTokenResponse = {
+    monitor: {
+        createdAt: string
+        createdBy: string | null
+        description: string
+        expectedIntervalSeconds: number
+        graceSeconds: number
+        id: string
+        lastPingAt: string | null
+        lastStateChangedAt: string | null
+        name: string
+        pausedAt: string | null
+        projectId: string | null
+        revokedAt: string | null
+        serviceId: string | null
+        state: 'unknown' | 'healthy' | 'late' | 'down'
+        status: 'active' | 'paused' | 'revoked'
+        updatedAt: string
+        updatedBy: string | null
+    }
+    ping: {
+        pingToken: string
+        pingUrl: string
+        tokenShownOnce: true
+    }
+}
+
+export type MonitorsStatusResponse = {
+    evaluatedMonitors: number
+    generatedAt: string
+    lastError: string | null
+    lastFinishedAt: string | null
+    lastStartedAt: string | null
+    lastSuccessAt: string | null
+    leaseExpiresAt: string | null
+    leaseOwner: string | null
+    running: boolean
+    transitions: number
+}
+
+export interface MonitorsTimelineRequest {
+    params: {
+        id: string
+    }
+    query?: {
+        limit?: number
+    }
+}
+
+export type MonitorsTimelineResponse = {
+    generatedAt: string
+    items: {
+        detail: Record<string, unknown>
+        id: string
+        kind:
+            | 'ping'
+            | 'late'
+            | 'down'
+            | 'recovered'
+            | 'paused'
+            | 'resumed'
+            | 'created'
+            | 'updated'
+            | 'deleted'
+            | 'revoked'
+        monitorId: string
+        nextState: 'unknown' | 'healthy' | 'late' | 'down' | null
+        occurredAt: string
+        previousState: 'unknown' | 'healthy' | 'late' | 'down' | null
+    }[]
+    limit: number
+}
+
+export interface MonitorsUpdateRequest {
+    params: {
+        id: string
+    }
+    body?: {
+        description?: string
+        expectedIntervalSeconds?: number
+        graceSeconds?: number
+        name?: string
+        projectId?: string | null
+        serviceId?: string | null
+    }
+}
+
+export type MonitorsUpdateResponse = {
+    createdAt: string
+    createdBy: string | null
+    description: string
+    expectedIntervalSeconds: number
+    graceSeconds: number
+    id: string
+    lastPingAt: string | null
+    lastStateChangedAt: string | null
+    name: string
+    pausedAt: string | null
+    projectId: string | null
+    revokedAt: string | null
+    serviceId: string | null
+    state: 'unknown' | 'healthy' | 'late' | 'down'
+    status: 'active' | 'paused' | 'revoked'
+    updatedAt: string
+    updatedBy: string | null
+}
+
 export interface NetworkAssignCertificateRequest {
     body: {
         certificateId: string
@@ -22173,6 +26074,253 @@ export type NetworkVerifyDnsProviderResponse = {
     zoneBrowsable: boolean
 }
 
+export interface NodeTelemetryIngestRequest {
+    body: {
+        idempotencyKey: string
+        payload: {
+            agentVersion: string
+            collectedAt: string
+            cpu: {
+                logicalCount: number | null
+                model: string | null
+                physicalCount: number | null
+                unavailableReason: string | null
+            }
+            disks: {
+                availableBytes: number | null
+                devices: {
+                    availableBytes: number | null
+                    device: string
+                    filesystem: string | null
+                    mountPoint: string
+                    totalBytes: number | null
+                    usedBytes: number | null
+                }[]
+                totalBytes: number | null
+                unavailableReason: string | null
+            }
+            gpus: {
+                available: boolean
+                devices: {
+                    index: number
+                    memoryTotalBytes: number | null
+                    name: string | null
+                }[]
+                reason: string | null
+            }
+            memory: {
+                availableBytes: number | null
+                totalBytes: number | null
+                unavailableReason: string | null
+            }
+            network: {
+                interfaces: {
+                    addresses: string[]
+                    internal: boolean
+                    mac: string | null
+                    name: string
+                    up: boolean | null
+                }[]
+                unavailableReason: string | null
+            }
+            nodeId: string
+            os: {
+                arch: string | null
+                kernel: string | null
+                name: string | null
+                unavailableReason: string | null
+                version: string | null
+            }
+            redactedFields: string[]
+            schemaVersion: 1
+            source: 'node-agent'
+        }
+    }
+}
+
+export type NodeTelemetryIngestResponse = {
+    collectedAt: string
+    duplicate: boolean
+    expiresAt: string
+    nodeId: string
+    payloadBytes: number
+    payloadHash: string
+    receivedAt: string
+    redactedFields: string[]
+    snapshotId: string
+    staleAfter: string
+}
+
+export interface NodeTelemetryInventoryRequest {
+    params: {
+        nodeId: string
+    }
+}
+
+export type NodeTelemetryInventoryResponse = {
+    availability: 'inventory' | 'unknown'
+    expiresAt: string | null
+    freshness: 'fresh' | 'stale' | 'unknown'
+    nodeId: string
+    observedAt: string | null
+    receivedAt: string | null
+    redactedFields: string[]
+    snapshot: {
+        agentIdentity: string
+        agentVersion: string
+        collectedAt: string
+        cpu: {
+            logicalCount: number | null
+            model: string | null
+            physicalCount: number | null
+            unavailableReason: string | null
+        }
+        disks: {
+            availableBytes: number | null
+            devices: {
+                availableBytes: number | null
+                device: string
+                filesystem: string | null
+                mountPoint: string
+                totalBytes: number | null
+                usedBytes: number | null
+            }[]
+            totalBytes: number | null
+            unavailableReason: string | null
+        }
+        expiresAt: string
+        gpus: {
+            available: boolean
+            devices: {
+                index: number
+                memoryTotalBytes: number | null
+                name: string | null
+            }[]
+            reason: string | null
+        }
+        id: string
+        memory: {
+            availableBytes: number | null
+            totalBytes: number | null
+            unavailableReason: string | null
+        }
+        network: {
+            interfaces: {
+                addresses: string[]
+                internal: boolean
+                mac: string | null
+                name: string
+                up: boolean | null
+            }[]
+            unavailableReason: string | null
+        }
+        nodeId: string
+        os: {
+            arch: string | null
+            kernel: string | null
+            name: string | null
+            unavailableReason: string | null
+            version: string | null
+        }
+        payloadBytes: number
+        payloadHash: string
+        receivedAt: string
+        redactedFields: string[]
+        schemaVersion: 1
+        source: 'node-agent'
+        staleAfter: string
+    } | null
+    sourceAgent: {
+        identity: string
+        source: 'node-agent'
+        version: string
+    } | null
+    staleAfter: string | null
+    staleReason: string | null
+}
+
+export interface NodeTelemetrySnapshotsRequest {
+    params: {
+        nodeId: string
+    }
+    query?: {
+        limit?: number
+    }
+}
+
+export type NodeTelemetrySnapshotsResponse = {
+    availability: 'inventory' | 'unknown'
+    generatedAt: string
+    items: {
+        agentIdentity: string
+        agentVersion: string
+        collectedAt: string
+        cpu: {
+            logicalCount: number | null
+            model: string | null
+            physicalCount: number | null
+            unavailableReason: string | null
+        }
+        disks: {
+            availableBytes: number | null
+            devices: {
+                availableBytes: number | null
+                device: string
+                filesystem: string | null
+                mountPoint: string
+                totalBytes: number | null
+                usedBytes: number | null
+            }[]
+            totalBytes: number | null
+            unavailableReason: string | null
+        }
+        expiresAt: string
+        freshness: 'fresh' | 'stale' | 'unknown'
+        gpus: {
+            available: boolean
+            devices: {
+                index: number
+                memoryTotalBytes: number | null
+                name: string | null
+            }[]
+            reason: string | null
+        }
+        id: string
+        memory: {
+            availableBytes: number | null
+            totalBytes: number | null
+            unavailableReason: string | null
+        }
+        network: {
+            interfaces: {
+                addresses: string[]
+                internal: boolean
+                mac: string | null
+                name: string
+                up: boolean | null
+            }[]
+            unavailableReason: string | null
+        }
+        nodeId: string
+        os: {
+            arch: string | null
+            kernel: string | null
+            name: string | null
+            unavailableReason: string | null
+            version: string | null
+        }
+        payloadBytes: number
+        payloadHash: string
+        receivedAt: string
+        redactedFields: string[]
+        schemaVersion: 1
+        source: 'node-agent'
+        staleAfter: string
+        staleReason: string | null
+    }[]
+    nodeId: string
+}
+
 export interface NotificationsAcknowledgeRequest {
     params: {
         id: string
@@ -23485,6 +27633,250 @@ export type OrganizationsRoleBindingsResponse = {
         updatedAt: string
     }[]
     total: number
+}
+
+export interface OrganizationsServiceAccountsCreateRequest {
+    params: {
+        organizationId: string
+    }
+    body: {
+        description?: string | null
+        expiresInDays?: number
+        memberships?: {
+            role: string
+            scopeId: string
+            scopeType: 'project' | 'group' | 'environment'
+        }[]
+        name: string
+        role: string
+    }
+}
+
+export type OrganizationsServiceAccountsCreateResponse = {
+    createdAt: string
+    createdBy: string | null
+    description: string | null
+    expiresAt: string | null
+    id: string
+    memberships: {
+        createdAt: string
+        id: string
+        role: string
+        roleLabel: string
+        scopeId: string
+        scopeType: 'project' | 'group' | 'environment'
+    }[]
+    name: string
+    organizationId: string
+    revokedAt: string | null
+    role: string
+    roleLabel: string
+    status: 'active' | 'revoked'
+    tokens: {
+        createdAt: string
+        expiresAt: string
+        id: string
+        lastUsedAt: string | null
+        name: string | null
+        revokedAt: string | null
+        role: string
+        roleLabel: string
+        rotatedFromId: string | null
+        rotatedToId: string | null
+        serviceAccountId: string
+        tokenPrefix: string
+    }[]
+    updatedAt: string
+}
+
+export interface OrganizationsServiceAccountsGetRequest {
+    params: {
+        accountId: string
+        organizationId: string
+    }
+}
+
+export type OrganizationsServiceAccountsGetResponse = {
+    createdAt: string
+    createdBy: string | null
+    description: string | null
+    expiresAt: string | null
+    id: string
+    memberships: {
+        createdAt: string
+        id: string
+        role: string
+        roleLabel: string
+        scopeId: string
+        scopeType: 'project' | 'group' | 'environment'
+    }[]
+    name: string
+    organizationId: string
+    revokedAt: string | null
+    role: string
+    roleLabel: string
+    status: 'active' | 'revoked'
+    tokens: {
+        createdAt: string
+        expiresAt: string
+        id: string
+        lastUsedAt: string | null
+        name: string | null
+        revokedAt: string | null
+        role: string
+        roleLabel: string
+        rotatedFromId: string | null
+        rotatedToId: string | null
+        serviceAccountId: string
+        tokenPrefix: string
+    }[]
+    updatedAt: string
+}
+
+export interface OrganizationsServiceAccountsListRequest {
+    params: {
+        organizationId: string
+    }
+}
+
+export type OrganizationsServiceAccountsListResponse = {
+    items: {
+        createdAt: string
+        createdBy: string | null
+        description: string | null
+        expiresAt: string | null
+        id: string
+        memberships: {
+            createdAt: string
+            id: string
+            role: string
+            roleLabel: string
+            scopeId: string
+            scopeType: 'project' | 'group' | 'environment'
+        }[]
+        name: string
+        organizationId: string
+        revokedAt: string | null
+        role: string
+        roleLabel: string
+        status: 'active' | 'revoked'
+        tokens: {
+            createdAt: string
+            expiresAt: string
+            id: string
+            lastUsedAt: string | null
+            name: string | null
+            revokedAt: string | null
+            role: string
+            roleLabel: string
+            rotatedFromId: string | null
+            rotatedToId: string | null
+            serviceAccountId: string
+            tokenPrefix: string
+        }[]
+        updatedAt: string
+    }[]
+    total: number
+}
+
+export interface OrganizationsServiceAccountsMintTokenRequest {
+    params: {
+        accountId: string
+        organizationId: string
+    }
+    body?: {
+        expiresInDays?: number
+        name?: string | null
+    }
+}
+
+export type OrganizationsServiceAccountsMintTokenResponse = {
+    token: string
+    tokenId: string
+    tokenMetadata: {
+        createdAt: string
+        expiresAt: string
+        id: string
+        lastUsedAt: string | null
+        name: string | null
+        revokedAt: string | null
+        role: string
+        roleLabel: string
+        rotatedFromId: string | null
+        rotatedToId: string | null
+        serviceAccountId: string
+        tokenPrefix: string
+    }
+    tokenPrefix: string
+}
+
+export interface OrganizationsServiceAccountsRevokeRequest {
+    params: {
+        accountId: string
+        organizationId: string
+    }
+}
+
+export type OrganizationsServiceAccountsRevokeResponse = {
+    revoked: true
+}
+
+export interface OrganizationsServiceAccountsRevokeTokenRequest {
+    params: {
+        accountId: string
+        organizationId: string
+        tokenId: string
+    }
+}
+
+export type OrganizationsServiceAccountsRevokeTokenResponse = {
+    revoked: true
+}
+
+export interface OrganizationsServiceAccountsRotateTokenRequest {
+    params: {
+        accountId: string
+        organizationId: string
+        tokenId: string
+    }
+    body?: {
+        expiresInDays?: number
+        overlapHours?: number
+    }
+}
+
+export type OrganizationsServiceAccountsRotateTokenResponse = {
+    rotated: {
+        createdAt: string
+        expiresAt: string
+        id: string
+        lastUsedAt: string | null
+        name: string | null
+        revokedAt: string | null
+        role: string
+        roleLabel: string
+        rotatedFromId: string | null
+        rotatedToId: string | null
+        serviceAccountId: string
+        tokenPrefix: string
+    }
+    token: string
+    tokenId: string
+    tokenMetadata: {
+        createdAt: string
+        expiresAt: string
+        id: string
+        lastUsedAt: string | null
+        name: string | null
+        revokedAt: string | null
+        role: string
+        roleLabel: string
+        rotatedFromId: string | null
+        rotatedToId: string | null
+        serviceAccountId: string
+        tokenPrefix: string
+    }
+    tokenPrefix: string
 }
 
 export interface OrganizationsTransferOwnershipRequest {
@@ -24845,6 +29237,7 @@ export type ProjectsGetResponse = {
     }
     services: {
         active: boolean
+        createdBy?: string | null
         description: string | null
         id: string
         latestRelease: {
@@ -24863,6 +29256,24 @@ export type ProjectsGetResponse = {
         name: string
         port: number | null
         providerId: string
+        revision?: number
+        setup?: {
+            intent?:
+                | {
+                      kind: 'any-service'
+                  }
+                | {
+                      kind: 'service'
+                      primitive: string
+                      privateImage?: boolean
+                      publicPorts: boolean
+                      runner?: 'container' | 'function' | 'job'
+                      secrets?: boolean
+                      source: 'git' | 'image' | 'template' | 'none'
+                  }
+            unmet: string[]
+        } | null
+        state?: 'active' | 'draft'
         type: string
         updatedAt: string
     }[]
@@ -26396,6 +30807,445 @@ export type RegistriesUpdateResponse = {
     name: string
     updatedAt: string
     username: string
+}
+
+export interface RegistryMutationsCopyRequest {
+    body: {
+        idempotencyKey: string
+        sourceReference: string
+        sourceRegistryId: string
+        sourceRepository: string
+        targetRegistryId: string
+        targetRepository: string
+        targetTag: string
+    }
+}
+
+export type RegistryMutationsCopyResponse = {
+    action: 'delete_tag' | 'delete_manifest' | 'retag' | 'copy'
+    actorId: string
+    createdAt: string
+    dependency: string | null
+    detail: string | null
+    digest: string | null
+    error: string | null
+    finishedAt: string | null
+    hasReferrers: boolean
+    host: string
+    id: string
+    idempotencyKey: string
+    immutable: boolean
+    mediaType: string | null
+    organizationId: string
+    protected: boolean
+    referrersChecked: boolean
+    refusalCode: string | null
+    registryId: string
+    repository: string
+    requestHash: string
+    resolvedDigest: string | null
+    retryAfterSeconds: number | null
+    schemaMediaType: string | null
+    sourceReference: string | null
+    startedAt: string
+    status: 'pending' | 'succeeded' | 'failed' | 'refused' | 'partial'
+    tag: string | null
+    targetHost: string | null
+    targetReference: string | null
+    targetRegistryId: string | null
+    targetRepository: string | null
+    targetTag: string | null
+}
+
+export interface RegistryMutationsCreatePolicyRequest {
+    body: {
+        enabled?: boolean
+        preventDelete?: boolean
+        preventOverwrite?: boolean
+        protectedTags: string[]
+        registryId: string
+        repositoryPattern: string
+    }
+}
+
+export type RegistryMutationsCreatePolicyResponse = {
+    createdAt: string
+    createdBy: string
+    enabled: boolean
+    id: string
+    organizationId: string
+    preventDelete: boolean
+    preventOverwrite: boolean
+    protectedTags: string[]
+    registryId: string
+    repositoryPattern: string
+    updatedAt: string
+    updatedBy: string
+}
+
+export interface RegistryMutationsDeleteManifestRequest {
+    body: {
+        acknowledgeReferrers?: boolean
+        acknowledgeSharedTags?: boolean
+        digest: string
+        idempotencyKey: string
+        registryId: string
+        repository: string
+    }
+}
+
+export type RegistryMutationsDeleteManifestResponse = {
+    action: 'delete_tag' | 'delete_manifest' | 'retag' | 'copy'
+    actorId: string
+    createdAt: string
+    dependency: string | null
+    detail: string | null
+    digest: string | null
+    error: string | null
+    finishedAt: string | null
+    hasReferrers: boolean
+    host: string
+    id: string
+    idempotencyKey: string
+    immutable: boolean
+    mediaType: string | null
+    organizationId: string
+    protected: boolean
+    referrersChecked: boolean
+    refusalCode: string | null
+    registryId: string
+    repository: string
+    requestHash: string
+    resolvedDigest: string | null
+    retryAfterSeconds: number | null
+    schemaMediaType: string | null
+    sourceReference: string | null
+    startedAt: string
+    status: 'pending' | 'succeeded' | 'failed' | 'refused' | 'partial'
+    tag: string | null
+    targetHost: string | null
+    targetReference: string | null
+    targetRegistryId: string | null
+    targetRepository: string | null
+    targetTag: string | null
+}
+
+export interface RegistryMutationsDeletePolicyRequest {
+    params: {
+        id: string
+    }
+}
+
+export type RegistryMutationsDeletePolicyResponse = {
+    success: boolean
+}
+
+export interface RegistryMutationsDeleteTagRequest {
+    body: {
+        acknowledgeReferrers?: boolean
+        acknowledgeSharedTags?: boolean
+        expectedDigest?: string
+        idempotencyKey: string
+        registryId: string
+        repository: string
+        tag: string
+    }
+}
+
+export type RegistryMutationsDeleteTagResponse = {
+    action: 'delete_tag' | 'delete_manifest' | 'retag' | 'copy'
+    actorId: string
+    createdAt: string
+    dependency: string | null
+    detail: string | null
+    digest: string | null
+    error: string | null
+    finishedAt: string | null
+    hasReferrers: boolean
+    host: string
+    id: string
+    idempotencyKey: string
+    immutable: boolean
+    mediaType: string | null
+    organizationId: string
+    protected: boolean
+    referrersChecked: boolean
+    refusalCode: string | null
+    registryId: string
+    repository: string
+    requestHash: string
+    resolvedDigest: string | null
+    retryAfterSeconds: number | null
+    schemaMediaType: string | null
+    sourceReference: string | null
+    startedAt: string
+    status: 'pending' | 'succeeded' | 'failed' | 'refused' | 'partial'
+    tag: string | null
+    targetHost: string | null
+    targetReference: string | null
+    targetRegistryId: string | null
+    targetRepository: string | null
+    targetTag: string | null
+}
+
+export interface RegistryMutationsGetManifestRequest {
+    query: {
+        id: string
+        reference: string
+        repository: string
+    }
+}
+
+export type RegistryMutationsGetManifestResponse = {
+    contentType: string
+    digest: string
+    document: Record<string, unknown>
+    host: string
+    mediaType: string | null
+    rawBase64: string
+    reference: string
+    registryId: string
+    repository: string
+    schemaMediaType: string | null
+    sizeBytes: number
+    updatedAt: string | null
+}
+
+export interface RegistryMutationsGetOperationRequest {
+    params: {
+        id: string
+    }
+}
+
+export type RegistryMutationsGetOperationResponse = {
+    action: 'delete_tag' | 'delete_manifest' | 'retag' | 'copy'
+    actorId: string
+    createdAt: string
+    dependency: string | null
+    detail: string | null
+    digest: string | null
+    error: string | null
+    finishedAt: string | null
+    hasReferrers: boolean
+    host: string
+    id: string
+    idempotencyKey: string
+    immutable: boolean
+    mediaType: string | null
+    organizationId: string
+    protected: boolean
+    referrersChecked: boolean
+    refusalCode: string | null
+    registryId: string
+    repository: string
+    requestHash: string
+    resolvedDigest: string | null
+    retryAfterSeconds: number | null
+    schemaMediaType: string | null
+    sourceReference: string | null
+    startedAt: string
+    status: 'pending' | 'succeeded' | 'failed' | 'refused' | 'partial'
+    tag: string | null
+    targetHost: string | null
+    targetReference: string | null
+    targetRegistryId: string | null
+    targetRepository: string | null
+    targetTag: string | null
+}
+
+export interface RegistryMutationsListManifestsRequest {
+    query: {
+        cursor?: string
+        id: string
+        limit?: number
+        repository: string
+    }
+}
+
+export type RegistryMutationsListManifestsResponse = {
+    host: string
+    manifests: {
+        digest: string
+        mediaType: string | null
+        schemaMediaType: string | null
+        sizeBytes: number | null
+        tags: string[]
+        updatedAt: string | null
+    }[]
+    nextCursor: string | null
+    registryId: string
+    repository: string
+}
+
+export interface RegistryMutationsListOperationsRequest {
+    query?: {
+        action?: 'delete_tag' | 'delete_manifest' | 'retag' | 'copy'
+        limit?: number
+        registryId?: string
+        repository?: string
+        status?: 'pending' | 'succeeded' | 'failed' | 'refused' | 'partial'
+    }
+}
+
+export type RegistryMutationsListOperationsResponse = {
+    limit: number
+    operations: {
+        action: 'delete_tag' | 'delete_manifest' | 'retag' | 'copy'
+        actorId: string
+        createdAt: string
+        dependency: string | null
+        detail: string | null
+        digest: string | null
+        error: string | null
+        finishedAt: string | null
+        hasReferrers: boolean
+        host: string
+        id: string
+        idempotencyKey: string
+        immutable: boolean
+        mediaType: string | null
+        organizationId: string
+        protected: boolean
+        referrersChecked: boolean
+        refusalCode: string | null
+        registryId: string
+        repository: string
+        requestHash: string
+        resolvedDigest: string | null
+        retryAfterSeconds: number | null
+        schemaMediaType: string | null
+        sourceReference: string | null
+        startedAt: string
+        status: 'pending' | 'succeeded' | 'failed' | 'refused' | 'partial'
+        tag: string | null
+        targetHost: string | null
+        targetReference: string | null
+        targetRegistryId: string | null
+        targetRepository: string | null
+        targetTag: string | null
+    }[]
+}
+
+export interface RegistryMutationsListPoliciesRequest {
+    query?: {
+        registryId?: string
+    }
+}
+
+export type RegistryMutationsListPoliciesResponse = {
+    policies: {
+        createdAt: string
+        createdBy: string
+        enabled: boolean
+        id: string
+        organizationId: string
+        preventDelete: boolean
+        preventOverwrite: boolean
+        protectedTags: string[]
+        registryId: string
+        repositoryPattern: string
+        updatedAt: string
+        updatedBy: string
+    }[]
+}
+
+export interface RegistryMutationsListTagsRequest {
+    query: {
+        cursor?: string
+        id: string
+        limit?: number
+        repository: string
+    }
+}
+
+export type RegistryMutationsListTagsResponse = {
+    host: string
+    nextCursor: string | null
+    registryId: string
+    repository: string
+    tags: {
+        digest: string | null
+        mediaType: string | null
+        name: string
+        resolved: boolean
+        schemaMediaType: string | null
+        sizeBytes: number | null
+        updatedAt: string | null
+    }[]
+}
+
+export interface RegistryMutationsRetagRequest {
+    body: {
+        idempotencyKey: string
+        registryId: string
+        repository: string
+        sourceReference: string
+        targetTag: string
+    }
+}
+
+export type RegistryMutationsRetagResponse = {
+    action: 'delete_tag' | 'delete_manifest' | 'retag' | 'copy'
+    actorId: string
+    createdAt: string
+    dependency: string | null
+    detail: string | null
+    digest: string | null
+    error: string | null
+    finishedAt: string | null
+    hasReferrers: boolean
+    host: string
+    id: string
+    idempotencyKey: string
+    immutable: boolean
+    mediaType: string | null
+    organizationId: string
+    protected: boolean
+    referrersChecked: boolean
+    refusalCode: string | null
+    registryId: string
+    repository: string
+    requestHash: string
+    resolvedDigest: string | null
+    retryAfterSeconds: number | null
+    schemaMediaType: string | null
+    sourceReference: string | null
+    startedAt: string
+    status: 'pending' | 'succeeded' | 'failed' | 'refused' | 'partial'
+    tag: string | null
+    targetHost: string | null
+    targetReference: string | null
+    targetRegistryId: string | null
+    targetRepository: string | null
+    targetTag: string | null
+}
+
+export interface RegistryMutationsUpdatePolicyRequest {
+    params: {
+        id: string
+    }
+    body?: {
+        enabled?: boolean
+        preventDelete?: boolean
+        preventOverwrite?: boolean
+        protectedTags?: string[]
+        repositoryPattern?: string
+    }
+}
+
+export type RegistryMutationsUpdatePolicyResponse = {
+    createdAt: string
+    createdBy: string
+    enabled: boolean
+    id: string
+    organizationId: string
+    preventDelete: boolean
+    preventOverwrite: boolean
+    protectedTags: string[]
+    registryId: string
+    repositoryPattern: string
+    updatedAt: string
+    updatedBy: string
 }
 
 export interface ReleasesActionCentreRequest {
@@ -28600,6 +33450,284 @@ export type RequestsStreamEvent =
           retry?: number
       }
 
+export interface RetentionDryRunRequest {
+    body: {
+        batchSize?: number
+        maxBatches?: number
+        policyId?: string
+        projectId?: string
+        scope?: {
+            projectId?: string | null
+            serviceId?: string | null
+        }
+        serviceId?: string
+    }
+}
+
+export type RetentionDryRunResponse = {
+    actorId: string | null
+    archived: number
+    batches: number
+    checkpoint: {
+        cursorId: string | null
+        cursorOccurredAt: string | null
+    } | null
+    cutoff: string | null
+    deleted: number
+    dependency: string | null
+    dryRun: boolean
+    eligible: number
+    eligibleBytes: number
+    error: string | null
+    finishedAt: string | null
+    id: string
+    notChecked: string[]
+    organizationId: string
+    policyId: string | null
+    projectId: string | null
+    refusalCode: string | null
+    scopeKey: string
+    serviceId: string | null
+    startedAt: string
+    status: 'running' | 'succeeded' | 'partial' | 'failed' | 'refused'
+    trigger: 'manual' | 'scheduled' | 'dry_run'
+}
+
+export interface RetentionEnforceRequest {
+    body: {
+        batchSize?: number
+        maxBatches?: number
+        policyId?: string
+        projectId?: string
+        scope?: {
+            projectId?: string | null
+            serviceId?: string | null
+        }
+        serviceId?: string
+    }
+}
+
+export type RetentionEnforceResponse = {
+    actorId: string | null
+    archived: number
+    batches: number
+    checkpoint: {
+        cursorId: string | null
+        cursorOccurredAt: string | null
+    } | null
+    cutoff: string | null
+    deleted: number
+    dependency: string | null
+    dryRun: boolean
+    eligible: number
+    eligibleBytes: number
+    error: string | null
+    finishedAt: string | null
+    id: string
+    notChecked: string[]
+    organizationId: string
+    policyId: string | null
+    projectId: string | null
+    refusalCode: string | null
+    scopeKey: string
+    serviceId: string | null
+    startedAt: string
+    status: 'running' | 'succeeded' | 'partial' | 'failed' | 'refused'
+    trigger: 'manual' | 'scheduled' | 'dry_run'
+}
+
+export interface RetentionPoliciesDeleteRequest {
+    params: {
+        id: string
+    }
+}
+
+export type RetentionPoliciesDeleteResponse = {
+    deleted: true
+}
+
+export interface RetentionPoliciesGetRequest {
+    params: {
+        id: string
+    }
+}
+
+export type RetentionPoliciesGetResponse = {
+    archiveBeforeDelete: boolean
+    createdAt: string
+    createdBy: string
+    enabled: boolean
+    id: string
+    maxBytes: number | null
+    maxEntries: number | null
+    name: string
+    organizationId: string
+    projectId: string | null
+    retentionDays: number | null
+    rowVersion: number
+    scopeKey: string
+    serviceId: string | null
+    updatedAt: string
+    updatedBy: string
+}
+
+export type RetentionPoliciesListResponse = {
+    items: {
+        archiveBeforeDelete: boolean
+        createdAt: string
+        createdBy: string
+        enabled: boolean
+        id: string
+        maxBytes: number | null
+        maxEntries: number | null
+        name: string
+        organizationId: string
+        projectId: string | null
+        retentionDays: number | null
+        rowVersion: number
+        scopeKey: string
+        serviceId: string | null
+        updatedAt: string
+        updatedBy: string
+    }[]
+}
+
+export interface RetentionPoliciesUpsertRequest {
+    body: {
+        archiveBeforeDelete?: boolean
+        enabled?: boolean
+        maxBytes?: number | null
+        maxEntries?: number | null
+        name?: string
+        projectId?: string | null
+        retentionDays?: number | null
+        serviceId?: string | null
+    }
+}
+
+export type RetentionPoliciesUpsertResponse = {
+    archiveBeforeDelete: boolean
+    createdAt: string
+    createdBy: string
+    enabled: boolean
+    id: string
+    maxBytes: number | null
+    maxEntries: number | null
+    name: string
+    organizationId: string
+    projectId: string | null
+    retentionDays: number | null
+    rowVersion: number
+    scopeKey: string
+    serviceId: string | null
+    updatedAt: string
+    updatedBy: string
+}
+
+export interface RetentionRunsListRequest {
+    query?: {
+        limit?: number
+        policyId?: string
+    }
+}
+
+export type RetentionRunsListResponse = {
+    items: {
+        actorId: string | null
+        archived: number
+        batches: number
+        checkpoint: {
+            cursorId: string | null
+            cursorOccurredAt: string | null
+        } | null
+        cutoff: string | null
+        deleted: number
+        dependency: string | null
+        dryRun: boolean
+        eligible: number
+        eligibleBytes: number
+        error: string | null
+        finishedAt: string | null
+        id: string
+        notChecked: string[]
+        organizationId: string
+        policyId: string | null
+        projectId: string | null
+        refusalCode: string | null
+        scopeKey: string
+        serviceId: string | null
+        startedAt: string
+        status: 'running' | 'succeeded' | 'partial' | 'failed' | 'refused'
+        trigger: 'manual' | 'scheduled' | 'dry_run'
+    }[]
+}
+
+export type RetentionStatusResponse = {
+    archive: {
+        available: boolean
+        dependency: string
+        detail: string
+        manualPath: string
+    }
+    generatedAt: string
+    lastRun: {
+        actorId: string | null
+        archived: number
+        batches: number
+        checkpoint: {
+            cursorId: string | null
+            cursorOccurredAt: string | null
+        } | null
+        cutoff: string | null
+        deleted: number
+        dependency: string | null
+        dryRun: boolean
+        eligible: number
+        eligibleBytes: number
+        error: string | null
+        finishedAt: string | null
+        id: string
+        notChecked: string[]
+        organizationId: string
+        policyId: string | null
+        projectId: string | null
+        refusalCode: string | null
+        scopeKey: string
+        serviceId: string | null
+        startedAt: string
+        status: 'running' | 'succeeded' | 'partial' | 'failed' | 'refused'
+        trigger: 'manual' | 'scheduled' | 'dry_run'
+    } | null
+    lastRuns: {
+        actorId: string | null
+        archived: number
+        batches: number
+        checkpoint: {
+            cursorId: string | null
+            cursorOccurredAt: string | null
+        } | null
+        cutoff: string | null
+        deleted: number
+        dependency: string | null
+        dryRun: boolean
+        eligible: number
+        eligibleBytes: number
+        error: string | null
+        finishedAt: string | null
+        id: string
+        notChecked: string[]
+        organizationId: string
+        policyId: string | null
+        projectId: string | null
+        refusalCode: string | null
+        scopeKey: string
+        serviceId: string | null
+        startedAt: string
+        status: 'running' | 'succeeded' | 'partial' | 'failed' | 'refused'
+        trigger: 'manual' | 'scheduled' | 'dry_run'
+    }[]
+}
+
 export interface RunbooksApproveRequest {
     params: {
         id: string
@@ -28631,7 +33759,7 @@ export type RunbooksApproveResponse = {
         | 'cancelled'
         | 'dry_run'
     summary: Record<string, unknown>
-    trigger: 'manual' | 'alert' | 'incident' | 'schedule'
+    trigger: 'manual' | 'alert' | 'incident' | 'schedule' | 'webhook'
 }
 
 export interface RunbooksCancelRequest {
@@ -28662,7 +33790,7 @@ export type RunbooksCancelResponse = {
         | 'cancelled'
         | 'dry_run'
     summary: Record<string, unknown>
-    trigger: 'manual' | 'alert' | 'incident' | 'schedule'
+    trigger: 'manual' | 'alert' | 'incident' | 'schedule' | 'webhook'
 }
 
 export interface RunbooksCreateRequest {
@@ -28693,7 +33821,7 @@ export interface RunbooksCreateRequest {
         serviceId?: string
         timeoutSeconds?: number
         triggerConfig?: Record<string, unknown>
-        triggerKind?: 'manual' | 'alert' | 'incident' | 'schedule'
+        triggerKind?: 'manual' | 'alert' | 'incident' | 'schedule' | 'webhook'
     }
 }
 
@@ -28733,7 +33861,7 @@ export type RunbooksCreateResponse = {
     serviceId: string | null
     timeoutSeconds: number
     triggerConfig: Record<string, unknown>
-    triggerKind: 'manual' | 'alert' | 'incident' | 'schedule'
+    triggerKind: 'manual' | 'alert' | 'incident' | 'schedule' | 'webhook'
     updatedAt: string
     warning: string | null
 }
@@ -28790,7 +33918,7 @@ export type RunbooksGetResponse = {
     serviceId: string | null
     timeoutSeconds: number
     triggerConfig: Record<string, unknown>
-    triggerKind: 'manual' | 'alert' | 'incident' | 'schedule'
+    triggerKind: 'manual' | 'alert' | 'incident' | 'schedule' | 'webhook'
     updatedAt: string
     warning: string | null
 }
@@ -28876,7 +34004,7 @@ export type RunbooksGetRunResponse = {
             | 'cancelled'
             | 'dry_run'
         summary: Record<string, unknown>
-        trigger: 'manual' | 'alert' | 'incident' | 'schedule'
+        trigger: 'manual' | 'alert' | 'incident' | 'schedule' | 'webhook'
     }
 }
 
@@ -28885,7 +34013,7 @@ export interface RunbooksListRequest {
         limit?: number
         projectId?: string
         serviceId?: string
-        triggerKind?: 'manual' | 'alert' | 'incident' | 'schedule'
+        triggerKind?: 'manual' | 'alert' | 'incident' | 'schedule' | 'webhook'
     }
 }
 
@@ -28926,7 +34054,7 @@ export type RunbooksListResponse = {
         serviceId: string | null
         timeoutSeconds: number
         triggerConfig: Record<string, unknown>
-        triggerKind: 'manual' | 'alert' | 'incident' | 'schedule'
+        triggerKind: 'manual' | 'alert' | 'incident' | 'schedule' | 'webhook'
         updatedAt: string
         warning: string | null
     }[]
@@ -28990,7 +34118,7 @@ export type RunbooksListRunsResponse = {
             | 'cancelled'
             | 'dry_run'
         summary: Record<string, unknown>
-        trigger: 'manual' | 'alert' | 'incident' | 'schedule'
+        trigger: 'manual' | 'alert' | 'incident' | 'schedule' | 'webhook'
     }[]
 }
 
@@ -29025,7 +34153,7 @@ export type RunbooksRejectResponse = {
         | 'cancelled'
         | 'dry_run'
     summary: Record<string, unknown>
-    trigger: 'manual' | 'alert' | 'incident' | 'schedule'
+    trigger: 'manual' | 'alert' | 'incident' | 'schedule' | 'webhook'
 }
 
 export interface RunbooksReplaceActionsRequest {
@@ -29102,7 +34230,7 @@ export type RunbooksTriggerResponse = {
         | 'cancelled'
         | 'dry_run'
     summary: Record<string, unknown>
-    trigger: 'manual' | 'alert' | 'incident' | 'schedule'
+    trigger: 'manual' | 'alert' | 'incident' | 'schedule' | 'webhook'
 }
 
 export interface RunbooksUpdateRequest {
@@ -29135,7 +34263,7 @@ export interface RunbooksUpdateRequest {
         retryLimit?: number
         timeoutSeconds?: number
         triggerConfig?: Record<string, unknown>
-        triggerKind?: 'manual' | 'alert' | 'incident' | 'schedule'
+        triggerKind?: 'manual' | 'alert' | 'incident' | 'schedule' | 'webhook'
     }
 }
 
@@ -29175,7 +34303,7 @@ export type RunbooksUpdateResponse = {
     serviceId: string | null
     timeoutSeconds: number
     triggerConfig: Record<string, unknown>
-    triggerKind: 'manual' | 'alert' | 'incident' | 'schedule'
+    triggerKind: 'manual' | 'alert' | 'incident' | 'schedule' | 'webhook'
     updatedAt: string
     warning: string | null
 }
@@ -29200,6 +34328,11 @@ export interface RuntimeAppCreateRequest {
             | 'secrets'
             | 'auth'
             | 'access_log'
+            | 'gateway'
+            | 'network'
+            | 'webhooks'
+            | 'cdn'
+            | 'sidecars'
         )[]
         allowedScopes: (
             | 'identity'
@@ -29209,6 +34342,7 @@ export interface RuntimeAppCreateRequest {
             | 'logs.read'
             | 'logs.write'
             | 'metrics.read'
+            | 'metrics.write'
             | 'usage.read'
             | 'health.read'
             | 'health.report'
@@ -29232,6 +34366,17 @@ export interface RuntimeAppCreateRequest {
             | 'auth.peer'
             | 'auth.verify'
             | 'access_log.read'
+            | 'gateway.exchange'
+            | 'gateway.read'
+            | 'gateway.revoke'
+            | 'network.read'
+            | 'network.manage'
+            | 'webhooks.read'
+            | 'webhooks.manage'
+            | 'cdn.read'
+            | 'cdn.write'
+            | 'sidecars.read'
+            | 'sidecars.manage'
         )[]
         deniedProcedures?: string[]
         deploymentId?: string | null
@@ -29259,6 +34404,11 @@ export type RuntimeAppCreateResponse = {
         | 'secrets'
         | 'auth'
         | 'access_log'
+        | 'gateway'
+        | 'network'
+        | 'webhooks'
+        | 'cdn'
+        | 'sidecars'
     )[]
     allowedScopes: (
         | 'identity'
@@ -29268,6 +34418,7 @@ export type RuntimeAppCreateResponse = {
         | 'logs.read'
         | 'logs.write'
         | 'metrics.read'
+        | 'metrics.write'
         | 'usage.read'
         | 'health.read'
         | 'health.report'
@@ -29291,6 +34442,17 @@ export type RuntimeAppCreateResponse = {
         | 'auth.peer'
         | 'auth.verify'
         | 'access_log.read'
+        | 'gateway.exchange'
+        | 'gateway.read'
+        | 'gateway.revoke'
+        | 'network.read'
+        | 'network.manage'
+        | 'webhooks.read'
+        | 'webhooks.manage'
+        | 'cdn.read'
+        | 'cdn.write'
+        | 'sidecars.read'
+        | 'sidecars.manage'
     )[]
     createdAt: string
     deniedProcedures: string[]
@@ -29433,6 +34595,11 @@ export type RuntimeAppListResponse = {
             | 'secrets'
             | 'auth'
             | 'access_log'
+            | 'gateway'
+            | 'network'
+            | 'webhooks'
+            | 'cdn'
+            | 'sidecars'
         )[]
         allowedScopes: (
             | 'identity'
@@ -29442,6 +34609,7 @@ export type RuntimeAppListResponse = {
             | 'logs.read'
             | 'logs.write'
             | 'metrics.read'
+            | 'metrics.write'
             | 'usage.read'
             | 'health.read'
             | 'health.report'
@@ -29465,6 +34633,17 @@ export type RuntimeAppListResponse = {
             | 'auth.peer'
             | 'auth.verify'
             | 'access_log.read'
+            | 'gateway.exchange'
+            | 'gateway.read'
+            | 'gateway.revoke'
+            | 'network.read'
+            | 'network.manage'
+            | 'webhooks.read'
+            | 'webhooks.manage'
+            | 'cdn.read'
+            | 'cdn.write'
+            | 'sidecars.read'
+            | 'sidecars.manage'
         )[]
         createdAt: string
         deniedProcedures: string[]
@@ -29509,6 +34688,116 @@ export type RuntimeAppPeerCreateResponse = {
     revision: number
     sourceServiceId: string
     status: 'active' | 'revoked'
+    targetServiceId: string
+    updatedAt: string
+}
+
+export interface RuntimeAppPeerKeysListRequest {
+    params: {
+        id: string
+    }
+    query?: {
+        status?: 'active' | 'retired' | 'revoked'
+    }
+}
+
+export type RuntimeAppPeerKeysListResponse = {
+    keys: {
+        algorithm: 'hmac-sha256'
+        createdAt: string
+        expiresAt: string | null
+        generation: number
+        grantId: string
+        id: string
+        keyId: string
+        metadata: Record<string, unknown> | null
+        notBefore: string
+        organizationId: string
+        sourceServiceId: string
+        status: 'active' | 'retired' | 'revoked'
+        targetServiceId: string
+        updatedAt: string
+    }[]
+}
+
+export interface RuntimeAppPeerKeysRetireRequest {
+    params: {
+        id: string
+        keyId: string
+    }
+    body?: {
+        reason?: string | null
+    }
+}
+
+export type RuntimeAppPeerKeysRetireResponse = {
+    algorithm: 'hmac-sha256'
+    createdAt: string
+    expiresAt: string | null
+    generation: number
+    grantId: string
+    id: string
+    keyId: string
+    metadata: Record<string, unknown> | null
+    notBefore: string
+    organizationId: string
+    sourceServiceId: string
+    status: 'active' | 'retired' | 'revoked'
+    targetServiceId: string
+    updatedAt: string
+}
+
+export interface RuntimeAppPeerKeysRevokeRequest {
+    params: {
+        id: string
+        keyId: string
+    }
+    body?: {
+        reason?: string | null
+    }
+}
+
+export type RuntimeAppPeerKeysRevokeResponse = {
+    algorithm: 'hmac-sha256'
+    createdAt: string
+    expiresAt: string | null
+    generation: number
+    grantId: string
+    id: string
+    keyId: string
+    metadata: Record<string, unknown> | null
+    notBefore: string
+    organizationId: string
+    sourceServiceId: string
+    status: 'active' | 'retired' | 'revoked'
+    targetServiceId: string
+    updatedAt: string
+}
+
+export interface RuntimeAppPeerKeysRotateRequest {
+    params: {
+        id: string
+    }
+    body?: {
+        overlapSeconds?: number
+        reason?: string | null
+        revision?: number
+    }
+}
+
+export type RuntimeAppPeerKeysRotateResponse = {
+    algorithm: 'hmac-sha256'
+    createdAt: string
+    expiresAt: string | null
+    generation: number
+    grantId: string
+    id: string
+    keyId: string
+    metadata: Record<string, unknown> | null
+    notBefore: string
+    organizationId: string
+    sourceServiceId: string
+    status: 'active' | 'retired' | 'revoked'
     targetServiceId: string
     updatedAt: string
 }
@@ -29571,6 +34860,322 @@ export type RuntimeAppPeerRevokeResponse = {
     updatedAt: string
 }
 
+export interface RuntimeAppPlatformSecretBindingsCreateRequest {
+    body: {
+        deploymentId?: string | null
+        environmentId?: string | null
+        expiresAt?: string
+        grantId: string
+        metadata?: Record<string, unknown>
+        pinnedVersion?: number
+        platformSecretId?: string
+        platformSecretKey?: string
+        projectId?: string | null
+        serviceId: string
+        versionMode?: 'pinned' | 'latest'
+        workloadId?: string | null
+    }
+}
+
+export type RuntimeAppPlatformSecretBindingsCreateResponse = {
+    createdAt: string
+    createdBy: string | null
+    deploymentId: string | null
+    environment: string | null
+    environmentId: string | null
+    expiresAt: string | null
+    grantId: string | null
+    id: string
+    organizationId: string
+    pinnedVersion: number | null
+    platformSecretId: string
+    platformSecretKey: string
+    projectId: string | null
+    revision: number
+    rotatedAt: string | null
+    serviceId: string
+    status: 'active' | 'revoked' | 'expired'
+    updatedAt: string
+    versionMode: 'pinned' | 'latest'
+    workloadId: string | null
+}
+
+export interface RuntimeAppPlatformSecretBindingsGetRequest {
+    params: {
+        bindingId: string
+    }
+}
+
+export type RuntimeAppPlatformSecretBindingsGetResponse = {
+    createdAt: string
+    createdBy: string | null
+    deploymentId: string | null
+    environment: string | null
+    environmentId: string | null
+    expiresAt: string | null
+    grantId: string | null
+    id: string
+    organizationId: string
+    pinnedVersion: number | null
+    platformSecretId: string
+    platformSecretKey: string
+    projectId: string | null
+    revision: number
+    rotatedAt: string | null
+    serviceId: string
+    status: 'active' | 'revoked' | 'expired'
+    updatedAt: string
+    versionMode: 'pinned' | 'latest'
+    workloadId: string | null
+}
+
+export interface RuntimeAppPlatformSecretBindingsListRequest {
+    query?: {
+        cursor?: string
+        deploymentId?: string
+        limit?: number
+        platformSecretId?: string
+        serviceId?: string
+        status?: 'active' | 'revoked' | 'expired'
+    }
+}
+
+export type RuntimeAppPlatformSecretBindingsListResponse = {
+    bindings: {
+        createdAt: string
+        createdBy: string | null
+        deploymentId: string | null
+        environment: string | null
+        environmentId: string | null
+        expiresAt: string | null
+        grantId: string | null
+        id: string
+        organizationId: string
+        pinnedVersion: number | null
+        platformSecretId: string
+        platformSecretKey: string
+        projectId: string | null
+        revision: number
+        rotatedAt: string | null
+        serviceId: string
+        status: 'active' | 'revoked' | 'expired'
+        updatedAt: string
+        versionMode: 'pinned' | 'latest'
+        workloadId: string | null
+    }[]
+    generatedAt: string
+    nextCursor: string | null
+}
+
+export interface RuntimeAppPlatformSecretBindingsRevokeRequest {
+    params: {
+        bindingId: string
+    }
+    body?: {
+        reason?: string
+    }
+}
+
+export type RuntimeAppPlatformSecretBindingsRevokeResponse = {
+    createdAt: string
+    createdBy: string | null
+    deploymentId: string | null
+    environment: string | null
+    environmentId: string | null
+    expiresAt: string | null
+    grantId: string | null
+    id: string
+    organizationId: string
+    pinnedVersion: number | null
+    platformSecretId: string
+    platformSecretKey: string
+    projectId: string | null
+    revision: number
+    rotatedAt: string | null
+    serviceId: string
+    status: 'active' | 'revoked' | 'expired'
+    updatedAt: string
+    versionMode: 'pinned' | 'latest'
+    workloadId: string | null
+}
+
+export interface RuntimeAppSecretGrantsCreateRequest {
+    body: {
+        allowRead?: boolean
+        allowRotate?: boolean
+        allowWrite?: boolean
+        deploymentId?: string | null
+        environmentId?: string | null
+        expiresAt?: string | null
+        pathPrefix?: string | null
+        projectId?: string | null
+        rotationIntervalSeconds?: number | null
+        secretRef: string
+        serviceId?: string | null
+        stepUpRequired?: boolean
+    }
+}
+
+export type RuntimeAppSecretGrantsCreateResponse = {
+    allowRead: boolean
+    allowRotate: boolean
+    allowWrite: boolean
+    createdAt: string
+    createdBy: string | null
+    deploymentId: string | null
+    environmentId: string | null
+    expiresAt: string | null
+    id: string
+    organizationId: string
+    pathPrefix: string | null
+    projectId: string | null
+    revision: number
+    revokedAt: string | null
+    rotationIntervalSeconds: number | null
+    secretRef: string
+    serviceId: string | null
+    stepUpRequired: boolean
+    updatedAt: string
+}
+
+export interface RuntimeAppSecretGrantsGetRequest {
+    params: {
+        grantId: string
+    }
+}
+
+export type RuntimeAppSecretGrantsGetResponse = {
+    allowRead: boolean
+    allowRotate: boolean
+    allowWrite: boolean
+    createdAt: string
+    createdBy: string | null
+    deploymentId: string | null
+    environmentId: string | null
+    expiresAt: string | null
+    id: string
+    organizationId: string
+    pathPrefix: string | null
+    projectId: string | null
+    revision: number
+    revokedAt: string | null
+    rotationIntervalSeconds: number | null
+    secretRef: string
+    serviceId: string | null
+    stepUpRequired: boolean
+    updatedAt: string
+}
+
+export interface RuntimeAppSecretGrantsListRequest {
+    query?: {
+        cursor?: string
+        limit?: number
+        secretRef?: string
+        serviceId?: string
+        status?: 'active' | 'revoked' | 'expired'
+    }
+}
+
+export type RuntimeAppSecretGrantsListResponse = {
+    grants: {
+        allowRead: boolean
+        allowRotate: boolean
+        allowWrite: boolean
+        createdAt: string
+        createdBy: string | null
+        deploymentId: string | null
+        environmentId: string | null
+        expiresAt: string | null
+        id: string
+        organizationId: string
+        pathPrefix: string | null
+        projectId: string | null
+        revision: number
+        revokedAt: string | null
+        rotationIntervalSeconds: number | null
+        secretRef: string
+        serviceId: string | null
+        stepUpRequired: boolean
+        updatedAt: string
+    }[]
+    nextCursor: string | null
+}
+
+export interface RuntimeAppSecretGrantsRevokeRequest {
+    params: {
+        grantId: string
+    }
+    body: {
+        reason?: string | null
+        revision: number
+    }
+}
+
+export type RuntimeAppSecretGrantsRevokeResponse = {
+    allowRead: boolean
+    allowRotate: boolean
+    allowWrite: boolean
+    createdAt: string
+    createdBy: string | null
+    deploymentId: string | null
+    environmentId: string | null
+    expiresAt: string | null
+    id: string
+    organizationId: string
+    pathPrefix: string | null
+    projectId: string | null
+    revision: number
+    revokedAt: string | null
+    rotationIntervalSeconds: number | null
+    secretRef: string
+    serviceId: string | null
+    stepUpRequired: boolean
+    updatedAt: string
+}
+
+export interface RuntimeAppSecretGrantsUpdateRequest {
+    params: {
+        grantId: string
+    }
+    body: {
+        allowRead?: boolean
+        allowRotate?: boolean
+        allowWrite?: boolean
+        deploymentId?: string | null
+        environmentId?: string | null
+        expiresAt?: string | null
+        pathPrefix?: string | null
+        projectId?: string | null
+        revision: number
+        rotationIntervalSeconds?: number | null
+        secretRef?: string
+        serviceId?: string | null
+        stepUpRequired?: boolean
+    }
+}
+
+export type RuntimeAppSecretGrantsUpdateResponse = {
+    allowRead: boolean
+    allowRotate: boolean
+    allowWrite: boolean
+    createdAt: string
+    createdBy: string | null
+    deploymentId: string | null
+    environmentId: string | null
+    expiresAt: string | null
+    id: string
+    organizationId: string
+    pathPrefix: string | null
+    projectId: string | null
+    revision: number
+    revokedAt: string | null
+    rotationIntervalSeconds: number | null
+    secretRef: string
+    serviceId: string | null
+    stepUpRequired: boolean
+    updatedAt: string
+}
+
 export interface RuntimeAppUpdateRequest {
     params: {
         id: string
@@ -29594,6 +35199,11 @@ export interface RuntimeAppUpdateRequest {
             | 'secrets'
             | 'auth'
             | 'access_log'
+            | 'gateway'
+            | 'network'
+            | 'webhooks'
+            | 'cdn'
+            | 'sidecars'
         )[]
         allowedScopes?: (
             | 'identity'
@@ -29603,6 +35213,7 @@ export interface RuntimeAppUpdateRequest {
             | 'logs.read'
             | 'logs.write'
             | 'metrics.read'
+            | 'metrics.write'
             | 'usage.read'
             | 'health.read'
             | 'health.report'
@@ -29626,6 +35237,17 @@ export interface RuntimeAppUpdateRequest {
             | 'auth.peer'
             | 'auth.verify'
             | 'access_log.read'
+            | 'gateway.exchange'
+            | 'gateway.read'
+            | 'gateway.revoke'
+            | 'network.read'
+            | 'network.manage'
+            | 'webhooks.read'
+            | 'webhooks.manage'
+            | 'cdn.read'
+            | 'cdn.write'
+            | 'sidecars.read'
+            | 'sidecars.manage'
         )[]
         deniedProcedures?: string[]
         revision: number
@@ -29651,6 +35273,11 @@ export type RuntimeAppUpdateResponse = {
         | 'secrets'
         | 'auth'
         | 'access_log'
+        | 'gateway'
+        | 'network'
+        | 'webhooks'
+        | 'cdn'
+        | 'sidecars'
     )[]
     allowedScopes: (
         | 'identity'
@@ -29660,6 +35287,7 @@ export type RuntimeAppUpdateResponse = {
         | 'logs.read'
         | 'logs.write'
         | 'metrics.read'
+        | 'metrics.write'
         | 'usage.read'
         | 'health.read'
         | 'health.report'
@@ -29683,6 +35311,17 @@ export type RuntimeAppUpdateResponse = {
         | 'auth.peer'
         | 'auth.verify'
         | 'access_log.read'
+        | 'gateway.exchange'
+        | 'gateway.read'
+        | 'gateway.revoke'
+        | 'network.read'
+        | 'network.manage'
+        | 'webhooks.read'
+        | 'webhooks.manage'
+        | 'cdn.read'
+        | 'cdn.write'
+        | 'sidecars.read'
+        | 'sidecars.manage'
     )[]
     createdAt: string
     deniedProcedures: string[]
@@ -29709,17 +35348,29 @@ export type RuntimeAppUsageGetResponse = {
     bucketSeconds: 60
     generatedAt: string
     quota: {
+        fetchedAt?: string
+        leaseRetryAfterMs?: number
         maxConcurrency: number
         maxStreams: number
         mutationMax: number
         mutationWindowMs: number
+        policyId?: string | null
         remaining: {
             mutations: number | null
             requests: number | null
         }
         requestMax: number
         requestWindowMs: number
-        source: 'runtime_defaults'
+        revision?: number | null
+        scopeKind?:
+            | 'organization'
+            | 'project'
+            | 'environment'
+            | 'service'
+            | 'workload'
+            | null
+        scopeRef?: string | null
+        source: 'runtime_defaults' | 'runtime_policy'
         used: {
             mutations: number | null
             requests: number | null
@@ -29998,6 +35649,62 @@ export type RuntimeAppGovernanceAuditCheckpointsListResponse = {
     nodeId: string
 }
 
+export interface RuntimeAppGovernanceAuditCheckpointsAllCreateRequest {
+    body: Record<string, never>
+}
+
+export type RuntimeAppGovernanceAuditCheckpointsAllCreateResponse = {
+    failures: {
+        code:
+            | 'RUNTIME_GOVERNANCE_DEPENDENCY_UNAVAILABLE'
+            | 'RUNTIME_GOVERNANCE_PRECONDITION_FAILED'
+        dependency: string
+        manualPath: string
+        message: string
+        nodeId: string
+        reason: string
+    }[]
+    nodes: {
+        checkpoint: {
+            actor: string | null
+            checkpointId: number
+            createdAt: string
+            digest: string
+            headHash: string
+            headSeq: number
+            mirroredAt: string
+        }
+        nodeId: string
+    }[]
+    ok: boolean
+}
+
+export type RuntimeAppGovernanceAuditCheckpointsAllListResponse = {
+    failures: {
+        code:
+            | 'RUNTIME_GOVERNANCE_DEPENDENCY_UNAVAILABLE'
+            | 'RUNTIME_GOVERNANCE_PRECONDITION_FAILED'
+        dependency: string
+        manualPath: string
+        message: string
+        nodeId: string
+        reason: string
+    }[]
+    nodes: {
+        checkpoints: {
+            actor: string | null
+            checkpointId: number
+            createdAt: string
+            digest: string
+            headHash: string
+            headSeq: number
+            mirroredAt: string
+        }[]
+        nodeId: string
+    }[]
+    ok: boolean
+}
+
 export interface RuntimeAppGovernanceAuditExportRequest {
     body: {
         nodeId?: string
@@ -30013,6 +35720,34 @@ export type RuntimeAppGovernanceAuditExportResponse = {
     jsonl: string
     lastSeq: number | null
     nodeId: string
+}
+
+export interface RuntimeAppGovernanceAuditExportAllRequest {
+    body: Record<string, never>
+}
+
+export type RuntimeAppGovernanceAuditExportAllResponse = {
+    exports: {
+        contentHash: string
+        createdAt: string
+        eventCount: number
+        exportId: string
+        firstSeq: number | null
+        jsonl: string
+        lastSeq: number | null
+        nodeId: string
+    }[]
+    failures: {
+        code:
+            | 'RUNTIME_GOVERNANCE_DEPENDENCY_UNAVAILABLE'
+            | 'RUNTIME_GOVERNANCE_PRECONDITION_FAILED'
+        dependency: string
+        manualPath: string
+        message: string
+        nodeId: string
+        reason: string
+    }[]
+    ok: boolean
 }
 
 export interface RuntimeAppGovernanceAuditRetentionApplyRequest {
@@ -30100,6 +35835,70 @@ export type RuntimeAppGovernanceAuditRetentionStatsResponse = {
     prunedCount: number
 }
 
+export interface RuntimeAppGovernanceAuditRetentionApplyAllRequest {
+    body:
+        | {
+              body: {
+                  dryRun?: boolean
+              }
+          }
+        | {
+              dryRun?: boolean
+          }
+}
+
+export type RuntimeAppGovernanceAuditRetentionApplyAllResponse = {
+    failures: {
+        code:
+            | 'RUNTIME_GOVERNANCE_DEPENDENCY_UNAVAILABLE'
+            | 'RUNTIME_GOVERNANCE_PRECONDITION_FAILED'
+        dependency: string
+        manualPath: string
+        message: string
+        nodeId: string
+        reason: string
+    }[]
+    nodes: {
+        dryRun: boolean
+        nodeId: string
+        ok: boolean
+        pruned: number
+        prunedThroughSeq: number | null
+        reason:
+            | 'chain_invalid'
+            | 'no_anchored_checkpoint'
+            | 'nothing_to_prune'
+            | null
+        retained: number
+    }[]
+    ok: boolean
+}
+
+export type RuntimeAppGovernanceAuditRetentionStatsAllResponse = {
+    failures: {
+        code:
+            | 'RUNTIME_GOVERNANCE_DEPENDENCY_UNAVAILABLE'
+            | 'RUNTIME_GOVERNANCE_PRECONDITION_FAILED'
+        dependency: string
+        manualPath: string
+        message: string
+        nodeId: string
+        reason: string
+    }[]
+    nodes: {
+        bytes: number
+        checkpointCount: number
+        eventCount: number
+        newestOccurredAt: string | null
+        newestSeq: number | null
+        nodeId: string
+        oldestOccurredAt: string | null
+        oldestSeq: number | null
+        prunedCount: number
+    }[]
+    ok: boolean
+}
+
 export interface RuntimeAppGovernanceAuditVerifyRequest {
     body: {
         nodeId?: string
@@ -30123,6 +35922,43 @@ export type RuntimeAppGovernanceAuditVerifyResponse = {
     headHash: string
     headSeq: number
     nodeId: string
+    ok: boolean
+}
+
+export interface RuntimeAppGovernanceAuditVerifyAllRequest {
+    body: Record<string, never>
+}
+
+export type RuntimeAppGovernanceAuditVerifyAllResponse = {
+    failures: {
+        code:
+            | 'RUNTIME_GOVERNANCE_DEPENDENCY_UNAVAILABLE'
+            | 'RUNTIME_GOVERNANCE_PRECONDITION_FAILED'
+        dependency: string
+        manualPath: string
+        message: string
+        nodeId: string
+        reason: string
+    }[]
+    nodes: {
+        checked: number
+        firstBroken: {
+            reason:
+                | 'seq-gap'
+                | 'prev-link'
+                | 'hash-mismatch'
+                | 'checkpoint-digest'
+                | 'checkpoint-head'
+                | 'checkpoint-order'
+                | 'anchor-missing'
+                | 'anchor-mismatch'
+            seq: number
+        } | null
+        headHash: string
+        headSeq: number
+        nodeId: string
+        ok: boolean
+    }[]
     ok: boolean
 }
 
@@ -30551,6 +36387,676 @@ export type SavedViewsUpdateResponse = {
     stale: boolean
     staleKeys: string[]
     updatedAt: string
+}
+
+export interface ScheduleExecutorsConfigureRequest {
+    params: {
+        scheduleId: string
+        serviceId: string
+    }
+    body: {
+        clusterId?: string
+        datacenter?: string
+        idempotencyKey: string
+        jobName?: string
+        namespace?: string
+        provider: 'kubernetes' | 'nomad'
+    }
+}
+
+export type ScheduleExecutorsConfigureResponse = {
+    mapping: {
+        clusterId: string
+        createdAt: string
+        datacenter: string
+        dependency: string | null
+        externalName: string | null
+        externalUid: string | null
+        id: string
+        idempotencyKey: string | null
+        jobName: string
+        lastError: string | null
+        lastSyncedAt: string | null
+        namespace: string
+        organizationId: string
+        projectId: string
+        provider: 'kubernetes' | 'nomad'
+        refusalCode: string | null
+        rowVersion: number
+        scheduleId: string
+        serviceId: string
+        specHash: string
+        status:
+            | 'pending'
+            | 'provisioned'
+            | 'active'
+            | 'suspended'
+            | 'failed'
+            | 'deleted'
+            | 'unknown'
+        updatedAt: string
+    } | null
+    operation: {
+        actorId: string
+        createdAt: string
+        dependency: string | null
+        detail: Record<string, unknown> | null
+        error: string | null
+        externalName: string | null
+        externalUid: string | null
+        finishedAt: string | null
+        id: string
+        idempotencyKey: string
+        manualPath: string | null
+        operation:
+            | 'create'
+            | 'update'
+            | 'suspend'
+            | 'resume'
+            | 'trigger'
+            | 'sync'
+            | 'delete'
+        organizationId: string
+        projectId: string
+        provider: 'kubernetes' | 'nomad'
+        refusalCode: string | null
+        requestHash: string
+        scheduleId: string
+        serviceId: string
+        startedAt: string
+        status: 'running' | 'succeeded' | 'failed' | 'refused'
+        updatedAt: string
+    }
+}
+
+export interface ScheduleExecutorsDeleteRequest {
+    params: {
+        scheduleId: string
+        serviceId: string
+    }
+    query: {
+        expectedRowVersion: number
+        idempotencyKey: string
+        provider: 'kubernetes' | 'nomad'
+    }
+}
+
+export type ScheduleExecutorsDeleteResponse = {
+    mapping: {
+        clusterId: string
+        createdAt: string
+        datacenter: string
+        dependency: string | null
+        externalName: string | null
+        externalUid: string | null
+        id: string
+        idempotencyKey: string | null
+        jobName: string
+        lastError: string | null
+        lastSyncedAt: string | null
+        namespace: string
+        organizationId: string
+        projectId: string
+        provider: 'kubernetes' | 'nomad'
+        refusalCode: string | null
+        rowVersion: number
+        scheduleId: string
+        serviceId: string
+        specHash: string
+        status:
+            | 'pending'
+            | 'provisioned'
+            | 'active'
+            | 'suspended'
+            | 'failed'
+            | 'deleted'
+            | 'unknown'
+        updatedAt: string
+    } | null
+    operation: {
+        actorId: string
+        createdAt: string
+        dependency: string | null
+        detail: Record<string, unknown> | null
+        error: string | null
+        externalName: string | null
+        externalUid: string | null
+        finishedAt: string | null
+        id: string
+        idempotencyKey: string
+        manualPath: string | null
+        operation:
+            | 'create'
+            | 'update'
+            | 'suspend'
+            | 'resume'
+            | 'trigger'
+            | 'sync'
+            | 'delete'
+        organizationId: string
+        projectId: string
+        provider: 'kubernetes' | 'nomad'
+        refusalCode: string | null
+        requestHash: string
+        scheduleId: string
+        serviceId: string
+        startedAt: string
+        status: 'running' | 'succeeded' | 'failed' | 'refused'
+        updatedAt: string
+    }
+}
+
+export interface ScheduleExecutorsOperationsRequest {
+    params: {
+        scheduleId: string
+        serviceId: string
+    }
+    query?: {
+        limit?: number
+        provider?: 'kubernetes' | 'nomad'
+    }
+}
+
+export type ScheduleExecutorsOperationsResponse = {
+    data: {
+        actorId: string
+        createdAt: string
+        dependency: string | null
+        detail: Record<string, unknown> | null
+        error: string | null
+        externalName: string | null
+        externalUid: string | null
+        finishedAt: string | null
+        id: string
+        idempotencyKey: string
+        manualPath: string | null
+        operation:
+            | 'create'
+            | 'update'
+            | 'suspend'
+            | 'resume'
+            | 'trigger'
+            | 'sync'
+            | 'delete'
+        organizationId: string
+        projectId: string
+        provider: 'kubernetes' | 'nomad'
+        refusalCode: string | null
+        requestHash: string
+        scheduleId: string
+        serviceId: string
+        startedAt: string
+        status: 'running' | 'succeeded' | 'failed' | 'refused'
+        updatedAt: string
+    }[]
+    scheduleId: string
+}
+
+export interface ScheduleExecutorsResumeRequest {
+    params: {
+        scheduleId: string
+        serviceId: string
+    }
+    body: {
+        expectedRowVersion: number
+        idempotencyKey: string
+        provider: 'kubernetes' | 'nomad'
+    }
+}
+
+export type ScheduleExecutorsResumeResponse = {
+    mapping: {
+        clusterId: string
+        createdAt: string
+        datacenter: string
+        dependency: string | null
+        externalName: string | null
+        externalUid: string | null
+        id: string
+        idempotencyKey: string | null
+        jobName: string
+        lastError: string | null
+        lastSyncedAt: string | null
+        namespace: string
+        organizationId: string
+        projectId: string
+        provider: 'kubernetes' | 'nomad'
+        refusalCode: string | null
+        rowVersion: number
+        scheduleId: string
+        serviceId: string
+        specHash: string
+        status:
+            | 'pending'
+            | 'provisioned'
+            | 'active'
+            | 'suspended'
+            | 'failed'
+            | 'deleted'
+            | 'unknown'
+        updatedAt: string
+    } | null
+    operation: {
+        actorId: string
+        createdAt: string
+        dependency: string | null
+        detail: Record<string, unknown> | null
+        error: string | null
+        externalName: string | null
+        externalUid: string | null
+        finishedAt: string | null
+        id: string
+        idempotencyKey: string
+        manualPath: string | null
+        operation:
+            | 'create'
+            | 'update'
+            | 'suspend'
+            | 'resume'
+            | 'trigger'
+            | 'sync'
+            | 'delete'
+        organizationId: string
+        projectId: string
+        provider: 'kubernetes' | 'nomad'
+        refusalCode: string | null
+        requestHash: string
+        scheduleId: string
+        serviceId: string
+        startedAt: string
+        status: 'running' | 'succeeded' | 'failed' | 'refused'
+        updatedAt: string
+    }
+}
+
+export interface ScheduleExecutorsStatusRequest {
+    params: {
+        scheduleId: string
+        serviceId: string
+    }
+    query?: {
+        limit?: number
+        provider?: 'kubernetes' | 'nomad'
+    }
+}
+
+export type ScheduleExecutorsStatusResponse = {
+    generatedAt: string
+    mappings: {
+        clusterId: string
+        createdAt: string
+        datacenter: string
+        dependency: string | null
+        externalName: string | null
+        externalUid: string | null
+        id: string
+        idempotencyKey: string | null
+        jobName: string
+        lastError: string | null
+        lastSyncedAt: string | null
+        namespace: string
+        organizationId: string
+        projectId: string
+        provider: 'kubernetes' | 'nomad'
+        refusalCode: string | null
+        rowVersion: number
+        scheduleId: string
+        serviceId: string
+        specHash: string
+        status:
+            | 'pending'
+            | 'provisioned'
+            | 'active'
+            | 'suspended'
+            | 'failed'
+            | 'deleted'
+            | 'unknown'
+        updatedAt: string
+    }[]
+    operations: {
+        actorId: string
+        createdAt: string
+        dependency: string | null
+        detail: Record<string, unknown> | null
+        error: string | null
+        externalName: string | null
+        externalUid: string | null
+        finishedAt: string | null
+        id: string
+        idempotencyKey: string
+        manualPath: string | null
+        operation:
+            | 'create'
+            | 'update'
+            | 'suspend'
+            | 'resume'
+            | 'trigger'
+            | 'sync'
+            | 'delete'
+        organizationId: string
+        projectId: string
+        provider: 'kubernetes' | 'nomad'
+        refusalCode: string | null
+        requestHash: string
+        scheduleId: string
+        serviceId: string
+        startedAt: string
+        status: 'running' | 'succeeded' | 'failed' | 'refused'
+        updatedAt: string
+    }[]
+    scheduleId: string
+}
+
+export interface ScheduleExecutorsSuspendRequest {
+    params: {
+        scheduleId: string
+        serviceId: string
+    }
+    body: {
+        expectedRowVersion: number
+        idempotencyKey: string
+        provider: 'kubernetes' | 'nomad'
+    }
+}
+
+export type ScheduleExecutorsSuspendResponse = {
+    mapping: {
+        clusterId: string
+        createdAt: string
+        datacenter: string
+        dependency: string | null
+        externalName: string | null
+        externalUid: string | null
+        id: string
+        idempotencyKey: string | null
+        jobName: string
+        lastError: string | null
+        lastSyncedAt: string | null
+        namespace: string
+        organizationId: string
+        projectId: string
+        provider: 'kubernetes' | 'nomad'
+        refusalCode: string | null
+        rowVersion: number
+        scheduleId: string
+        serviceId: string
+        specHash: string
+        status:
+            | 'pending'
+            | 'provisioned'
+            | 'active'
+            | 'suspended'
+            | 'failed'
+            | 'deleted'
+            | 'unknown'
+        updatedAt: string
+    } | null
+    operation: {
+        actorId: string
+        createdAt: string
+        dependency: string | null
+        detail: Record<string, unknown> | null
+        error: string | null
+        externalName: string | null
+        externalUid: string | null
+        finishedAt: string | null
+        id: string
+        idempotencyKey: string
+        manualPath: string | null
+        operation:
+            | 'create'
+            | 'update'
+            | 'suspend'
+            | 'resume'
+            | 'trigger'
+            | 'sync'
+            | 'delete'
+        organizationId: string
+        projectId: string
+        provider: 'kubernetes' | 'nomad'
+        refusalCode: string | null
+        requestHash: string
+        scheduleId: string
+        serviceId: string
+        startedAt: string
+        status: 'running' | 'succeeded' | 'failed' | 'refused'
+        updatedAt: string
+    }
+}
+
+export interface ScheduleExecutorsSyncRequest {
+    params: {
+        scheduleId: string
+        serviceId: string
+    }
+    body: {
+        expectedRowVersion: number
+        idempotencyKey: string
+        provider: 'kubernetes' | 'nomad'
+    }
+}
+
+export type ScheduleExecutorsSyncResponse = {
+    mapping: {
+        clusterId: string
+        createdAt: string
+        datacenter: string
+        dependency: string | null
+        externalName: string | null
+        externalUid: string | null
+        id: string
+        idempotencyKey: string | null
+        jobName: string
+        lastError: string | null
+        lastSyncedAt: string | null
+        namespace: string
+        organizationId: string
+        projectId: string
+        provider: 'kubernetes' | 'nomad'
+        refusalCode: string | null
+        rowVersion: number
+        scheduleId: string
+        serviceId: string
+        specHash: string
+        status:
+            | 'pending'
+            | 'provisioned'
+            | 'active'
+            | 'suspended'
+            | 'failed'
+            | 'deleted'
+            | 'unknown'
+        updatedAt: string
+    } | null
+    operation: {
+        actorId: string
+        createdAt: string
+        dependency: string | null
+        detail: Record<string, unknown> | null
+        error: string | null
+        externalName: string | null
+        externalUid: string | null
+        finishedAt: string | null
+        id: string
+        idempotencyKey: string
+        manualPath: string | null
+        operation:
+            | 'create'
+            | 'update'
+            | 'suspend'
+            | 'resume'
+            | 'trigger'
+            | 'sync'
+            | 'delete'
+        organizationId: string
+        projectId: string
+        provider: 'kubernetes' | 'nomad'
+        refusalCode: string | null
+        requestHash: string
+        scheduleId: string
+        serviceId: string
+        startedAt: string
+        status: 'running' | 'succeeded' | 'failed' | 'refused'
+        updatedAt: string
+    }
+}
+
+export interface ScheduleExecutorsTriggerRequest {
+    params: {
+        scheduleId: string
+        serviceId: string
+    }
+    body: {
+        expectedRowVersion: number
+        idempotencyKey: string
+        provider: 'kubernetes' | 'nomad'
+    }
+}
+
+export type ScheduleExecutorsTriggerResponse = {
+    mapping: {
+        clusterId: string
+        createdAt: string
+        datacenter: string
+        dependency: string | null
+        externalName: string | null
+        externalUid: string | null
+        id: string
+        idempotencyKey: string | null
+        jobName: string
+        lastError: string | null
+        lastSyncedAt: string | null
+        namespace: string
+        organizationId: string
+        projectId: string
+        provider: 'kubernetes' | 'nomad'
+        refusalCode: string | null
+        rowVersion: number
+        scheduleId: string
+        serviceId: string
+        specHash: string
+        status:
+            | 'pending'
+            | 'provisioned'
+            | 'active'
+            | 'suspended'
+            | 'failed'
+            | 'deleted'
+            | 'unknown'
+        updatedAt: string
+    } | null
+    operation: {
+        actorId: string
+        createdAt: string
+        dependency: string | null
+        detail: Record<string, unknown> | null
+        error: string | null
+        externalName: string | null
+        externalUid: string | null
+        finishedAt: string | null
+        id: string
+        idempotencyKey: string
+        manualPath: string | null
+        operation:
+            | 'create'
+            | 'update'
+            | 'suspend'
+            | 'resume'
+            | 'trigger'
+            | 'sync'
+            | 'delete'
+        organizationId: string
+        projectId: string
+        provider: 'kubernetes' | 'nomad'
+        refusalCode: string | null
+        requestHash: string
+        scheduleId: string
+        serviceId: string
+        startedAt: string
+        status: 'running' | 'succeeded' | 'failed' | 'refused'
+        updatedAt: string
+    }
+}
+
+export interface ScheduleExecutorsUpdateRequest {
+    params: {
+        scheduleId: string
+        serviceId: string
+    }
+    body: {
+        clusterId?: string
+        datacenter?: string
+        expectedRowVersion: number
+        idempotencyKey: string
+        jobName?: string
+        namespace?: string
+        provider: 'kubernetes' | 'nomad'
+    }
+}
+
+export type ScheduleExecutorsUpdateResponse = {
+    mapping: {
+        clusterId: string
+        createdAt: string
+        datacenter: string
+        dependency: string | null
+        externalName: string | null
+        externalUid: string | null
+        id: string
+        idempotencyKey: string | null
+        jobName: string
+        lastError: string | null
+        lastSyncedAt: string | null
+        namespace: string
+        organizationId: string
+        projectId: string
+        provider: 'kubernetes' | 'nomad'
+        refusalCode: string | null
+        rowVersion: number
+        scheduleId: string
+        serviceId: string
+        specHash: string
+        status:
+            | 'pending'
+            | 'provisioned'
+            | 'active'
+            | 'suspended'
+            | 'failed'
+            | 'deleted'
+            | 'unknown'
+        updatedAt: string
+    } | null
+    operation: {
+        actorId: string
+        createdAt: string
+        dependency: string | null
+        detail: Record<string, unknown> | null
+        error: string | null
+        externalName: string | null
+        externalUid: string | null
+        finishedAt: string | null
+        id: string
+        idempotencyKey: string
+        manualPath: string | null
+        operation:
+            | 'create'
+            | 'update'
+            | 'suspend'
+            | 'resume'
+            | 'trigger'
+            | 'sync'
+            | 'delete'
+        organizationId: string
+        projectId: string
+        provider: 'kubernetes' | 'nomad'
+        refusalCode: string | null
+        requestHash: string
+        scheduleId: string
+        serviceId: string
+        startedAt: string
+        status: 'running' | 'succeeded' | 'failed' | 'refused'
+        updatedAt: string
+    }
 }
 
 export interface SearchGetRequest {
@@ -33295,6 +39801,22 @@ export interface ServicesCreateRequest {
         }
         description?: string
         dockerfilePath?: string
+        draft?: {
+            intent?:
+                | {
+                      kind: 'any-service'
+                  }
+                | {
+                      kind: 'service'
+                      primitive: string
+                      privateImage?: boolean
+                      publicPorts: boolean
+                      runner?: 'container' | 'function' | 'job'
+                      secrets?: boolean
+                      source: 'git' | 'image' | 'template' | 'none'
+                  }
+            unmet: string[]
+        }
         errorPage?: string
         groupId: string
         healthCheckPath?: string
@@ -33495,6 +40017,6185 @@ export type ServicesDetachDomainResponse = {
     ok: boolean
 }
 
+export interface ServicesDraftsAdoptLegacyRequest {
+    body: {
+        expectedRevision: number
+        serviceId: string
+        setup: {
+            intent?:
+                | {
+                      kind: 'any-service'
+                  }
+                | {
+                      kind: 'service'
+                      primitive: string
+                      privateImage?: boolean
+                      publicPorts: boolean
+                      runner?: 'container' | 'function' | 'job'
+                      secrets?: boolean
+                      source: 'git' | 'image' | 'template' | 'none'
+                  }
+            unmet: string[]
+        }
+    }
+}
+
+export type ServicesDraftsAdoptLegacyResponse = {
+    builderConfig:
+        | {
+              args: string[]
+              autoSleep?: {
+                  applyTo: 'previews' | 'all'
+                  enabled: boolean
+                  idleSeconds?: number
+                  schedule?: {
+                      days?: number[]
+                      end: string
+                      start: string
+                      timezone: string
+                  }
+              }
+              autoUpdate?: {
+                  enabled: boolean
+                  intervalSeconds: number
+              }
+              autoscaling?: {
+                  cooldownSeconds: number
+                  enabled: boolean
+                  maxReplicas: number
+                  minReplicas: number
+                  targetCpuPercent?: number
+                  targetMemoryPercent?: number
+              }
+              buildArgs?: Record<string, string>
+              buildResources?: {
+                  cpuCores?: number
+                  memoryMiB?: number
+                  timeoutSeconds?: number
+              }
+              buildSecrets?: string[]
+              builder?: 'dockerfile' | 'nixpacks' | 'railpack' | 'buildpack'
+              environmentAutoSleep?: {
+                  development?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+                  preview?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+                  production?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+                  staging?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+              } & Record<string, unknown>
+              environmentStrategies?: {
+                  development?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  preview?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  production?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  staging?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+              } & Record<string, unknown>
+              gracefulShutdownSeconds: number
+              lifecycleCommandTimeoutSeconds?: number
+              networkMode: 'bridge' | 'host' | 'overlay'
+              placement?: {
+                  constraints: string[]
+                  strategy?: 'spread' | 'none'
+              }
+              ports: number[]
+              postDeployCommand?: string
+              preDeployCommand?: string
+              preDeploySnapshot?: boolean
+              requirePreDeployMigration?: boolean
+              secretRefs: string[]
+              securityScan?: {
+                  enabled: boolean
+                  failOnScannerError: boolean
+                  severityThreshold:
+                      | 'critical'
+                      | 'high'
+                      | 'medium'
+                      | 'low'
+                      | 'negligible'
+                      | 'unknown'
+              }
+              startCommand?: string
+              strategy: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+              strategyOptions?: {
+                  canaryPauseSeconds?: number
+                  canaryWeight?: number
+                  drainSeconds?: number
+                  maxSurge?: number
+                  maxUnavailable?: number
+                  progressDeadlineSeconds?: number
+              }
+              updateConfig?: {
+                  delayMs?: number
+                  failureAction?: 'pause' | 'continue' | 'rollback'
+                  maxFailureRatio?: number
+                  monitorMs?: number
+                  order?: 'stop-first' | 'start-first'
+                  parallelism?: number
+              }
+              volumeMounts: string[]
+              volumes?: {
+                  mountPath: string
+                  name?: string
+                  readOnly?: boolean
+                  shareWithPreviews?: boolean
+                  source?: string
+                  type?: 'volume' | 'bind' | 'nfs' | 's3'
+              }[]
+          }
+        | {
+              autoDeploySubtree: 'whole-stack' | 'changed-only'
+              autoUpdate?: {
+                  enabled: boolean
+                  intervalSeconds: number
+              }
+              autoscaling?: {
+                  cooldownSeconds: number
+                  enabled: boolean
+                  maxReplicas: number
+                  minReplicas: number
+                  targetCpuPercent?: number
+                  targetMemoryPercent?: number
+              }
+              buildResources?: {
+                  cpuCores?: number
+                  memoryMiB?: number
+                  timeoutSeconds?: number
+              }
+              composeFile?: string
+              composeProjectName?: string
+              environment: Record<string, string>
+              gracefulShutdownSeconds: number
+              networkMode: 'bridge' | 'host' | 'overlay'
+              placement?: {
+                  constraints: string[]
+                  strategy?: 'spread' | 'none'
+              }
+              previewScope: 'whole-stack' | 'changed-only'
+              profiles: string[]
+              securityScan?: {
+                  enabled: boolean
+                  failOnScannerError: boolean
+                  severityThreshold:
+                      | 'critical'
+                      | 'high'
+                      | 'medium'
+                      | 'low'
+                      | 'negligible'
+                      | 'unknown'
+              }
+              strategy: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+              subServices: {
+                  build?: {
+                      args: Record<string, string>
+                      context?: string
+                      dockerfile?: string
+                  }
+                  command?: string
+                  customDomains: string[]
+                  dependsOn: string[]
+                  dependsOnCondition:
+                      | 'service_started'
+                      | 'service_healthy'
+                      | 'service_completed_successfully'
+                  entrypoint?: string
+                  environment: Record<string, string>
+                  expose: boolean
+                  healthCheck?: {
+                      interval?: number
+                      retries?: number
+                      startPeriod?: number
+                      test: string[]
+                      timeout?: number
+                  }
+                  image: string
+                  labels: Record<string, string>
+                  name: string
+                  networks: string[]
+                  port?: number
+                  portMappings: {
+                      containerPort: number
+                      hostPort?: number
+                      name?: string
+                      protocol: 'tcp' | 'udp'
+                  }[]
+                  ports: number[]
+                  replicas: number
+                  resources?: {
+                      cpus?: number
+                      memory?: string
+                  }
+                  restart: 'no' | 'always' | 'on-failure' | 'unless-stopped'
+                  secrets: string[]
+                  tls: {
+                      certSecretRef?: string
+                      enabled: boolean
+                      httpRedirect: boolean
+                  }
+                  volumes: string[]
+              }[]
+              updateConfig?: {
+                  delayMs?: number
+                  failureAction?: 'pause' | 'continue' | 'rollback'
+                  maxFailureRatio?: number
+                  monitorMs?: number
+                  order?: 'stop-first' | 'start-first'
+                  parallelism?: number
+              }
+          }
+        | {
+              appName?: string
+              autoUpdate?: {
+                  enabled: boolean
+                  intervalSeconds: number
+              }
+              autoscaling?: {
+                  cooldownSeconds: number
+                  enabled: boolean
+                  maxReplicas: number
+                  minReplicas: number
+                  targetCpuPercent?: number
+                  targetMemoryPercent?: number
+              }
+              buildResources?: {
+                  cpuCores?: number
+                  memoryMiB?: number
+                  timeoutSeconds?: number
+              }
+              composeContent?: string
+              composeFile?: string
+              declaredServices: {
+                  image?: string
+                  name: string
+                  ports: string[]
+              }[]
+              environment: Record<string, string>
+              environmentStrategies?: {
+                  development?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  preview?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  production?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  staging?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+              } & Record<string, unknown>
+              gracefulShutdownSeconds: number
+              networkMode: 'bridge' | 'host' | 'overlay'
+              placement?: {
+                  constraints: string[]
+                  strategy?: 'spread' | 'none'
+              }
+              profiles: string[]
+              securityScan?: {
+                  enabled: boolean
+                  failOnScannerError: boolean
+                  severityThreshold:
+                      | 'critical'
+                      | 'high'
+                      | 'medium'
+                      | 'low'
+                      | 'negligible'
+                      | 'unknown'
+              }
+              strategy: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+              strategyOptions?: {
+                  canaryPauseSeconds?: number
+                  canaryWeight?: number
+                  drainSeconds?: number
+                  maxSurge?: number
+                  maxUnavailable?: number
+                  progressDeadlineSeconds?: number
+              }
+              updateConfig?: {
+                  delayMs?: number
+                  failureAction?: 'pause' | 'continue' | 'rollback'
+                  maxFailureRatio?: number
+                  monitorMs?: number
+                  order?: 'stop-first' | 'start-first'
+                  parallelism?: number
+              }
+          }
+        | {
+              args: string[]
+              autoSleep?: {
+                  applyTo: 'previews' | 'all'
+                  enabled: boolean
+                  idleSeconds?: number
+                  schedule?: {
+                      days?: number[]
+                      end: string
+                      start: string
+                      timezone: string
+                  }
+              }
+              autoUpdate?: {
+                  enabled: boolean
+                  intervalSeconds: number
+              }
+              autoscaling?: {
+                  cooldownSeconds: number
+                  enabled: boolean
+                  maxReplicas: number
+                  minReplicas: number
+                  targetCpuPercent?: number
+                  targetMemoryPercent?: number
+              }
+              buildArgs?: Record<string, string>
+              buildResources?: {
+                  cpuCores?: number
+                  memoryMiB?: number
+                  timeoutSeconds?: number
+              }
+              buildSecrets?: string[]
+              builder?: 'dockerfile' | 'nixpacks' | 'railpack' | 'buildpack'
+              deploymentName?: string
+              environmentAutoSleep?: {
+                  development?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+                  preview?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+                  production?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+                  staging?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+              } & Record<string, unknown>
+              environmentStrategies?: {
+                  development?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  preview?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  production?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  staging?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+              } & Record<string, unknown>
+              gracefulShutdownSeconds: number
+              lifecycleCommandTimeoutSeconds?: number
+              namespace?: string
+              networkMode: 'bridge' | 'host' | 'overlay'
+              placement?: {
+                  constraints: string[]
+                  strategy?: 'spread' | 'none'
+              }
+              ports: number[]
+              postDeployCommand?: string
+              preDeployCommand?: string
+              preDeploySnapshot?: boolean
+              replicas?: number
+              requirePreDeployMigration?: boolean
+              secretRefs: string[]
+              securityScan?: {
+                  enabled: boolean
+                  failOnScannerError: boolean
+                  severityThreshold:
+                      | 'critical'
+                      | 'high'
+                      | 'medium'
+                      | 'low'
+                      | 'negligible'
+                      | 'unknown'
+              }
+              serviceAccountName?: string
+              startCommand?: string
+              strategy: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+              strategyOptions?: {
+                  canaryPauseSeconds?: number
+                  canaryWeight?: number
+                  drainSeconds?: number
+                  maxSurge?: number
+                  maxUnavailable?: number
+                  progressDeadlineSeconds?: number
+              }
+              updateConfig?: {
+                  delayMs?: number
+                  failureAction?: 'pause' | 'continue' | 'rollback'
+                  maxFailureRatio?: number
+                  monitorMs?: number
+                  order?: 'stop-first' | 'start-first'
+                  parallelism?: number
+              }
+              volumeMounts: string[]
+              volumes?: {
+                  mountPath: string
+                  name?: string
+                  readOnly?: boolean
+                  shareWithPreviews?: boolean
+                  source?: string
+                  type?: 'volume' | 'bind' | 'nfs' | 's3'
+              }[]
+          }
+        | {
+              args: string[]
+              autoSleep?: {
+                  applyTo: 'previews' | 'all'
+                  enabled: boolean
+                  idleSeconds?: number
+                  schedule?: {
+                      days?: number[]
+                      end: string
+                      start: string
+                      timezone: string
+                  }
+              }
+              autoUpdate?: {
+                  enabled: boolean
+                  intervalSeconds: number
+              }
+              autoscaling?: {
+                  cooldownSeconds: number
+                  enabled: boolean
+                  maxReplicas: number
+                  minReplicas: number
+                  targetCpuPercent?: number
+                  targetMemoryPercent?: number
+              }
+              buildArgs?: Record<string, string>
+              buildResources?: {
+                  cpuCores?: number
+                  memoryMiB?: number
+                  timeoutSeconds?: number
+              }
+              buildSecrets?: string[]
+              builder?: 'dockerfile' | 'nixpacks' | 'railpack' | 'buildpack'
+              concurrency?: number
+              environmentAutoSleep?: {
+                  development?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+                  preview?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+                  production?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+                  staging?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+              } & Record<string, unknown>
+              environmentStrategies?: {
+                  development?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  preview?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  production?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  staging?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+              } & Record<string, unknown>
+              gracefulShutdownSeconds: number
+              lifecycleCommandTimeoutSeconds?: number
+              maxRetries?: number
+              networkMode: 'bridge' | 'host' | 'overlay'
+              placement?: {
+                  constraints: string[]
+                  strategy?: 'spread' | 'none'
+              }
+              ports: number[]
+              postDeployCommand?: string
+              preDeployCommand?: string
+              preDeploySnapshot?: boolean
+              queueName?: string
+              requirePreDeployMigration?: boolean
+              secretRefs: string[]
+              securityScan?: {
+                  enabled: boolean
+                  failOnScannerError: boolean
+                  severityThreshold:
+                      | 'critical'
+                      | 'high'
+                      | 'medium'
+                      | 'low'
+                      | 'negligible'
+                      | 'unknown'
+              }
+              startCommand?: string
+              strategy: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+              strategyOptions?: {
+                  canaryPauseSeconds?: number
+                  canaryWeight?: number
+                  drainSeconds?: number
+                  maxSurge?: number
+                  maxUnavailable?: number
+                  progressDeadlineSeconds?: number
+              }
+              updateConfig?: {
+                  delayMs?: number
+                  failureAction?: 'pause' | 'continue' | 'rollback'
+                  maxFailureRatio?: number
+                  monitorMs?: number
+                  order?: 'stop-first' | 'start-first'
+                  parallelism?: number
+              }
+              volumeMounts: string[]
+              volumes?: {
+                  mountPath: string
+                  name?: string
+                  readOnly?: boolean
+                  shareWithPreviews?: boolean
+                  source?: string
+                  type?: 'volume' | 'bind' | 'nfs' | 's3'
+              }[]
+          }
+        | {
+              args: string[]
+              autoSleep?: {
+                  applyTo: 'previews' | 'all'
+                  enabled: boolean
+                  idleSeconds?: number
+                  schedule?: {
+                      days?: number[]
+                      end: string
+                      start: string
+                      timezone: string
+                  }
+              }
+              autoUpdate?: {
+                  enabled: boolean
+                  intervalSeconds: number
+              }
+              autoscaling?: {
+                  cooldownSeconds: number
+                  enabled: boolean
+                  maxReplicas: number
+                  minReplicas: number
+                  targetCpuPercent?: number
+                  targetMemoryPercent?: number
+              }
+              buildArgs?: Record<string, string>
+              buildResources?: {
+                  cpuCores?: number
+                  memoryMiB?: number
+                  timeoutSeconds?: number
+              }
+              buildSecrets?: string[]
+              builder?: 'dockerfile' | 'nixpacks' | 'railpack' | 'buildpack'
+              datacenter?: string
+              environmentAutoSleep?: {
+                  development?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+                  preview?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+                  production?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+                  staging?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+              } & Record<string, unknown>
+              environmentStrategies?: {
+                  development?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  preview?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  production?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  staging?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+              } & Record<string, unknown>
+              gracefulShutdownSeconds: number
+              jobName?: string
+              lifecycleCommandTimeoutSeconds?: number
+              networkMode: 'bridge' | 'host' | 'overlay'
+              nomadNamespace?: string
+              placement?: {
+                  constraints: string[]
+                  strategy?: 'spread' | 'none'
+              }
+              ports: number[]
+              postDeployCommand?: string
+              preDeployCommand?: string
+              preDeploySnapshot?: boolean
+              requirePreDeployMigration?: boolean
+              secretRefs: string[]
+              securityScan?: {
+                  enabled: boolean
+                  failOnScannerError: boolean
+                  severityThreshold:
+                      | 'critical'
+                      | 'high'
+                      | 'medium'
+                      | 'low'
+                      | 'negligible'
+                      | 'unknown'
+              }
+              startCommand?: string
+              strategy: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+              strategyOptions?: {
+                  canaryPauseSeconds?: number
+                  canaryWeight?: number
+                  drainSeconds?: number
+                  maxSurge?: number
+                  maxUnavailable?: number
+                  progressDeadlineSeconds?: number
+              }
+              updateConfig?: {
+                  delayMs?: number
+                  failureAction?: 'pause' | 'continue' | 'rollback'
+                  maxFailureRatio?: number
+                  monitorMs?: number
+                  order?: 'stop-first' | 'start-first'
+                  parallelism?: number
+              }
+              volumeMounts: string[]
+              volumes?: {
+                  mountPath: string
+                  name?: string
+                  readOnly?: boolean
+                  shareWithPreviews?: boolean
+                  source?: string
+                  type?: 'volume' | 'bind' | 'nfs' | 's3'
+              }[]
+          }
+        | {
+              args: string[]
+              autoUpdate?: {
+                  enabled: boolean
+                  intervalSeconds: number
+              }
+              autoscaling?: {
+                  cooldownSeconds: number
+                  enabled: boolean
+                  maxReplicas: number
+                  minReplicas: number
+                  targetCpuPercent?: number
+                  targetMemoryPercent?: number
+              }
+              buildCommand?: string
+              buildImage?: string
+              buildResources?: {
+                  cpuCores?: number
+                  memoryMiB?: number
+                  timeoutSeconds?: number
+              }
+              cacheControl?: {
+                  assets?: string
+                  default?: string
+              }
+              cleanUrls?: boolean
+              environmentStrategies?: {
+                  development?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  preview?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  production?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  staging?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+              } & Record<string, unknown>
+              errorPage?: string
+              gracefulShutdownSeconds: number
+              headers?: Record<string, string>
+              indexFile?: string
+              networkMode: 'bridge' | 'host' | 'overlay'
+              outputDir?: string
+              placement?: {
+                  constraints: string[]
+                  strategy?: 'spread' | 'none'
+              }
+              ports: number[]
+              redirects?: {
+                  from: string
+                  status: 301 | 302 | 307 | 308
+                  to: string
+              }[]
+              secretRefs: string[]
+              securityScan?: {
+                  enabled: boolean
+                  failOnScannerError: boolean
+                  severityThreshold:
+                      | 'critical'
+                      | 'high'
+                      | 'medium'
+                      | 'low'
+                      | 'negligible'
+                      | 'unknown'
+              }
+              spaFallback?: boolean
+              startCommand?: string
+              strategy: 'recreate'
+              strategyOptions?: {
+                  canaryPauseSeconds?: number
+                  canaryWeight?: number
+                  drainSeconds?: number
+                  maxSurge?: number
+                  maxUnavailable?: number
+                  progressDeadlineSeconds?: number
+              }
+              trailingSlash?: 'always' | 'never' | 'ignore'
+              updateConfig?: {
+                  delayMs?: number
+                  failureAction?: 'pause' | 'continue' | 'rollback'
+                  maxFailureRatio?: number
+                  monitorMs?: number
+                  order?: 'stop-first' | 'start-first'
+                  parallelism?: number
+              }
+              volumeMounts: string[]
+              volumes?: {
+                  mountPath: string
+                  name?: string
+                  readOnly?: boolean
+                  shareWithPreviews?: boolean
+                  source?: string
+                  type?: 'volume' | 'bind' | 'nfs' | 's3'
+              }[]
+          }
+        | {
+              behavior: {
+                  failRatePercent: number
+                  latencyMs: number
+              }
+              engine: 'prism' | 'wiremock' | 'json-server'
+              implements: {
+                  compatibility: 'http' | 'grpc' | 'events'
+                  contractRef: string
+              }
+              previewOnly: boolean
+              source:
+                  | {
+                        kind: 'openapi'
+                        specPath: string
+                    }
+                  | {
+                        kind: 'stub-dir'
+                        mappingsDir: string
+                    }
+                  | {
+                        dbPath: string
+                        kind: 'db-file'
+                    }
+                  | {
+                        kind: 'recorded'
+                        targetUrl: string
+                    }
+          }
+        | null
+    builderId:
+        | 'manual'
+        | 'compose'
+        | 'orchestrator'
+        | 'kubernetes'
+        | 'nomad'
+        | 'static'
+        | 'worker-runtime'
+        | 'mock'
+    configFiles?:
+        | {
+              content: string
+              name: string
+              readOnly?: boolean
+              target: string
+          }[]
+        | null
+    createdAt: string
+    createdBy: string | null
+    customDomains: string[] | null
+    deploymentRetention: {
+        autoCleanup?: boolean
+        cleanupSchedule?: string
+        keepArtifacts?: boolean
+        maxImages?: number
+        maxSuccessfulDeployments?: number
+    } | null
+    depth: number
+    description: string | null
+    environmentStrategies?: {
+        development?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+        preview?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+        production?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+        staging?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+    } & Record<string, unknown>
+    environmentVariableScopes?: Record<
+        string,
+        'build' | 'runtime' | 'both'
+    > | null
+    environmentVariables: Record<string, string> | null
+    environmentVariablesAudit?: Record<
+        string,
+        {
+            at: string
+            by: string
+        }
+    > | null
+    healthCheckCommand?: string | null
+    healthCheckExpectedStatus?: number | null
+    healthCheckExpectedText?: string | null
+    healthCheckHost?: string | null
+    healthCheckInterval: number | null
+    healthCheckMethod?: 'GET' | 'HEAD' | 'POST' | null
+    healthCheckPath: string | null
+    healthCheckPort?: number | null
+    healthCheckRetries: number | null
+    healthCheckScheme?: 'http' | 'https' | null
+    healthCheckStartPeriod?: number | null
+    healthCheckTimeout: number | null
+    id: string
+    implementsContract: {
+        compatibility: 'http' | 'grpc' | 'events'
+        contractRef: string
+    } | null
+    isActive: boolean
+    metadata: Record<string, unknown> | null
+    name: string
+    network: {
+        autoProvision: boolean
+        dnsProviderId: string | null
+        dnsRecords: {
+            id: string
+            name: string
+            providerId: string
+            zoneId: string
+        }[]
+        proxied: boolean
+        recordContent: string | null
+        recordType: 'A' | 'AAAA' | 'CNAME' | 'TXT'
+        tls: {
+            enabled: boolean
+            httpRedirect: boolean
+        }
+        visibility: 'private' | 'public'
+        zoneId: string | null
+        zoneName: string | null
+    } | null
+    parentId: string | null
+    parentPath: string | null
+    patches?:
+        | {
+              content: string
+              path: string
+          }[]
+        | null
+    port: number | null
+    portMappings?:
+        | {
+              containerPort: number
+              hostPort?: number
+              name?: string
+              protocol: 'tcp' | 'udp'
+          }[]
+        | null
+    preview: {
+        backendResolution:
+            | {
+                  mode: 'shared'
+                  targetEnvironment?: string
+                  targetServiceId?: string
+              }
+            | {
+                  database?:
+                      | {
+                            mode: 'staging'
+                        }
+                      | {
+                            mode: 'empty'
+                        }
+                      | {
+                            mode: 'seeded'
+                            seed:
+                                | {
+                                      kind: 'schema'
+                                  }
+                                | {
+                                      backupId?: string
+                                      kind: 'backup'
+                                  }
+                        }
+                  mode: 'staging'
+              }
+            | {
+                  database?:
+                      | {
+                            mode: 'staging'
+                        }
+                      | {
+                            mode: 'empty'
+                        }
+                      | {
+                            mode: 'seeded'
+                            seed:
+                                | {
+                                      kind: 'schema'
+                                  }
+                                | {
+                                      backupId?: string
+                                      kind: 'backup'
+                                  }
+                        }
+                  mode: 'isolated'
+              }
+            | {
+                  database?:
+                      | {
+                            mode: 'staging'
+                        }
+                      | {
+                            mode: 'empty'
+                        }
+                      | {
+                            mode: 'seeded'
+                            seed:
+                                | {
+                                      kind: 'schema'
+                                  }
+                                | {
+                                      backupId?: string
+                                      kind: 'backup'
+                                  }
+                        }
+                  mode: 'ephemeral'
+              }
+            | {
+                  credentialRef?: string
+                  mode: 'external'
+                  url: string
+              }
+            | {
+                  mode: 'linked-preview'
+              }
+            | {
+                  mode: 'fixed'
+                  targetEnvironment: string
+              }
+            | {
+                  engine?: 'prism' | 'wiremock' | 'json-server'
+                  mockRef: string
+                  mode: 'mock'
+              }
+            | {
+                  fallbackEnvironment: string
+                  fromInputKey: string
+                  mode: 'derive'
+              }
+        linkedServices: {
+            credentialRef?: string
+            database?:
+                | {
+                      mode: 'staging'
+                  }
+                | {
+                      mode: 'empty'
+                  }
+                | {
+                      mode: 'seeded'
+                      seed:
+                          | {
+                                kind: 'schema'
+                            }
+                          | {
+                                backupId?: string
+                                kind: 'backup'
+                            }
+                  }
+            envVar?: string
+            externalUrl?: string
+            fixedEnvironment?: string
+            mockRef?: string
+            mode:
+                | 'inherit'
+                | 'shared'
+                | 'staging'
+                | 'isolated'
+                | 'ephemeral'
+                | 'external'
+                | 'mock'
+                | 'fixed'
+            serviceId: string
+        }[]
+        subdomainTemplate: string
+    } | null
+    processes?:
+        | {
+              command?: string
+              environmentVariables?: Record<string, string>
+              healthCheck?: {
+                  command: string
+                  intervalSeconds?: number
+                  retries?: number
+                  startPeriodSeconds?: number
+                  timeoutSeconds?: number
+              }
+              name: string
+              replicas: number
+              resourceLimits?: {
+                  cpu?: string
+                  memory?: string
+              }
+              role: 'web' | 'worker'
+          }[]
+        | null
+    projectId: string
+    providerConfig:
+        | {
+              authSecretRef: string
+              autoSyncEnabled: boolean
+              branch: string
+              buildContext: string
+              dockerfilePath?: string
+              image?: string
+              previewBranches?: string[]
+              providerAppId?: string
+              rootPath: string
+              sourceUrl: string
+              watchPaths?: string[]
+              webhookEnabled: boolean
+          }
+        | {
+              authSecretRef: string
+              autoSyncEnabled: boolean
+              branch: string
+              buildContext: string
+              image: string
+              previewBranches?: string[]
+              rootPath: string
+              sourceUrl: string
+              watchPaths?: string[]
+              webhookEnabled: boolean
+          }
+        | {
+              authSecretRef: string
+              autoSyncEnabled: boolean
+              branch: string
+              buildContext: string
+              dockerfilePath?: string
+              image?: string
+              previewBranches?: string[]
+              rootPath: string
+              sourceUrl: string
+              watchPaths?: string[]
+              webhookEnabled: boolean
+          }
+        | null
+    providerId:
+        | 'github'
+        | 'gitlab'
+        | 'gitea'
+        | 'bitbucket'
+        | 'container-registry'
+        | 'artifact-bundle'
+        | 'manual'
+    replicas?: number
+    resourceLimits: {
+        cpu?: string
+        memory?: string
+        reservations?: {
+            cpu?: string
+            memory?: string
+        }
+        storage?: string
+    } | null
+    restartPolicy?: {
+        condition?: 'none' | 'on-failure' | 'any'
+        delaySeconds?: number
+        maxAttempts?: number
+    } | null
+    revision: number
+    secretEnvironmentVariables?: string[] | null
+    setup: {
+        intent?:
+            | {
+                  kind: 'any-service'
+              }
+            | {
+                  kind: 'service'
+                  primitive: string
+                  privateImage?: boolean
+                  publicPorts: boolean
+                  runner?: 'container' | 'function' | 'job'
+                  secrets?: boolean
+                  source: 'git' | 'image' | 'template' | 'none'
+              }
+        unmet: string[]
+    } | null
+    sidecars?:
+        | {
+              args?: string[]
+              command?: string[]
+              cpu?: string
+              env?: Record<string, string>
+              envSecretKeys?: string[]
+              image: string
+              memory?: string
+              name: string
+              ports?: number[]
+              readOnlyRoot?: boolean
+          }[]
+        | null
+    state: 'active' | 'draft'
+    traefikConfig: {
+        http?: {
+            middlewares?: Record<string, Record<string, unknown>>
+            routers?: Record<string, Record<string, unknown>>
+            services?: Record<string, Record<string, unknown>>
+        }
+        tcp?: Record<string, unknown>
+        udp?: Record<string, unknown>
+    } | null
+    type:
+        | 'application'
+        | 'compose'
+        | 'sub-services'
+        | 'database'
+        | 'static'
+        | 'worker'
+        | 'kubernetes'
+        | 'nomad'
+    updatedAt: string
+}
+
+export interface ServicesDraftsDiscardRequest {
+    params: {
+        draftId: string
+    }
+    query: {
+        expectedRevision: number
+    }
+}
+
+export type ServicesDraftsDiscardResponse = {
+    success: boolean
+}
+
+export interface ServicesDraftsListRequest {
+    query?: {
+        groupId?: string
+        limit?: number
+        offset?: number
+        projectId?: string
+    }
+}
+
+export type ServicesDraftsListResponse = {
+    items: {
+        builderConfig:
+            | {
+                  args: string[]
+                  autoSleep?: {
+                      applyTo: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+                  autoUpdate?: {
+                      enabled: boolean
+                      intervalSeconds: number
+                  }
+                  autoscaling?: {
+                      cooldownSeconds: number
+                      enabled: boolean
+                      maxReplicas: number
+                      minReplicas: number
+                      targetCpuPercent?: number
+                      targetMemoryPercent?: number
+                  }
+                  buildArgs?: Record<string, string>
+                  buildResources?: {
+                      cpuCores?: number
+                      memoryMiB?: number
+                      timeoutSeconds?: number
+                  }
+                  buildSecrets?: string[]
+                  builder?: 'dockerfile' | 'nixpacks' | 'railpack' | 'buildpack'
+                  environmentAutoSleep?: {
+                      development?: {
+                          applyTo?: 'previews' | 'all'
+                          enabled: boolean
+                          idleSeconds?: number
+                          schedule?: {
+                              days?: number[]
+                              end: string
+                              start: string
+                              timezone: string
+                          }
+                      }
+                      preview?: {
+                          applyTo?: 'previews' | 'all'
+                          enabled: boolean
+                          idleSeconds?: number
+                          schedule?: {
+                              days?: number[]
+                              end: string
+                              start: string
+                              timezone: string
+                          }
+                      }
+                      production?: {
+                          applyTo?: 'previews' | 'all'
+                          enabled: boolean
+                          idleSeconds?: number
+                          schedule?: {
+                              days?: number[]
+                              end: string
+                              start: string
+                              timezone: string
+                          }
+                      }
+                      staging?: {
+                          applyTo?: 'previews' | 'all'
+                          enabled: boolean
+                          idleSeconds?: number
+                          schedule?: {
+                              days?: number[]
+                              end: string
+                              start: string
+                              timezone: string
+                          }
+                      }
+                  } & Record<string, unknown>
+                  environmentStrategies?: {
+                      development?:
+                          'rolling' | 'recreate' | 'blue-green' | 'canary'
+                      preview?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                      production?:
+                          'rolling' | 'recreate' | 'blue-green' | 'canary'
+                      staging?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  } & Record<string, unknown>
+                  gracefulShutdownSeconds: number
+                  lifecycleCommandTimeoutSeconds?: number
+                  networkMode: 'bridge' | 'host' | 'overlay'
+                  placement?: {
+                      constraints: string[]
+                      strategy?: 'spread' | 'none'
+                  }
+                  ports: number[]
+                  postDeployCommand?: string
+                  preDeployCommand?: string
+                  preDeploySnapshot?: boolean
+                  requirePreDeployMigration?: boolean
+                  secretRefs: string[]
+                  securityScan?: {
+                      enabled: boolean
+                      failOnScannerError: boolean
+                      severityThreshold:
+                          | 'critical'
+                          | 'high'
+                          | 'medium'
+                          | 'low'
+                          | 'negligible'
+                          | 'unknown'
+                  }
+                  startCommand?: string
+                  strategy: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  strategyOptions?: {
+                      canaryPauseSeconds?: number
+                      canaryWeight?: number
+                      drainSeconds?: number
+                      maxSurge?: number
+                      maxUnavailable?: number
+                      progressDeadlineSeconds?: number
+                  }
+                  updateConfig?: {
+                      delayMs?: number
+                      failureAction?: 'pause' | 'continue' | 'rollback'
+                      maxFailureRatio?: number
+                      monitorMs?: number
+                      order?: 'stop-first' | 'start-first'
+                      parallelism?: number
+                  }
+                  volumeMounts: string[]
+                  volumes?: {
+                      mountPath: string
+                      name?: string
+                      readOnly?: boolean
+                      shareWithPreviews?: boolean
+                      source?: string
+                      type?: 'volume' | 'bind' | 'nfs' | 's3'
+                  }[]
+              }
+            | {
+                  autoDeploySubtree: 'whole-stack' | 'changed-only'
+                  autoUpdate?: {
+                      enabled: boolean
+                      intervalSeconds: number
+                  }
+                  autoscaling?: {
+                      cooldownSeconds: number
+                      enabled: boolean
+                      maxReplicas: number
+                      minReplicas: number
+                      targetCpuPercent?: number
+                      targetMemoryPercent?: number
+                  }
+                  buildResources?: {
+                      cpuCores?: number
+                      memoryMiB?: number
+                      timeoutSeconds?: number
+                  }
+                  composeFile?: string
+                  composeProjectName?: string
+                  environment: Record<string, string>
+                  gracefulShutdownSeconds: number
+                  networkMode: 'bridge' | 'host' | 'overlay'
+                  placement?: {
+                      constraints: string[]
+                      strategy?: 'spread' | 'none'
+                  }
+                  previewScope: 'whole-stack' | 'changed-only'
+                  profiles: string[]
+                  securityScan?: {
+                      enabled: boolean
+                      failOnScannerError: boolean
+                      severityThreshold:
+                          | 'critical'
+                          | 'high'
+                          | 'medium'
+                          | 'low'
+                          | 'negligible'
+                          | 'unknown'
+                  }
+                  strategy: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  subServices: {
+                      build?: {
+                          args: Record<string, string>
+                          context?: string
+                          dockerfile?: string
+                      }
+                      command?: string
+                      customDomains: string[]
+                      dependsOn: string[]
+                      dependsOnCondition:
+                          | 'service_started'
+                          | 'service_healthy'
+                          | 'service_completed_successfully'
+                      entrypoint?: string
+                      environment: Record<string, string>
+                      expose: boolean
+                      healthCheck?: {
+                          interval?: number
+                          retries?: number
+                          startPeriod?: number
+                          test: string[]
+                          timeout?: number
+                      }
+                      image: string
+                      labels: Record<string, string>
+                      name: string
+                      networks: string[]
+                      port?: number
+                      portMappings: {
+                          containerPort: number
+                          hostPort?: number
+                          name?: string
+                          protocol: 'tcp' | 'udp'
+                      }[]
+                      ports: number[]
+                      replicas: number
+                      resources?: {
+                          cpus?: number
+                          memory?: string
+                      }
+                      restart: 'no' | 'always' | 'on-failure' | 'unless-stopped'
+                      secrets: string[]
+                      tls: {
+                          certSecretRef?: string
+                          enabled: boolean
+                          httpRedirect: boolean
+                      }
+                      volumes: string[]
+                  }[]
+                  updateConfig?: {
+                      delayMs?: number
+                      failureAction?: 'pause' | 'continue' | 'rollback'
+                      maxFailureRatio?: number
+                      monitorMs?: number
+                      order?: 'stop-first' | 'start-first'
+                      parallelism?: number
+                  }
+              }
+            | {
+                  appName?: string
+                  autoUpdate?: {
+                      enabled: boolean
+                      intervalSeconds: number
+                  }
+                  autoscaling?: {
+                      cooldownSeconds: number
+                      enabled: boolean
+                      maxReplicas: number
+                      minReplicas: number
+                      targetCpuPercent?: number
+                      targetMemoryPercent?: number
+                  }
+                  buildResources?: {
+                      cpuCores?: number
+                      memoryMiB?: number
+                      timeoutSeconds?: number
+                  }
+                  composeContent?: string
+                  composeFile?: string
+                  declaredServices: {
+                      image?: string
+                      name: string
+                      ports: string[]
+                  }[]
+                  environment: Record<string, string>
+                  environmentStrategies?: {
+                      development?:
+                          'rolling' | 'recreate' | 'blue-green' | 'canary'
+                      preview?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                      production?:
+                          'rolling' | 'recreate' | 'blue-green' | 'canary'
+                      staging?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  } & Record<string, unknown>
+                  gracefulShutdownSeconds: number
+                  networkMode: 'bridge' | 'host' | 'overlay'
+                  placement?: {
+                      constraints: string[]
+                      strategy?: 'spread' | 'none'
+                  }
+                  profiles: string[]
+                  securityScan?: {
+                      enabled: boolean
+                      failOnScannerError: boolean
+                      severityThreshold:
+                          | 'critical'
+                          | 'high'
+                          | 'medium'
+                          | 'low'
+                          | 'negligible'
+                          | 'unknown'
+                  }
+                  strategy: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  strategyOptions?: {
+                      canaryPauseSeconds?: number
+                      canaryWeight?: number
+                      drainSeconds?: number
+                      maxSurge?: number
+                      maxUnavailable?: number
+                      progressDeadlineSeconds?: number
+                  }
+                  updateConfig?: {
+                      delayMs?: number
+                      failureAction?: 'pause' | 'continue' | 'rollback'
+                      maxFailureRatio?: number
+                      monitorMs?: number
+                      order?: 'stop-first' | 'start-first'
+                      parallelism?: number
+                  }
+              }
+            | {
+                  args: string[]
+                  autoSleep?: {
+                      applyTo: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+                  autoUpdate?: {
+                      enabled: boolean
+                      intervalSeconds: number
+                  }
+                  autoscaling?: {
+                      cooldownSeconds: number
+                      enabled: boolean
+                      maxReplicas: number
+                      minReplicas: number
+                      targetCpuPercent?: number
+                      targetMemoryPercent?: number
+                  }
+                  buildArgs?: Record<string, string>
+                  buildResources?: {
+                      cpuCores?: number
+                      memoryMiB?: number
+                      timeoutSeconds?: number
+                  }
+                  buildSecrets?: string[]
+                  builder?: 'dockerfile' | 'nixpacks' | 'railpack' | 'buildpack'
+                  deploymentName?: string
+                  environmentAutoSleep?: {
+                      development?: {
+                          applyTo?: 'previews' | 'all'
+                          enabled: boolean
+                          idleSeconds?: number
+                          schedule?: {
+                              days?: number[]
+                              end: string
+                              start: string
+                              timezone: string
+                          }
+                      }
+                      preview?: {
+                          applyTo?: 'previews' | 'all'
+                          enabled: boolean
+                          idleSeconds?: number
+                          schedule?: {
+                              days?: number[]
+                              end: string
+                              start: string
+                              timezone: string
+                          }
+                      }
+                      production?: {
+                          applyTo?: 'previews' | 'all'
+                          enabled: boolean
+                          idleSeconds?: number
+                          schedule?: {
+                              days?: number[]
+                              end: string
+                              start: string
+                              timezone: string
+                          }
+                      }
+                      staging?: {
+                          applyTo?: 'previews' | 'all'
+                          enabled: boolean
+                          idleSeconds?: number
+                          schedule?: {
+                              days?: number[]
+                              end: string
+                              start: string
+                              timezone: string
+                          }
+                      }
+                  } & Record<string, unknown>
+                  environmentStrategies?: {
+                      development?:
+                          'rolling' | 'recreate' | 'blue-green' | 'canary'
+                      preview?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                      production?:
+                          'rolling' | 'recreate' | 'blue-green' | 'canary'
+                      staging?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  } & Record<string, unknown>
+                  gracefulShutdownSeconds: number
+                  lifecycleCommandTimeoutSeconds?: number
+                  namespace?: string
+                  networkMode: 'bridge' | 'host' | 'overlay'
+                  placement?: {
+                      constraints: string[]
+                      strategy?: 'spread' | 'none'
+                  }
+                  ports: number[]
+                  postDeployCommand?: string
+                  preDeployCommand?: string
+                  preDeploySnapshot?: boolean
+                  replicas?: number
+                  requirePreDeployMigration?: boolean
+                  secretRefs: string[]
+                  securityScan?: {
+                      enabled: boolean
+                      failOnScannerError: boolean
+                      severityThreshold:
+                          | 'critical'
+                          | 'high'
+                          | 'medium'
+                          | 'low'
+                          | 'negligible'
+                          | 'unknown'
+                  }
+                  serviceAccountName?: string
+                  startCommand?: string
+                  strategy: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  strategyOptions?: {
+                      canaryPauseSeconds?: number
+                      canaryWeight?: number
+                      drainSeconds?: number
+                      maxSurge?: number
+                      maxUnavailable?: number
+                      progressDeadlineSeconds?: number
+                  }
+                  updateConfig?: {
+                      delayMs?: number
+                      failureAction?: 'pause' | 'continue' | 'rollback'
+                      maxFailureRatio?: number
+                      monitorMs?: number
+                      order?: 'stop-first' | 'start-first'
+                      parallelism?: number
+                  }
+                  volumeMounts: string[]
+                  volumes?: {
+                      mountPath: string
+                      name?: string
+                      readOnly?: boolean
+                      shareWithPreviews?: boolean
+                      source?: string
+                      type?: 'volume' | 'bind' | 'nfs' | 's3'
+                  }[]
+              }
+            | {
+                  args: string[]
+                  autoSleep?: {
+                      applyTo: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+                  autoUpdate?: {
+                      enabled: boolean
+                      intervalSeconds: number
+                  }
+                  autoscaling?: {
+                      cooldownSeconds: number
+                      enabled: boolean
+                      maxReplicas: number
+                      minReplicas: number
+                      targetCpuPercent?: number
+                      targetMemoryPercent?: number
+                  }
+                  buildArgs?: Record<string, string>
+                  buildResources?: {
+                      cpuCores?: number
+                      memoryMiB?: number
+                      timeoutSeconds?: number
+                  }
+                  buildSecrets?: string[]
+                  builder?: 'dockerfile' | 'nixpacks' | 'railpack' | 'buildpack'
+                  concurrency?: number
+                  environmentAutoSleep?: {
+                      development?: {
+                          applyTo?: 'previews' | 'all'
+                          enabled: boolean
+                          idleSeconds?: number
+                          schedule?: {
+                              days?: number[]
+                              end: string
+                              start: string
+                              timezone: string
+                          }
+                      }
+                      preview?: {
+                          applyTo?: 'previews' | 'all'
+                          enabled: boolean
+                          idleSeconds?: number
+                          schedule?: {
+                              days?: number[]
+                              end: string
+                              start: string
+                              timezone: string
+                          }
+                      }
+                      production?: {
+                          applyTo?: 'previews' | 'all'
+                          enabled: boolean
+                          idleSeconds?: number
+                          schedule?: {
+                              days?: number[]
+                              end: string
+                              start: string
+                              timezone: string
+                          }
+                      }
+                      staging?: {
+                          applyTo?: 'previews' | 'all'
+                          enabled: boolean
+                          idleSeconds?: number
+                          schedule?: {
+                              days?: number[]
+                              end: string
+                              start: string
+                              timezone: string
+                          }
+                      }
+                  } & Record<string, unknown>
+                  environmentStrategies?: {
+                      development?:
+                          'rolling' | 'recreate' | 'blue-green' | 'canary'
+                      preview?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                      production?:
+                          'rolling' | 'recreate' | 'blue-green' | 'canary'
+                      staging?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  } & Record<string, unknown>
+                  gracefulShutdownSeconds: number
+                  lifecycleCommandTimeoutSeconds?: number
+                  maxRetries?: number
+                  networkMode: 'bridge' | 'host' | 'overlay'
+                  placement?: {
+                      constraints: string[]
+                      strategy?: 'spread' | 'none'
+                  }
+                  ports: number[]
+                  postDeployCommand?: string
+                  preDeployCommand?: string
+                  preDeploySnapshot?: boolean
+                  queueName?: string
+                  requirePreDeployMigration?: boolean
+                  secretRefs: string[]
+                  securityScan?: {
+                      enabled: boolean
+                      failOnScannerError: boolean
+                      severityThreshold:
+                          | 'critical'
+                          | 'high'
+                          | 'medium'
+                          | 'low'
+                          | 'negligible'
+                          | 'unknown'
+                  }
+                  startCommand?: string
+                  strategy: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  strategyOptions?: {
+                      canaryPauseSeconds?: number
+                      canaryWeight?: number
+                      drainSeconds?: number
+                      maxSurge?: number
+                      maxUnavailable?: number
+                      progressDeadlineSeconds?: number
+                  }
+                  updateConfig?: {
+                      delayMs?: number
+                      failureAction?: 'pause' | 'continue' | 'rollback'
+                      maxFailureRatio?: number
+                      monitorMs?: number
+                      order?: 'stop-first' | 'start-first'
+                      parallelism?: number
+                  }
+                  volumeMounts: string[]
+                  volumes?: {
+                      mountPath: string
+                      name?: string
+                      readOnly?: boolean
+                      shareWithPreviews?: boolean
+                      source?: string
+                      type?: 'volume' | 'bind' | 'nfs' | 's3'
+                  }[]
+              }
+            | {
+                  args: string[]
+                  autoSleep?: {
+                      applyTo: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+                  autoUpdate?: {
+                      enabled: boolean
+                      intervalSeconds: number
+                  }
+                  autoscaling?: {
+                      cooldownSeconds: number
+                      enabled: boolean
+                      maxReplicas: number
+                      minReplicas: number
+                      targetCpuPercent?: number
+                      targetMemoryPercent?: number
+                  }
+                  buildArgs?: Record<string, string>
+                  buildResources?: {
+                      cpuCores?: number
+                      memoryMiB?: number
+                      timeoutSeconds?: number
+                  }
+                  buildSecrets?: string[]
+                  builder?: 'dockerfile' | 'nixpacks' | 'railpack' | 'buildpack'
+                  datacenter?: string
+                  environmentAutoSleep?: {
+                      development?: {
+                          applyTo?: 'previews' | 'all'
+                          enabled: boolean
+                          idleSeconds?: number
+                          schedule?: {
+                              days?: number[]
+                              end: string
+                              start: string
+                              timezone: string
+                          }
+                      }
+                      preview?: {
+                          applyTo?: 'previews' | 'all'
+                          enabled: boolean
+                          idleSeconds?: number
+                          schedule?: {
+                              days?: number[]
+                              end: string
+                              start: string
+                              timezone: string
+                          }
+                      }
+                      production?: {
+                          applyTo?: 'previews' | 'all'
+                          enabled: boolean
+                          idleSeconds?: number
+                          schedule?: {
+                              days?: number[]
+                              end: string
+                              start: string
+                              timezone: string
+                          }
+                      }
+                      staging?: {
+                          applyTo?: 'previews' | 'all'
+                          enabled: boolean
+                          idleSeconds?: number
+                          schedule?: {
+                              days?: number[]
+                              end: string
+                              start: string
+                              timezone: string
+                          }
+                      }
+                  } & Record<string, unknown>
+                  environmentStrategies?: {
+                      development?:
+                          'rolling' | 'recreate' | 'blue-green' | 'canary'
+                      preview?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                      production?:
+                          'rolling' | 'recreate' | 'blue-green' | 'canary'
+                      staging?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  } & Record<string, unknown>
+                  gracefulShutdownSeconds: number
+                  jobName?: string
+                  lifecycleCommandTimeoutSeconds?: number
+                  networkMode: 'bridge' | 'host' | 'overlay'
+                  nomadNamespace?: string
+                  placement?: {
+                      constraints: string[]
+                      strategy?: 'spread' | 'none'
+                  }
+                  ports: number[]
+                  postDeployCommand?: string
+                  preDeployCommand?: string
+                  preDeploySnapshot?: boolean
+                  requirePreDeployMigration?: boolean
+                  secretRefs: string[]
+                  securityScan?: {
+                      enabled: boolean
+                      failOnScannerError: boolean
+                      severityThreshold:
+                          | 'critical'
+                          | 'high'
+                          | 'medium'
+                          | 'low'
+                          | 'negligible'
+                          | 'unknown'
+                  }
+                  startCommand?: string
+                  strategy: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  strategyOptions?: {
+                      canaryPauseSeconds?: number
+                      canaryWeight?: number
+                      drainSeconds?: number
+                      maxSurge?: number
+                      maxUnavailable?: number
+                      progressDeadlineSeconds?: number
+                  }
+                  updateConfig?: {
+                      delayMs?: number
+                      failureAction?: 'pause' | 'continue' | 'rollback'
+                      maxFailureRatio?: number
+                      monitorMs?: number
+                      order?: 'stop-first' | 'start-first'
+                      parallelism?: number
+                  }
+                  volumeMounts: string[]
+                  volumes?: {
+                      mountPath: string
+                      name?: string
+                      readOnly?: boolean
+                      shareWithPreviews?: boolean
+                      source?: string
+                      type?: 'volume' | 'bind' | 'nfs' | 's3'
+                  }[]
+              }
+            | {
+                  args: string[]
+                  autoUpdate?: {
+                      enabled: boolean
+                      intervalSeconds: number
+                  }
+                  autoscaling?: {
+                      cooldownSeconds: number
+                      enabled: boolean
+                      maxReplicas: number
+                      minReplicas: number
+                      targetCpuPercent?: number
+                      targetMemoryPercent?: number
+                  }
+                  buildCommand?: string
+                  buildImage?: string
+                  buildResources?: {
+                      cpuCores?: number
+                      memoryMiB?: number
+                      timeoutSeconds?: number
+                  }
+                  cacheControl?: {
+                      assets?: string
+                      default?: string
+                  }
+                  cleanUrls?: boolean
+                  environmentStrategies?: {
+                      development?:
+                          'rolling' | 'recreate' | 'blue-green' | 'canary'
+                      preview?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                      production?:
+                          'rolling' | 'recreate' | 'blue-green' | 'canary'
+                      staging?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  } & Record<string, unknown>
+                  errorPage?: string
+                  gracefulShutdownSeconds: number
+                  headers?: Record<string, string>
+                  indexFile?: string
+                  networkMode: 'bridge' | 'host' | 'overlay'
+                  outputDir?: string
+                  placement?: {
+                      constraints: string[]
+                      strategy?: 'spread' | 'none'
+                  }
+                  ports: number[]
+                  redirects?: {
+                      from: string
+                      status: 301 | 302 | 307 | 308
+                      to: string
+                  }[]
+                  secretRefs: string[]
+                  securityScan?: {
+                      enabled: boolean
+                      failOnScannerError: boolean
+                      severityThreshold:
+                          | 'critical'
+                          | 'high'
+                          | 'medium'
+                          | 'low'
+                          | 'negligible'
+                          | 'unknown'
+                  }
+                  spaFallback?: boolean
+                  startCommand?: string
+                  strategy: 'recreate'
+                  strategyOptions?: {
+                      canaryPauseSeconds?: number
+                      canaryWeight?: number
+                      drainSeconds?: number
+                      maxSurge?: number
+                      maxUnavailable?: number
+                      progressDeadlineSeconds?: number
+                  }
+                  trailingSlash?: 'always' | 'never' | 'ignore'
+                  updateConfig?: {
+                      delayMs?: number
+                      failureAction?: 'pause' | 'continue' | 'rollback'
+                      maxFailureRatio?: number
+                      monitorMs?: number
+                      order?: 'stop-first' | 'start-first'
+                      parallelism?: number
+                  }
+                  volumeMounts: string[]
+                  volumes?: {
+                      mountPath: string
+                      name?: string
+                      readOnly?: boolean
+                      shareWithPreviews?: boolean
+                      source?: string
+                      type?: 'volume' | 'bind' | 'nfs' | 's3'
+                  }[]
+              }
+            | {
+                  behavior: {
+                      failRatePercent: number
+                      latencyMs: number
+                  }
+                  engine: 'prism' | 'wiremock' | 'json-server'
+                  implements: {
+                      compatibility: 'http' | 'grpc' | 'events'
+                      contractRef: string
+                  }
+                  previewOnly: boolean
+                  source:
+                      | {
+                            kind: 'openapi'
+                            specPath: string
+                        }
+                      | {
+                            kind: 'stub-dir'
+                            mappingsDir: string
+                        }
+                      | {
+                            dbPath: string
+                            kind: 'db-file'
+                        }
+                      | {
+                            kind: 'recorded'
+                            targetUrl: string
+                        }
+              }
+            | null
+        builderId:
+            | 'manual'
+            | 'compose'
+            | 'orchestrator'
+            | 'kubernetes'
+            | 'nomad'
+            | 'static'
+            | 'worker-runtime'
+            | 'mock'
+        configFiles?:
+            | {
+                  content: string
+                  name: string
+                  readOnly?: boolean
+                  target: string
+              }[]
+            | null
+        createdAt: string
+        createdBy: string | null
+        customDomains: string[] | null
+        deploymentRetention: {
+            autoCleanup?: boolean
+            cleanupSchedule?: string
+            keepArtifacts?: boolean
+            maxImages?: number
+            maxSuccessfulDeployments?: number
+        } | null
+        depth: number
+        description: string | null
+        environmentStrategies?: {
+            development?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+            preview?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+            production?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+            staging?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+        } & Record<string, unknown>
+        environmentVariableScopes?: Record<
+            string,
+            'build' | 'runtime' | 'both'
+        > | null
+        environmentVariables: Record<string, string> | null
+        environmentVariablesAudit?: Record<
+            string,
+            {
+                at: string
+                by: string
+            }
+        > | null
+        healthCheckCommand?: string | null
+        healthCheckExpectedStatus?: number | null
+        healthCheckExpectedText?: string | null
+        healthCheckHost?: string | null
+        healthCheckInterval: number | null
+        healthCheckMethod?: 'GET' | 'HEAD' | 'POST' | null
+        healthCheckPath: string | null
+        healthCheckPort?: number | null
+        healthCheckRetries: number | null
+        healthCheckScheme?: 'http' | 'https' | null
+        healthCheckStartPeriod?: number | null
+        healthCheckTimeout: number | null
+        id: string
+        implementsContract: {
+            compatibility: 'http' | 'grpc' | 'events'
+            contractRef: string
+        } | null
+        isActive: boolean
+        metadata: Record<string, unknown> | null
+        name: string
+        network: {
+            autoProvision: boolean
+            dnsProviderId: string | null
+            dnsRecords: {
+                id: string
+                name: string
+                providerId: string
+                zoneId: string
+            }[]
+            proxied: boolean
+            recordContent: string | null
+            recordType: 'A' | 'AAAA' | 'CNAME' | 'TXT'
+            tls: {
+                enabled: boolean
+                httpRedirect: boolean
+            }
+            visibility: 'private' | 'public'
+            zoneId: string | null
+            zoneName: string | null
+        } | null
+        parentId: string | null
+        parentPath: string | null
+        patches?:
+            | {
+                  content: string
+                  path: string
+              }[]
+            | null
+        port: number | null
+        portMappings?:
+            | {
+                  containerPort: number
+                  hostPort?: number
+                  name?: string
+                  protocol: 'tcp' | 'udp'
+              }[]
+            | null
+        preview: {
+            backendResolution:
+                | {
+                      mode: 'shared'
+                      targetEnvironment?: string
+                      targetServiceId?: string
+                  }
+                | {
+                      database?:
+                          | {
+                                mode: 'staging'
+                            }
+                          | {
+                                mode: 'empty'
+                            }
+                          | {
+                                mode: 'seeded'
+                                seed:
+                                    | {
+                                          kind: 'schema'
+                                      }
+                                    | {
+                                          backupId?: string
+                                          kind: 'backup'
+                                      }
+                            }
+                      mode: 'staging'
+                  }
+                | {
+                      database?:
+                          | {
+                                mode: 'staging'
+                            }
+                          | {
+                                mode: 'empty'
+                            }
+                          | {
+                                mode: 'seeded'
+                                seed:
+                                    | {
+                                          kind: 'schema'
+                                      }
+                                    | {
+                                          backupId?: string
+                                          kind: 'backup'
+                                      }
+                            }
+                      mode: 'isolated'
+                  }
+                | {
+                      database?:
+                          | {
+                                mode: 'staging'
+                            }
+                          | {
+                                mode: 'empty'
+                            }
+                          | {
+                                mode: 'seeded'
+                                seed:
+                                    | {
+                                          kind: 'schema'
+                                      }
+                                    | {
+                                          backupId?: string
+                                          kind: 'backup'
+                                      }
+                            }
+                      mode: 'ephemeral'
+                  }
+                | {
+                      credentialRef?: string
+                      mode: 'external'
+                      url: string
+                  }
+                | {
+                      mode: 'linked-preview'
+                  }
+                | {
+                      mode: 'fixed'
+                      targetEnvironment: string
+                  }
+                | {
+                      engine?: 'prism' | 'wiremock' | 'json-server'
+                      mockRef: string
+                      mode: 'mock'
+                  }
+                | {
+                      fallbackEnvironment: string
+                      fromInputKey: string
+                      mode: 'derive'
+                  }
+            linkedServices: {
+                credentialRef?: string
+                database?:
+                    | {
+                          mode: 'staging'
+                      }
+                    | {
+                          mode: 'empty'
+                      }
+                    | {
+                          mode: 'seeded'
+                          seed:
+                              | {
+                                    kind: 'schema'
+                                }
+                              | {
+                                    backupId?: string
+                                    kind: 'backup'
+                                }
+                      }
+                envVar?: string
+                externalUrl?: string
+                fixedEnvironment?: string
+                mockRef?: string
+                mode:
+                    | 'inherit'
+                    | 'shared'
+                    | 'staging'
+                    | 'isolated'
+                    | 'ephemeral'
+                    | 'external'
+                    | 'mock'
+                    | 'fixed'
+                serviceId: string
+            }[]
+            subdomainTemplate: string
+        } | null
+        processes?:
+            | {
+                  command?: string
+                  environmentVariables?: Record<string, string>
+                  healthCheck?: {
+                      command: string
+                      intervalSeconds?: number
+                      retries?: number
+                      startPeriodSeconds?: number
+                      timeoutSeconds?: number
+                  }
+                  name: string
+                  replicas: number
+                  resourceLimits?: {
+                      cpu?: string
+                      memory?: string
+                  }
+                  role: 'web' | 'worker'
+              }[]
+            | null
+        projectId: string
+        providerConfig:
+            | {
+                  authSecretRef: string
+                  autoSyncEnabled: boolean
+                  branch: string
+                  buildContext: string
+                  dockerfilePath?: string
+                  image?: string
+                  previewBranches?: string[]
+                  providerAppId?: string
+                  rootPath: string
+                  sourceUrl: string
+                  watchPaths?: string[]
+                  webhookEnabled: boolean
+              }
+            | {
+                  authSecretRef: string
+                  autoSyncEnabled: boolean
+                  branch: string
+                  buildContext: string
+                  image: string
+                  previewBranches?: string[]
+                  rootPath: string
+                  sourceUrl: string
+                  watchPaths?: string[]
+                  webhookEnabled: boolean
+              }
+            | {
+                  authSecretRef: string
+                  autoSyncEnabled: boolean
+                  branch: string
+                  buildContext: string
+                  dockerfilePath?: string
+                  image?: string
+                  previewBranches?: string[]
+                  rootPath: string
+                  sourceUrl: string
+                  watchPaths?: string[]
+                  webhookEnabled: boolean
+              }
+            | null
+        providerId:
+            | 'github'
+            | 'gitlab'
+            | 'gitea'
+            | 'bitbucket'
+            | 'container-registry'
+            | 'artifact-bundle'
+            | 'manual'
+        replicas?: number
+        resourceLimits: {
+            cpu?: string
+            memory?: string
+            reservations?: {
+                cpu?: string
+                memory?: string
+            }
+            storage?: string
+        } | null
+        restartPolicy?: {
+            condition?: 'none' | 'on-failure' | 'any'
+            delaySeconds?: number
+            maxAttempts?: number
+        } | null
+        revision: number
+        secretEnvironmentVariables?: string[] | null
+        setup: {
+            intent?:
+                | {
+                      kind: 'any-service'
+                  }
+                | {
+                      kind: 'service'
+                      primitive: string
+                      privateImage?: boolean
+                      publicPorts: boolean
+                      runner?: 'container' | 'function' | 'job'
+                      secrets?: boolean
+                      source: 'git' | 'image' | 'template' | 'none'
+                  }
+            unmet: string[]
+        } | null
+        sidecars?:
+            | {
+                  args?: string[]
+                  command?: string[]
+                  cpu?: string
+                  env?: Record<string, string>
+                  envSecretKeys?: string[]
+                  image: string
+                  memory?: string
+                  name: string
+                  ports?: number[]
+                  readOnlyRoot?: boolean
+              }[]
+            | null
+        state: 'active' | 'draft'
+        traefikConfig: {
+            http?: {
+                middlewares?: Record<string, Record<string, unknown>>
+                routers?: Record<string, Record<string, unknown>>
+                services?: Record<string, Record<string, unknown>>
+            }
+            tcp?: Record<string, unknown>
+            udp?: Record<string, unknown>
+        } | null
+        type:
+            | 'application'
+            | 'compose'
+            | 'sub-services'
+            | 'database'
+            | 'static'
+            | 'worker'
+            | 'kubernetes'
+            | 'nomad'
+        updatedAt: string
+    }[]
+    total: number
+}
+
+export interface ServicesDraftsPublishRequest {
+    params: {
+        draftId: string
+    }
+    body: {
+        expectedRevision: number
+    }
+}
+
+export type ServicesDraftsPublishResponse = {
+    builderConfig:
+        | {
+              args: string[]
+              autoSleep?: {
+                  applyTo: 'previews' | 'all'
+                  enabled: boolean
+                  idleSeconds?: number
+                  schedule?: {
+                      days?: number[]
+                      end: string
+                      start: string
+                      timezone: string
+                  }
+              }
+              autoUpdate?: {
+                  enabled: boolean
+                  intervalSeconds: number
+              }
+              autoscaling?: {
+                  cooldownSeconds: number
+                  enabled: boolean
+                  maxReplicas: number
+                  minReplicas: number
+                  targetCpuPercent?: number
+                  targetMemoryPercent?: number
+              }
+              buildArgs?: Record<string, string>
+              buildResources?: {
+                  cpuCores?: number
+                  memoryMiB?: number
+                  timeoutSeconds?: number
+              }
+              buildSecrets?: string[]
+              builder?: 'dockerfile' | 'nixpacks' | 'railpack' | 'buildpack'
+              environmentAutoSleep?: {
+                  development?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+                  preview?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+                  production?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+                  staging?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+              } & Record<string, unknown>
+              environmentStrategies?: {
+                  development?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  preview?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  production?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  staging?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+              } & Record<string, unknown>
+              gracefulShutdownSeconds: number
+              lifecycleCommandTimeoutSeconds?: number
+              networkMode: 'bridge' | 'host' | 'overlay'
+              placement?: {
+                  constraints: string[]
+                  strategy?: 'spread' | 'none'
+              }
+              ports: number[]
+              postDeployCommand?: string
+              preDeployCommand?: string
+              preDeploySnapshot?: boolean
+              requirePreDeployMigration?: boolean
+              secretRefs: string[]
+              securityScan?: {
+                  enabled: boolean
+                  failOnScannerError: boolean
+                  severityThreshold:
+                      | 'critical'
+                      | 'high'
+                      | 'medium'
+                      | 'low'
+                      | 'negligible'
+                      | 'unknown'
+              }
+              startCommand?: string
+              strategy: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+              strategyOptions?: {
+                  canaryPauseSeconds?: number
+                  canaryWeight?: number
+                  drainSeconds?: number
+                  maxSurge?: number
+                  maxUnavailable?: number
+                  progressDeadlineSeconds?: number
+              }
+              updateConfig?: {
+                  delayMs?: number
+                  failureAction?: 'pause' | 'continue' | 'rollback'
+                  maxFailureRatio?: number
+                  monitorMs?: number
+                  order?: 'stop-first' | 'start-first'
+                  parallelism?: number
+              }
+              volumeMounts: string[]
+              volumes?: {
+                  mountPath: string
+                  name?: string
+                  readOnly?: boolean
+                  shareWithPreviews?: boolean
+                  source?: string
+                  type?: 'volume' | 'bind' | 'nfs' | 's3'
+              }[]
+          }
+        | {
+              autoDeploySubtree: 'whole-stack' | 'changed-only'
+              autoUpdate?: {
+                  enabled: boolean
+                  intervalSeconds: number
+              }
+              autoscaling?: {
+                  cooldownSeconds: number
+                  enabled: boolean
+                  maxReplicas: number
+                  minReplicas: number
+                  targetCpuPercent?: number
+                  targetMemoryPercent?: number
+              }
+              buildResources?: {
+                  cpuCores?: number
+                  memoryMiB?: number
+                  timeoutSeconds?: number
+              }
+              composeFile?: string
+              composeProjectName?: string
+              environment: Record<string, string>
+              gracefulShutdownSeconds: number
+              networkMode: 'bridge' | 'host' | 'overlay'
+              placement?: {
+                  constraints: string[]
+                  strategy?: 'spread' | 'none'
+              }
+              previewScope: 'whole-stack' | 'changed-only'
+              profiles: string[]
+              securityScan?: {
+                  enabled: boolean
+                  failOnScannerError: boolean
+                  severityThreshold:
+                      | 'critical'
+                      | 'high'
+                      | 'medium'
+                      | 'low'
+                      | 'negligible'
+                      | 'unknown'
+              }
+              strategy: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+              subServices: {
+                  build?: {
+                      args: Record<string, string>
+                      context?: string
+                      dockerfile?: string
+                  }
+                  command?: string
+                  customDomains: string[]
+                  dependsOn: string[]
+                  dependsOnCondition:
+                      | 'service_started'
+                      | 'service_healthy'
+                      | 'service_completed_successfully'
+                  entrypoint?: string
+                  environment: Record<string, string>
+                  expose: boolean
+                  healthCheck?: {
+                      interval?: number
+                      retries?: number
+                      startPeriod?: number
+                      test: string[]
+                      timeout?: number
+                  }
+                  image: string
+                  labels: Record<string, string>
+                  name: string
+                  networks: string[]
+                  port?: number
+                  portMappings: {
+                      containerPort: number
+                      hostPort?: number
+                      name?: string
+                      protocol: 'tcp' | 'udp'
+                  }[]
+                  ports: number[]
+                  replicas: number
+                  resources?: {
+                      cpus?: number
+                      memory?: string
+                  }
+                  restart: 'no' | 'always' | 'on-failure' | 'unless-stopped'
+                  secrets: string[]
+                  tls: {
+                      certSecretRef?: string
+                      enabled: boolean
+                      httpRedirect: boolean
+                  }
+                  volumes: string[]
+              }[]
+              updateConfig?: {
+                  delayMs?: number
+                  failureAction?: 'pause' | 'continue' | 'rollback'
+                  maxFailureRatio?: number
+                  monitorMs?: number
+                  order?: 'stop-first' | 'start-first'
+                  parallelism?: number
+              }
+          }
+        | {
+              appName?: string
+              autoUpdate?: {
+                  enabled: boolean
+                  intervalSeconds: number
+              }
+              autoscaling?: {
+                  cooldownSeconds: number
+                  enabled: boolean
+                  maxReplicas: number
+                  minReplicas: number
+                  targetCpuPercent?: number
+                  targetMemoryPercent?: number
+              }
+              buildResources?: {
+                  cpuCores?: number
+                  memoryMiB?: number
+                  timeoutSeconds?: number
+              }
+              composeContent?: string
+              composeFile?: string
+              declaredServices: {
+                  image?: string
+                  name: string
+                  ports: string[]
+              }[]
+              environment: Record<string, string>
+              environmentStrategies?: {
+                  development?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  preview?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  production?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  staging?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+              } & Record<string, unknown>
+              gracefulShutdownSeconds: number
+              networkMode: 'bridge' | 'host' | 'overlay'
+              placement?: {
+                  constraints: string[]
+                  strategy?: 'spread' | 'none'
+              }
+              profiles: string[]
+              securityScan?: {
+                  enabled: boolean
+                  failOnScannerError: boolean
+                  severityThreshold:
+                      | 'critical'
+                      | 'high'
+                      | 'medium'
+                      | 'low'
+                      | 'negligible'
+                      | 'unknown'
+              }
+              strategy: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+              strategyOptions?: {
+                  canaryPauseSeconds?: number
+                  canaryWeight?: number
+                  drainSeconds?: number
+                  maxSurge?: number
+                  maxUnavailable?: number
+                  progressDeadlineSeconds?: number
+              }
+              updateConfig?: {
+                  delayMs?: number
+                  failureAction?: 'pause' | 'continue' | 'rollback'
+                  maxFailureRatio?: number
+                  monitorMs?: number
+                  order?: 'stop-first' | 'start-first'
+                  parallelism?: number
+              }
+          }
+        | {
+              args: string[]
+              autoSleep?: {
+                  applyTo: 'previews' | 'all'
+                  enabled: boolean
+                  idleSeconds?: number
+                  schedule?: {
+                      days?: number[]
+                      end: string
+                      start: string
+                      timezone: string
+                  }
+              }
+              autoUpdate?: {
+                  enabled: boolean
+                  intervalSeconds: number
+              }
+              autoscaling?: {
+                  cooldownSeconds: number
+                  enabled: boolean
+                  maxReplicas: number
+                  minReplicas: number
+                  targetCpuPercent?: number
+                  targetMemoryPercent?: number
+              }
+              buildArgs?: Record<string, string>
+              buildResources?: {
+                  cpuCores?: number
+                  memoryMiB?: number
+                  timeoutSeconds?: number
+              }
+              buildSecrets?: string[]
+              builder?: 'dockerfile' | 'nixpacks' | 'railpack' | 'buildpack'
+              deploymentName?: string
+              environmentAutoSleep?: {
+                  development?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+                  preview?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+                  production?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+                  staging?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+              } & Record<string, unknown>
+              environmentStrategies?: {
+                  development?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  preview?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  production?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  staging?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+              } & Record<string, unknown>
+              gracefulShutdownSeconds: number
+              lifecycleCommandTimeoutSeconds?: number
+              namespace?: string
+              networkMode: 'bridge' | 'host' | 'overlay'
+              placement?: {
+                  constraints: string[]
+                  strategy?: 'spread' | 'none'
+              }
+              ports: number[]
+              postDeployCommand?: string
+              preDeployCommand?: string
+              preDeploySnapshot?: boolean
+              replicas?: number
+              requirePreDeployMigration?: boolean
+              secretRefs: string[]
+              securityScan?: {
+                  enabled: boolean
+                  failOnScannerError: boolean
+                  severityThreshold:
+                      | 'critical'
+                      | 'high'
+                      | 'medium'
+                      | 'low'
+                      | 'negligible'
+                      | 'unknown'
+              }
+              serviceAccountName?: string
+              startCommand?: string
+              strategy: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+              strategyOptions?: {
+                  canaryPauseSeconds?: number
+                  canaryWeight?: number
+                  drainSeconds?: number
+                  maxSurge?: number
+                  maxUnavailable?: number
+                  progressDeadlineSeconds?: number
+              }
+              updateConfig?: {
+                  delayMs?: number
+                  failureAction?: 'pause' | 'continue' | 'rollback'
+                  maxFailureRatio?: number
+                  monitorMs?: number
+                  order?: 'stop-first' | 'start-first'
+                  parallelism?: number
+              }
+              volumeMounts: string[]
+              volumes?: {
+                  mountPath: string
+                  name?: string
+                  readOnly?: boolean
+                  shareWithPreviews?: boolean
+                  source?: string
+                  type?: 'volume' | 'bind' | 'nfs' | 's3'
+              }[]
+          }
+        | {
+              args: string[]
+              autoSleep?: {
+                  applyTo: 'previews' | 'all'
+                  enabled: boolean
+                  idleSeconds?: number
+                  schedule?: {
+                      days?: number[]
+                      end: string
+                      start: string
+                      timezone: string
+                  }
+              }
+              autoUpdate?: {
+                  enabled: boolean
+                  intervalSeconds: number
+              }
+              autoscaling?: {
+                  cooldownSeconds: number
+                  enabled: boolean
+                  maxReplicas: number
+                  minReplicas: number
+                  targetCpuPercent?: number
+                  targetMemoryPercent?: number
+              }
+              buildArgs?: Record<string, string>
+              buildResources?: {
+                  cpuCores?: number
+                  memoryMiB?: number
+                  timeoutSeconds?: number
+              }
+              buildSecrets?: string[]
+              builder?: 'dockerfile' | 'nixpacks' | 'railpack' | 'buildpack'
+              concurrency?: number
+              environmentAutoSleep?: {
+                  development?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+                  preview?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+                  production?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+                  staging?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+              } & Record<string, unknown>
+              environmentStrategies?: {
+                  development?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  preview?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  production?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  staging?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+              } & Record<string, unknown>
+              gracefulShutdownSeconds: number
+              lifecycleCommandTimeoutSeconds?: number
+              maxRetries?: number
+              networkMode: 'bridge' | 'host' | 'overlay'
+              placement?: {
+                  constraints: string[]
+                  strategy?: 'spread' | 'none'
+              }
+              ports: number[]
+              postDeployCommand?: string
+              preDeployCommand?: string
+              preDeploySnapshot?: boolean
+              queueName?: string
+              requirePreDeployMigration?: boolean
+              secretRefs: string[]
+              securityScan?: {
+                  enabled: boolean
+                  failOnScannerError: boolean
+                  severityThreshold:
+                      | 'critical'
+                      | 'high'
+                      | 'medium'
+                      | 'low'
+                      | 'negligible'
+                      | 'unknown'
+              }
+              startCommand?: string
+              strategy: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+              strategyOptions?: {
+                  canaryPauseSeconds?: number
+                  canaryWeight?: number
+                  drainSeconds?: number
+                  maxSurge?: number
+                  maxUnavailable?: number
+                  progressDeadlineSeconds?: number
+              }
+              updateConfig?: {
+                  delayMs?: number
+                  failureAction?: 'pause' | 'continue' | 'rollback'
+                  maxFailureRatio?: number
+                  monitorMs?: number
+                  order?: 'stop-first' | 'start-first'
+                  parallelism?: number
+              }
+              volumeMounts: string[]
+              volumes?: {
+                  mountPath: string
+                  name?: string
+                  readOnly?: boolean
+                  shareWithPreviews?: boolean
+                  source?: string
+                  type?: 'volume' | 'bind' | 'nfs' | 's3'
+              }[]
+          }
+        | {
+              args: string[]
+              autoSleep?: {
+                  applyTo: 'previews' | 'all'
+                  enabled: boolean
+                  idleSeconds?: number
+                  schedule?: {
+                      days?: number[]
+                      end: string
+                      start: string
+                      timezone: string
+                  }
+              }
+              autoUpdate?: {
+                  enabled: boolean
+                  intervalSeconds: number
+              }
+              autoscaling?: {
+                  cooldownSeconds: number
+                  enabled: boolean
+                  maxReplicas: number
+                  minReplicas: number
+                  targetCpuPercent?: number
+                  targetMemoryPercent?: number
+              }
+              buildArgs?: Record<string, string>
+              buildResources?: {
+                  cpuCores?: number
+                  memoryMiB?: number
+                  timeoutSeconds?: number
+              }
+              buildSecrets?: string[]
+              builder?: 'dockerfile' | 'nixpacks' | 'railpack' | 'buildpack'
+              datacenter?: string
+              environmentAutoSleep?: {
+                  development?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+                  preview?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+                  production?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+                  staging?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+              } & Record<string, unknown>
+              environmentStrategies?: {
+                  development?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  preview?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  production?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  staging?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+              } & Record<string, unknown>
+              gracefulShutdownSeconds: number
+              jobName?: string
+              lifecycleCommandTimeoutSeconds?: number
+              networkMode: 'bridge' | 'host' | 'overlay'
+              nomadNamespace?: string
+              placement?: {
+                  constraints: string[]
+                  strategy?: 'spread' | 'none'
+              }
+              ports: number[]
+              postDeployCommand?: string
+              preDeployCommand?: string
+              preDeploySnapshot?: boolean
+              requirePreDeployMigration?: boolean
+              secretRefs: string[]
+              securityScan?: {
+                  enabled: boolean
+                  failOnScannerError: boolean
+                  severityThreshold:
+                      | 'critical'
+                      | 'high'
+                      | 'medium'
+                      | 'low'
+                      | 'negligible'
+                      | 'unknown'
+              }
+              startCommand?: string
+              strategy: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+              strategyOptions?: {
+                  canaryPauseSeconds?: number
+                  canaryWeight?: number
+                  drainSeconds?: number
+                  maxSurge?: number
+                  maxUnavailable?: number
+                  progressDeadlineSeconds?: number
+              }
+              updateConfig?: {
+                  delayMs?: number
+                  failureAction?: 'pause' | 'continue' | 'rollback'
+                  maxFailureRatio?: number
+                  monitorMs?: number
+                  order?: 'stop-first' | 'start-first'
+                  parallelism?: number
+              }
+              volumeMounts: string[]
+              volumes?: {
+                  mountPath: string
+                  name?: string
+                  readOnly?: boolean
+                  shareWithPreviews?: boolean
+                  source?: string
+                  type?: 'volume' | 'bind' | 'nfs' | 's3'
+              }[]
+          }
+        | {
+              args: string[]
+              autoUpdate?: {
+                  enabled: boolean
+                  intervalSeconds: number
+              }
+              autoscaling?: {
+                  cooldownSeconds: number
+                  enabled: boolean
+                  maxReplicas: number
+                  minReplicas: number
+                  targetCpuPercent?: number
+                  targetMemoryPercent?: number
+              }
+              buildCommand?: string
+              buildImage?: string
+              buildResources?: {
+                  cpuCores?: number
+                  memoryMiB?: number
+                  timeoutSeconds?: number
+              }
+              cacheControl?: {
+                  assets?: string
+                  default?: string
+              }
+              cleanUrls?: boolean
+              environmentStrategies?: {
+                  development?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  preview?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  production?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  staging?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+              } & Record<string, unknown>
+              errorPage?: string
+              gracefulShutdownSeconds: number
+              headers?: Record<string, string>
+              indexFile?: string
+              networkMode: 'bridge' | 'host' | 'overlay'
+              outputDir?: string
+              placement?: {
+                  constraints: string[]
+                  strategy?: 'spread' | 'none'
+              }
+              ports: number[]
+              redirects?: {
+                  from: string
+                  status: 301 | 302 | 307 | 308
+                  to: string
+              }[]
+              secretRefs: string[]
+              securityScan?: {
+                  enabled: boolean
+                  failOnScannerError: boolean
+                  severityThreshold:
+                      | 'critical'
+                      | 'high'
+                      | 'medium'
+                      | 'low'
+                      | 'negligible'
+                      | 'unknown'
+              }
+              spaFallback?: boolean
+              startCommand?: string
+              strategy: 'recreate'
+              strategyOptions?: {
+                  canaryPauseSeconds?: number
+                  canaryWeight?: number
+                  drainSeconds?: number
+                  maxSurge?: number
+                  maxUnavailable?: number
+                  progressDeadlineSeconds?: number
+              }
+              trailingSlash?: 'always' | 'never' | 'ignore'
+              updateConfig?: {
+                  delayMs?: number
+                  failureAction?: 'pause' | 'continue' | 'rollback'
+                  maxFailureRatio?: number
+                  monitorMs?: number
+                  order?: 'stop-first' | 'start-first'
+                  parallelism?: number
+              }
+              volumeMounts: string[]
+              volumes?: {
+                  mountPath: string
+                  name?: string
+                  readOnly?: boolean
+                  shareWithPreviews?: boolean
+                  source?: string
+                  type?: 'volume' | 'bind' | 'nfs' | 's3'
+              }[]
+          }
+        | {
+              behavior: {
+                  failRatePercent: number
+                  latencyMs: number
+              }
+              engine: 'prism' | 'wiremock' | 'json-server'
+              implements: {
+                  compatibility: 'http' | 'grpc' | 'events'
+                  contractRef: string
+              }
+              previewOnly: boolean
+              source:
+                  | {
+                        kind: 'openapi'
+                        specPath: string
+                    }
+                  | {
+                        kind: 'stub-dir'
+                        mappingsDir: string
+                    }
+                  | {
+                        dbPath: string
+                        kind: 'db-file'
+                    }
+                  | {
+                        kind: 'recorded'
+                        targetUrl: string
+                    }
+          }
+        | null
+    builderId:
+        | 'manual'
+        | 'compose'
+        | 'orchestrator'
+        | 'kubernetes'
+        | 'nomad'
+        | 'static'
+        | 'worker-runtime'
+        | 'mock'
+    configFiles?:
+        | {
+              content: string
+              name: string
+              readOnly?: boolean
+              target: string
+          }[]
+        | null
+    createdAt: string
+    createdBy: string | null
+    customDomains: string[] | null
+    deploymentRetention: {
+        autoCleanup?: boolean
+        cleanupSchedule?: string
+        keepArtifacts?: boolean
+        maxImages?: number
+        maxSuccessfulDeployments?: number
+    } | null
+    depth: number
+    description: string | null
+    environmentStrategies?: {
+        development?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+        preview?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+        production?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+        staging?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+    } & Record<string, unknown>
+    environmentVariableScopes?: Record<
+        string,
+        'build' | 'runtime' | 'both'
+    > | null
+    environmentVariables: Record<string, string> | null
+    environmentVariablesAudit?: Record<
+        string,
+        {
+            at: string
+            by: string
+        }
+    > | null
+    healthCheckCommand?: string | null
+    healthCheckExpectedStatus?: number | null
+    healthCheckExpectedText?: string | null
+    healthCheckHost?: string | null
+    healthCheckInterval: number | null
+    healthCheckMethod?: 'GET' | 'HEAD' | 'POST' | null
+    healthCheckPath: string | null
+    healthCheckPort?: number | null
+    healthCheckRetries: number | null
+    healthCheckScheme?: 'http' | 'https' | null
+    healthCheckStartPeriod?: number | null
+    healthCheckTimeout: number | null
+    id: string
+    implementsContract: {
+        compatibility: 'http' | 'grpc' | 'events'
+        contractRef: string
+    } | null
+    isActive: boolean
+    metadata: Record<string, unknown> | null
+    name: string
+    network: {
+        autoProvision: boolean
+        dnsProviderId: string | null
+        dnsRecords: {
+            id: string
+            name: string
+            providerId: string
+            zoneId: string
+        }[]
+        proxied: boolean
+        recordContent: string | null
+        recordType: 'A' | 'AAAA' | 'CNAME' | 'TXT'
+        tls: {
+            enabled: boolean
+            httpRedirect: boolean
+        }
+        visibility: 'private' | 'public'
+        zoneId: string | null
+        zoneName: string | null
+    } | null
+    parentId: string | null
+    parentPath: string | null
+    patches?:
+        | {
+              content: string
+              path: string
+          }[]
+        | null
+    port: number | null
+    portMappings?:
+        | {
+              containerPort: number
+              hostPort?: number
+              name?: string
+              protocol: 'tcp' | 'udp'
+          }[]
+        | null
+    preview: {
+        backendResolution:
+            | {
+                  mode: 'shared'
+                  targetEnvironment?: string
+                  targetServiceId?: string
+              }
+            | {
+                  database?:
+                      | {
+                            mode: 'staging'
+                        }
+                      | {
+                            mode: 'empty'
+                        }
+                      | {
+                            mode: 'seeded'
+                            seed:
+                                | {
+                                      kind: 'schema'
+                                  }
+                                | {
+                                      backupId?: string
+                                      kind: 'backup'
+                                  }
+                        }
+                  mode: 'staging'
+              }
+            | {
+                  database?:
+                      | {
+                            mode: 'staging'
+                        }
+                      | {
+                            mode: 'empty'
+                        }
+                      | {
+                            mode: 'seeded'
+                            seed:
+                                | {
+                                      kind: 'schema'
+                                  }
+                                | {
+                                      backupId?: string
+                                      kind: 'backup'
+                                  }
+                        }
+                  mode: 'isolated'
+              }
+            | {
+                  database?:
+                      | {
+                            mode: 'staging'
+                        }
+                      | {
+                            mode: 'empty'
+                        }
+                      | {
+                            mode: 'seeded'
+                            seed:
+                                | {
+                                      kind: 'schema'
+                                  }
+                                | {
+                                      backupId?: string
+                                      kind: 'backup'
+                                  }
+                        }
+                  mode: 'ephemeral'
+              }
+            | {
+                  credentialRef?: string
+                  mode: 'external'
+                  url: string
+              }
+            | {
+                  mode: 'linked-preview'
+              }
+            | {
+                  mode: 'fixed'
+                  targetEnvironment: string
+              }
+            | {
+                  engine?: 'prism' | 'wiremock' | 'json-server'
+                  mockRef: string
+                  mode: 'mock'
+              }
+            | {
+                  fallbackEnvironment: string
+                  fromInputKey: string
+                  mode: 'derive'
+              }
+        linkedServices: {
+            credentialRef?: string
+            database?:
+                | {
+                      mode: 'staging'
+                  }
+                | {
+                      mode: 'empty'
+                  }
+                | {
+                      mode: 'seeded'
+                      seed:
+                          | {
+                                kind: 'schema'
+                            }
+                          | {
+                                backupId?: string
+                                kind: 'backup'
+                            }
+                  }
+            envVar?: string
+            externalUrl?: string
+            fixedEnvironment?: string
+            mockRef?: string
+            mode:
+                | 'inherit'
+                | 'shared'
+                | 'staging'
+                | 'isolated'
+                | 'ephemeral'
+                | 'external'
+                | 'mock'
+                | 'fixed'
+            serviceId: string
+        }[]
+        subdomainTemplate: string
+    } | null
+    processes?:
+        | {
+              command?: string
+              environmentVariables?: Record<string, string>
+              healthCheck?: {
+                  command: string
+                  intervalSeconds?: number
+                  retries?: number
+                  startPeriodSeconds?: number
+                  timeoutSeconds?: number
+              }
+              name: string
+              replicas: number
+              resourceLimits?: {
+                  cpu?: string
+                  memory?: string
+              }
+              role: 'web' | 'worker'
+          }[]
+        | null
+    projectId: string
+    providerConfig:
+        | {
+              authSecretRef: string
+              autoSyncEnabled: boolean
+              branch: string
+              buildContext: string
+              dockerfilePath?: string
+              image?: string
+              previewBranches?: string[]
+              providerAppId?: string
+              rootPath: string
+              sourceUrl: string
+              watchPaths?: string[]
+              webhookEnabled: boolean
+          }
+        | {
+              authSecretRef: string
+              autoSyncEnabled: boolean
+              branch: string
+              buildContext: string
+              image: string
+              previewBranches?: string[]
+              rootPath: string
+              sourceUrl: string
+              watchPaths?: string[]
+              webhookEnabled: boolean
+          }
+        | {
+              authSecretRef: string
+              autoSyncEnabled: boolean
+              branch: string
+              buildContext: string
+              dockerfilePath?: string
+              image?: string
+              previewBranches?: string[]
+              rootPath: string
+              sourceUrl: string
+              watchPaths?: string[]
+              webhookEnabled: boolean
+          }
+        | null
+    providerId:
+        | 'github'
+        | 'gitlab'
+        | 'gitea'
+        | 'bitbucket'
+        | 'container-registry'
+        | 'artifact-bundle'
+        | 'manual'
+    replicas?: number
+    resourceLimits: {
+        cpu?: string
+        memory?: string
+        reservations?: {
+            cpu?: string
+            memory?: string
+        }
+        storage?: string
+    } | null
+    restartPolicy?: {
+        condition?: 'none' | 'on-failure' | 'any'
+        delaySeconds?: number
+        maxAttempts?: number
+    } | null
+    revision: number
+    secretEnvironmentVariables?: string[] | null
+    setup: {
+        intent?:
+            | {
+                  kind: 'any-service'
+              }
+            | {
+                  kind: 'service'
+                  primitive: string
+                  privateImage?: boolean
+                  publicPorts: boolean
+                  runner?: 'container' | 'function' | 'job'
+                  secrets?: boolean
+                  source: 'git' | 'image' | 'template' | 'none'
+              }
+        unmet: string[]
+    } | null
+    sidecars?:
+        | {
+              args?: string[]
+              command?: string[]
+              cpu?: string
+              env?: Record<string, string>
+              envSecretKeys?: string[]
+              image: string
+              memory?: string
+              name: string
+              ports?: number[]
+              readOnlyRoot?: boolean
+          }[]
+        | null
+    state: 'active' | 'draft'
+    traefikConfig: {
+        http?: {
+            middlewares?: Record<string, Record<string, unknown>>
+            routers?: Record<string, Record<string, unknown>>
+            services?: Record<string, Record<string, unknown>>
+        }
+        tcp?: Record<string, unknown>
+        udp?: Record<string, unknown>
+    } | null
+    type:
+        | 'application'
+        | 'compose'
+        | 'sub-services'
+        | 'database'
+        | 'static'
+        | 'worker'
+        | 'kubernetes'
+        | 'nomad'
+    updatedAt: string
+}
+
+export interface ServicesDraftsUpdateRequest {
+    params: {
+        draftId: string
+    }
+    body: {
+        builderConfig?:
+            | {
+                  args?: string[]
+                  autoSleep?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled?: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+                  autoUpdate?: {
+                      enabled?: boolean
+                      intervalSeconds?: number
+                  }
+                  autoscaling?: {
+                      cooldownSeconds?: number
+                      enabled?: boolean
+                      maxReplicas?: number
+                      minReplicas?: number
+                      targetCpuPercent?: number
+                      targetMemoryPercent?: number
+                  }
+                  buildArgs?: Record<string, string>
+                  buildResources?: {
+                      cpuCores?: number
+                      memoryMiB?: number
+                      timeoutSeconds?: number
+                  }
+                  buildSecrets?: string[]
+                  builder?: 'dockerfile' | 'nixpacks' | 'railpack' | 'buildpack'
+                  environmentAutoSleep?: {
+                      development?: {
+                          applyTo?: 'previews' | 'all'
+                          enabled?: boolean
+                          idleSeconds?: number
+                          schedule?: {
+                              days?: number[]
+                              end: string
+                              start: string
+                              timezone: string
+                          }
+                      }
+                      preview?: {
+                          applyTo?: 'previews' | 'all'
+                          enabled?: boolean
+                          idleSeconds?: number
+                          schedule?: {
+                              days?: number[]
+                              end: string
+                              start: string
+                              timezone: string
+                          }
+                      }
+                      production?: {
+                          applyTo?: 'previews' | 'all'
+                          enabled?: boolean
+                          idleSeconds?: number
+                          schedule?: {
+                              days?: number[]
+                              end: string
+                              start: string
+                              timezone: string
+                          }
+                      }
+                      staging?: {
+                          applyTo?: 'previews' | 'all'
+                          enabled?: boolean
+                          idleSeconds?: number
+                          schedule?: {
+                              days?: number[]
+                              end: string
+                              start: string
+                              timezone: string
+                          }
+                      }
+                  } & Record<string, unknown>
+                  environmentStrategies?: {
+                      development?:
+                          'rolling' | 'recreate' | 'blue-green' | 'canary'
+                      preview?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                      production?:
+                          'rolling' | 'recreate' | 'blue-green' | 'canary'
+                      staging?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  } & Record<string, unknown>
+                  gracefulShutdownSeconds: number
+                  lifecycleCommandTimeoutSeconds?: number
+                  networkMode: 'bridge' | 'host' | 'overlay'
+                  placement?: {
+                      constraints: string[]
+                      strategy?: 'spread' | 'none'
+                  }
+                  ports?: number[]
+                  postDeployCommand?: string
+                  preDeployCommand?: string
+                  preDeploySnapshot?: boolean
+                  requirePreDeployMigration?: boolean
+                  secretRefs?: string[]
+                  securityScan?: {
+                      enabled?: boolean
+                      failOnScannerError?: boolean
+                      severityThreshold?:
+                          | 'critical'
+                          | 'high'
+                          | 'medium'
+                          | 'low'
+                          | 'negligible'
+                          | 'unknown'
+                  }
+                  startCommand?: string
+                  strategy: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  strategyOptions?: {
+                      canaryPauseSeconds?: number
+                      canaryWeight?: number
+                      drainSeconds?: number
+                      maxSurge?: number
+                      maxUnavailable?: number
+                      progressDeadlineSeconds?: number
+                  }
+                  updateConfig?: {
+                      delayMs?: number
+                      failureAction?: 'pause' | 'continue' | 'rollback'
+                      maxFailureRatio?: number
+                      monitorMs?: number
+                      order?: 'stop-first' | 'start-first'
+                      parallelism?: number
+                  }
+                  volumeMounts?: string[]
+                  volumes?: {
+                      mountPath: string
+                      name?: string
+                      readOnly?: boolean
+                      shareWithPreviews?: boolean
+                      source?: string
+                      type?: 'volume' | 'bind' | 'nfs' | 's3'
+                  }[]
+              }
+            | {
+                  autoDeploySubtree?: 'whole-stack' | 'changed-only'
+                  autoUpdate?: {
+                      enabled?: boolean
+                      intervalSeconds?: number
+                  }
+                  autoscaling?: {
+                      cooldownSeconds?: number
+                      enabled?: boolean
+                      maxReplicas?: number
+                      minReplicas?: number
+                      targetCpuPercent?: number
+                      targetMemoryPercent?: number
+                  }
+                  buildResources?: {
+                      cpuCores?: number
+                      memoryMiB?: number
+                      timeoutSeconds?: number
+                  }
+                  composeFile?: string
+                  composeProjectName?: string
+                  environment?: Record<string, string>
+                  gracefulShutdownSeconds: number
+                  networkMode: 'bridge' | 'host' | 'overlay'
+                  placement?: {
+                      constraints: string[]
+                      strategy?: 'spread' | 'none'
+                  }
+                  previewScope?: 'whole-stack' | 'changed-only'
+                  profiles?: string[]
+                  securityScan?: {
+                      enabled?: boolean
+                      failOnScannerError?: boolean
+                      severityThreshold?:
+                          | 'critical'
+                          | 'high'
+                          | 'medium'
+                          | 'low'
+                          | 'negligible'
+                          | 'unknown'
+                  }
+                  strategy: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  subServices?: {
+                      build?: {
+                          args?: Record<string, string>
+                          context?: string
+                          dockerfile?: string
+                      }
+                      command?: string
+                      customDomains?: string[]
+                      dependsOn?: string[]
+                      dependsOnCondition?:
+                          | 'service_started'
+                          | 'service_healthy'
+                          | 'service_completed_successfully'
+                      entrypoint?: string
+                      environment?: Record<string, string>
+                      expose?: boolean
+                      healthCheck?: {
+                          interval?: number
+                          retries?: number
+                          startPeriod?: number
+                          test?: string[]
+                          timeout?: number
+                      }
+                      image: string
+                      labels?: Record<string, string>
+                      name: string
+                      networks?: string[]
+                      port?: number
+                      portMappings?: {
+                          containerPort: number
+                          hostPort?: number
+                          name?: string
+                          protocol: 'tcp' | 'udp'
+                      }[]
+                      ports?: number[]
+                      replicas?: number
+                      resources?: {
+                          cpus?: number
+                          memory?: string
+                      }
+                      restart?:
+                          'no' | 'always' | 'on-failure' | 'unless-stopped'
+                      secrets?: string[]
+                      tls?: {
+                          certSecretRef?: string
+                          enabled?: boolean
+                          httpRedirect?: boolean
+                      }
+                      volumes?: string[]
+                  }[]
+                  updateConfig?: {
+                      delayMs?: number
+                      failureAction?: 'pause' | 'continue' | 'rollback'
+                      maxFailureRatio?: number
+                      monitorMs?: number
+                      order?: 'stop-first' | 'start-first'
+                      parallelism?: number
+                  }
+              }
+            | {
+                  appName?: string
+                  autoUpdate?: {
+                      enabled?: boolean
+                      intervalSeconds?: number
+                  }
+                  autoscaling?: {
+                      cooldownSeconds?: number
+                      enabled?: boolean
+                      maxReplicas?: number
+                      minReplicas?: number
+                      targetCpuPercent?: number
+                      targetMemoryPercent?: number
+                  }
+                  buildResources?: {
+                      cpuCores?: number
+                      memoryMiB?: number
+                      timeoutSeconds?: number
+                  }
+                  composeContent?: string
+                  composeFile?: string
+                  declaredServices?: {
+                      image?: string
+                      name: string
+                      ports?: string[]
+                  }[]
+                  environment?: Record<string, string>
+                  environmentStrategies?: {
+                      development?:
+                          'rolling' | 'recreate' | 'blue-green' | 'canary'
+                      preview?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                      production?:
+                          'rolling' | 'recreate' | 'blue-green' | 'canary'
+                      staging?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  } & Record<string, unknown>
+                  gracefulShutdownSeconds: number
+                  networkMode: 'bridge' | 'host' | 'overlay'
+                  placement?: {
+                      constraints: string[]
+                      strategy?: 'spread' | 'none'
+                  }
+                  profiles?: string[]
+                  securityScan?: {
+                      enabled?: boolean
+                      failOnScannerError?: boolean
+                      severityThreshold?:
+                          | 'critical'
+                          | 'high'
+                          | 'medium'
+                          | 'low'
+                          | 'negligible'
+                          | 'unknown'
+                  }
+                  strategy: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  strategyOptions?: {
+                      canaryPauseSeconds?: number
+                      canaryWeight?: number
+                      drainSeconds?: number
+                      maxSurge?: number
+                      maxUnavailable?: number
+                      progressDeadlineSeconds?: number
+                  }
+                  updateConfig?: {
+                      delayMs?: number
+                      failureAction?: 'pause' | 'continue' | 'rollback'
+                      maxFailureRatio?: number
+                      monitorMs?: number
+                      order?: 'stop-first' | 'start-first'
+                      parallelism?: number
+                  }
+              }
+            | {
+                  args?: string[]
+                  autoSleep?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled?: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+                  autoUpdate?: {
+                      enabled?: boolean
+                      intervalSeconds?: number
+                  }
+                  autoscaling?: {
+                      cooldownSeconds?: number
+                      enabled?: boolean
+                      maxReplicas?: number
+                      minReplicas?: number
+                      targetCpuPercent?: number
+                      targetMemoryPercent?: number
+                  }
+                  buildArgs?: Record<string, string>
+                  buildResources?: {
+                      cpuCores?: number
+                      memoryMiB?: number
+                      timeoutSeconds?: number
+                  }
+                  buildSecrets?: string[]
+                  builder?: 'dockerfile' | 'nixpacks' | 'railpack' | 'buildpack'
+                  deploymentName?: string
+                  environmentAutoSleep?: {
+                      development?: {
+                          applyTo?: 'previews' | 'all'
+                          enabled?: boolean
+                          idleSeconds?: number
+                          schedule?: {
+                              days?: number[]
+                              end: string
+                              start: string
+                              timezone: string
+                          }
+                      }
+                      preview?: {
+                          applyTo?: 'previews' | 'all'
+                          enabled?: boolean
+                          idleSeconds?: number
+                          schedule?: {
+                              days?: number[]
+                              end: string
+                              start: string
+                              timezone: string
+                          }
+                      }
+                      production?: {
+                          applyTo?: 'previews' | 'all'
+                          enabled?: boolean
+                          idleSeconds?: number
+                          schedule?: {
+                              days?: number[]
+                              end: string
+                              start: string
+                              timezone: string
+                          }
+                      }
+                      staging?: {
+                          applyTo?: 'previews' | 'all'
+                          enabled?: boolean
+                          idleSeconds?: number
+                          schedule?: {
+                              days?: number[]
+                              end: string
+                              start: string
+                              timezone: string
+                          }
+                      }
+                  } & Record<string, unknown>
+                  environmentStrategies?: {
+                      development?:
+                          'rolling' | 'recreate' | 'blue-green' | 'canary'
+                      preview?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                      production?:
+                          'rolling' | 'recreate' | 'blue-green' | 'canary'
+                      staging?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  } & Record<string, unknown>
+                  gracefulShutdownSeconds: number
+                  lifecycleCommandTimeoutSeconds?: number
+                  namespace?: string
+                  networkMode: 'bridge' | 'host' | 'overlay'
+                  placement?: {
+                      constraints: string[]
+                      strategy?: 'spread' | 'none'
+                  }
+                  ports?: number[]
+                  postDeployCommand?: string
+                  preDeployCommand?: string
+                  preDeploySnapshot?: boolean
+                  replicas?: number
+                  requirePreDeployMigration?: boolean
+                  secretRefs?: string[]
+                  securityScan?: {
+                      enabled?: boolean
+                      failOnScannerError?: boolean
+                      severityThreshold?:
+                          | 'critical'
+                          | 'high'
+                          | 'medium'
+                          | 'low'
+                          | 'negligible'
+                          | 'unknown'
+                  }
+                  serviceAccountName?: string
+                  startCommand?: string
+                  strategy: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  strategyOptions?: {
+                      canaryPauseSeconds?: number
+                      canaryWeight?: number
+                      drainSeconds?: number
+                      maxSurge?: number
+                      maxUnavailable?: number
+                      progressDeadlineSeconds?: number
+                  }
+                  updateConfig?: {
+                      delayMs?: number
+                      failureAction?: 'pause' | 'continue' | 'rollback'
+                      maxFailureRatio?: number
+                      monitorMs?: number
+                      order?: 'stop-first' | 'start-first'
+                      parallelism?: number
+                  }
+                  volumeMounts?: string[]
+                  volumes?: {
+                      mountPath: string
+                      name?: string
+                      readOnly?: boolean
+                      shareWithPreviews?: boolean
+                      source?: string
+                      type?: 'volume' | 'bind' | 'nfs' | 's3'
+                  }[]
+              }
+            | {
+                  args?: string[]
+                  autoSleep?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled?: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+                  autoUpdate?: {
+                      enabled?: boolean
+                      intervalSeconds?: number
+                  }
+                  autoscaling?: {
+                      cooldownSeconds?: number
+                      enabled?: boolean
+                      maxReplicas?: number
+                      minReplicas?: number
+                      targetCpuPercent?: number
+                      targetMemoryPercent?: number
+                  }
+                  buildArgs?: Record<string, string>
+                  buildResources?: {
+                      cpuCores?: number
+                      memoryMiB?: number
+                      timeoutSeconds?: number
+                  }
+                  buildSecrets?: string[]
+                  builder?: 'dockerfile' | 'nixpacks' | 'railpack' | 'buildpack'
+                  concurrency?: number
+                  environmentAutoSleep?: {
+                      development?: {
+                          applyTo?: 'previews' | 'all'
+                          enabled?: boolean
+                          idleSeconds?: number
+                          schedule?: {
+                              days?: number[]
+                              end: string
+                              start: string
+                              timezone: string
+                          }
+                      }
+                      preview?: {
+                          applyTo?: 'previews' | 'all'
+                          enabled?: boolean
+                          idleSeconds?: number
+                          schedule?: {
+                              days?: number[]
+                              end: string
+                              start: string
+                              timezone: string
+                          }
+                      }
+                      production?: {
+                          applyTo?: 'previews' | 'all'
+                          enabled?: boolean
+                          idleSeconds?: number
+                          schedule?: {
+                              days?: number[]
+                              end: string
+                              start: string
+                              timezone: string
+                          }
+                      }
+                      staging?: {
+                          applyTo?: 'previews' | 'all'
+                          enabled?: boolean
+                          idleSeconds?: number
+                          schedule?: {
+                              days?: number[]
+                              end: string
+                              start: string
+                              timezone: string
+                          }
+                      }
+                  } & Record<string, unknown>
+                  environmentStrategies?: {
+                      development?:
+                          'rolling' | 'recreate' | 'blue-green' | 'canary'
+                      preview?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                      production?:
+                          'rolling' | 'recreate' | 'blue-green' | 'canary'
+                      staging?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  } & Record<string, unknown>
+                  gracefulShutdownSeconds: number
+                  lifecycleCommandTimeoutSeconds?: number
+                  maxRetries?: number
+                  networkMode: 'bridge' | 'host' | 'overlay'
+                  placement?: {
+                      constraints: string[]
+                      strategy?: 'spread' | 'none'
+                  }
+                  ports?: number[]
+                  postDeployCommand?: string
+                  preDeployCommand?: string
+                  preDeploySnapshot?: boolean
+                  queueName?: string
+                  requirePreDeployMigration?: boolean
+                  secretRefs?: string[]
+                  securityScan?: {
+                      enabled?: boolean
+                      failOnScannerError?: boolean
+                      severityThreshold?:
+                          | 'critical'
+                          | 'high'
+                          | 'medium'
+                          | 'low'
+                          | 'negligible'
+                          | 'unknown'
+                  }
+                  startCommand?: string
+                  strategy: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  strategyOptions?: {
+                      canaryPauseSeconds?: number
+                      canaryWeight?: number
+                      drainSeconds?: number
+                      maxSurge?: number
+                      maxUnavailable?: number
+                      progressDeadlineSeconds?: number
+                  }
+                  updateConfig?: {
+                      delayMs?: number
+                      failureAction?: 'pause' | 'continue' | 'rollback'
+                      maxFailureRatio?: number
+                      monitorMs?: number
+                      order?: 'stop-first' | 'start-first'
+                      parallelism?: number
+                  }
+                  volumeMounts?: string[]
+                  volumes?: {
+                      mountPath: string
+                      name?: string
+                      readOnly?: boolean
+                      shareWithPreviews?: boolean
+                      source?: string
+                      type?: 'volume' | 'bind' | 'nfs' | 's3'
+                  }[]
+              }
+            | {
+                  args?: string[]
+                  autoSleep?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled?: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+                  autoUpdate?: {
+                      enabled?: boolean
+                      intervalSeconds?: number
+                  }
+                  autoscaling?: {
+                      cooldownSeconds?: number
+                      enabled?: boolean
+                      maxReplicas?: number
+                      minReplicas?: number
+                      targetCpuPercent?: number
+                      targetMemoryPercent?: number
+                  }
+                  buildArgs?: Record<string, string>
+                  buildResources?: {
+                      cpuCores?: number
+                      memoryMiB?: number
+                      timeoutSeconds?: number
+                  }
+                  buildSecrets?: string[]
+                  builder?: 'dockerfile' | 'nixpacks' | 'railpack' | 'buildpack'
+                  datacenter?: string
+                  environmentAutoSleep?: {
+                      development?: {
+                          applyTo?: 'previews' | 'all'
+                          enabled?: boolean
+                          idleSeconds?: number
+                          schedule?: {
+                              days?: number[]
+                              end: string
+                              start: string
+                              timezone: string
+                          }
+                      }
+                      preview?: {
+                          applyTo?: 'previews' | 'all'
+                          enabled?: boolean
+                          idleSeconds?: number
+                          schedule?: {
+                              days?: number[]
+                              end: string
+                              start: string
+                              timezone: string
+                          }
+                      }
+                      production?: {
+                          applyTo?: 'previews' | 'all'
+                          enabled?: boolean
+                          idleSeconds?: number
+                          schedule?: {
+                              days?: number[]
+                              end: string
+                              start: string
+                              timezone: string
+                          }
+                      }
+                      staging?: {
+                          applyTo?: 'previews' | 'all'
+                          enabled?: boolean
+                          idleSeconds?: number
+                          schedule?: {
+                              days?: number[]
+                              end: string
+                              start: string
+                              timezone: string
+                          }
+                      }
+                  } & Record<string, unknown>
+                  environmentStrategies?: {
+                      development?:
+                          'rolling' | 'recreate' | 'blue-green' | 'canary'
+                      preview?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                      production?:
+                          'rolling' | 'recreate' | 'blue-green' | 'canary'
+                      staging?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  } & Record<string, unknown>
+                  gracefulShutdownSeconds: number
+                  jobName?: string
+                  lifecycleCommandTimeoutSeconds?: number
+                  networkMode: 'bridge' | 'host' | 'overlay'
+                  nomadNamespace?: string
+                  placement?: {
+                      constraints: string[]
+                      strategy?: 'spread' | 'none'
+                  }
+                  ports?: number[]
+                  postDeployCommand?: string
+                  preDeployCommand?: string
+                  preDeploySnapshot?: boolean
+                  requirePreDeployMigration?: boolean
+                  secretRefs?: string[]
+                  securityScan?: {
+                      enabled?: boolean
+                      failOnScannerError?: boolean
+                      severityThreshold?:
+                          | 'critical'
+                          | 'high'
+                          | 'medium'
+                          | 'low'
+                          | 'negligible'
+                          | 'unknown'
+                  }
+                  startCommand?: string
+                  strategy: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  strategyOptions?: {
+                      canaryPauseSeconds?: number
+                      canaryWeight?: number
+                      drainSeconds?: number
+                      maxSurge?: number
+                      maxUnavailable?: number
+                      progressDeadlineSeconds?: number
+                  }
+                  updateConfig?: {
+                      delayMs?: number
+                      failureAction?: 'pause' | 'continue' | 'rollback'
+                      maxFailureRatio?: number
+                      monitorMs?: number
+                      order?: 'stop-first' | 'start-first'
+                      parallelism?: number
+                  }
+                  volumeMounts?: string[]
+                  volumes?: {
+                      mountPath: string
+                      name?: string
+                      readOnly?: boolean
+                      shareWithPreviews?: boolean
+                      source?: string
+                      type?: 'volume' | 'bind' | 'nfs' | 's3'
+                  }[]
+              }
+            | {
+                  args?: string[]
+                  autoUpdate?: {
+                      enabled?: boolean
+                      intervalSeconds?: number
+                  }
+                  autoscaling?: {
+                      cooldownSeconds?: number
+                      enabled?: boolean
+                      maxReplicas?: number
+                      minReplicas?: number
+                      targetCpuPercent?: number
+                      targetMemoryPercent?: number
+                  }
+                  buildCommand?: string
+                  buildImage?: string
+                  buildResources?: {
+                      cpuCores?: number
+                      memoryMiB?: number
+                      timeoutSeconds?: number
+                  }
+                  cacheControl?: {
+                      assets?: string
+                      default?: string
+                  }
+                  cleanUrls?: boolean
+                  environmentStrategies?: {
+                      development?:
+                          'rolling' | 'recreate' | 'blue-green' | 'canary'
+                      preview?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                      production?:
+                          'rolling' | 'recreate' | 'blue-green' | 'canary'
+                      staging?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  } & Record<string, unknown>
+                  errorPage?: string
+                  gracefulShutdownSeconds: number
+                  headers?: Record<string, string>
+                  indexFile?: string
+                  networkMode: 'bridge' | 'host' | 'overlay'
+                  outputDir?: string
+                  placement?: {
+                      constraints: string[]
+                      strategy?: 'spread' | 'none'
+                  }
+                  ports?: number[]
+                  redirects?: {
+                      from: string
+                      status?: 301 | 302 | 307 | 308
+                      to: string
+                  }[]
+                  secretRefs?: string[]
+                  securityScan?: {
+                      enabled?: boolean
+                      failOnScannerError?: boolean
+                      severityThreshold?:
+                          | 'critical'
+                          | 'high'
+                          | 'medium'
+                          | 'low'
+                          | 'negligible'
+                          | 'unknown'
+                  }
+                  spaFallback?: boolean
+                  startCommand?: string
+                  strategy: 'recreate'
+                  strategyOptions?: {
+                      canaryPauseSeconds?: number
+                      canaryWeight?: number
+                      drainSeconds?: number
+                      maxSurge?: number
+                      maxUnavailable?: number
+                      progressDeadlineSeconds?: number
+                  }
+                  trailingSlash?: 'always' | 'never' | 'ignore'
+                  updateConfig?: {
+                      delayMs?: number
+                      failureAction?: 'pause' | 'continue' | 'rollback'
+                      maxFailureRatio?: number
+                      monitorMs?: number
+                      order?: 'stop-first' | 'start-first'
+                      parallelism?: number
+                  }
+                  volumeMounts?: string[]
+                  volumes?: {
+                      mountPath: string
+                      name?: string
+                      readOnly?: boolean
+                      shareWithPreviews?: boolean
+                      source?: string
+                      type?: 'volume' | 'bind' | 'nfs' | 's3'
+                  }[]
+              }
+            | {
+                  behavior?: {
+                      failRatePercent?: number
+                      latencyMs?: number
+                  }
+                  engine: 'prism' | 'wiremock' | 'json-server'
+                  implements: {
+                      compatibility?: 'http' | 'grpc' | 'events'
+                      contractRef: string
+                  }
+                  previewOnly?: boolean
+                  source:
+                      | {
+                            kind: 'openapi'
+                            specPath: string
+                        }
+                      | {
+                            kind: 'stub-dir'
+                            mappingsDir: string
+                        }
+                      | {
+                            dbPath: string
+                            kind: 'db-file'
+                        }
+                      | {
+                            kind: 'recorded'
+                            targetUrl: string
+                        }
+              }
+            | null
+        builderId?:
+            | 'manual'
+            | 'compose'
+            | 'orchestrator'
+            | 'kubernetes'
+            | 'nomad'
+            | 'static'
+            | 'worker-runtime'
+            | 'mock'
+        configFiles?:
+            | {
+                  content: string
+                  name: string
+                  readOnly?: boolean
+                  target: string
+              }[]
+            | null
+        customDomains?: string[] | null
+        deploymentRetention?: {
+            autoCleanup?: boolean
+            cleanupSchedule?: string
+            keepArtifacts?: boolean
+            maxImages?: number
+            maxSuccessfulDeployments?: number
+        } | null
+        depth?: number
+        description?: string | null
+        environmentStrategies?: {
+            development?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+            preview?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+            production?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+            staging?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+        } & Record<string, unknown>
+        environmentVariableScopes?: Record<
+            string,
+            'build' | 'runtime' | 'both'
+        > | null
+        environmentVariables?: Record<string, string> | null
+        expectedRevision: number
+        healthCheckCommand?: string | null
+        healthCheckExpectedStatus?: number | null
+        healthCheckExpectedText?: string | null
+        healthCheckHost?: string | null
+        healthCheckInterval?: number | null
+        healthCheckMethod?: 'GET' | 'HEAD' | 'POST' | null
+        healthCheckPath?: string | null
+        healthCheckPort?: number | null
+        healthCheckRetries?: number | null
+        healthCheckScheme?: 'http' | 'https' | null
+        healthCheckStartPeriod?: number | null
+        healthCheckTimeout?: number | null
+        implementsContract?: {
+            compatibility?: 'http' | 'grpc' | 'events'
+            contractRef: string
+        } | null
+        isActive?: boolean
+        metadata?: Record<string, unknown> | null
+        name?: string
+        network?: {
+            autoProvision?: boolean
+            dnsProviderId?: string | null
+            dnsRecords?: {
+                id: string
+                name: string
+                providerId: string
+                zoneId: string
+            }[]
+            proxied?: boolean
+            recordContent?: string | null
+            recordType?: 'A' | 'AAAA' | 'CNAME' | 'TXT'
+            tls?: {
+                enabled?: boolean
+                httpRedirect?: boolean
+            }
+            visibility?: 'private' | 'public'
+            zoneId?: string | null
+            zoneName?: string | null
+        } | null
+        parentId?: string | null
+        parentPath?: string | null
+        patches?:
+            | {
+                  content: string
+                  path: string
+              }[]
+            | null
+        port?: number | null
+        portMappings?:
+            | {
+                  containerPort: number
+                  hostPort?: number
+                  name?: string
+                  protocol?: 'tcp' | 'udp'
+              }[]
+            | null
+        preview?: {
+            backendResolution?:
+                | {
+                      mode: 'shared'
+                      targetEnvironment?: string
+                      targetServiceId?: string
+                  }
+                | {
+                      database?:
+                          | {
+                                mode: 'staging'
+                            }
+                          | {
+                                mode: 'empty'
+                            }
+                          | {
+                                mode: 'seeded'
+                                seed:
+                                    | {
+                                          kind: 'schema'
+                                      }
+                                    | {
+                                          backupId?: string
+                                          kind: 'backup'
+                                      }
+                            }
+                      mode: 'staging'
+                  }
+                | {
+                      database?:
+                          | {
+                                mode: 'staging'
+                            }
+                          | {
+                                mode: 'empty'
+                            }
+                          | {
+                                mode: 'seeded'
+                                seed:
+                                    | {
+                                          kind: 'schema'
+                                      }
+                                    | {
+                                          backupId?: string
+                                          kind: 'backup'
+                                      }
+                            }
+                      mode: 'isolated'
+                  }
+                | {
+                      database?:
+                          | {
+                                mode: 'staging'
+                            }
+                          | {
+                                mode: 'empty'
+                            }
+                          | {
+                                mode: 'seeded'
+                                seed:
+                                    | {
+                                          kind: 'schema'
+                                      }
+                                    | {
+                                          backupId?: string
+                                          kind: 'backup'
+                                      }
+                            }
+                      mode: 'ephemeral'
+                  }
+                | {
+                      credentialRef?: string
+                      mode: 'external'
+                      url: string
+                  }
+                | {
+                      mode: 'linked-preview'
+                  }
+                | {
+                      mode: 'fixed'
+                      targetEnvironment: string
+                  }
+                | {
+                      engine?: 'prism' | 'wiremock' | 'json-server'
+                      mockRef: string
+                      mode: 'mock'
+                  }
+                | {
+                      fallbackEnvironment: string
+                      fromInputKey: string
+                      mode: 'derive'
+                  }
+            linkedServices?: {
+                credentialRef?: string
+                database?:
+                    | {
+                          mode: 'staging'
+                      }
+                    | {
+                          mode: 'empty'
+                      }
+                    | {
+                          mode: 'seeded'
+                          seed:
+                              | {
+                                    kind: 'schema'
+                                }
+                              | {
+                                    backupId?: string
+                                    kind: 'backup'
+                                }
+                      }
+                envVar?: string
+                externalUrl?: string
+                fixedEnvironment?: string
+                mockRef?: string
+                mode?:
+                    | 'inherit'
+                    | 'shared'
+                    | 'staging'
+                    | 'isolated'
+                    | 'ephemeral'
+                    | 'external'
+                    | 'mock'
+                    | 'fixed'
+                serviceId: string
+            }[]
+            subdomainTemplate?: string
+        } | null
+        processes?:
+            | {
+                  command?: string
+                  environmentVariables?: Record<string, string>
+                  healthCheck?: {
+                      command: string
+                      intervalSeconds?: number
+                      retries?: number
+                      startPeriodSeconds?: number
+                      timeoutSeconds?: number
+                  }
+                  name: string
+                  replicas?: number
+                  resourceLimits?: {
+                      cpu?: string
+                      memory?: string
+                  }
+                  role: 'web' | 'worker'
+              }[]
+            | null
+        providerConfig?:
+            | {
+                  authSecretRef: string
+                  autoSyncEnabled: boolean
+                  branch: string
+                  buildContext: string
+                  dockerfilePath?: string
+                  image?: string
+                  previewBranches?: string[]
+                  providerAppId?: string
+                  rootPath: string
+                  sourceUrl: string
+                  watchPaths?: string[]
+                  webhookEnabled: boolean
+              }
+            | {
+                  authSecretRef: string
+                  autoSyncEnabled: boolean
+                  branch: string
+                  buildContext: string
+                  image: string
+                  previewBranches?: string[]
+                  rootPath: string
+                  sourceUrl: string
+                  watchPaths?: string[]
+                  webhookEnabled: boolean
+              }
+            | {
+                  authSecretRef: string
+                  autoSyncEnabled: boolean
+                  branch: string
+                  buildContext: string
+                  dockerfilePath?: string
+                  image?: string
+                  previewBranches?: string[]
+                  rootPath: string
+                  sourceUrl: string
+                  watchPaths?: string[]
+                  webhookEnabled: boolean
+              }
+            | null
+        providerId?:
+            | 'github'
+            | 'gitlab'
+            | 'gitea'
+            | 'bitbucket'
+            | 'container-registry'
+            | 'artifact-bundle'
+            | 'manual'
+        replicas?: number
+        resourceLimits?: {
+            cpu?: string
+            memory?: string
+            reservations?: {
+                cpu?: string
+                memory?: string
+            }
+            storage?: string
+        } | null
+        restartPolicy?: {
+            condition?: 'none' | 'on-failure' | 'any'
+            delaySeconds?: number
+            maxAttempts?: number
+        } | null
+        secretEnvironmentVariables?: string[] | null
+        setup?: {
+            intent?:
+                | {
+                      kind: 'any-service'
+                  }
+                | {
+                      kind: 'service'
+                      primitive: string
+                      privateImage?: boolean
+                      publicPorts: boolean
+                      runner?: 'container' | 'function' | 'job'
+                      secrets?: boolean
+                      source: 'git' | 'image' | 'template' | 'none'
+                  }
+            unmet: string[]
+        } | null
+        sidecars?:
+            | {
+                  args?: string[]
+                  command?: string[]
+                  cpu?: string
+                  env?: Record<string, string>
+                  envSecretKeys?: string[]
+                  image: string
+                  memory?: string
+                  name: string
+                  ports?: number[]
+                  readOnlyRoot?: boolean
+              }[]
+            | null
+        traefikConfig?: {
+            http?: {
+                middlewares?: Record<string, Record<string, unknown>>
+                routers?: Record<string, Record<string, unknown>>
+                services?: Record<string, Record<string, unknown>>
+            }
+            tcp?: Record<string, unknown>
+            udp?: Record<string, unknown>
+        } | null
+        type?:
+            | 'application'
+            | 'compose'
+            | 'sub-services'
+            | 'database'
+            | 'static'
+            | 'worker'
+            | 'kubernetes'
+            | 'nomad'
+    }
+}
+
+export type ServicesDraftsUpdateResponse = {
+    builderConfig:
+        | {
+              args: string[]
+              autoSleep?: {
+                  applyTo: 'previews' | 'all'
+                  enabled: boolean
+                  idleSeconds?: number
+                  schedule?: {
+                      days?: number[]
+                      end: string
+                      start: string
+                      timezone: string
+                  }
+              }
+              autoUpdate?: {
+                  enabled: boolean
+                  intervalSeconds: number
+              }
+              autoscaling?: {
+                  cooldownSeconds: number
+                  enabled: boolean
+                  maxReplicas: number
+                  minReplicas: number
+                  targetCpuPercent?: number
+                  targetMemoryPercent?: number
+              }
+              buildArgs?: Record<string, string>
+              buildResources?: {
+                  cpuCores?: number
+                  memoryMiB?: number
+                  timeoutSeconds?: number
+              }
+              buildSecrets?: string[]
+              builder?: 'dockerfile' | 'nixpacks' | 'railpack' | 'buildpack'
+              environmentAutoSleep?: {
+                  development?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+                  preview?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+                  production?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+                  staging?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+              } & Record<string, unknown>
+              environmentStrategies?: {
+                  development?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  preview?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  production?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  staging?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+              } & Record<string, unknown>
+              gracefulShutdownSeconds: number
+              lifecycleCommandTimeoutSeconds?: number
+              networkMode: 'bridge' | 'host' | 'overlay'
+              placement?: {
+                  constraints: string[]
+                  strategy?: 'spread' | 'none'
+              }
+              ports: number[]
+              postDeployCommand?: string
+              preDeployCommand?: string
+              preDeploySnapshot?: boolean
+              requirePreDeployMigration?: boolean
+              secretRefs: string[]
+              securityScan?: {
+                  enabled: boolean
+                  failOnScannerError: boolean
+                  severityThreshold:
+                      | 'critical'
+                      | 'high'
+                      | 'medium'
+                      | 'low'
+                      | 'negligible'
+                      | 'unknown'
+              }
+              startCommand?: string
+              strategy: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+              strategyOptions?: {
+                  canaryPauseSeconds?: number
+                  canaryWeight?: number
+                  drainSeconds?: number
+                  maxSurge?: number
+                  maxUnavailable?: number
+                  progressDeadlineSeconds?: number
+              }
+              updateConfig?: {
+                  delayMs?: number
+                  failureAction?: 'pause' | 'continue' | 'rollback'
+                  maxFailureRatio?: number
+                  monitorMs?: number
+                  order?: 'stop-first' | 'start-first'
+                  parallelism?: number
+              }
+              volumeMounts: string[]
+              volumes?: {
+                  mountPath: string
+                  name?: string
+                  readOnly?: boolean
+                  shareWithPreviews?: boolean
+                  source?: string
+                  type?: 'volume' | 'bind' | 'nfs' | 's3'
+              }[]
+          }
+        | {
+              autoDeploySubtree: 'whole-stack' | 'changed-only'
+              autoUpdate?: {
+                  enabled: boolean
+                  intervalSeconds: number
+              }
+              autoscaling?: {
+                  cooldownSeconds: number
+                  enabled: boolean
+                  maxReplicas: number
+                  minReplicas: number
+                  targetCpuPercent?: number
+                  targetMemoryPercent?: number
+              }
+              buildResources?: {
+                  cpuCores?: number
+                  memoryMiB?: number
+                  timeoutSeconds?: number
+              }
+              composeFile?: string
+              composeProjectName?: string
+              environment: Record<string, string>
+              gracefulShutdownSeconds: number
+              networkMode: 'bridge' | 'host' | 'overlay'
+              placement?: {
+                  constraints: string[]
+                  strategy?: 'spread' | 'none'
+              }
+              previewScope: 'whole-stack' | 'changed-only'
+              profiles: string[]
+              securityScan?: {
+                  enabled: boolean
+                  failOnScannerError: boolean
+                  severityThreshold:
+                      | 'critical'
+                      | 'high'
+                      | 'medium'
+                      | 'low'
+                      | 'negligible'
+                      | 'unknown'
+              }
+              strategy: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+              subServices: {
+                  build?: {
+                      args: Record<string, string>
+                      context?: string
+                      dockerfile?: string
+                  }
+                  command?: string
+                  customDomains: string[]
+                  dependsOn: string[]
+                  dependsOnCondition:
+                      | 'service_started'
+                      | 'service_healthy'
+                      | 'service_completed_successfully'
+                  entrypoint?: string
+                  environment: Record<string, string>
+                  expose: boolean
+                  healthCheck?: {
+                      interval?: number
+                      retries?: number
+                      startPeriod?: number
+                      test: string[]
+                      timeout?: number
+                  }
+                  image: string
+                  labels: Record<string, string>
+                  name: string
+                  networks: string[]
+                  port?: number
+                  portMappings: {
+                      containerPort: number
+                      hostPort?: number
+                      name?: string
+                      protocol: 'tcp' | 'udp'
+                  }[]
+                  ports: number[]
+                  replicas: number
+                  resources?: {
+                      cpus?: number
+                      memory?: string
+                  }
+                  restart: 'no' | 'always' | 'on-failure' | 'unless-stopped'
+                  secrets: string[]
+                  tls: {
+                      certSecretRef?: string
+                      enabled: boolean
+                      httpRedirect: boolean
+                  }
+                  volumes: string[]
+              }[]
+              updateConfig?: {
+                  delayMs?: number
+                  failureAction?: 'pause' | 'continue' | 'rollback'
+                  maxFailureRatio?: number
+                  monitorMs?: number
+                  order?: 'stop-first' | 'start-first'
+                  parallelism?: number
+              }
+          }
+        | {
+              appName?: string
+              autoUpdate?: {
+                  enabled: boolean
+                  intervalSeconds: number
+              }
+              autoscaling?: {
+                  cooldownSeconds: number
+                  enabled: boolean
+                  maxReplicas: number
+                  minReplicas: number
+                  targetCpuPercent?: number
+                  targetMemoryPercent?: number
+              }
+              buildResources?: {
+                  cpuCores?: number
+                  memoryMiB?: number
+                  timeoutSeconds?: number
+              }
+              composeContent?: string
+              composeFile?: string
+              declaredServices: {
+                  image?: string
+                  name: string
+                  ports: string[]
+              }[]
+              environment: Record<string, string>
+              environmentStrategies?: {
+                  development?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  preview?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  production?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  staging?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+              } & Record<string, unknown>
+              gracefulShutdownSeconds: number
+              networkMode: 'bridge' | 'host' | 'overlay'
+              placement?: {
+                  constraints: string[]
+                  strategy?: 'spread' | 'none'
+              }
+              profiles: string[]
+              securityScan?: {
+                  enabled: boolean
+                  failOnScannerError: boolean
+                  severityThreshold:
+                      | 'critical'
+                      | 'high'
+                      | 'medium'
+                      | 'low'
+                      | 'negligible'
+                      | 'unknown'
+              }
+              strategy: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+              strategyOptions?: {
+                  canaryPauseSeconds?: number
+                  canaryWeight?: number
+                  drainSeconds?: number
+                  maxSurge?: number
+                  maxUnavailable?: number
+                  progressDeadlineSeconds?: number
+              }
+              updateConfig?: {
+                  delayMs?: number
+                  failureAction?: 'pause' | 'continue' | 'rollback'
+                  maxFailureRatio?: number
+                  monitorMs?: number
+                  order?: 'stop-first' | 'start-first'
+                  parallelism?: number
+              }
+          }
+        | {
+              args: string[]
+              autoSleep?: {
+                  applyTo: 'previews' | 'all'
+                  enabled: boolean
+                  idleSeconds?: number
+                  schedule?: {
+                      days?: number[]
+                      end: string
+                      start: string
+                      timezone: string
+                  }
+              }
+              autoUpdate?: {
+                  enabled: boolean
+                  intervalSeconds: number
+              }
+              autoscaling?: {
+                  cooldownSeconds: number
+                  enabled: boolean
+                  maxReplicas: number
+                  minReplicas: number
+                  targetCpuPercent?: number
+                  targetMemoryPercent?: number
+              }
+              buildArgs?: Record<string, string>
+              buildResources?: {
+                  cpuCores?: number
+                  memoryMiB?: number
+                  timeoutSeconds?: number
+              }
+              buildSecrets?: string[]
+              builder?: 'dockerfile' | 'nixpacks' | 'railpack' | 'buildpack'
+              deploymentName?: string
+              environmentAutoSleep?: {
+                  development?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+                  preview?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+                  production?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+                  staging?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+              } & Record<string, unknown>
+              environmentStrategies?: {
+                  development?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  preview?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  production?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  staging?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+              } & Record<string, unknown>
+              gracefulShutdownSeconds: number
+              lifecycleCommandTimeoutSeconds?: number
+              namespace?: string
+              networkMode: 'bridge' | 'host' | 'overlay'
+              placement?: {
+                  constraints: string[]
+                  strategy?: 'spread' | 'none'
+              }
+              ports: number[]
+              postDeployCommand?: string
+              preDeployCommand?: string
+              preDeploySnapshot?: boolean
+              replicas?: number
+              requirePreDeployMigration?: boolean
+              secretRefs: string[]
+              securityScan?: {
+                  enabled: boolean
+                  failOnScannerError: boolean
+                  severityThreshold:
+                      | 'critical'
+                      | 'high'
+                      | 'medium'
+                      | 'low'
+                      | 'negligible'
+                      | 'unknown'
+              }
+              serviceAccountName?: string
+              startCommand?: string
+              strategy: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+              strategyOptions?: {
+                  canaryPauseSeconds?: number
+                  canaryWeight?: number
+                  drainSeconds?: number
+                  maxSurge?: number
+                  maxUnavailable?: number
+                  progressDeadlineSeconds?: number
+              }
+              updateConfig?: {
+                  delayMs?: number
+                  failureAction?: 'pause' | 'continue' | 'rollback'
+                  maxFailureRatio?: number
+                  monitorMs?: number
+                  order?: 'stop-first' | 'start-first'
+                  parallelism?: number
+              }
+              volumeMounts: string[]
+              volumes?: {
+                  mountPath: string
+                  name?: string
+                  readOnly?: boolean
+                  shareWithPreviews?: boolean
+                  source?: string
+                  type?: 'volume' | 'bind' | 'nfs' | 's3'
+              }[]
+          }
+        | {
+              args: string[]
+              autoSleep?: {
+                  applyTo: 'previews' | 'all'
+                  enabled: boolean
+                  idleSeconds?: number
+                  schedule?: {
+                      days?: number[]
+                      end: string
+                      start: string
+                      timezone: string
+                  }
+              }
+              autoUpdate?: {
+                  enabled: boolean
+                  intervalSeconds: number
+              }
+              autoscaling?: {
+                  cooldownSeconds: number
+                  enabled: boolean
+                  maxReplicas: number
+                  minReplicas: number
+                  targetCpuPercent?: number
+                  targetMemoryPercent?: number
+              }
+              buildArgs?: Record<string, string>
+              buildResources?: {
+                  cpuCores?: number
+                  memoryMiB?: number
+                  timeoutSeconds?: number
+              }
+              buildSecrets?: string[]
+              builder?: 'dockerfile' | 'nixpacks' | 'railpack' | 'buildpack'
+              concurrency?: number
+              environmentAutoSleep?: {
+                  development?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+                  preview?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+                  production?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+                  staging?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+              } & Record<string, unknown>
+              environmentStrategies?: {
+                  development?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  preview?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  production?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  staging?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+              } & Record<string, unknown>
+              gracefulShutdownSeconds: number
+              lifecycleCommandTimeoutSeconds?: number
+              maxRetries?: number
+              networkMode: 'bridge' | 'host' | 'overlay'
+              placement?: {
+                  constraints: string[]
+                  strategy?: 'spread' | 'none'
+              }
+              ports: number[]
+              postDeployCommand?: string
+              preDeployCommand?: string
+              preDeploySnapshot?: boolean
+              queueName?: string
+              requirePreDeployMigration?: boolean
+              secretRefs: string[]
+              securityScan?: {
+                  enabled: boolean
+                  failOnScannerError: boolean
+                  severityThreshold:
+                      | 'critical'
+                      | 'high'
+                      | 'medium'
+                      | 'low'
+                      | 'negligible'
+                      | 'unknown'
+              }
+              startCommand?: string
+              strategy: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+              strategyOptions?: {
+                  canaryPauseSeconds?: number
+                  canaryWeight?: number
+                  drainSeconds?: number
+                  maxSurge?: number
+                  maxUnavailable?: number
+                  progressDeadlineSeconds?: number
+              }
+              updateConfig?: {
+                  delayMs?: number
+                  failureAction?: 'pause' | 'continue' | 'rollback'
+                  maxFailureRatio?: number
+                  monitorMs?: number
+                  order?: 'stop-first' | 'start-first'
+                  parallelism?: number
+              }
+              volumeMounts: string[]
+              volumes?: {
+                  mountPath: string
+                  name?: string
+                  readOnly?: boolean
+                  shareWithPreviews?: boolean
+                  source?: string
+                  type?: 'volume' | 'bind' | 'nfs' | 's3'
+              }[]
+          }
+        | {
+              args: string[]
+              autoSleep?: {
+                  applyTo: 'previews' | 'all'
+                  enabled: boolean
+                  idleSeconds?: number
+                  schedule?: {
+                      days?: number[]
+                      end: string
+                      start: string
+                      timezone: string
+                  }
+              }
+              autoUpdate?: {
+                  enabled: boolean
+                  intervalSeconds: number
+              }
+              autoscaling?: {
+                  cooldownSeconds: number
+                  enabled: boolean
+                  maxReplicas: number
+                  minReplicas: number
+                  targetCpuPercent?: number
+                  targetMemoryPercent?: number
+              }
+              buildArgs?: Record<string, string>
+              buildResources?: {
+                  cpuCores?: number
+                  memoryMiB?: number
+                  timeoutSeconds?: number
+              }
+              buildSecrets?: string[]
+              builder?: 'dockerfile' | 'nixpacks' | 'railpack' | 'buildpack'
+              datacenter?: string
+              environmentAutoSleep?: {
+                  development?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+                  preview?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+                  production?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+                  staging?: {
+                      applyTo?: 'previews' | 'all'
+                      enabled: boolean
+                      idleSeconds?: number
+                      schedule?: {
+                          days?: number[]
+                          end: string
+                          start: string
+                          timezone: string
+                      }
+                  }
+              } & Record<string, unknown>
+              environmentStrategies?: {
+                  development?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  preview?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  production?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  staging?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+              } & Record<string, unknown>
+              gracefulShutdownSeconds: number
+              jobName?: string
+              lifecycleCommandTimeoutSeconds?: number
+              networkMode: 'bridge' | 'host' | 'overlay'
+              nomadNamespace?: string
+              placement?: {
+                  constraints: string[]
+                  strategy?: 'spread' | 'none'
+              }
+              ports: number[]
+              postDeployCommand?: string
+              preDeployCommand?: string
+              preDeploySnapshot?: boolean
+              requirePreDeployMigration?: boolean
+              secretRefs: string[]
+              securityScan?: {
+                  enabled: boolean
+                  failOnScannerError: boolean
+                  severityThreshold:
+                      | 'critical'
+                      | 'high'
+                      | 'medium'
+                      | 'low'
+                      | 'negligible'
+                      | 'unknown'
+              }
+              startCommand?: string
+              strategy: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+              strategyOptions?: {
+                  canaryPauseSeconds?: number
+                  canaryWeight?: number
+                  drainSeconds?: number
+                  maxSurge?: number
+                  maxUnavailable?: number
+                  progressDeadlineSeconds?: number
+              }
+              updateConfig?: {
+                  delayMs?: number
+                  failureAction?: 'pause' | 'continue' | 'rollback'
+                  maxFailureRatio?: number
+                  monitorMs?: number
+                  order?: 'stop-first' | 'start-first'
+                  parallelism?: number
+              }
+              volumeMounts: string[]
+              volumes?: {
+                  mountPath: string
+                  name?: string
+                  readOnly?: boolean
+                  shareWithPreviews?: boolean
+                  source?: string
+                  type?: 'volume' | 'bind' | 'nfs' | 's3'
+              }[]
+          }
+        | {
+              args: string[]
+              autoUpdate?: {
+                  enabled: boolean
+                  intervalSeconds: number
+              }
+              autoscaling?: {
+                  cooldownSeconds: number
+                  enabled: boolean
+                  maxReplicas: number
+                  minReplicas: number
+                  targetCpuPercent?: number
+                  targetMemoryPercent?: number
+              }
+              buildCommand?: string
+              buildImage?: string
+              buildResources?: {
+                  cpuCores?: number
+                  memoryMiB?: number
+                  timeoutSeconds?: number
+              }
+              cacheControl?: {
+                  assets?: string
+                  default?: string
+              }
+              cleanUrls?: boolean
+              environmentStrategies?: {
+                  development?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  preview?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  production?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+                  staging?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+              } & Record<string, unknown>
+              errorPage?: string
+              gracefulShutdownSeconds: number
+              headers?: Record<string, string>
+              indexFile?: string
+              networkMode: 'bridge' | 'host' | 'overlay'
+              outputDir?: string
+              placement?: {
+                  constraints: string[]
+                  strategy?: 'spread' | 'none'
+              }
+              ports: number[]
+              redirects?: {
+                  from: string
+                  status: 301 | 302 | 307 | 308
+                  to: string
+              }[]
+              secretRefs: string[]
+              securityScan?: {
+                  enabled: boolean
+                  failOnScannerError: boolean
+                  severityThreshold:
+                      | 'critical'
+                      | 'high'
+                      | 'medium'
+                      | 'low'
+                      | 'negligible'
+                      | 'unknown'
+              }
+              spaFallback?: boolean
+              startCommand?: string
+              strategy: 'recreate'
+              strategyOptions?: {
+                  canaryPauseSeconds?: number
+                  canaryWeight?: number
+                  drainSeconds?: number
+                  maxSurge?: number
+                  maxUnavailable?: number
+                  progressDeadlineSeconds?: number
+              }
+              trailingSlash?: 'always' | 'never' | 'ignore'
+              updateConfig?: {
+                  delayMs?: number
+                  failureAction?: 'pause' | 'continue' | 'rollback'
+                  maxFailureRatio?: number
+                  monitorMs?: number
+                  order?: 'stop-first' | 'start-first'
+                  parallelism?: number
+              }
+              volumeMounts: string[]
+              volumes?: {
+                  mountPath: string
+                  name?: string
+                  readOnly?: boolean
+                  shareWithPreviews?: boolean
+                  source?: string
+                  type?: 'volume' | 'bind' | 'nfs' | 's3'
+              }[]
+          }
+        | {
+              behavior: {
+                  failRatePercent: number
+                  latencyMs: number
+              }
+              engine: 'prism' | 'wiremock' | 'json-server'
+              implements: {
+                  compatibility: 'http' | 'grpc' | 'events'
+                  contractRef: string
+              }
+              previewOnly: boolean
+              source:
+                  | {
+                        kind: 'openapi'
+                        specPath: string
+                    }
+                  | {
+                        kind: 'stub-dir'
+                        mappingsDir: string
+                    }
+                  | {
+                        dbPath: string
+                        kind: 'db-file'
+                    }
+                  | {
+                        kind: 'recorded'
+                        targetUrl: string
+                    }
+          }
+        | null
+    builderId:
+        | 'manual'
+        | 'compose'
+        | 'orchestrator'
+        | 'kubernetes'
+        | 'nomad'
+        | 'static'
+        | 'worker-runtime'
+        | 'mock'
+    configFiles?:
+        | {
+              content: string
+              name: string
+              readOnly?: boolean
+              target: string
+          }[]
+        | null
+    createdAt: string
+    createdBy: string | null
+    customDomains: string[] | null
+    deploymentRetention: {
+        autoCleanup?: boolean
+        cleanupSchedule?: string
+        keepArtifacts?: boolean
+        maxImages?: number
+        maxSuccessfulDeployments?: number
+    } | null
+    depth: number
+    description: string | null
+    environmentStrategies?: {
+        development?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+        preview?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+        production?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+        staging?: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+    } & Record<string, unknown>
+    environmentVariableScopes?: Record<
+        string,
+        'build' | 'runtime' | 'both'
+    > | null
+    environmentVariables: Record<string, string> | null
+    environmentVariablesAudit?: Record<
+        string,
+        {
+            at: string
+            by: string
+        }
+    > | null
+    healthCheckCommand?: string | null
+    healthCheckExpectedStatus?: number | null
+    healthCheckExpectedText?: string | null
+    healthCheckHost?: string | null
+    healthCheckInterval: number | null
+    healthCheckMethod?: 'GET' | 'HEAD' | 'POST' | null
+    healthCheckPath: string | null
+    healthCheckPort?: number | null
+    healthCheckRetries: number | null
+    healthCheckScheme?: 'http' | 'https' | null
+    healthCheckStartPeriod?: number | null
+    healthCheckTimeout: number | null
+    id: string
+    implementsContract: {
+        compatibility: 'http' | 'grpc' | 'events'
+        contractRef: string
+    } | null
+    isActive: boolean
+    metadata: Record<string, unknown> | null
+    name: string
+    network: {
+        autoProvision: boolean
+        dnsProviderId: string | null
+        dnsRecords: {
+            id: string
+            name: string
+            providerId: string
+            zoneId: string
+        }[]
+        proxied: boolean
+        recordContent: string | null
+        recordType: 'A' | 'AAAA' | 'CNAME' | 'TXT'
+        tls: {
+            enabled: boolean
+            httpRedirect: boolean
+        }
+        visibility: 'private' | 'public'
+        zoneId: string | null
+        zoneName: string | null
+    } | null
+    parentId: string | null
+    parentPath: string | null
+    patches?:
+        | {
+              content: string
+              path: string
+          }[]
+        | null
+    port: number | null
+    portMappings?:
+        | {
+              containerPort: number
+              hostPort?: number
+              name?: string
+              protocol: 'tcp' | 'udp'
+          }[]
+        | null
+    preview: {
+        backendResolution:
+            | {
+                  mode: 'shared'
+                  targetEnvironment?: string
+                  targetServiceId?: string
+              }
+            | {
+                  database?:
+                      | {
+                            mode: 'staging'
+                        }
+                      | {
+                            mode: 'empty'
+                        }
+                      | {
+                            mode: 'seeded'
+                            seed:
+                                | {
+                                      kind: 'schema'
+                                  }
+                                | {
+                                      backupId?: string
+                                      kind: 'backup'
+                                  }
+                        }
+                  mode: 'staging'
+              }
+            | {
+                  database?:
+                      | {
+                            mode: 'staging'
+                        }
+                      | {
+                            mode: 'empty'
+                        }
+                      | {
+                            mode: 'seeded'
+                            seed:
+                                | {
+                                      kind: 'schema'
+                                  }
+                                | {
+                                      backupId?: string
+                                      kind: 'backup'
+                                  }
+                        }
+                  mode: 'isolated'
+              }
+            | {
+                  database?:
+                      | {
+                            mode: 'staging'
+                        }
+                      | {
+                            mode: 'empty'
+                        }
+                      | {
+                            mode: 'seeded'
+                            seed:
+                                | {
+                                      kind: 'schema'
+                                  }
+                                | {
+                                      backupId?: string
+                                      kind: 'backup'
+                                  }
+                        }
+                  mode: 'ephemeral'
+              }
+            | {
+                  credentialRef?: string
+                  mode: 'external'
+                  url: string
+              }
+            | {
+                  mode: 'linked-preview'
+              }
+            | {
+                  mode: 'fixed'
+                  targetEnvironment: string
+              }
+            | {
+                  engine?: 'prism' | 'wiremock' | 'json-server'
+                  mockRef: string
+                  mode: 'mock'
+              }
+            | {
+                  fallbackEnvironment: string
+                  fromInputKey: string
+                  mode: 'derive'
+              }
+        linkedServices: {
+            credentialRef?: string
+            database?:
+                | {
+                      mode: 'staging'
+                  }
+                | {
+                      mode: 'empty'
+                  }
+                | {
+                      mode: 'seeded'
+                      seed:
+                          | {
+                                kind: 'schema'
+                            }
+                          | {
+                                backupId?: string
+                                kind: 'backup'
+                            }
+                  }
+            envVar?: string
+            externalUrl?: string
+            fixedEnvironment?: string
+            mockRef?: string
+            mode:
+                | 'inherit'
+                | 'shared'
+                | 'staging'
+                | 'isolated'
+                | 'ephemeral'
+                | 'external'
+                | 'mock'
+                | 'fixed'
+            serviceId: string
+        }[]
+        subdomainTemplate: string
+    } | null
+    processes?:
+        | {
+              command?: string
+              environmentVariables?: Record<string, string>
+              healthCheck?: {
+                  command: string
+                  intervalSeconds?: number
+                  retries?: number
+                  startPeriodSeconds?: number
+                  timeoutSeconds?: number
+              }
+              name: string
+              replicas: number
+              resourceLimits?: {
+                  cpu?: string
+                  memory?: string
+              }
+              role: 'web' | 'worker'
+          }[]
+        | null
+    projectId: string
+    providerConfig:
+        | {
+              authSecretRef: string
+              autoSyncEnabled: boolean
+              branch: string
+              buildContext: string
+              dockerfilePath?: string
+              image?: string
+              previewBranches?: string[]
+              providerAppId?: string
+              rootPath: string
+              sourceUrl: string
+              watchPaths?: string[]
+              webhookEnabled: boolean
+          }
+        | {
+              authSecretRef: string
+              autoSyncEnabled: boolean
+              branch: string
+              buildContext: string
+              image: string
+              previewBranches?: string[]
+              rootPath: string
+              sourceUrl: string
+              watchPaths?: string[]
+              webhookEnabled: boolean
+          }
+        | {
+              authSecretRef: string
+              autoSyncEnabled: boolean
+              branch: string
+              buildContext: string
+              dockerfilePath?: string
+              image?: string
+              previewBranches?: string[]
+              rootPath: string
+              sourceUrl: string
+              watchPaths?: string[]
+              webhookEnabled: boolean
+          }
+        | null
+    providerId:
+        | 'github'
+        | 'gitlab'
+        | 'gitea'
+        | 'bitbucket'
+        | 'container-registry'
+        | 'artifact-bundle'
+        | 'manual'
+    replicas?: number
+    resourceLimits: {
+        cpu?: string
+        memory?: string
+        reservations?: {
+            cpu?: string
+            memory?: string
+        }
+        storage?: string
+    } | null
+    restartPolicy?: {
+        condition?: 'none' | 'on-failure' | 'any'
+        delaySeconds?: number
+        maxAttempts?: number
+    } | null
+    revision: number
+    secretEnvironmentVariables?: string[] | null
+    setup: {
+        intent?:
+            | {
+                  kind: 'any-service'
+              }
+            | {
+                  kind: 'service'
+                  primitive: string
+                  privateImage?: boolean
+                  publicPorts: boolean
+                  runner?: 'container' | 'function' | 'job'
+                  secrets?: boolean
+                  source: 'git' | 'image' | 'template' | 'none'
+              }
+        unmet: string[]
+    } | null
+    sidecars?:
+        | {
+              args?: string[]
+              command?: string[]
+              cpu?: string
+              env?: Record<string, string>
+              envSecretKeys?: string[]
+              image: string
+              memory?: string
+              name: string
+              ports?: number[]
+              readOnlyRoot?: boolean
+          }[]
+        | null
+    state: 'active' | 'draft'
+    traefikConfig: {
+        http?: {
+            middlewares?: Record<string, Record<string, unknown>>
+            routers?: Record<string, Record<string, unknown>>
+            services?: Record<string, Record<string, unknown>>
+        }
+        tcp?: Record<string, unknown>
+        udp?: Record<string, unknown>
+    } | null
+    type:
+        | 'application'
+        | 'compose'
+        | 'sub-services'
+        | 'database'
+        | 'static'
+        | 'worker'
+        | 'kubernetes'
+        | 'nomad'
+    updatedAt: string
+}
+
 export interface ServicesEnvironmentsRequest {
     params: {
         serviceId: string
@@ -33618,6 +46319,7 @@ export type ServicesGetResponse = {
               }[]
             | null
         createdAt: string
+        createdBy?: string | null
         description: string | null
         healthCheckCommand: string | null
         healthCheckExpectedStatus: number | null
@@ -33685,6 +46387,23 @@ export type ServicesGetResponse = {
             delaySeconds?: number
             maxAttempts?: number
         } | null
+        revision?: number
+        setup?: {
+            intent?:
+                | {
+                      kind: 'any-service'
+                  }
+                | {
+                      kind: 'service'
+                      primitive: string
+                      privateImage?: boolean
+                      publicPorts: boolean
+                      runner?: 'container' | 'function' | 'job'
+                      secrets?: boolean
+                      source: 'git' | 'image' | 'template' | 'none'
+                  }
+            unmet: string[]
+        } | null
         sidecars?:
             | {
                   args?: string[]
@@ -33700,6 +46419,7 @@ export type ServicesGetResponse = {
               }[]
             | null
         sourceUrl: string | null
+        state?: 'active' | 'draft'
         type: string
         updatedAt: string
     }
@@ -34051,6 +46771,7 @@ export interface ServicesListRequest {
 export type ServicesListResponse = {
     data: {
         active: boolean
+        createdBy?: string | null
         description: string | null
         id: string
         latestRelease: {
@@ -34069,6 +46790,24 @@ export type ServicesListResponse = {
         name: string
         port: number | null
         providerId: string
+        revision?: number
+        setup?: {
+            intent?:
+                | {
+                      kind: 'any-service'
+                  }
+                | {
+                      kind: 'service'
+                      primitive: string
+                      privateImage?: boolean
+                      publicPorts: boolean
+                      runner?: 'container' | 'function' | 'job'
+                      secrets?: boolean
+                      source: 'git' | 'image' | 'template' | 'none'
+                  }
+            unmet: string[]
+        } | null
+        state?: 'active' | 'draft'
         type: string
         updatedAt: string
     }[]
@@ -35532,6 +48271,19 @@ export type SettingsAppInstanceRevokeResponse = {
     revoked: boolean
 }
 
+export interface SettingsAppInstanceRotateRequest {
+    body: {
+        instanceId: string
+    }
+}
+
+export type SettingsAppInstanceRotateResponse = {
+    appToken: string
+    expiresAt: string
+    instanceId: string
+    tokenGeneration: number
+}
+
 export interface SettingsDatabaseTestRequest {
     body: {
         databaseUrl: string
@@ -35695,12 +48447,19 @@ export type SettingsNodeGetResponse = {
     denied: ('managedWeb' | 'meshAgent' | 'instances' | 'config')[]
     generatedAt: string
     instances: {
+        claims?: {
+            kind: 'app_instance'
+            scopes: string[]
+        }
         createdAt: string
+        expiresAt?: string
         id: string
         kind: 'managed' | 'external'
         label: string
         lastSeenAt: string
+        revokedAt?: string | null
         status: 'active' | 'stale' | 'revoked'
+        tokenGeneration?: number
     }[]
     managedWeb: {
         customOrigin: string | null
@@ -35788,6 +48547,1228 @@ export type SettingsStepUpGetResponse = {
     steppedUp: boolean
     verifiedAt: string | null
     windowSeconds: number
+}
+
+export interface StacksAdoptRequest {
+    headers?: {
+        'idempotency-key'?: string
+    }
+    body: {
+        adoptExisting: true
+        composeContent: string
+        composePath?: string
+        envRefs?: string[]
+        environment: string
+        expectedComposeHash?: string
+        name: string
+        profiles?: string[]
+        projectId: string
+        source?: {
+            branch?: string | null
+            commit?: string | null
+            connectionId?: string | null
+            path?: string | null
+            provider?: string | null
+            repository?: string | null
+        }
+    }
+}
+
+export type StacksAdoptResponse = {
+    operation: {
+        action:
+            | 'create'
+            | 'update'
+            | 'adopt'
+            | 'up'
+            | 'down'
+            | 'redeploy'
+            | 'git_sync'
+        actorId: string
+        actorLabel: string
+        createdAt: string
+        errorCode: string | null
+        errorMessage: string | null
+        finishedAt: string | null
+        id: string
+        idempotencyKey: string | null
+        logExcerpt: string | null
+        serviceResults: Record<
+            string,
+            {
+                containerId?: string | null
+                error?: string | null
+                serviceId?: string | null
+                status:
+                    'succeeded' | 'failed' | 'skipped' | 'running' | 'unknown'
+                updatedAt?: string
+            }
+        >
+        stackId: string
+        startedAt: string
+        status: 'running' | 'succeeded' | 'partial' | 'failed' | 'refused'
+        updatedAt: string
+    }
+    stack: {
+        composeContent: string
+        composeHash: string
+        composePath: string
+        createdAt: string
+        createdBy: string
+        deployedHash: string | null
+        envRefs: string[]
+        environment: string
+        id: string
+        lastError: string | null
+        lastOperationId: string | null
+        name: string
+        origin: 'managed' | 'adopted'
+        profiles: string[]
+        projectId: string
+        rowVersion: number
+        sourceBranch: string | null
+        sourceCommit: string | null
+        sourceConnectionId: string | null
+        sourceKind: 'paste' | 'git' | 'adopted'
+        sourcePath: string | null
+        sourceProvider: string | null
+        sourceRepository: string | null
+        status:
+            | 'stopped'
+            | 'deploying'
+            | 'running'
+            | 'degraded'
+            | 'failed'
+            | 'removing'
+        updatedAt: string
+        updatedBy: string
+    }
+}
+
+export interface StacksCreateRequest {
+    headers?: {
+        'idempotency-key'?: string
+    }
+    body: {
+        composeContent: string
+        composePath?: string
+        envRefs?: string[]
+        environment: string
+        expectedComposeHash?: string
+        name: string
+        profiles?: string[]
+        projectId: string
+        source?: {
+            branch?: string | null
+            commit?: string | null
+            connectionId?: string | null
+            path?: string | null
+            provider?: string | null
+            repository?: string | null
+        }
+    }
+}
+
+export type StacksCreateResponse = {
+    operation: {
+        action:
+            | 'create'
+            | 'update'
+            | 'adopt'
+            | 'up'
+            | 'down'
+            | 'redeploy'
+            | 'git_sync'
+        actorId: string
+        actorLabel: string
+        createdAt: string
+        errorCode: string | null
+        errorMessage: string | null
+        finishedAt: string | null
+        id: string
+        idempotencyKey: string | null
+        logExcerpt: string | null
+        serviceResults: Record<
+            string,
+            {
+                containerId?: string | null
+                error?: string | null
+                serviceId?: string | null
+                status:
+                    'succeeded' | 'failed' | 'skipped' | 'running' | 'unknown'
+                updatedAt?: string
+            }
+        >
+        stackId: string
+        startedAt: string
+        status: 'running' | 'succeeded' | 'partial' | 'failed' | 'refused'
+        updatedAt: string
+    }
+    stack: {
+        composeContent: string
+        composeHash: string
+        composePath: string
+        createdAt: string
+        createdBy: string
+        deployedHash: string | null
+        envRefs: string[]
+        environment: string
+        id: string
+        lastError: string | null
+        lastOperationId: string | null
+        name: string
+        origin: 'managed' | 'adopted'
+        profiles: string[]
+        projectId: string
+        rowVersion: number
+        sourceBranch: string | null
+        sourceCommit: string | null
+        sourceConnectionId: string | null
+        sourceKind: 'paste' | 'git' | 'adopted'
+        sourcePath: string | null
+        sourceProvider: string | null
+        sourceRepository: string | null
+        status:
+            | 'stopped'
+            | 'deploying'
+            | 'running'
+            | 'degraded'
+            | 'failed'
+            | 'removing'
+        updatedAt: string
+        updatedBy: string
+    }
+}
+
+export interface StacksDownRequest {
+    params: {
+        stackId: string
+    }
+    headers?: {
+        'idempotency-key'?: string
+    }
+    body?: {
+        expectedRowVersion?: number
+    }
+}
+
+export type StacksDownResponse = {
+    operation: {
+        action:
+            | 'create'
+            | 'update'
+            | 'adopt'
+            | 'up'
+            | 'down'
+            | 'redeploy'
+            | 'git_sync'
+        actorId: string
+        actorLabel: string
+        createdAt: string
+        errorCode: string | null
+        errorMessage: string | null
+        finishedAt: string | null
+        id: string
+        idempotencyKey: string | null
+        logExcerpt: string | null
+        serviceResults: Record<
+            string,
+            {
+                containerId?: string | null
+                error?: string | null
+                serviceId?: string | null
+                status:
+                    'succeeded' | 'failed' | 'skipped' | 'running' | 'unknown'
+                updatedAt?: string
+            }
+        >
+        stackId: string
+        startedAt: string
+        status: 'running' | 'succeeded' | 'partial' | 'failed' | 'refused'
+        updatedAt: string
+    }
+    stack: {
+        composeContent: string
+        composeHash: string
+        composePath: string
+        createdAt: string
+        createdBy: string
+        deployedHash: string | null
+        envRefs: string[]
+        environment: string
+        id: string
+        lastError: string | null
+        lastOperationId: string | null
+        name: string
+        origin: 'managed' | 'adopted'
+        profiles: string[]
+        projectId: string
+        rowVersion: number
+        sourceBranch: string | null
+        sourceCommit: string | null
+        sourceConnectionId: string | null
+        sourceKind: 'paste' | 'git' | 'adopted'
+        sourcePath: string | null
+        sourceProvider: string | null
+        sourceRepository: string | null
+        status:
+            | 'stopped'
+            | 'deploying'
+            | 'running'
+            | 'degraded'
+            | 'failed'
+            | 'removing'
+        updatedAt: string
+        updatedBy: string
+    }
+}
+
+export interface StacksGetRequest {
+    params: {
+        stackId: string
+    }
+}
+
+export type StacksGetResponse = {
+    composeContent: string
+    composeHash: string
+    composePath: string
+    createdAt: string
+    createdBy: string
+    deployedHash: string | null
+    envRefs: string[]
+    environment: string
+    id: string
+    lastError: string | null
+    lastOperationId: string | null
+    name: string
+    origin: 'managed' | 'adopted'
+    profiles: string[]
+    projectId: string
+    rowVersion: number
+    sourceBranch: string | null
+    sourceCommit: string | null
+    sourceConnectionId: string | null
+    sourceKind: 'paste' | 'git' | 'adopted'
+    sourcePath: string | null
+    sourceProvider: string | null
+    sourceRepository: string | null
+    status:
+        'stopped' | 'deploying' | 'running' | 'degraded' | 'failed' | 'removing'
+    updatedAt: string
+    updatedBy: string
+}
+
+export interface StacksGitSyncRequest {
+    params: {
+        stackId: string
+    }
+    headers?: {
+        'idempotency-key'?: string
+    }
+    body?: {
+        expectedRowVersion?: number
+    }
+}
+
+export type StacksGitSyncResponse = {
+    operation: {
+        action:
+            | 'create'
+            | 'update'
+            | 'adopt'
+            | 'up'
+            | 'down'
+            | 'redeploy'
+            | 'git_sync'
+        actorId: string
+        actorLabel: string
+        createdAt: string
+        errorCode: string | null
+        errorMessage: string | null
+        finishedAt: string | null
+        id: string
+        idempotencyKey: string | null
+        logExcerpt: string | null
+        serviceResults: Record<
+            string,
+            {
+                containerId?: string | null
+                error?: string | null
+                serviceId?: string | null
+                status:
+                    'succeeded' | 'failed' | 'skipped' | 'running' | 'unknown'
+                updatedAt?: string
+            }
+        >
+        stackId: string
+        startedAt: string
+        status: 'running' | 'succeeded' | 'partial' | 'failed' | 'refused'
+        updatedAt: string
+    }
+    stack: {
+        composeContent: string
+        composeHash: string
+        composePath: string
+        createdAt: string
+        createdBy: string
+        deployedHash: string | null
+        envRefs: string[]
+        environment: string
+        id: string
+        lastError: string | null
+        lastOperationId: string | null
+        name: string
+        origin: 'managed' | 'adopted'
+        profiles: string[]
+        projectId: string
+        rowVersion: number
+        sourceBranch: string | null
+        sourceCommit: string | null
+        sourceConnectionId: string | null
+        sourceKind: 'paste' | 'git' | 'adopted'
+        sourcePath: string | null
+        sourceProvider: string | null
+        sourceRepository: string | null
+        status:
+            | 'stopped'
+            | 'deploying'
+            | 'running'
+            | 'degraded'
+            | 'failed'
+            | 'removing'
+        updatedAt: string
+        updatedBy: string
+    }
+}
+
+export interface StacksListRequest {
+    query?: {
+        environment?: string
+        limit?: number
+        offset?: number
+        projectId?: string
+        status?:
+            | 'stopped'
+            | 'deploying'
+            | 'running'
+            | 'degraded'
+            | 'failed'
+            | 'removing'
+    }
+}
+
+export type StacksListResponse = {
+    items: {
+        composeHash: string
+        composePath: string
+        createdAt: string
+        createdBy: string
+        deployedHash: string | null
+        environment: string
+        id: string
+        lastError: string | null
+        lastOperationId: string | null
+        name: string
+        origin: 'managed' | 'adopted'
+        profiles: string[]
+        projectId: string
+        rowVersion: number
+        sourceBranch: string | null
+        sourceCommit: string | null
+        sourceConnectionId: string | null
+        sourceKind: 'paste' | 'git' | 'adopted'
+        sourcePath: string | null
+        sourceProvider: string | null
+        sourceRepository: string | null
+        status:
+            | 'stopped'
+            | 'deploying'
+            | 'running'
+            | 'degraded'
+            | 'failed'
+            | 'removing'
+        updatedAt: string
+        updatedBy: string
+    }[]
+    limit: number
+    offset: number
+    total: number
+}
+
+export interface StacksLogsRequest {
+    params: {
+        stackId: string
+    }
+    query?: {
+        operationId?: string
+        service?: string
+        tail?: number
+    }
+}
+
+export type StacksLogsResponse = {
+    generatedAt: string
+    lines: {
+        line: string
+        service: string | null
+        timestamp: string | null
+    }[]
+    operationId: string | null
+    stackId: string
+    truncated: boolean
+}
+
+export interface StacksOperationsRequest {
+    params: {
+        stackId: string
+    }
+    query?: {
+        limit?: number
+    }
+}
+
+export type StacksOperationsResponse = {
+    items: {
+        action:
+            | 'create'
+            | 'update'
+            | 'adopt'
+            | 'up'
+            | 'down'
+            | 'redeploy'
+            | 'git_sync'
+        actorId: string
+        actorLabel: string
+        createdAt: string
+        errorCode: string | null
+        errorMessage: string | null
+        finishedAt: string | null
+        id: string
+        idempotencyKey: string | null
+        logExcerpt: string | null
+        serviceResults: Record<
+            string,
+            {
+                containerId?: string | null
+                error?: string | null
+                serviceId?: string | null
+                status:
+                    'succeeded' | 'failed' | 'skipped' | 'running' | 'unknown'
+                updatedAt?: string
+            }
+        >
+        stackId: string
+        startedAt: string
+        status: 'running' | 'succeeded' | 'partial' | 'failed' | 'refused'
+        updatedAt: string
+    }[]
+    limit: number
+}
+
+export interface StacksRedeployRequest {
+    params: {
+        stackId: string
+    }
+    headers?: {
+        'idempotency-key'?: string
+    }
+    body?: {
+        expectedRowVersion?: number
+    }
+}
+
+export type StacksRedeployResponse = {
+    operation: {
+        action:
+            | 'create'
+            | 'update'
+            | 'adopt'
+            | 'up'
+            | 'down'
+            | 'redeploy'
+            | 'git_sync'
+        actorId: string
+        actorLabel: string
+        createdAt: string
+        errorCode: string | null
+        errorMessage: string | null
+        finishedAt: string | null
+        id: string
+        idempotencyKey: string | null
+        logExcerpt: string | null
+        serviceResults: Record<
+            string,
+            {
+                containerId?: string | null
+                error?: string | null
+                serviceId?: string | null
+                status:
+                    'succeeded' | 'failed' | 'skipped' | 'running' | 'unknown'
+                updatedAt?: string
+            }
+        >
+        stackId: string
+        startedAt: string
+        status: 'running' | 'succeeded' | 'partial' | 'failed' | 'refused'
+        updatedAt: string
+    }
+    stack: {
+        composeContent: string
+        composeHash: string
+        composePath: string
+        createdAt: string
+        createdBy: string
+        deployedHash: string | null
+        envRefs: string[]
+        environment: string
+        id: string
+        lastError: string | null
+        lastOperationId: string | null
+        name: string
+        origin: 'managed' | 'adopted'
+        profiles: string[]
+        projectId: string
+        rowVersion: number
+        sourceBranch: string | null
+        sourceCommit: string | null
+        sourceConnectionId: string | null
+        sourceKind: 'paste' | 'git' | 'adopted'
+        sourcePath: string | null
+        sourceProvider: string | null
+        sourceRepository: string | null
+        status:
+            | 'stopped'
+            | 'deploying'
+            | 'running'
+            | 'degraded'
+            | 'failed'
+            | 'removing'
+        updatedAt: string
+        updatedBy: string
+    }
+}
+
+export interface StacksStatusRequest {
+    params: {
+        stackId: string
+    }
+}
+
+export type StacksStatusResponse = {
+    generatedAt: string
+    services: {
+        containerId: string | null
+        detail: string | null
+        service: string
+        serviceId: string | null
+        status:
+            | 'running'
+            | 'stopped'
+            | 'missing'
+            | 'failed'
+            | 'degraded'
+            | 'unknown'
+    }[]
+    stack: {
+        composeContent: string
+        composeHash: string
+        composePath: string
+        createdAt: string
+        createdBy: string
+        deployedHash: string | null
+        envRefs: string[]
+        environment: string
+        id: string
+        lastError: string | null
+        lastOperationId: string | null
+        name: string
+        origin: 'managed' | 'adopted'
+        profiles: string[]
+        projectId: string
+        rowVersion: number
+        sourceBranch: string | null
+        sourceCommit: string | null
+        sourceConnectionId: string | null
+        sourceKind: 'paste' | 'git' | 'adopted'
+        sourcePath: string | null
+        sourceProvider: string | null
+        sourceRepository: string | null
+        status:
+            | 'stopped'
+            | 'deploying'
+            | 'running'
+            | 'degraded'
+            | 'failed'
+            | 'removing'
+        updatedAt: string
+        updatedBy: string
+    }
+}
+
+export interface StacksUpRequest {
+    params: {
+        stackId: string
+    }
+    headers?: {
+        'idempotency-key'?: string
+    }
+    body?: {
+        expectedRowVersion?: number
+    }
+}
+
+export type StacksUpResponse = {
+    operation: {
+        action:
+            | 'create'
+            | 'update'
+            | 'adopt'
+            | 'up'
+            | 'down'
+            | 'redeploy'
+            | 'git_sync'
+        actorId: string
+        actorLabel: string
+        createdAt: string
+        errorCode: string | null
+        errorMessage: string | null
+        finishedAt: string | null
+        id: string
+        idempotencyKey: string | null
+        logExcerpt: string | null
+        serviceResults: Record<
+            string,
+            {
+                containerId?: string | null
+                error?: string | null
+                serviceId?: string | null
+                status:
+                    'succeeded' | 'failed' | 'skipped' | 'running' | 'unknown'
+                updatedAt?: string
+            }
+        >
+        stackId: string
+        startedAt: string
+        status: 'running' | 'succeeded' | 'partial' | 'failed' | 'refused'
+        updatedAt: string
+    }
+    stack: {
+        composeContent: string
+        composeHash: string
+        composePath: string
+        createdAt: string
+        createdBy: string
+        deployedHash: string | null
+        envRefs: string[]
+        environment: string
+        id: string
+        lastError: string | null
+        lastOperationId: string | null
+        name: string
+        origin: 'managed' | 'adopted'
+        profiles: string[]
+        projectId: string
+        rowVersion: number
+        sourceBranch: string | null
+        sourceCommit: string | null
+        sourceConnectionId: string | null
+        sourceKind: 'paste' | 'git' | 'adopted'
+        sourcePath: string | null
+        sourceProvider: string | null
+        sourceRepository: string | null
+        status:
+            | 'stopped'
+            | 'deploying'
+            | 'running'
+            | 'degraded'
+            | 'failed'
+            | 'removing'
+        updatedAt: string
+        updatedBy: string
+    }
+}
+
+export interface StacksUpdateRequest {
+    params: {
+        stackId: string
+    }
+    headers?: {
+        'idempotency-key'?: string
+    }
+    body: {
+        composeContent?: string
+        composePath?: string
+        envRefs?: string[]
+        expectedComposeHash?: string
+        expectedRowVersion: number
+        name?: string
+        profiles?: string[]
+        source?: {
+            branch?: string | null
+            commit?: string | null
+            connectionId?: string | null
+            path?: string | null
+            provider?: string | null
+            repository?: string | null
+        }
+    }
+}
+
+export type StacksUpdateResponse = {
+    operation: {
+        action:
+            | 'create'
+            | 'update'
+            | 'adopt'
+            | 'up'
+            | 'down'
+            | 'redeploy'
+            | 'git_sync'
+        actorId: string
+        actorLabel: string
+        createdAt: string
+        errorCode: string | null
+        errorMessage: string | null
+        finishedAt: string | null
+        id: string
+        idempotencyKey: string | null
+        logExcerpt: string | null
+        serviceResults: Record<
+            string,
+            {
+                containerId?: string | null
+                error?: string | null
+                serviceId?: string | null
+                status:
+                    'succeeded' | 'failed' | 'skipped' | 'running' | 'unknown'
+                updatedAt?: string
+            }
+        >
+        stackId: string
+        startedAt: string
+        status: 'running' | 'succeeded' | 'partial' | 'failed' | 'refused'
+        updatedAt: string
+    }
+    stack: {
+        composeContent: string
+        composeHash: string
+        composePath: string
+        createdAt: string
+        createdBy: string
+        deployedHash: string | null
+        envRefs: string[]
+        environment: string
+        id: string
+        lastError: string | null
+        lastOperationId: string | null
+        name: string
+        origin: 'managed' | 'adopted'
+        profiles: string[]
+        projectId: string
+        rowVersion: number
+        sourceBranch: string | null
+        sourceCommit: string | null
+        sourceConnectionId: string | null
+        sourceKind: 'paste' | 'git' | 'adopted'
+        sourcePath: string | null
+        sourceProvider: string | null
+        sourceRepository: string | null
+        status:
+            | 'stopped'
+            | 'deploying'
+            | 'running'
+            | 'degraded'
+            | 'failed'
+            | 'removing'
+        updatedAt: string
+        updatedBy: string
+    }
+}
+
+export interface StatusDomainsAddRequest {
+    body: {
+        challengeType?: 'txt' | 'cname'
+        hostname: string
+        rootId: string
+    }
+}
+
+export type StatusDomainsAddResponse = {
+    certificate: {
+        fingerprintSha256: string
+        issuer: string
+        notAfter: string
+        notBefore: string
+        sans: string[]
+        serial: string
+        subject: string
+    } | null
+    challengeName: string
+    challengeToken: string
+    challengeType: 'txt' | 'cname'
+    createdAt: string
+    createdBy: string | null
+    hostname: string
+    id: string
+    isActive: boolean
+    lastVerifiedAt: string | null
+    renewalStatus: 'not_applicable' | 'valid' | 'expiring' | 'expired'
+    rowVersion: number
+    tlsIssuedAt: string | null
+    tlsLastError: string | null
+    tlsNextRenewalAt: string | null
+    tlsRequestedAt: string | null
+    tlsStatus:
+        | 'not_requested'
+        | 'requested'
+        | 'pending'
+        | 'issued'
+        | 'expiring'
+        | 'expired'
+        | 'failed'
+    updatedAt: string
+    updatedBy: string | null
+    verificationError: string | null
+    verificationStatus: 'pending' | 'verified' | 'failed'
+}
+
+export interface StatusDomainsGetRequest {
+    params: {
+        domainId: string
+    }
+    query: {
+        rootId: string
+    }
+}
+
+export type StatusDomainsGetResponse = {
+    certificate: {
+        fingerprintSha256: string
+        issuer: string
+        notAfter: string
+        notBefore: string
+        sans: string[]
+        serial: string
+        subject: string
+    } | null
+    challengeName: string
+    challengeToken: string
+    challengeType: 'txt' | 'cname'
+    createdAt: string
+    createdBy: string | null
+    hostname: string
+    id: string
+    isActive: boolean
+    lastVerifiedAt: string | null
+    renewalStatus: 'not_applicable' | 'valid' | 'expiring' | 'expired'
+    rowVersion: number
+    tlsIssuedAt: string | null
+    tlsLastError: string | null
+    tlsNextRenewalAt: string | null
+    tlsRequestedAt: string | null
+    tlsStatus:
+        | 'not_requested'
+        | 'requested'
+        | 'pending'
+        | 'issued'
+        | 'expiring'
+        | 'expired'
+        | 'failed'
+    updatedAt: string
+    updatedBy: string | null
+    verificationError: string | null
+    verificationStatus: 'pending' | 'verified' | 'failed'
+}
+
+export interface StatusDomainsHistoryRequest {
+    params: {
+        domainId: string
+    }
+    query: {
+        limit?: number
+        rootId: string
+    }
+}
+
+export type StatusDomainsHistoryResponse = {
+    generatedAt: string
+    items: {
+        checkedAt: string
+        dependency: string | null
+        detail: Record<string, unknown>
+        domainId: string
+        error: string | null
+        id: string
+        outcome: 'verified' | 'mismatch' | 'record_missing' | 'dns_unavailable'
+    }[]
+    limit: number
+}
+
+export interface StatusDomainsInstallCertificateRequest {
+    params: {
+        domainId: string
+    }
+    body: {
+        certificatePem: string
+        rootId: string
+    }
+}
+
+export type StatusDomainsInstallCertificateResponse = {
+    certificate: {
+        fingerprintSha256: string
+        issuer: string
+        notAfter: string
+        notBefore: string
+        sans: string[]
+        serial: string
+        subject: string
+    } | null
+    challengeName: string
+    challengeToken: string
+    challengeType: 'txt' | 'cname'
+    createdAt: string
+    createdBy: string | null
+    hostname: string
+    id: string
+    isActive: boolean
+    lastVerifiedAt: string | null
+    renewalStatus: 'not_applicable' | 'valid' | 'expiring' | 'expired'
+    rowVersion: number
+    tlsIssuedAt: string | null
+    tlsLastError: string | null
+    tlsNextRenewalAt: string | null
+    tlsRequestedAt: string | null
+    tlsStatus:
+        | 'not_requested'
+        | 'requested'
+        | 'pending'
+        | 'issued'
+        | 'expiring'
+        | 'expired'
+        | 'failed'
+    updatedAt: string
+    updatedBy: string | null
+    verificationError: string | null
+    verificationStatus: 'pending' | 'verified' | 'failed'
+}
+
+export interface StatusDomainsListRequest {
+    query: {
+        rootId: string
+    }
+}
+
+export type StatusDomainsListResponse = {
+    generatedAt: string
+    items: {
+        certificate: {
+            fingerprintSha256: string
+            issuer: string
+            notAfter: string
+            notBefore: string
+            sans: string[]
+            serial: string
+            subject: string
+        } | null
+        challengeName: string
+        challengeToken: string
+        challengeType: 'txt' | 'cname'
+        createdAt: string
+        createdBy: string | null
+        hostname: string
+        id: string
+        isActive: boolean
+        lastVerifiedAt: string | null
+        renewalStatus: 'not_applicable' | 'valid' | 'expiring' | 'expired'
+        rowVersion: number
+        tlsIssuedAt: string | null
+        tlsLastError: string | null
+        tlsNextRenewalAt: string | null
+        tlsRequestedAt: string | null
+        tlsStatus:
+            | 'not_requested'
+            | 'requested'
+            | 'pending'
+            | 'issued'
+            | 'expiring'
+            | 'expired'
+            | 'failed'
+        updatedAt: string
+        updatedBy: string | null
+        verificationError: string | null
+        verificationStatus: 'pending' | 'verified' | 'failed'
+    }[]
+}
+
+export interface StatusDomainsRemoveRequest {
+    params: {
+        domainId: string
+    }
+    query: {
+        rootId: string
+    }
+}
+
+export type StatusDomainsRemoveResponse = {
+    domainId: string
+    removed: true
+}
+
+export interface StatusDomainsRequestCertificateRequest {
+    params: {
+        domainId: string
+    }
+    body: {
+        rootId: string
+    }
+}
+
+export type StatusDomainsRequestCertificateResponse = {
+    certificate: {
+        fingerprintSha256: string
+        issuer: string
+        notAfter: string
+        notBefore: string
+        sans: string[]
+        serial: string
+        subject: string
+    } | null
+    challengeName: string
+    challengeToken: string
+    challengeType: 'txt' | 'cname'
+    createdAt: string
+    createdBy: string | null
+    hostname: string
+    id: string
+    isActive: boolean
+    lastVerifiedAt: string | null
+    renewalStatus: 'not_applicable' | 'valid' | 'expiring' | 'expired'
+    rowVersion: number
+    tlsIssuedAt: string | null
+    tlsLastError: string | null
+    tlsNextRenewalAt: string | null
+    tlsRequestedAt: string | null
+    tlsStatus:
+        | 'not_requested'
+        | 'requested'
+        | 'pending'
+        | 'issued'
+        | 'expiring'
+        | 'expired'
+        | 'failed'
+    updatedAt: string
+    updatedBy: string | null
+    verificationError: string | null
+    verificationStatus: 'pending' | 'verified' | 'failed'
+}
+
+export interface StatusDomainsStatusRequest {
+    params: {
+        domainId: string
+    }
+    query: {
+        rootId: string
+    }
+}
+
+export type StatusDomainsStatusResponse = {
+    certificate: {
+        fingerprintSha256: string
+        issuer: string
+        notAfter: string
+        notBefore: string
+        sans: string[]
+        serial: string
+        subject: string
+    } | null
+    challengeName: string
+    challengeToken: string
+    challengeType: 'txt' | 'cname'
+    createdAt: string
+    createdBy: string | null
+    hostname: string
+    id: string
+    isActive: boolean
+    lastVerifiedAt: string | null
+    renewalStatus: 'not_applicable' | 'valid' | 'expiring' | 'expired'
+    rowVersion: number
+    tlsIssuedAt: string | null
+    tlsLastError: string | null
+    tlsNextRenewalAt: string | null
+    tlsRequestedAt: string | null
+    tlsStatus:
+        | 'not_requested'
+        | 'requested'
+        | 'pending'
+        | 'issued'
+        | 'expiring'
+        | 'expired'
+        | 'failed'
+    updatedAt: string
+    updatedBy: string | null
+    verificationError: string | null
+    verificationStatus: 'pending' | 'verified' | 'failed'
+}
+
+export interface StatusDomainsVerifyRequest {
+    params: {
+        domainId: string
+    }
+    body: {
+        rootId: string
+    }
+}
+
+export type StatusDomainsVerifyResponse = {
+    attempt: {
+        checkedAt: string
+        dependency: string | null
+        detail: Record<string, unknown>
+        domainId: string
+        error: string | null
+        id: string
+        outcome: 'verified' | 'mismatch' | 'record_missing' | 'dns_unavailable'
+    }
+    domain: {
+        certificate: {
+            fingerprintSha256: string
+            issuer: string
+            notAfter: string
+            notBefore: string
+            sans: string[]
+            serial: string
+            subject: string
+        } | null
+        challengeName: string
+        challengeToken: string
+        challengeType: 'txt' | 'cname'
+        createdAt: string
+        createdBy: string | null
+        hostname: string
+        id: string
+        isActive: boolean
+        lastVerifiedAt: string | null
+        renewalStatus: 'not_applicable' | 'valid' | 'expiring' | 'expired'
+        rowVersion: number
+        tlsIssuedAt: string | null
+        tlsLastError: string | null
+        tlsNextRenewalAt: string | null
+        tlsRequestedAt: string | null
+        tlsStatus:
+            | 'not_requested'
+            | 'requested'
+            | 'pending'
+            | 'issued'
+            | 'expiring'
+            | 'expired'
+            | 'failed'
+        updatedAt: string
+        updatedBy: string | null
+        verificationError: string | null
+        verificationStatus: 'pending' | 'verified' | 'failed'
+    }
 }
 
 export interface StatusPageChecksRequest {
@@ -36144,6 +50125,234 @@ export interface StatusPageValidateRequest {
 
 export type StatusPageValidateResponse = {
     ok: true
+}
+
+export interface StatusPageAdminSubscriberGetRequest {
+    params: {
+        subscriberId: string
+    }
+    query: {
+        rootId: string
+    }
+}
+
+export type StatusPageAdminSubscriberGetResponse = {
+    addressHash: string
+    channel: 'email' | 'webhook'
+    confirmExpiresAt: string | null
+    confirmedAt: string | null
+    createdAt: string
+    id: string
+    lastDelivery: {
+        attempt: number
+        createdAt: string
+        delivered: boolean
+        deliveredAt: string | null
+        error: string | null
+        id: string
+        responseStatus: number | null
+    } | null
+    maskedAddress: string
+    status: 'pending' | 'confirmed' | 'unsubscribed'
+    statusPageId: string
+    suppression: {
+        createdAt: string | null
+        createdBy: string | null
+        reason: string | null
+        suppressed: boolean
+        updatedAt: string | null
+    }
+    unsubscribedAt: string | null
+    updatedAt: string
+}
+
+export interface StatusPageAdminSubscriberRemoveRequest {
+    params: {
+        subscriberId: string
+    }
+    body: {
+        rootId: string
+    }
+}
+
+export type StatusPageAdminSubscriberRemoveResponse = {
+    addressHash: string
+    channel: 'email' | 'webhook'
+    confirmExpiresAt: string | null
+    confirmedAt: string | null
+    createdAt: string
+    id: string
+    maskedAddress: string
+    status: 'pending' | 'confirmed' | 'unsubscribed'
+    statusPageId: string
+    suppression: {
+        createdAt: string | null
+        createdBy: string | null
+        reason: string | null
+        suppressed: boolean
+        updatedAt: string | null
+    }
+    unsubscribedAt: string | null
+    updatedAt: string
+}
+
+export interface StatusPageAdminSubscriberResendRequest {
+    params: {
+        subscriberId: string
+    }
+    body: {
+        rootId: string
+    }
+}
+
+export type StatusPageAdminSubscriberResendResponse = {
+    addressHash: string
+    channel: 'email' | 'webhook'
+    confirmExpiresAt: string | null
+    confirmedAt: string | null
+    createdAt: string
+    id: string
+    maskedAddress: string
+    status: 'pending' | 'confirmed' | 'unsubscribed'
+    statusPageId: string
+    suppression: {
+        createdAt: string | null
+        createdBy: string | null
+        reason: string | null
+        suppressed: boolean
+        updatedAt: string | null
+    }
+    unsubscribedAt: string | null
+    updatedAt: string
+}
+
+export interface StatusPageAdminSubscribersListRequest {
+    query: {
+        channel?: 'email' | 'webhook'
+        limit?: number
+        offset?: number
+        query?: string
+        rootId: string
+        status?: 'pending' | 'confirmed' | 'unsubscribed'
+    }
+}
+
+export type StatusPageAdminSubscribersListResponse = {
+    hasMore: boolean
+    items: {
+        addressHash: string
+        channel: 'email' | 'webhook'
+        confirmExpiresAt: string | null
+        confirmedAt: string | null
+        createdAt: string
+        id: string
+        maskedAddress: string
+        status: 'pending' | 'confirmed' | 'unsubscribed'
+        statusPageId: string
+        suppression: {
+            createdAt: string | null
+            createdBy: string | null
+            reason: string | null
+            suppressed: boolean
+            updatedAt: string | null
+        }
+        unsubscribedAt: string | null
+        updatedAt: string
+    }[]
+    limit: number
+    offset: number
+    total: number
+}
+
+export interface StatusPageAdminSubscriberSuppressRequest {
+    params: {
+        subscriberId: string
+    }
+    body: {
+        reason?: string
+        rootId: string
+    }
+}
+
+export type StatusPageAdminSubscriberSuppressResponse = {
+    addressHash: string
+    channel: 'email' | 'webhook'
+    confirmExpiresAt: string | null
+    confirmedAt: string | null
+    createdAt: string
+    id: string
+    maskedAddress: string
+    status: 'pending' | 'confirmed' | 'unsubscribed'
+    statusPageId: string
+    suppression: {
+        createdAt: string | null
+        createdBy: string | null
+        reason: string | null
+        suppressed: boolean
+        updatedAt: string | null
+    }
+    unsubscribedAt: string | null
+    updatedAt: string
+}
+
+export interface StatusPageAdminSubscriberUnsuppressRequest {
+    params: {
+        subscriberId: string
+    }
+    body: {
+        rootId: string
+    }
+}
+
+export type StatusPageAdminSubscriberUnsuppressResponse = {
+    addressHash: string
+    channel: 'email' | 'webhook'
+    confirmExpiresAt: string | null
+    confirmedAt: string | null
+    createdAt: string
+    id: string
+    maskedAddress: string
+    status: 'pending' | 'confirmed' | 'unsubscribed'
+    statusPageId: string
+    suppression: {
+        createdAt: string | null
+        createdBy: string | null
+        reason: string | null
+        suppressed: boolean
+        updatedAt: string | null
+    }
+    unsubscribedAt: string | null
+    updatedAt: string
+}
+
+export interface StatusPageAdminSubscriberVerifyRequest {
+    params: {
+        subscriberId: string
+    }
+    body: {
+        rootId: string
+    }
+}
+
+export type StatusPageAdminSubscriberVerifyResponse = {
+    addressHash: string
+    channel: 'email' | 'webhook'
+    confirmExpiresAt: string | null
+    confirmedAt: string | null
+    createdAt: string
+    id: string
+    maskedAddress: string
+    status: 'pending' | 'confirmed' | 'unsubscribed'
+    statusPageId: string
+    suppression: {
+        createdAt: string | null
+        createdBy: string | null
+        reason: string | null
+        suppressed: boolean
+        updatedAt: string | null
+    }
+    unsubscribedAt: string | null
+    updatedAt: string
 }
 
 export interface StorageCredentialsListRequest {
@@ -36584,14 +50793,16 @@ export interface StorageBucketsMeasureRequest {
 
 export type StorageBucketsMeasureResponse = {
     bucketId: string
-    measuredAt: string
+    measuredAt: string | null
     objectCount: number
     sizeBytes: number
     truncated: boolean
 }
 
 export interface StorageBucketsMeasureAllRequest {
-    body: Record<string, never>
+    body: {
+        trigger?: 'manual' | 'scheduled'
+    }
 }
 
 export type StorageBucketsMeasureAllResponse = {
@@ -36600,7 +50811,171 @@ export type StorageBucketsMeasureAllResponse = {
         reason: string
     }[]
     measured: number
+    runId: string
+    status: 'succeeded' | 'partial' | 'failed'
     truncated: boolean
+}
+
+export interface StorageBucketsMeasureRunsRequest {
+    query?: {
+        limit?: number
+    }
+}
+
+export type StorageBucketsMeasureRunsResponse = {
+    data: {
+        actorId: string | null
+        error: string | null
+        failed: {
+            bucketId: string
+            reason: string
+        }[]
+        finishedAt: string | null
+        id: string
+        measured: number
+        startedAt: string
+        status: 'running' | 'succeeded' | 'partial' | 'failed'
+        trigger: 'manual' | 'scheduled'
+        truncated: boolean
+    }[]
+    lease: {
+        expiresAt: string
+        owner: string
+    } | null
+}
+
+export interface StorageBucketsObjectsDeleteRequest {
+    params: {
+        bucketId: string
+    }
+    body: {
+        confirm: true
+        expectedEtag?: string
+        key: string
+    }
+}
+
+export type StorageBucketsObjectsDeleteResponse = {
+    key: string
+    success: boolean
+}
+
+export interface StorageBucketsObjectsDownloadRequest {
+    params: {
+        bucketId: string
+    }
+    body: {
+        key: string
+    }
+}
+
+export type StorageBucketsObjectsDownloadResponse = {
+    bodyBase64: string
+    bucketId: string
+    contentType: string | null
+    etag: string | null
+    key: string
+    sha256: string | null
+    sizeBytes: number
+}
+
+export interface StorageBucketsObjectsListRequest {
+    params: {
+        bucketId: string
+    }
+    query?: {
+        continuationToken?: string
+        delimiter?: string
+        limit?: number
+        prefix?: string
+    }
+}
+
+export type StorageBucketsObjectsListResponse = {
+    bucketId: string
+    commonPrefixes: string[]
+    delimiter: string | null
+    isTruncated: boolean
+    nextContinuationToken: string | null
+    objects: {
+        etag: string | null
+        key: string
+        sizeBytes: number
+    }[]
+    prefix: string | null
+}
+
+export interface StorageBucketsObjectsPresignGetRequest {
+    params: {
+        bucketId: string
+    }
+    body: {
+        expiresSeconds: number
+        key: string
+    }
+}
+
+export type StorageBucketsObjectsPresignGetResponse = {
+    expiresAt: string
+    headers: Record<string, string>
+    method: 'GET' | 'PUT'
+    url: string
+}
+
+export interface StorageBucketsObjectsPresignPutRequest {
+    params: {
+        bucketId: string
+    }
+    body: {
+        contentType?: string
+        expiresSeconds: number
+        key: string
+    }
+}
+
+export type StorageBucketsObjectsPresignPutResponse = {
+    expiresAt: string
+    headers: Record<string, string>
+    method: 'GET' | 'PUT'
+    url: string
+}
+
+export interface StorageBucketsObjectsStatRequest {
+    params: {
+        bucketId: string
+    }
+    query: {
+        key: string
+    }
+}
+
+export type StorageBucketsObjectsStatResponse = {
+    bucketId: string
+    contentType: string | null
+    etag: string | null
+    key: string
+    sha256: string | null
+    sizeBytes: number | null
+}
+
+export interface StorageBucketsObjectsUploadRequest {
+    params: {
+        bucketId: string
+    }
+    body: {
+        bodyBase64: string
+        contentType?: string
+        key: string
+    }
+}
+
+export type StorageBucketsObjectsUploadResponse = {
+    bucketId: string
+    contentType: string | null
+    etag: string | null
+    key: string
+    sha256: string | null
+    sizeBytes: number | null
 }
 
 export interface StorageBucketsPresignGetRequest {
@@ -36649,12 +51024,13 @@ export interface StorageBucketsUsageRequest {
 
 export type StorageBucketsUsageResponse = {
     bucketId: string
-    measuredAt: string
+    measuredAt: string | null
     objectCount: number
     samples: {
         measuredAt: string
         objectCount: number
         sizeBytes: number
+        truncated: boolean
     }[]
     sizeBytes: number
     truncated: boolean
@@ -40572,6 +54948,86 @@ export type TemplateVerifyRegistrySignatureResponse = {
     signatureStatus: 'valid' | 'invalid' | 'missing' | 'unavailable'
     signer: string | null
     valid: boolean
+}
+
+export interface TracesGetRequest {
+    params: {
+        traceId: string
+    }
+}
+
+export type TracesGetResponse = {
+    durationMs: number | null
+    found: boolean
+    services: string[]
+    spans: {
+        attributes: Record<string, string>
+        durationMs: number
+        kind:
+            | 'internal'
+            | 'server'
+            | 'client'
+            | 'producer'
+            | 'consumer'
+            | 'unknown'
+        name: string
+        parentSpanId: string | null
+        serviceName: string
+        spanId: string
+        startedAt: string
+        status: 'ok' | 'error' | 'unset'
+        traceId: string
+    }[]
+    startedAt: string | null
+    status: {
+        available: boolean
+        checkedAt: string
+        error: string | null
+        store: 'persisted_otlp'
+    }
+    traceId: string
+}
+
+export interface TracesSearchRequest {
+    query?: {
+        attributeKey?: string | null
+        attributeValue?: string | null
+        from?: string | null
+        limit?: number
+        projectId?: string | null
+        service?: string | null
+        serviceId?: string | null
+        status?: 'ok' | 'error' | 'unset' | null
+        to?: string | null
+        traceId?: string | null
+        window?: '15m' | '1h' | '6h' | '24h' | '30d' | null
+    }
+}
+
+export type TracesSearchResponse = {
+    status: {
+        available: boolean
+        checkedAt: string
+        error: string | null
+        store: 'persisted_otlp'
+    }
+    traces: {
+        durationMs: number
+        errorCount: number
+        rootName: string
+        rootServiceName: string
+        spanCount: number
+        startedAt: string
+        traceId: string
+    }[]
+    truncated: boolean
+}
+
+export type TracesStatusResponse = {
+    available: boolean
+    checkedAt: string
+    error: string | null
+    store: 'persisted_otlp'
 }
 
 export interface UpgradeApplyRequest {

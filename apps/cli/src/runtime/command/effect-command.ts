@@ -17,17 +17,18 @@ import {
 } from '@deployer/nest-effect'
 
 import {
+    DeploymentMode,
+    type DeploymentModeOverrides,
+} from '../config/deployment-mode'
+import {
     CliOutput,
     createCliOutput,
     type CommandResult,
 } from '../output-errors/cli-output'
-import { CliSignals } from './cli-signals'
-import {
-    DeploymentMode,
-    type DeploymentModeOverrides,
-} from '../config/deployment-mode'
 import { exitCodeForExit, toCliFailure } from '../output-errors/errors'
 import { CLI_VERSION } from '../version'
+
+import { CliSignals } from './cli-signals'
 
 import type { CliOutputShape } from '../output-errors/cli-output'
 

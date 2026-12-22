@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { ABSENT } from '../json/json'
+
 import { explainSetting, resolveSettings, type SettingLayer } from './resolve'
 
 import type { SettingSpec } from '../spec/spec'

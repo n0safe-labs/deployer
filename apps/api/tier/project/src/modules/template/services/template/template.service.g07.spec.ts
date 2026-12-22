@@ -7,15 +7,15 @@ import type {
     DeploymentTemplate,
     TemplateInstallation,
 } from '@deployer/contracts-entities'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
+import { ProjectAccessDenied } from '@deployer/shared/core/modules/project/services/project-access.service'
 import { ServiceClient } from '@deployer/shared/server'
 
 import { ResourceNotFound } from '@/modules/project/domain/project/project.errors'
-import { ProjectAccessDenied } from '@deployer/shared/core/modules/project/services/project-access.service'
 import { ServiceStore } from '@/modules/service/repositories/service.repository'
 import { ServiceService } from '@/modules/service/services/service/service.service'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ProjectDb } from '@project/core/database/project-db'
 
 import { TemplateStore } from '../../repositories/template.repository'

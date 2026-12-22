@@ -282,6 +282,10 @@ describe('RuntimeClient over a real Unix socket', () => {
     it('falls back to the injected socket and token environment', async () => {
         vi.stubEnv('DEPLOYER_RUNTIME_SOCKET', socketPath)
         vi.stubEnv('DEPLOYER_RUNTIME_TOKEN', 'env-token')
+        vi.stubEnv(
+            'DEPLOYER_RUNTIME_TOKEN_FILE',
+            join(directory, 'missing-token')
+        )
         const client = makeClient()
 
         expect(client.isAvailable()).toBe(true)

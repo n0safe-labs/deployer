@@ -53,16 +53,7 @@ const TEST_FILE = /\.(?:spec|test)\.ts$/
  * This is the `AUTHZ-012` tail: the BFF, fleet, runtime and orchestrator edges that were still `requireAuth()`-only (or
  * anonymous by design) when the check landed.
  */
-export const LEGACY_UNDECLARED: Readonly<Record<string, string>> = {
-    'apps/api/tier/orchestrator/src/modules/orchestrator/orchestrator.controller.ts':
-        'internal control-plane surface driven by the CLI and system actors; it predates the access middleware and declares nothing yet',
-    'apps/api/tier/orchestrator/src/modules/setup-engine/controllers/setup-session.controller.ts':
-        'setup engine: runs before an account exists, the setup session id is the credential',
-    'apps/api/tier/orchestrator/src/modules/setup-wizard/wizard.controller.ts':
-        'setup wizard (the setup app\u2019s surface): pre-account bootstrap, no account to authorize against',
-    'apps/api/tier/orchestrator/src/modules/upgrade/upgrade.controller.ts':
-        'CLI-driven upgrade: the CLI verifies the release before it calls, and no account is guaranteed mid-upgrade',
-}
+export const LEGACY_UNDECLARED: Readonly<Record<string, string>> = {}
 
 type ControllerSource = { path: string; text: string }
 

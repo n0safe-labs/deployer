@@ -166,8 +166,11 @@ function fakeRepository(fake: FakeState): RuntimeAppPeerRepositoryShape {
             fake.keys
                 .filter((key) => key.grantId === grantId)
                 .sort((left, right) => right.generation - left.generation),
-        findKeyByKeyId: async (keyId) =>
-            fake.keys.find((key) => key.keyId === keyId) ?? null,
+        findKeyByKeyId: async (organizationId, keyId) =>
+            fake.keys.find(
+                (key) =>
+                    key.keyId === keyId && key.organizationId === organizationId
+            ) ?? null,
         insertKey: async (input: RuntimeAppPeerKeyInsert) => {
             const row: RuntimeAppPeerKeyRow = {
                 id: input.id ?? randomUUID(),
@@ -494,6 +497,69 @@ describe('RuntimeAppPeerController peer assertion mint/verify', () => {
         })
     })
 
+    it('keeps an old active key valid through its overlap expiry, then rejects expired, retired and revoked keys', async () => {
+        const fake = fakeState()
+        const minted = await mint(fake)
+        const targetToken = token({ serviceId: TARGET, sub: 'wl_target' })
+        const key = fake.keys[0]
+        if (key === undefined) throw new Error('key missing')
+
+        key.expiresAt = new Date(NOW.getTime() + 2_000)
+        const beforeExpiry = await callProcedure<{ verified: boolean }>(
+            controller.verify(),
+            { assertion: minted.assertion, audience: 'peer' },
+            contextWith({
+                token: targetToken,
+                repository: fakeRepository(fake),
+                now: new Date(NOW.getTime() + 1_000),
+            })
+        )
+        expect(beforeExpiry.verified).toBe(true)
+
+        const afterExpiry = await callProcedure(
+            controller.verify(),
+            { assertion: minted.assertion, audience: 'peer' },
+            contextWith({
+                token: targetToken,
+                repository: fakeRepository(fake),
+                now: new Date(NOW.getTime() + 3_000),
+            })
+        ).catch((cause: unknown) => cause)
+        expect(afterExpiry).toMatchObject({
+            code: 'UNAUTHENTICATED',
+            data: { statusCode: 401, reason: 'key_expired' },
+        })
+
+        key.expiresAt = null
+        key.status = 'retired'
+        const retired = await callProcedure(
+            controller.verify(),
+            { assertion: minted.assertion, audience: 'peer' },
+            contextWith({
+                token: targetToken,
+                repository: fakeRepository(fake),
+            })
+        ).catch((cause: unknown) => cause)
+        expect(retired).toMatchObject({
+            code: 'UNAUTHENTICATED',
+            data: { statusCode: 401, reason: 'key_retired' },
+        })
+
+        key.status = 'revoked'
+        const revoked = await callProcedure(
+            controller.verify(),
+            { assertion: minted.assertion, audience: 'peer' },
+            contextWith({
+                token: targetToken,
+                repository: fakeRepository(fake),
+            })
+        ).catch((cause: unknown) => cause)
+        expect(revoked).toMatchObject({
+            code: 'UNAUTHENTICATED',
+            data: { statusCode: 401, reason: 'key_revoked' },
+        })
+    })
+
     it('rejects not-yet-valid, unknown key, revoked key/grant/jti and scope escalation', async () => {
         const fake = fakeState()
         const minted = await mint(fake)
@@ -565,6 +631,14 @@ describe('RuntimeAppPeerController peer assertion mint/verify', () => {
         expect(await verifyWith(unknownToken)).toMatchObject({
             code: 'UNAUTHENTICATED',
             data: { statusCode: 401, reason: 'key_unknown' },
+        })
+
+        const wrongGeneration = sign({
+            keyGeneration: baseSignInput.keyGeneration + 1,
+        })
+        expect(await verifyWith(wrongGeneration)).toMatchObject({
+            code: 'UNAUTHENTICATED',
+            data: { statusCode: 401, reason: 'key_generation_mismatch' },
         })
 
         const scopeEscalated = sign({ scopes: ['peer.admin'] })

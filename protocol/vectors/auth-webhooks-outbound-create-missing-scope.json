@@ -1,0 +1,22 @@
+{
+    "name": "auth-webhooks-outbound-create-missing-scope",
+    "category": "auth",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/webhooks/outbound",
+        "headers": {
+            "authorization": "Bearer tok_limited",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json"
+        },
+        "body": "{\"name\":\"conformance-outbound-created\",\"url\":\"https://hooks.example.com/deployer\"}"
+    },
+    "expect": {
+        "status": 403,
+        "errorCode": "PERMISSION_DENIED",
+        "json": {
+            "code": "PERMISSION_DENIED"
+        }
+    },
+    "requires": "fake-agent"
+}

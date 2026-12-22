@@ -147,5 +147,5 @@ export function agentUpgradeVerdict(input: {
 
 /** Whether the agent has nothing in flight: the drain phase waits for this before it lets go of the process. */
 export function agentDrained(status: NodeDoorStatus | null): boolean {
-    return status !== null && status.load.openStreams === 0
+    return status?.load.openStreams === 0
 }

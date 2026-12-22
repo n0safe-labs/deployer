@@ -24,6 +24,8 @@ import {
     type DeclarativeSecretDrift,
     type DeclarativeSecretReference,
 } from '@deployer/project-contracts/modules/declarative/index'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import type { Actor } from '@deployer/shared/core/utils/actor.utils'
 
 import { ManifestService } from '@/modules/manifest/services/manifest.service'
 import {
@@ -38,9 +40,7 @@ import {
 import { ProjectStore } from '@/modules/project/repositories/project.repository'
 import { ServiceService } from '@/modules/service/services/service/service.service'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ProjectDb } from '@project/core/database/project-db'
-import type { Actor } from '@deployer/shared/core/utils/actor.utils'
 
 import {
     declarativePlanHash,

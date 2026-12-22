@@ -1,6 +1,12 @@
 import { Context, Effect } from 'effect'
 
 import { parseResourceCommentMentionIds } from '@deployer/project-contracts/modules/comments/index'
+import type {
+    ResourceCommentCreateInput,
+    ResourceCommentListInput,
+    ResourceCommentUpdateInput,
+} from '@deployer/project-contracts/modules/comments/index'
+import type { ResourceCommentRow } from '@deployer/schema/global/project/resource-comment'
 import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 
 import { ActivityRecorder } from '@/modules/activity/services/activity-recorder.service'
@@ -17,13 +23,6 @@ import {
     type CommentAuthor,
     type CommentWithMentions,
 } from '../repositories/comments.repository'
-
-import type { ResourceCommentRow } from '@deployer/schema/global/project/resource-comment'
-import type {
-    ResourceCommentCreateInput,
-    ResourceCommentListInput,
-    ResourceCommentUpdateInput,
-} from '@deployer/project-contracts/modules/comments/index'
 
 /** The stored mention set: body `@tokens` UNION the explicit ids, first-use order. */
 function unionMentionIds(

@@ -41,6 +41,8 @@ export interface ServiceEntry {
     type: string
     providerId: string
     active: boolean
+    /** H07: persisted draft rows never take bulk lifecycle actions. */
+    state?: 'active' | 'draft'
     port: number | null
     updatedAt: string
     latestRelease: ServiceReleaseRef | null
@@ -258,6 +260,7 @@ export function bulkTargets(
     selected: readonly ServiceEntry[]
 ): { targets: ServiceEntry[]; skipped: ServiceEntry[] } {
     const applies = (entry: ServiceEntry): boolean => {
+        if (entry.state === 'draft') return false
         switch (action) {
             case 'pause':
                 return entry.active

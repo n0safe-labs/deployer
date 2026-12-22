@@ -17,7 +17,50 @@ import {
     domainAppNodeSchema,
     domainAppOrganizationSchema,
     domainAppPolicySchema,
+    runtimeAppHostnameAddSchema,
+    runtimeAppHostnameRemoveSchema,
+    runtimeAppHostnameVerifySchema,
+    runtimeAppPortPublicationSchema,
+    runtimeAppPortsListSchema,
+    runtimeAppUrlsSchema,
+    runtimeCdnPurgeCreateSchema,
+    runtimeCdnPurgeListSchema,
+    runtimeCdnPurgeRequestSchema,
+    runtimeConfigHistoryPageSchema,
     runtimeConfigWatchEventSchema,
+    runtimeConfigWatchPollResponseSchema,
+    runtimeFlagEvaluateBatchOutputSchema,
+    runtimeFlagHistoryPageSchema,
+    runtimeFlagWatchPollResponseSchema,
+    runtimeMetricEmitResultSchema,
+    runtimeMetricScrapeConfigDeleteResultSchema,
+    runtimeMetricScrapeConfigSchema,
+    runtimeMetricStreamEventSchema,
+    runtimeWebhookEndpointCreateSchema,
+    runtimeWebhookEndpointDeleteSchema,
+    runtimeWebhookEndpointRotateSecretSchema,
+    runtimeWebhookEndpointsListSchema,
+    runtimeWebhookInboundDeliveriesSchema,
+    runtimeWebhookOutboundDeliveriesSchema,
+    runtimeWebhookSubscriptionCreateSchema,
+    runtimeWebhookSubscriptionDeleteSchema,
+    runtimeWebhookSubscriptionsListSchema,
+    runtimeSidecarLogsSchema,
+    runtimeSidecarRemoveSchema,
+    runtimeSidecarSchema,
+    runtimeSidecarsListSchema,
+    type RuntimeAppHostnameAddInput,
+    type RuntimeAppPortAllocateInput,
+    type RuntimeAppPortExposeInput,
+    type RuntimeCdnPurgeCreateInput,
+    type RuntimeCdnPurgeListQuery,
+    type RuntimeSidecarCreateInput,
+    type RuntimeSidecarLogsQuery,
+    type RuntimeWebhookEndpointCreateInput,
+    type RuntimeWebhookEndpointRotateSecretInput,
+    type RuntimeWebhookInboundDeliveriesQuery,
+    type RuntimeWebhookOutboundDeliveriesQuery,
+    type RuntimeWebhookSubscriptionCreateInput,
     runtimeEventPublishInputSchema,
     runtimeEventPublishSchema,
     runtimeFlagWatchEventSchema,
@@ -44,7 +87,10 @@ import {
     runtimeProcessListSchema,
     runtimeProcessLogLineSchema,
     runtimeProcessLogsQuerySchema,
+    runtimeProcessPolicySchema,
+    runtimeProcessPolicyUpdateInputSchema,
     runtimeProcessSchema,
+    runtimeProcessSignalSchema,
     runtimeProcessTaskInputSchema,
     runtimeProcessTaskSchema,
     runtimeScheduleActionInputSchema,
@@ -83,8 +129,21 @@ import {
     runtimeUsageRecordInputSchema,
     runtimeUsageRecordResultSchema,
     signWorkloadAssertion,
+    type RuntimeConfigHistoryPage,
     type RuntimeConfigSnapshot,
     type RuntimeConfigWatchEvent,
+    type RuntimeConfigWatchPollResponse,
+    type RuntimeFlagEvaluateBatchInput,
+    type RuntimeFlagEvaluateBatchOutput,
+    type RuntimeFlagHistoryPage,
+    type RuntimeFlagWatchPollResponse,
+    type RuntimeMetricEmitInput,
+    type RuntimeMetricEmitResult,
+    type RuntimeMetricScrapeConfig,
+    type RuntimeMetricScrapeConfigDeleteResult,
+    type RuntimeMetricScrapeConfigSetInput,
+    type RuntimeMetricStreamEvent,
+    type RuntimeMetricStreamQuery,
     type RuntimeDeployment,
     type RuntimeFlagEvaluateInput,
     type RuntimeFlagEvaluation,
@@ -192,6 +251,11 @@ export type RuntimeSecretRotateInput = z.infer<
 export type RuntimeSecretRotate = z.infer<typeof runtimeSecretRotateSchema>
 
 export type RuntimeProcess = z.infer<typeof runtimeProcessSchema>
+export type RuntimeProcessPolicy = z.infer<typeof runtimeProcessPolicySchema>
+export type RuntimeProcessPolicyUpdateInput = z.input<
+    typeof runtimeProcessPolicyUpdateInputSchema
+>
+export type RuntimeProcessSignal = z.infer<typeof runtimeProcessSignalSchema>
 export type RuntimeProcessList = z.infer<typeof runtimeProcessListSchema>
 export type RuntimeProcessCreateInput = z.infer<
     typeof runtimeProcessCreateInputSchema
@@ -251,7 +315,8 @@ export class RuntimeDomainUnavailableError extends Error {
     constructor(
         readonly target: RuntimeDomainTarget,
         readonly reason: string,
-        readonly status?: number
+        readonly status?: number,
+        readonly details?: Record<string, unknown>
     ) {
         super(`Runtime domain "${target}" is unavailable (${reason}).`)
         this.name = 'RuntimeDomainUnavailableError'
@@ -293,7 +358,8 @@ export class RuntimeDomainPreconditionError extends Error {
 
     constructor(
         readonly target: RuntimeDomainTarget,
-        readonly reason = 'precondition_failed'
+        readonly reason = 'precondition_failed',
+        readonly details?: Record<string, unknown>
     ) {
         super(`Runtime domain "${target}" precondition failed (${reason}).`)
         this.name = 'RuntimeDomainPreconditionError'
@@ -355,7 +421,8 @@ export class RuntimeDomainConflictError extends Error {
 
     constructor(
         readonly target: RuntimeDomainTarget,
-        readonly reason = 'conflict'
+        readonly reason = 'conflict',
+        readonly details?: Record<string, unknown>
     ) {
         super(`Runtime domain "${target}" reported a conflict (${reason}).`)
         this.name = 'RuntimeDomainConflictError'
@@ -393,12 +460,39 @@ export type RuntimeDomainCall = {
     readonly requestId: string
     readonly traceparent?: string | null
     readonly subjectId?: string | null
+    readonly idempotencyKey?: string | null
     readonly signal?: AbortSignal
 }
 
 export type RuntimeDomainWatchChunk<T> = {
     readonly cursor: string
     readonly event: T
+}
+
+export type RuntimeDomainConfigHistoryQuery = {
+    readonly after?: string
+    readonly limit?: number
+}
+
+export type RuntimeDomainConfigWatchPollQuery = {
+    readonly after?: string
+    readonly waitMs?: number
+    readonly ifNoneMatch?: string
+    readonly ifModifiedSince?: string
+}
+
+export type RuntimeDomainFlagsHistoryQuery = {
+    readonly after?: string
+    readonly limit?: number
+    readonly subjectId?: string
+}
+
+export type RuntimeDomainFlagsWatchPollQuery = {
+    readonly after?: string
+    readonly waitMs?: number
+    readonly subjectId?: string
+    readonly ifNoneMatch?: string
+    readonly ifModifiedSince?: string
 }
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>
@@ -410,7 +504,7 @@ export type RuntimeDomainGatewayOptions = {
     readonly now?: () => number
 }
 
-type JsonSchema<T> = {
+export type JsonSchema<T> = {
     readonly safeParse: (
         value: unknown
     ) =>
@@ -435,6 +529,22 @@ export type RuntimeDomainGatewayShape = {
         target: RuntimeDomainTarget,
         scopes: readonly RuntimeScope[]
     ) => Effect.Effect<string, RuntimeDomainUnavailableError, NodeState>
+    readonly requestDomainJson: <T>(
+        call: RuntimeDomainCall,
+        target: RuntimeDomainTarget,
+        options: {
+            readonly path: string
+            readonly method?: 'GET' | 'POST' | 'DELETE'
+            readonly scopes: readonly RuntimeScope[]
+            readonly schema: JsonSchema<T>
+            readonly body?: unknown
+            readonly query?: Readonly<
+                Record<string, string | number | boolean | undefined>
+            >
+            readonly subjectHeader?: boolean
+            readonly timeoutMs?: number
+        }
+    ) => Effect.Effect<T, RuntimeDomainError, NodeState>
     readonly getContext: (
         target: RuntimeDomainTarget,
         call: RuntimeDomainCall
@@ -485,6 +595,64 @@ export type RuntimeDomainGatewayShape = {
     readonly getMetricsScrape: (
         call: RuntimeDomainCall
     ) => Effect.Effect<RuntimeMetricsScrape, RuntimeDomainError, NodeState>
+    readonly emitMetric: (
+        call: RuntimeDomainCall,
+        input: RuntimeMetricEmitInput
+    ) => Effect.Effect<RuntimeMetricEmitResult, RuntimeDomainError, NodeState>
+    readonly streamMetrics: (
+        call: RuntimeDomainCall,
+        query: RuntimeMetricStreamQuery
+    ) => Effect.Effect<
+        AsyncIterable<RuntimeMetricStreamEvent>,
+        RuntimeDomainError,
+        NodeState
+    >
+    readonly getMetricScrapeConfig: (
+        call: RuntimeDomainCall
+    ) => Effect.Effect<RuntimeMetricScrapeConfig, RuntimeDomainError, NodeState>
+    readonly setMetricScrapeConfig: (
+        call: RuntimeDomainCall,
+        input: RuntimeMetricScrapeConfigSetInput
+    ) => Effect.Effect<RuntimeMetricScrapeConfig, RuntimeDomainError, NodeState>
+    readonly deleteMetricScrapeConfig: (
+        call: RuntimeDomainCall
+    ) => Effect.Effect<
+        RuntimeMetricScrapeConfigDeleteResult,
+        RuntimeDomainError,
+        NodeState
+    >
+    readonly configHistory: (
+        call: RuntimeDomainCall,
+        query: RuntimeDomainConfigHistoryQuery
+    ) => Effect.Effect<RuntimeConfigHistoryPage, RuntimeDomainError, NodeState>
+    readonly configWatchPoll: (
+        call: RuntimeDomainCall,
+        query: RuntimeDomainConfigWatchPollQuery
+    ) => Effect.Effect<
+        RuntimeConfigWatchPollResponse,
+        RuntimeDomainError,
+        NodeState
+    >
+    readonly flagsHistory: (
+        call: RuntimeDomainCall,
+        query: RuntimeDomainFlagsHistoryQuery
+    ) => Effect.Effect<RuntimeFlagHistoryPage, RuntimeDomainError, NodeState>
+    readonly flagsWatchPoll: (
+        call: RuntimeDomainCall,
+        query: RuntimeDomainFlagsWatchPollQuery
+    ) => Effect.Effect<
+        RuntimeFlagWatchPollResponse,
+        RuntimeDomainError,
+        NodeState
+    >
+    readonly flagsEvaluateBatch: (
+        call: RuntimeDomainCall,
+        input: RuntimeFlagEvaluateBatchInput
+    ) => Effect.Effect<
+        RuntimeFlagEvaluateBatchOutput,
+        RuntimeDomainError,
+        NodeState
+    >
     readonly recordUsage: (
         call: RuntimeDomainCall,
         input: RuntimeUsageRecordInput
@@ -602,6 +770,22 @@ export type RuntimeDomainGatewayShape = {
         call: RuntimeDomainCall,
         processId: string
     ) => Effect.Effect<RuntimeProcess, RuntimeDomainError, NodeState>
+    readonly getProcessPolicy: (
+        call: RuntimeDomainCall
+    ) => Effect.Effect<RuntimeProcessPolicy, RuntimeDomainError, NodeState>
+    readonly updateProcessPolicy: (
+        call: RuntimeDomainCall,
+        input: RuntimeProcessPolicyUpdateInput
+    ) => Effect.Effect<RuntimeProcessPolicy, RuntimeDomainError, NodeState>
+    readonly startProcess: (
+        call: RuntimeDomainCall,
+        processId: string
+    ) => Effect.Effect<RuntimeProcess, RuntimeDomainError, NodeState>
+    readonly signalProcess: (
+        call: RuntimeDomainCall,
+        processId: string,
+        input: RuntimeProcessSignal
+    ) => Effect.Effect<RuntimeProcess, RuntimeDomainError, NodeState>
     readonly execProcess: (
         call: RuntimeDomainCall,
         input: RuntimeProcessExecInput
@@ -701,7 +885,228 @@ export type RuntimeDomainGatewayShape = {
         RuntimeDomainError,
         NodeState
     >
+    readonly listNetworkUrls: (
+        call: RuntimeDomainCall
+    ) => Effect.Effect<
+        z.infer<typeof runtimeAppUrlsSchema>,
+        RuntimeDomainError,
+        NodeState
+    >
+    readonly addNetworkHostname: (
+        call: RuntimeDomainCall,
+        input: RuntimeAppHostnameAddInput
+    ) => Effect.Effect<
+        z.infer<typeof runtimeAppHostnameAddSchema>,
+        RuntimeDomainError,
+        NodeState
+    >
+    readonly verifyNetworkHostname: (
+        call: RuntimeDomainCall,
+        requestId: string
+    ) => Effect.Effect<
+        z.infer<typeof runtimeAppHostnameVerifySchema>,
+        RuntimeDomainError,
+        NodeState
+    >
+    readonly removeNetworkHostname: (
+        call: RuntimeDomainCall,
+        requestId: string
+    ) => Effect.Effect<
+        z.infer<typeof runtimeAppHostnameRemoveSchema>,
+        RuntimeDomainError,
+        NodeState
+    >
+    readonly listNetworkPorts: (
+        call: RuntimeDomainCall
+    ) => Effect.Effect<
+        z.infer<typeof runtimeAppPortsListSchema>,
+        RuntimeDomainError,
+        NodeState
+    >
+    readonly allocateNetworkPort: (
+        call: RuntimeDomainCall,
+        input: RuntimeAppPortAllocateInput
+    ) => Effect.Effect<
+        z.infer<typeof runtimeAppPortPublicationSchema>,
+        RuntimeDomainError,
+        NodeState
+    >
+    readonly exposeNetworkPort: (
+        call: RuntimeDomainCall,
+        publicationId: string,
+        input: RuntimeAppPortExposeInput
+    ) => Effect.Effect<
+        z.infer<typeof runtimeAppPortPublicationSchema>,
+        RuntimeDomainError,
+        NodeState
+    >
+    readonly releaseNetworkPort: (
+        call: RuntimeDomainCall,
+        publicationId: string
+    ) => Effect.Effect<
+        z.infer<typeof runtimeAppPortPublicationSchema>,
+        RuntimeDomainError,
+        NodeState
+    >
+    readonly listInboundWebhooks: (
+        call: RuntimeDomainCall
+    ) => Effect.Effect<
+        z.infer<typeof runtimeWebhookEndpointsListSchema>,
+        RuntimeDomainError,
+        NodeState
+    >
+    readonly createInboundWebhook: (
+        call: RuntimeDomainCall,
+        input: RuntimeWebhookEndpointCreateInput
+    ) => Effect.Effect<
+        z.infer<typeof runtimeWebhookEndpointCreateSchema>,
+        RuntimeDomainError,
+        NodeState
+    >
+    readonly rotateInboundWebhookSecret: (
+        call: RuntimeDomainCall,
+        endpointId: string,
+        input: RuntimeWebhookEndpointRotateSecretInput
+    ) => Effect.Effect<
+        z.infer<typeof runtimeWebhookEndpointRotateSecretSchema>,
+        RuntimeDomainError,
+        NodeState
+    >
+    readonly deleteInboundWebhook: (
+        call: RuntimeDomainCall,
+        endpointId: string
+    ) => Effect.Effect<
+        z.infer<typeof runtimeWebhookEndpointDeleteSchema>,
+        RuntimeDomainError,
+        NodeState
+    >
+    readonly listInboundWebhookDeliveries: (
+        call: RuntimeDomainCall,
+        query: RuntimeWebhookInboundDeliveriesQuery
+    ) => Effect.Effect<
+        z.infer<typeof runtimeWebhookInboundDeliveriesSchema>,
+        RuntimeDomainError,
+        NodeState
+    >
+    readonly listOutboundWebhooks: (
+        call: RuntimeDomainCall
+    ) => Effect.Effect<
+        z.infer<typeof runtimeWebhookSubscriptionsListSchema>,
+        RuntimeDomainError,
+        NodeState
+    >
+    readonly createOutboundWebhook: (
+        call: RuntimeDomainCall,
+        input: RuntimeWebhookSubscriptionCreateInput
+    ) => Effect.Effect<
+        z.infer<typeof runtimeWebhookSubscriptionCreateSchema>,
+        RuntimeDomainError,
+        NodeState
+    >
+    readonly deleteOutboundWebhook: (
+        call: RuntimeDomainCall,
+        subscriptionId: string
+    ) => Effect.Effect<
+        z.infer<typeof runtimeWebhookSubscriptionDeleteSchema>,
+        RuntimeDomainError,
+        NodeState
+    >
+    readonly listOutboundWebhookDeliveries: (
+        call: RuntimeDomainCall,
+        query: RuntimeWebhookOutboundDeliveriesQuery
+    ) => Effect.Effect<
+        z.infer<typeof runtimeWebhookOutboundDeliveriesSchema>,
+        RuntimeDomainError,
+        NodeState
+    >
+    readonly createCdnPurge: (
+        call: RuntimeDomainCall,
+        input: RuntimeCdnPurgeCreateInput
+    ) => Effect.Effect<
+        z.infer<typeof runtimeCdnPurgeCreateSchema>,
+        RuntimeDomainError,
+        NodeState
+    >
+    readonly listCdnPurges: (
+        call: RuntimeDomainCall,
+        query: RuntimeCdnPurgeListQuery
+    ) => Effect.Effect<
+        z.infer<typeof runtimeCdnPurgeListSchema>,
+        RuntimeDomainError,
+        NodeState
+    >
+    readonly getCdnPurge: (
+        call: RuntimeDomainCall,
+        purgeId: string
+    ) => Effect.Effect<
+        z.infer<typeof runtimeCdnPurgeRequestSchema>,
+        RuntimeDomainError,
+        NodeState
+    >
+    readonly listSidecars: (
+        call: RuntimeDomainCall
+    ) => Effect.Effect<
+        z.infer<typeof runtimeSidecarsListSchema>,
+        RuntimeDomainError,
+        NodeState
+    >
+    readonly createSidecar: (
+        call: RuntimeDomainCall,
+        input: RuntimeSidecarCreateInput
+    ) => Effect.Effect<
+        z.infer<typeof runtimeSidecarSchema>,
+        RuntimeDomainError,
+        NodeState
+    >
+    readonly getSidecar: (
+        call: RuntimeDomainCall,
+        sidecarId: string
+    ) => Effect.Effect<
+        z.infer<typeof runtimeSidecarSchema>,
+        RuntimeDomainError,
+        NodeState
+    >
+    readonly startSidecar: (
+        call: RuntimeDomainCall,
+        sidecarId: string
+    ) => Effect.Effect<
+        z.infer<typeof runtimeSidecarSchema>,
+        RuntimeDomainError,
+        NodeState
+    >
+    readonly stopSidecar: (
+        call: RuntimeDomainCall,
+        sidecarId: string
+    ) => Effect.Effect<
+        z.infer<typeof runtimeSidecarSchema>,
+        RuntimeDomainError,
+        NodeState
+    >
+    readonly logsSidecar: (
+        call: RuntimeDomainCall,
+        sidecarId: string,
+        query: RuntimeSidecarLogsQuery
+    ) => Effect.Effect<
+        z.infer<typeof runtimeSidecarLogsSchema>,
+        RuntimeDomainError,
+        NodeState
+    >
+    readonly removeSidecar: (
+        call: RuntimeDomainCall,
+        sidecarId: string
+    ) => Effect.Effect<
+        z.infer<typeof runtimeSidecarRemoveSchema>,
+        RuntimeDomainError,
+        NodeState
+    >
 }
+
+const queryText = (value: unknown): string | undefined =>
+    typeof value === 'string'
+        ? value
+        : typeof value === 'number' || typeof value === 'boolean'
+          ? String(value)
+          : undefined
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -763,6 +1168,28 @@ function extractErrorMetadata(parsed: unknown): {
     }
 }
 
+function extractErrorDetails(
+    parsed: unknown
+): Record<string, unknown> | undefined {
+    const root = isRecord(parsed) ? parsed : undefined
+    const error = isRecord(root?.error) ? root.error : undefined
+    const data = isRecord(root?.data) ? root.data : undefined
+    const details = isRecord(root?.details) ? root.details : undefined
+    const dataDetails = isRecord(data?.details) ? data.details : undefined
+    const errorDetails = isRecord(error?.details) ? error.details : undefined
+    const errorData = isRecord(error?.data) ? error.data : undefined
+    const errorDataDetails = isRecord(errorData?.details)
+        ? errorData.details
+        : undefined
+    const merged = {
+        ...(errorDetails ?? {}),
+        ...(dataDetails ?? {}),
+        ...(details ?? {}),
+        ...(errorDataDetails ?? {}),
+    }
+    return Object.keys(merged).length > 0 ? merged : undefined
+}
+
 function mapDomainHttpFailure(
     target: RuntimeDomainTarget,
     status: number,
@@ -774,6 +1201,7 @@ function mapDomainHttpFailure(
         reason,
         retryAfterMs: bodyRetryAfterMs,
     } = extractErrorMetadata(parsed)
+    const details = extractErrorDetails(parsed)
     const normalizedCode = code?.toUpperCase()
     const normalizedReason = reason?.toLowerCase() ?? ''
     const retryAfterMs = bodyRetryAfterMs ?? headerRetryAfterMs
@@ -800,7 +1228,8 @@ function mapDomainHttpFailure(
             target,
             reason === undefined || reason === ''
                 ? 'precondition_failed'
-                : reason
+                : reason,
+            details
         )
     }
     if (status === 504 || normalizedCode === 'DEADLINE_EXCEEDED') {
@@ -833,7 +1262,8 @@ function mapDomainHttpFailure(
     if (status === 409 || normalizedCode === 'CONFLICT') {
         return new RuntimeDomainConflictError(
             target,
-            reason === undefined || reason === '' ? 'conflict' : reason
+            reason === undefined || reason === '' ? 'conflict' : reason,
+            details
         )
     }
     if (status === 429 || normalizedCode === 'RESOURCE_EXHAUSTED') {
@@ -852,11 +1282,14 @@ function mapDomainHttpFailure(
             status
         )
     }
-    if (status === 503) {
+    if (status === 503 || normalizedCode === 'UNAVAILABLE') {
         return new RuntimeDomainUnavailableError(
             target,
-            'domain_unavailable',
-            status
+            reason === undefined || reason === ''
+                ? 'domain_unavailable'
+                : reason,
+            status,
+            details
         )
     }
     return new RuntimeDomainUnavailableError(target, 'http_status', status)
@@ -999,7 +1432,8 @@ function watchIterable<T>(
     body: ReadableStream<Uint8Array>,
     controller: AbortController,
     callSignal: AbortSignal | undefined,
-    schema: JsonSchema<T>
+    schema: JsonSchema<T>,
+    requireId: boolean
 ): AsyncIterable<RuntimeDomainWatchChunk<T>> {
     async function* generate(): AsyncGenerator<
         RuntimeDomainWatchChunk<T>,
@@ -1013,7 +1447,10 @@ function watchIterable<T>(
                     throw mapStreamErrorFrame(target, frame.data)
                 }
                 if (frame.event !== 'message') continue
-                if (frame.id === null || frame.id.trim() === '') {
+                if (
+                    requireId &&
+                    (frame.id === null || frame.id.trim() === '')
+                ) {
                     throw new RuntimeDomainUnavailableError(
                         target,
                         'invalid_stream_frame'
@@ -1035,7 +1472,7 @@ function watchIterable<T>(
                         'invalid_stream_frame'
                     )
                 }
-                yield { cursor: frame.id, event: result.data }
+                yield { cursor: frame.id ?? '', event: result.data }
             }
         } catch (error) {
             if (
@@ -1096,6 +1533,16 @@ function watchIterable<T>(
                     return this
                 },
             }
+        },
+    }
+}
+
+function chunkEvents<T>(
+    chunks: AsyncIterable<RuntimeDomainWatchChunk<T>>
+): AsyncIterable<T> {
+    return {
+        async *[Symbol.asyncIterator](): AsyncGenerator<T, void, undefined> {
+            for await (const chunk of chunks) yield chunk.event
         },
     }
 }
@@ -1314,6 +1761,12 @@ export class RuntimeDomainGatewayImpl implements RuntimeDomainGatewayShape {
             ) {
                 headers[RUNTIME_SUBJECT_HEADER] = call.subjectId
             }
+            if (
+                typeof call.idempotencyKey === 'string' &&
+                call.idempotencyKey.length > 0
+            ) {
+                headers['idempotency-key'] = call.idempotencyKey
+            }
             let bodyText: string | undefined
             if (method === 'POST' && options.body !== undefined) {
                 headers['content-type'] = 'application/json'
@@ -1405,6 +1858,25 @@ export class RuntimeDomainGatewayImpl implements RuntimeDomainGatewayShape {
         })
     }
 
+    requestDomainJson<T>(
+        call: RuntimeDomainCall,
+        target: RuntimeDomainTarget,
+        options: {
+            readonly path: string
+            readonly method?: 'GET' | 'POST' | 'DELETE'
+            readonly scopes: readonly RuntimeScope[]
+            readonly schema: JsonSchema<T>
+            readonly body?: unknown
+            readonly query?: Readonly<
+                Record<string, string | number | boolean | undefined>
+            >
+            readonly subjectHeader?: boolean
+            readonly timeoutMs?: number
+        }
+    ): Effect.Effect<T, RuntimeDomainError, NodeState> {
+        return this.requestJson(target, call, options)
+    }
+
     getContext(
         target: RuntimeDomainTarget,
         call: RuntimeDomainCall
@@ -1456,6 +1928,87 @@ export class RuntimeDomainGatewayImpl implements RuntimeDomainGatewayShape {
             method: 'POST',
             scopes: ['flags.read'],
             schema: domainAppFlagEvaluationSchema,
+            body: input,
+            subjectHeader: true,
+        })
+    }
+
+    configHistory(
+        call: RuntimeDomainCall,
+        query: RuntimeDomainConfigHistoryQuery
+    ): ReturnType<RuntimeDomainGatewayShape['configHistory']> {
+        return this.requestJson('runtime', call, {
+            path: '/app/v1/runtime/config/history',
+            scopes: ['config.read'],
+            schema: runtimeConfigHistoryPageSchema,
+            query: { after: query.after, limit: query.limit },
+        })
+    }
+
+    configWatchPoll(
+        call: RuntimeDomainCall,
+        query: RuntimeDomainConfigWatchPollQuery
+    ): ReturnType<RuntimeDomainGatewayShape['configWatchPoll']> {
+        return this.requestJson('runtime', call, {
+            path: '/app/v1/runtime/config/watch/poll',
+            scopes: ['config.read'],
+            schema: runtimeConfigWatchPollResponseSchema,
+            query: {
+                after: query.after,
+                waitMs: query.waitMs,
+                ifNoneMatch: query.ifNoneMatch,
+                ifModifiedSince: query.ifModifiedSince,
+            },
+            timeoutMs: Math.max(this.timeoutMs, (query.waitMs ?? 0) + 1_000),
+        })
+    }
+
+    flagsHistory(
+        call: RuntimeDomainCall,
+        query: RuntimeDomainFlagsHistoryQuery
+    ): ReturnType<RuntimeDomainGatewayShape['flagsHistory']> {
+        return this.requestJson('runtime', call, {
+            path: '/app/v1/runtime/flags/history',
+            scopes: ['flags.read'],
+            schema: runtimeFlagHistoryPageSchema,
+            query: {
+                after: query.after,
+                limit: query.limit,
+                subjectId: query.subjectId,
+            },
+            subjectHeader: true,
+        })
+    }
+
+    flagsWatchPoll(
+        call: RuntimeDomainCall,
+        query: RuntimeDomainFlagsWatchPollQuery
+    ): ReturnType<RuntimeDomainGatewayShape['flagsWatchPoll']> {
+        return this.requestJson('runtime', call, {
+            path: '/app/v1/runtime/flags/watch/poll',
+            scopes: ['flags.read'],
+            schema: runtimeFlagWatchPollResponseSchema,
+            query: {
+                after: query.after,
+                waitMs: query.waitMs,
+                subjectId: query.subjectId,
+                ifNoneMatch: query.ifNoneMatch,
+                ifModifiedSince: query.ifModifiedSince,
+            },
+            subjectHeader: true,
+            timeoutMs: Math.max(this.timeoutMs, (query.waitMs ?? 0) + 1_000),
+        })
+    }
+
+    flagsEvaluateBatch(
+        call: RuntimeDomainCall,
+        input: RuntimeFlagEvaluateBatchInput
+    ): ReturnType<RuntimeDomainGatewayShape['flagsEvaluateBatch']> {
+        return this.requestJson('runtime', call, {
+            path: '/app/v1/runtime/flags/evaluate-batch',
+            method: 'POST',
+            scopes: ['flags.read'],
+            schema: runtimeFlagEvaluateBatchOutputSchema,
             body: input,
             subjectHeader: true,
         })
@@ -1581,6 +2134,85 @@ export class RuntimeDomainGatewayImpl implements RuntimeDomainGatewayShape {
             path: '/app/v1/runtime/metrics/scrape',
             scopes: ['metrics.read'],
             schema: runtimeMetricsScrapeSchema,
+        })
+    }
+
+    emitMetric(
+        call: RuntimeDomainCall,
+        input: RuntimeMetricEmitInput
+    ): ReturnType<RuntimeDomainGatewayShape['emitMetric']> {
+        return this.requestJson('runtime', call, {
+            path: '/app/v1/runtime/metrics/emit',
+            method: 'POST',
+            scopes: ['metrics.write'],
+            schema: runtimeMetricEmitResultSchema,
+            body: input,
+        })
+    }
+
+    streamMetrics(
+        call: RuntimeDomainCall,
+        query: RuntimeMetricStreamQuery
+    ): ReturnType<RuntimeDomainGatewayShape['streamMetrics']> {
+        return Effect.map(
+            this.watchStream('runtime', call, {
+                path: '/app/v1/runtime/metrics/stream',
+                scopes: ['metrics.read'],
+                schema: runtimeMetricStreamEventSchema,
+                requireId: false,
+                query: {
+                    metric: query.metric,
+                    labels: query.labels,
+                    after: query.after,
+                    tail: query.tail,
+                    follow: query.follow,
+                    mode: query.mode,
+                    bucketSeconds: query.bucketSeconds,
+                    since:
+                        query.since instanceof Date
+                            ? query.since.toISOString()
+                            : query.since,
+                    until:
+                        query.until instanceof Date
+                            ? query.until.toISOString()
+                            : query.until,
+                },
+            }),
+            (chunks) => chunkEvents(chunks)
+        )
+    }
+
+    getMetricScrapeConfig(
+        call: RuntimeDomainCall
+    ): ReturnType<RuntimeDomainGatewayShape['getMetricScrapeConfig']> {
+        return this.requestJson('runtime', call, {
+            path: '/app/v1/runtime/metrics/scrape-config',
+            scopes: ['metrics.read'],
+            schema: runtimeMetricScrapeConfigSchema,
+        })
+    }
+
+    setMetricScrapeConfig(
+        call: RuntimeDomainCall,
+        input: RuntimeMetricScrapeConfigSetInput
+    ): ReturnType<RuntimeDomainGatewayShape['setMetricScrapeConfig']> {
+        return this.requestJson('runtime', call, {
+            path: '/app/v1/runtime/metrics/scrape-config',
+            method: 'POST',
+            scopes: ['metrics.write'],
+            schema: runtimeMetricScrapeConfigSchema,
+            body: input,
+        })
+    }
+
+    deleteMetricScrapeConfig(
+        call: RuntimeDomainCall
+    ): ReturnType<RuntimeDomainGatewayShape['deleteMetricScrapeConfig']> {
+        return this.requestJson('runtime', call, {
+            path: '/app/v1/runtime/metrics/scrape-config',
+            method: 'DELETE',
+            scopes: ['metrics.write'],
+            schema: runtimeMetricScrapeConfigDeleteResultSchema,
         })
     }
 
@@ -1809,6 +2441,7 @@ export class RuntimeDomainGatewayImpl implements RuntimeDomainGatewayShape {
                 Record<string, string | number | boolean | undefined>
             >
             readonly subjectHeader?: boolean
+            readonly requireId?: boolean
         }
     ): Effect.Effect<
         AsyncIterable<RuntimeDomainWatchChunk<T>>,
@@ -1886,7 +2519,8 @@ export class RuntimeDomainGatewayImpl implements RuntimeDomainGatewayShape {
                 response.body,
                 controller,
                 call.signal,
-                options.schema
+                options.schema,
+                options.requireId ?? true
             )
         })
     }
@@ -1971,6 +2605,55 @@ export class RuntimeDomainGatewayImpl implements RuntimeDomainGatewayShape {
             method: 'POST',
             scopes: ['processes.write'],
             schema: runtimeProcessSchema,
+        })
+    }
+
+    getProcessPolicy(
+        call: RuntimeDomainCall
+    ): ReturnType<RuntimeDomainGatewayShape['getProcessPolicy']> {
+        return this.requestJson('runtime', call, {
+            path: '/app/v1/runtime/processes/policy',
+            scopes: ['processes.read'],
+            schema: runtimeProcessPolicySchema,
+        })
+    }
+
+    updateProcessPolicy(
+        call: RuntimeDomainCall,
+        input: RuntimeProcessPolicyUpdateInput
+    ): ReturnType<RuntimeDomainGatewayShape['updateProcessPolicy']> {
+        return this.requestJson('runtime', call, {
+            path: '/app/v1/runtime/processes/policy',
+            method: 'POST',
+            scopes: ['processes.write'],
+            schema: runtimeProcessPolicySchema,
+            body: input,
+        })
+    }
+
+    startProcess(
+        call: RuntimeDomainCall,
+        processId: string
+    ): ReturnType<RuntimeDomainGatewayShape['startProcess']> {
+        return this.requestJson('runtime', call, {
+            path: `/app/v1/runtime/processes/${encodeURIComponent(processId)}/start`,
+            method: 'POST',
+            scopes: ['processes.write'],
+            schema: runtimeProcessSchema,
+        })
+    }
+
+    signalProcess(
+        call: RuntimeDomainCall,
+        processId: string,
+        input: RuntimeProcessSignal
+    ): ReturnType<RuntimeDomainGatewayShape['signalProcess']> {
+        return this.requestJson('runtime', call, {
+            path: `/app/v1/runtime/processes/${encodeURIComponent(processId)}/signal`,
+            method: 'POST',
+            scopes: ['processes.write'],
+            schema: runtimeProcessSchema,
+            body: input,
         })
     }
 
@@ -2257,6 +2940,347 @@ export class RuntimeDomainGatewayImpl implements RuntimeDomainGatewayShape {
                     : { category: query.category }),
             },
             ...(query.after === undefined ? {} : { after: query.after }),
+        })
+    }
+
+    listNetworkUrls(
+        call: RuntimeDomainCall
+    ): ReturnType<RuntimeDomainGatewayShape['listNetworkUrls']> {
+        return this.requestJson('runtime', call, {
+            path: '/app/v1/runtime/network/urls',
+            scopes: ['network.read'],
+            schema: runtimeAppUrlsSchema,
+        })
+    }
+
+    addNetworkHostname(
+        call: RuntimeDomainCall,
+        input: RuntimeAppHostnameAddInput
+    ): ReturnType<RuntimeDomainGatewayShape['addNetworkHostname']> {
+        return this.requestJson('runtime', call, {
+            path: '/app/v1/runtime/network/hostnames',
+            method: 'POST',
+            scopes: ['network.manage'],
+            schema: runtimeAppHostnameAddSchema,
+            body: input,
+        })
+    }
+
+    verifyNetworkHostname(
+        call: RuntimeDomainCall,
+        requestId: string
+    ): ReturnType<RuntimeDomainGatewayShape['verifyNetworkHostname']> {
+        return this.requestJson('runtime', call, {
+            path: `/app/v1/runtime/network/hostnames/${encodeURIComponent(requestId)}/verify`,
+            method: 'POST',
+            scopes: ['network.manage'],
+            schema: runtimeAppHostnameVerifySchema,
+        })
+    }
+
+    removeNetworkHostname(
+        call: RuntimeDomainCall,
+        requestId: string
+    ): ReturnType<RuntimeDomainGatewayShape['removeNetworkHostname']> {
+        return this.requestJson('runtime', call, {
+            path: `/app/v1/runtime/network/hostnames/${encodeURIComponent(requestId)}`,
+            method: 'DELETE',
+            scopes: ['network.manage'],
+            schema: runtimeAppHostnameRemoveSchema,
+        })
+    }
+
+    listNetworkPorts(
+        call: RuntimeDomainCall
+    ): ReturnType<RuntimeDomainGatewayShape['listNetworkPorts']> {
+        return this.requestJson('runtime', call, {
+            path: '/app/v1/runtime/network/ports',
+            scopes: ['network.read'],
+            schema: runtimeAppPortsListSchema,
+        })
+    }
+
+    allocateNetworkPort(
+        call: RuntimeDomainCall,
+        input: RuntimeAppPortAllocateInput
+    ): ReturnType<RuntimeDomainGatewayShape['allocateNetworkPort']> {
+        return this.requestJson('runtime', call, {
+            path: '/app/v1/runtime/network/ports',
+            method: 'POST',
+            scopes: ['network.manage'],
+            schema: runtimeAppPortPublicationSchema,
+            body: input,
+        })
+    }
+
+    exposeNetworkPort(
+        call: RuntimeDomainCall,
+        publicationId: string,
+        input: RuntimeAppPortExposeInput
+    ): ReturnType<RuntimeDomainGatewayShape['exposeNetworkPort']> {
+        return this.requestJson('runtime', call, {
+            path: `/app/v1/runtime/network/ports/${encodeURIComponent(publicationId)}/expose`,
+            method: 'POST',
+            scopes: ['network.manage'],
+            schema: runtimeAppPortPublicationSchema,
+            body: input,
+        })
+    }
+
+    releaseNetworkPort(
+        call: RuntimeDomainCall,
+        publicationId: string
+    ): ReturnType<RuntimeDomainGatewayShape['releaseNetworkPort']> {
+        return this.requestJson('runtime', call, {
+            path: `/app/v1/runtime/network/ports/${encodeURIComponent(publicationId)}/release`,
+            method: 'POST',
+            scopes: ['network.manage'],
+            schema: runtimeAppPortPublicationSchema,
+        })
+    }
+
+    listInboundWebhooks(
+        call: RuntimeDomainCall
+    ): ReturnType<RuntimeDomainGatewayShape['listInboundWebhooks']> {
+        return this.requestJson('runtime', call, {
+            path: '/app/v1/runtime/webhooks/inbound',
+            scopes: ['webhooks.read'],
+            schema: runtimeWebhookEndpointsListSchema,
+        })
+    }
+
+    createInboundWebhook(
+        call: RuntimeDomainCall,
+        input: RuntimeWebhookEndpointCreateInput
+    ): ReturnType<RuntimeDomainGatewayShape['createInboundWebhook']> {
+        return this.requestJson('runtime', call, {
+            path: '/app/v1/runtime/webhooks/inbound',
+            method: 'POST',
+            scopes: ['webhooks.manage'],
+            schema: runtimeWebhookEndpointCreateSchema,
+            body: input,
+        })
+    }
+
+    rotateInboundWebhookSecret(
+        call: RuntimeDomainCall,
+        endpointId: string,
+        input: RuntimeWebhookEndpointRotateSecretInput
+    ): ReturnType<RuntimeDomainGatewayShape['rotateInboundWebhookSecret']> {
+        return this.requestJson('runtime', call, {
+            path: `/app/v1/runtime/webhooks/inbound/${encodeURIComponent(endpointId)}/rotate-secret`,
+            method: 'POST',
+            scopes: ['webhooks.manage'],
+            schema: runtimeWebhookEndpointRotateSecretSchema,
+            body: input,
+        })
+    }
+
+    deleteInboundWebhook(
+        call: RuntimeDomainCall,
+        endpointId: string
+    ): ReturnType<RuntimeDomainGatewayShape['deleteInboundWebhook']> {
+        return this.requestJson('runtime', call, {
+            path: `/app/v1/runtime/webhooks/inbound/${encodeURIComponent(endpointId)}`,
+            method: 'DELETE',
+            scopes: ['webhooks.manage'],
+            schema: runtimeWebhookEndpointDeleteSchema,
+        })
+    }
+
+    listInboundWebhookDeliveries(
+        call: RuntimeDomainCall,
+        query: RuntimeWebhookInboundDeliveriesQuery
+    ): ReturnType<RuntimeDomainGatewayShape['listInboundWebhookDeliveries']> {
+        return this.requestJson('runtime', call, {
+            path: '/app/v1/runtime/webhooks/inbound/deliveries',
+            scopes: ['webhooks.read'],
+            schema: runtimeWebhookInboundDeliveriesSchema,
+            query: {
+                endpointId: query.endpointId,
+                status: query.status,
+                limit: queryText(query.limit),
+                cursor: query.cursor,
+            },
+        })
+    }
+
+    listOutboundWebhooks(
+        call: RuntimeDomainCall
+    ): ReturnType<RuntimeDomainGatewayShape['listOutboundWebhooks']> {
+        return this.requestJson('runtime', call, {
+            path: '/app/v1/runtime/webhooks/outbound',
+            scopes: ['webhooks.read'],
+            schema: runtimeWebhookSubscriptionsListSchema,
+        })
+    }
+
+    createOutboundWebhook(
+        call: RuntimeDomainCall,
+        input: RuntimeWebhookSubscriptionCreateInput
+    ): ReturnType<RuntimeDomainGatewayShape['createOutboundWebhook']> {
+        return this.requestJson('runtime', call, {
+            path: '/app/v1/runtime/webhooks/outbound',
+            method: 'POST',
+            scopes: ['webhooks.manage'],
+            schema: runtimeWebhookSubscriptionCreateSchema,
+            body: input,
+        })
+    }
+
+    deleteOutboundWebhook(
+        call: RuntimeDomainCall,
+        subscriptionId: string
+    ): ReturnType<RuntimeDomainGatewayShape['deleteOutboundWebhook']> {
+        return this.requestJson('runtime', call, {
+            path: `/app/v1/runtime/webhooks/outbound/${encodeURIComponent(subscriptionId)}`,
+            method: 'DELETE',
+            scopes: ['webhooks.manage'],
+            schema: runtimeWebhookSubscriptionDeleteSchema,
+        })
+    }
+
+    listOutboundWebhookDeliveries(
+        call: RuntimeDomainCall,
+        query: RuntimeWebhookOutboundDeliveriesQuery
+    ): ReturnType<RuntimeDomainGatewayShape['listOutboundWebhookDeliveries']> {
+        return this.requestJson('runtime', call, {
+            path: '/app/v1/runtime/webhooks/outbound/deliveries',
+            scopes: ['webhooks.read'],
+            schema: runtimeWebhookOutboundDeliveriesSchema,
+            query: {
+                subscriptionId: query.subscriptionId,
+                status: query.status,
+                limit: queryText(query.limit),
+                cursor: query.cursor,
+            },
+        })
+    }
+
+    createCdnPurge(
+        call: RuntimeDomainCall,
+        input: RuntimeCdnPurgeCreateInput
+    ): ReturnType<RuntimeDomainGatewayShape['createCdnPurge']> {
+        return this.requestJson('runtime', call, {
+            path: '/app/v1/runtime/cdn/purges',
+            method: 'POST',
+            scopes: ['cdn.write'],
+            schema: runtimeCdnPurgeCreateSchema,
+            body: input,
+        })
+    }
+
+    listCdnPurges(
+        call: RuntimeDomainCall,
+        query: RuntimeCdnPurgeListQuery
+    ): ReturnType<RuntimeDomainGatewayShape['listCdnPurges']> {
+        return this.requestJson('runtime', call, {
+            path: '/app/v1/runtime/cdn/purges',
+            scopes: ['cdn.read'],
+            schema: runtimeCdnPurgeListSchema,
+            query: {
+                status: query.status,
+                limit: queryText(query.limit),
+                cursor: query.cursor,
+            },
+        })
+    }
+
+    getCdnPurge(
+        call: RuntimeDomainCall,
+        purgeId: string
+    ): ReturnType<RuntimeDomainGatewayShape['getCdnPurge']> {
+        return this.requestJson('runtime', call, {
+            path: `/app/v1/runtime/cdn/purges/${encodeURIComponent(purgeId)}`,
+            scopes: ['cdn.read'],
+            schema: runtimeCdnPurgeRequestSchema,
+        })
+    }
+
+    listSidecars(
+        call: RuntimeDomainCall
+    ): ReturnType<RuntimeDomainGatewayShape['listSidecars']> {
+        return this.requestJson('runtime', call, {
+            path: '/app/v1/runtime/sidecars',
+            scopes: ['sidecars.read'],
+            schema: runtimeSidecarsListSchema,
+        })
+    }
+
+    createSidecar(
+        call: RuntimeDomainCall,
+        input: RuntimeSidecarCreateInput
+    ): ReturnType<RuntimeDomainGatewayShape['createSidecar']> {
+        return this.requestJson('runtime', call, {
+            path: '/app/v1/runtime/sidecars',
+            method: 'POST',
+            scopes: ['sidecars.manage'],
+            schema: runtimeSidecarSchema,
+            body: input,
+        })
+    }
+
+    getSidecar(
+        call: RuntimeDomainCall,
+        sidecarId: string
+    ): ReturnType<RuntimeDomainGatewayShape['getSidecar']> {
+        return this.requestJson('runtime', call, {
+            path: `/app/v1/runtime/sidecars/${encodeURIComponent(sidecarId)}`,
+            scopes: ['sidecars.read'],
+            schema: runtimeSidecarSchema,
+        })
+    }
+
+    startSidecar(
+        call: RuntimeDomainCall,
+        sidecarId: string
+    ): ReturnType<RuntimeDomainGatewayShape['startSidecar']> {
+        return this.requestJson('runtime', call, {
+            path: `/app/v1/runtime/sidecars/${encodeURIComponent(sidecarId)}/start`,
+            method: 'POST',
+            scopes: ['sidecars.manage'],
+            schema: runtimeSidecarSchema,
+        })
+    }
+
+    stopSidecar(
+        call: RuntimeDomainCall,
+        sidecarId: string
+    ): ReturnType<RuntimeDomainGatewayShape['stopSidecar']> {
+        return this.requestJson('runtime', call, {
+            path: `/app/v1/runtime/sidecars/${encodeURIComponent(sidecarId)}/stop`,
+            method: 'POST',
+            scopes: ['sidecars.manage'],
+            schema: runtimeSidecarSchema,
+        })
+    }
+
+    logsSidecar(
+        call: RuntimeDomainCall,
+        sidecarId: string,
+        query: RuntimeSidecarLogsQuery
+    ): ReturnType<RuntimeDomainGatewayShape['logsSidecar']> {
+        return this.requestJson('runtime', call, {
+            path: `/app/v1/runtime/sidecars/${encodeURIComponent(sidecarId)}/logs`,
+            scopes: ['sidecars.read'],
+            schema: runtimeSidecarLogsSchema,
+            query: {
+                after: query.after,
+                tail: queryText(query.tail),
+                limit: queryText(query.limit),
+            },
+        })
+    }
+
+    removeSidecar(
+        call: RuntimeDomainCall,
+        sidecarId: string
+    ): ReturnType<RuntimeDomainGatewayShape['removeSidecar']> {
+        return this.requestJson('runtime', call, {
+            path: `/app/v1/runtime/sidecars/${encodeURIComponent(sidecarId)}`,
+            method: 'DELETE',
+            scopes: ['sidecars.manage'],
+            schema: runtimeSidecarRemoveSchema,
         })
     }
 }

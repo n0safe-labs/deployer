@@ -14,7 +14,6 @@ import type {
     GroupGrantView,
 } from '@deployer/project-contracts'
 import type { GroupGrantRow } from '@deployer/schema/global/project/group'
-
 import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import type { Actor } from '@deployer/shared/core/utils/actor.utils'
 

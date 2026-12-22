@@ -1,0 +1,44 @@
+{
+    "name": "unary-config-watch-poll",
+    "category": "unary",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/config/watch/poll",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "application/json",
+            "etag": "cfg_conformance_1",
+            "last-modified": "Thu, 01 Jan 2026 00:00:00 GMT"
+        },
+        "json": {
+            "httpStatus": 200,
+            "notModified": false,
+            "timedOut": false,
+            "cursor": "wcur_config_0002",
+            "revision": "rev_conformance_1",
+            "etag": "cfg_conformance_1",
+            "lastModified": "2026-01-01T00:00:00.000Z",
+            "event": {
+                "revision": "rev_conformance_1",
+                "sequence": 2,
+                "cursor": "wcur_config_0002",
+                "changedKeys": ["logLevel"]
+            },
+            "snapshot": {
+                "revision": "rev_conformance_1",
+                "etag": "cfg_conformance_1",
+                "env": {
+                    "DEPLOYER_ENV": "test"
+                }
+            },
+            "changedKeys": ["logLevel"]
+        }
+    },
+    "requires": "fake-agent"
+}

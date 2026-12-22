@@ -3,12 +3,12 @@ import { randomUUID } from 'node:crypto'
 import { and, asc, eq, inArray, isNull, or, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
+import { services } from '@deployer/schema/global/project/deployment'
 import {
     environments,
     environmentVariables,
     secretScanFindings,
 } from '@deployer/schema/global/project/environment'
-import { services } from '@deployer/schema/global/project/deployment'
 import type { SecretFinding } from '@deployer/shared/core/modules/secrets/scan'
 import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 

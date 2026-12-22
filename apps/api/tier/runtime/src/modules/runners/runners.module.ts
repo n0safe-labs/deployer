@@ -136,5 +136,7 @@ export class RunnersDomainModule extends createModuleContext({
         RegistryCredentials,
         // The contract module for cluster CRUD/probe composes this tag (B05 notes).
         KubernetesClusterRegistry,
+        ComposeRuntimeRunner,
+        SwarmComposeRealizer,
     ],
 }) {}

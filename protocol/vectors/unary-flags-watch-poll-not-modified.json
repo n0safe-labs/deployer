@@ -1,0 +1,31 @@
+{
+    "name": "unary-flags-watch-poll-not-modified",
+    "category": "unary",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/flags/watch/poll",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "if-none-match": "flags_conformance_1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "application/json",
+            "etag": "flags_conformance_1",
+            "last-modified": "Thu, 01 Jan 2026 00:00:00 GMT"
+        },
+        "json": {
+            "httpStatus": 304,
+            "notModified": true,
+            "timedOut": false,
+            "cursor": "wcur_flags_0002",
+            "version": "flags_conformance_1",
+            "etag": "flags_conformance_1",
+            "lastModified": "2026-01-01T00:00:00.000Z"
+        }
+    },
+    "requires": "fake-agent"
+}

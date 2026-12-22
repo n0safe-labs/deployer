@@ -4,9 +4,9 @@ import { Implement } from '@orpc/nest'
 import { accessRequired, procedure } from '@deployer/nest-effect'
 import { projectContract } from '@deployer/project-contracts'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
+import { actorFromContext } from '@deployer/shared/core/utils/actor.utils'
 
 import { Project } from '@project/core/access/project.resources'
-import { actorFromContext } from '@deployer/shared/core/utils/actor.utils'
 
 import { EnvironmentCloneService } from '../services/environment-clone/environment-clone.service'
 

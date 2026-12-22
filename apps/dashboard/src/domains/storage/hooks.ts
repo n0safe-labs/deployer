@@ -6,6 +6,9 @@ import type {
     ServicesStorageBucketCreateInput,
     ServicesStorageBucketListQuery,
     ServicesStorageBucketView,
+    ServicesStorageObjectDownload,
+    ServicesStorageObjectListQuery,
+    ServicesStorageObjectStat,
 } from '@deployer/bff-contracts'
 import type {
     StorageCredentialRotateInput,
@@ -19,6 +22,7 @@ import { orpc } from '@/lib/orpc'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
+import { storageCopy } from './copy'
 import { storageEndpoints } from './endpoints'
 import { storageInvalidations } from './invalidations'
 
@@ -334,6 +338,169 @@ export function usePresignPut(bucketId: string) {
                 params: { bucketId },
                 body: input,
             }),
+    })
+}
+
+// ── object browser (H08) ────────────────────────────────────────────────────
+
+export function useBucketObjects(
+    bucketId: string,
+    query: ServicesStorageObjectListQuery
+) {
+    return useQuery({
+        ...storageEndpoints.bucketObjectsList.queryOptions({
+            input: { params: { bucketId }, query },
+        }),
+        placeholderData: keepPreviousData,
+        enabled: bucketId !== '',
+    })
+}
+
+export function useBucketObjectStat(bucketId: string, key: string) {
+    return useQuery({
+        ...storageEndpoints.bucketObjectStat.queryOptions({
+            input: { params: { bucketId }, query: { key } },
+        }),
+        placeholderData: keepPreviousData,
+        enabled: bucketId !== '' && key !== '',
+    })
+}
+
+export function useBucketObjectDownload(bucketId: string) {
+    return useMutationToast<ServicesStorageObjectDownload, Error, string>({
+        label: storageCopy.objectBrowser.downloadSubmit,
+        success: (result) =>
+            storageCopy.objectBrowser.downloadDone(
+                result.key,
+                String(result.sizeBytes)
+            ),
+        mutationFn: (key: string) =>
+            storageEndpoints.bucketObjectDownload.call({
+                params: { bucketId },
+                body: { key },
+            }),
+    })
+}
+
+export function useBucketObjectUpload(bucketId: string) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        storageEndpoints,
+        storageInvalidations,
+        qc
+    )
+    return useMutationToast<
+        ServicesStorageObjectStat,
+        Error,
+        { key: string; bodyBase64: string; contentType?: string }
+    >({
+        label: storageCopy.objectBrowser.uploadSubmit,
+        success: (result) => storageCopy.objectBrowser.uploadDone(result.key),
+        mutationFn: (input) =>
+            storageEndpoints.bucketObjectUpload.call({
+                params: { bucketId },
+                body: input,
+            }),
+        onSuccess: enhanced.bucketObjectUpload.withInvalidationOnSuccess(() => {
+            /* invalidation handled */
+        }),
+    })
+}
+
+export function useBucketObjectPresignGet(bucketId: string) {
+    return useMutationToast({
+        label: storageCopy.objectBrowser.presignGet,
+        success: storageCopy.objectBrowser.presignGet,
+        mutationFn: (input: { key: string; expiresSeconds: number }) =>
+            storageEndpoints.bucketObjectPresignGet.call({
+                params: { bucketId },
+                body: input,
+            }),
+    })
+}
+
+export function useBucketObjectPresignPut(bucketId: string) {
+    return useMutationToast({
+        label: storageCopy.objectBrowser.presignPut,
+        success: storageCopy.objectBrowser.presignPut,
+        mutationFn: (input: {
+            key: string
+            expiresSeconds: number
+            contentType?: string
+        }) =>
+            storageEndpoints.bucketObjectPresignPut.call({
+                params: { bucketId },
+                body: input,
+            }),
+    })
+}
+
+export function useBucketObjectDelete(bucketId: string) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        storageEndpoints,
+        storageInvalidations,
+        qc
+    )
+    return useMutationToast<
+        { success: boolean; key: string },
+        Error,
+        { key: string; expectedEtag?: string }
+    >({
+        label: storageCopy.objectBrowser.deleteSubmit,
+        success: (result) => storageCopy.objectBrowser.deleteDone(result.key),
+        mutationFn: (input) =>
+            storageEndpoints.bucketObjectDelete.call({
+                params: { bucketId },
+                body: {
+                    key: input.key,
+                    confirm: true,
+                    ...(input.expectedEtag === undefined ||
+                    input.expectedEtag === ''
+                        ? {}
+                        : { expectedEtag: input.expectedEtag }),
+                },
+            }),
+        onSuccess: enhanced.bucketObjectDelete.withInvalidationOnSuccess(() => {
+            /* invalidation handled */
+        }),
+    })
+}
+
+// ── measure-all runs (H08) ──────────────────────────────────────────────────
+
+export function useMeasureRuns(limit = 20) {
+    return useQuery({
+        ...storageEndpoints.measureRuns.queryOptions({
+            input: { query: { limit } },
+        }),
+        placeholderData: keepPreviousData,
+    })
+}
+
+export function useMeasureAllBuckets() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        storageEndpoints,
+        storageInvalidations,
+        qc
+    )
+    return useMutationToast({
+        label: storageCopy.measureRuns.runNow,
+        success: (result: {
+            status: string
+            measured: number
+            failed: unknown[]
+        }) =>
+            storageCopy.measureRuns.runDone(
+                result.status,
+                String(result.measured),
+                String(result.failed.length)
+            ),
+        mutationFn: () => storageEndpoints.measureAll.call({}),
+        onSuccess: enhanced.measureAll.withInvalidationOnSuccess(() => {
+            /* invalidation handled */
+        }),
     })
 }
 

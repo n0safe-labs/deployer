@@ -14,8 +14,8 @@ const (
 	ProtocolVersion = 1
 	// DefaultSocketPath is the node agent's mounted Unix socket.
 	DefaultSocketPath = "/run/deployer-runtime/runtime.sock"
-	// DefaultTokenFile is the file alternative to DEPLOYER_RUNTIME_TOKEN.
-	DefaultTokenFile = "/run/deployer-runtime/token"
+	// DefaultTokenFile is the token file fallback when neither Options.TokenFile nor DEPLOYER_RUNTIME_TOKEN_FILE is set.
+	DefaultTokenFile = "/run/deployer-runtime-token/token"
 )
 
 // StatusByCode maps every canonical runtime error code to its default status.

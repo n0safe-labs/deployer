@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "after": {
+      "maxLength": 512,
+      "minLength": 1,
+      "type": "string"
+    },
+    "fields": {
+      "maxLength": 2048,
+      "minLength": 1,
+      "type": "string"
+    },
+    "follow": {
+      "type": "boolean"
+    },
+    "level": {
+      "enum": [
+        "trace",
+        "debug",
+        "info",
+        "warn",
+        "error",
+        "fatal"
+      ],
+      "type": "string"
+    },
+    "maxBuffer": {
+      "maximum": 10000,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "mode": {
+      "default": "structured",
+      "enum": [
+        "text",
+        "structured",
+        "json",
+        "fields"
+      ],
+      "type": "string"
+    },
+    "since": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "stream": {
+      "enum": [
+        "stdout",
+        "stderr"
+      ],
+      "type": "string"
+    },
+    "tail": {
+      "default": 200,
+      "maximum": 5000,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "text": {
+      "maxLength": 512,
+      "minLength": 1,
+      "type": "string"
+    },
+    "until": {
+      "format": "date-time",
+      "type": "string"
+    }
+  },
+  "type": "object"
+}

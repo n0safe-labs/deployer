@@ -1,0 +1,20 @@
+{
+    "name": "auth-processes-start-missing-scope",
+    "category": "auth",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/processes/00000000-0000-4000-8000-0000000000f1/start",
+        "headers": {
+            "authorization": "Bearer tok_valid",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 403,
+        "errorCode": "PERMISSION_DENIED",
+        "json": {
+            "code": "PERMISSION_DENIED"
+        }
+    },
+    "requires": "fake-agent"
+}

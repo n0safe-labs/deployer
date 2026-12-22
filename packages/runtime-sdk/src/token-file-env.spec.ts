@@ -53,6 +53,10 @@ function makeClient(
 }
 
 describe('DEPLOYER_RUNTIME_TOKEN_FILE', () => {
+    it('defaults to the dedicated token mount path', () => {
+        expect(DEFAULT_TOKEN_FILE).toBe('/run/deployer-runtime-token/token')
+    })
+
     it('reads the token file path from the environment', () => {
         expect(
             readRuntimeEnvironment({
@@ -91,11 +95,17 @@ describe('DEPLOYER_RUNTIME_TOKEN_FILE', () => {
     })
 
     it('reads the env token file through the client and re-reads rotation', async () => {
+        // Rotation overlap (`DEPLOYER_RUNTIME_TOKEN_FILE_PREVIOUS`) is retained
+        // by the writer; the SDK reads only the current token file per call.
         const agent = await startAgent()
         const tokenFile = join(tokenDirectory(), 'token')
         writeFileSync(tokenFile, 'first-token\n')
-        vi.stubEnv('DEPLOYER_RUNTIME_TOKEN', '')
+        vi.stubEnv('DEPLOYER_RUNTIME_TOKEN', 'legacy-env-token')
         vi.stubEnv('DEPLOYER_RUNTIME_TOKEN_FILE', tokenFile)
+        vi.stubEnv(
+            'DEPLOYER_RUNTIME_TOKEN_FILE_PREVIOUS',
+            `${tokenFile}.previous`
+        )
 
         const client = makeClient(agent)
         await client.whoami()
@@ -110,7 +120,7 @@ describe('DEPLOYER_RUNTIME_TOKEN_FILE', () => {
         )
     })
 
-    it('prefers DEPLOYER_RUNTIME_TOKEN over the env token file', async () => {
+    it('prefers the env token file over DEPLOYER_RUNTIME_TOKEN', async () => {
         const agent = await startAgent()
         const tokenFile = join(tokenDirectory(), 'token')
         writeFileSync(tokenFile, 'file-token\n')
@@ -120,7 +130,49 @@ describe('DEPLOYER_RUNTIME_TOKEN_FILE', () => {
         const client = makeClient(agent)
         await client.whoami()
         expect(agent.requests.at(-1)?.headers.authorization).toBe(
+            'Bearer file-token'
+        )
+    })
+
+    it('falls back to DEPLOYER_RUNTIME_TOKEN only when the token file is missing or empty', async () => {
+        const agent = await startAgent()
+        const directory = tokenDirectory()
+        const emptyTokenFile = join(directory, 'empty-token')
+        writeFileSync(emptyTokenFile, ' \n')
+        vi.stubEnv('DEPLOYER_RUNTIME_TOKEN', 'env-token')
+        vi.stubEnv('DEPLOYER_RUNTIME_TOKEN_FILE', '')
+
+        const missingFileClient = makeClient(agent, {
+            tokenFile: join(directory, 'missing-token'),
+        })
+        await missingFileClient.whoami()
+        expect(agent.requests.at(-1)?.headers.authorization).toBe(
             'Bearer env-token'
+        )
+
+        const emptyFileClient = makeClient(agent, {
+            tokenFile: emptyTokenFile,
+        })
+        await emptyFileClient.whoami()
+        expect(agent.requests.at(-1)?.headers.authorization).toBe(
+            'Bearer env-token'
+        )
+    })
+
+    it('prefers an explicit token option over the token file and env token', async () => {
+        const agent = await startAgent()
+        const tokenFile = join(tokenDirectory(), 'token')
+        writeFileSync(tokenFile, 'file-token\n')
+        vi.stubEnv('DEPLOYER_RUNTIME_TOKEN', 'env-token')
+        vi.stubEnv('DEPLOYER_RUNTIME_TOKEN_FILE', tokenFile)
+
+        const client = makeClient(agent, {
+            token: 'option-token',
+            tokenFile,
+        })
+        await client.whoami()
+        expect(agent.requests.at(-1)?.headers.authorization).toBe(
+            'Bearer option-token'
         )
     })
 
@@ -131,7 +183,7 @@ describe('DEPLOYER_RUNTIME_TOKEN_FILE', () => {
         const optionTokenFile = join(directory, 'option-token')
         writeFileSync(envTokenFile, 'env-file-token\n')
         writeFileSync(optionTokenFile, 'option-file-token\n')
-        vi.stubEnv('DEPLOYER_RUNTIME_TOKEN', '')
+        vi.stubEnv('DEPLOYER_RUNTIME_TOKEN', 'env-token')
         vi.stubEnv('DEPLOYER_RUNTIME_TOKEN_FILE', envTokenFile)
 
         const client = makeClient(agent, { tokenFile: optionTokenFile })

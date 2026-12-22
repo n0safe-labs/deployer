@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm'
 import {
     pgTable,
     text,
@@ -9,6 +10,7 @@ import {
     pgEnum,
     index,
     uniqueIndex,
+    check,
     type AnyPgColumn,
 } from 'drizzle-orm/pg-core'
 
@@ -37,6 +39,12 @@ import { zodEnumToPgEnumValues } from '../utils/zod-enum'
 
 /** JSONB column hint only: the zod schema in contracts-entities is the real validation. */
 type PreviewDatabaseStrategyValue = PreviewDatabaseStrategy
+
+/** H07: server-persisted draft metadata. Mirrors serviceDraftSetupSchema in contracts-entities. */
+type ServiceDraftSetupValue = {
+    unmet: string[]
+    intent?: Record<string, unknown>
+}
 
 // Enums for deployment-related types
 // project_role is the SSOT PROJECT_ROLES (owner/maintainer/deployer/viewer) —
@@ -372,6 +380,16 @@ export const services = pgTable(
         // METADATA & STATE
         // ==========================================
         isActive: boolean('is_active').default(true).notNull(),
+        /** H07: active rows deploy; draft rows are persisted but never deployable. */
+        state: text('state').default('active').notNull(),
+        /** H07: optimistic-concurrency counter for draft mutations + publish. */
+        revision: integer('revision').default(1).notNull(),
+        /** H07: draft blockers + original intent; cleared on publish. */
+        setup: jsonb('setup').$type<ServiceDraftSetupValue | null>(),
+        /** H07: who created the service row (draft author); null for legacy rows. */
+        createdBy: text('created_by').references(() => user.id, {
+            onDelete: 'set null',
+        }),
         metadata: jsonb('metadata').$type<{
             tags?: string[] // Service tags
             category?: string // Service category
@@ -435,6 +453,16 @@ export const services = pgTable(
         ),
         index('services_group_idx').on(table.groupId),
         index('services_organization_id_idx').on(table.organizationId),
+        index('services_org_project_state_idx').on(
+            table.organizationId,
+            table.projectId,
+            table.state
+        ),
+        check(
+            'services_state_check',
+            sql`${table.state} in ('active', 'draft')`
+        ),
+        check('services_revision_check', sql`${table.revision} >= 1`),
     ]
 )
 

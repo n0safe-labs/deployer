@@ -2,17 +2,17 @@ import { Injectable } from '@nestjs/common'
 import { Deferred, Effect } from 'effect'
 import z from 'zod/v4'
 
-import { CliOutput } from '../../runtime/output-errors/cli-output'
-import { DeploymentMode } from '../../runtime/config/deployment-mode'
 import { Command } from '../../runtime/command/effect-command'
+import { DeploymentMode } from '../../runtime/config/deployment-mode'
+import { CliOutput } from '../../runtime/output-errors/cli-output'
 import { CommandUsageError } from '../../runtime/output-errors/errors'
 import { LocalSessionBridge } from '../../session/local-session-bridge'
 import { TunnelSocketService } from '../../tunnel/tunnel-socket.service'
 import { TunnelService } from '../../tunnel/tunnel.service'
 import { CliCommand, globalOptions } from '../cli-command'
 
-import type { CommandResult } from '../../runtime/output-errors/cli-output'
 import type { CommandError } from '../../runtime/command/effect-command'
+import type { CommandResult } from '../../runtime/output-errors/cli-output'
 
 const configureInput = z.object({
     args: z.array(z.string()).max(0),

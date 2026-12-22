@@ -123,6 +123,26 @@ const FEATURE_COPY: Readonly<
         label: 'Access log',
         hint: 'Query sampled access logs for the service host.',
     },
+    gateway: {
+        label: 'Remote runtime gateway',
+        hint: 'Exchange runtime tokens for short-lived gateway sessions and inspect sessions.',
+    },
+    network: {
+        label: 'App network',
+        hint: 'Own URLs, hostnames, TLS routes and public child ports.',
+    },
+    webhooks: {
+        label: 'Webhooks',
+        hint: 'Use inbound public webhook endpoints and outbound event subscriptions and deliveries.',
+    },
+    cdn: {
+        label: 'CDN',
+        hint: 'Request self-service CDN purges for own hosts.',
+    },
+    sidecars: {
+        label: 'Sidecars',
+        hint: 'Manage dynamic sidecar lifecycle attached to the workload.',
+    },
 }
 
 export const RUNTIME_FEATURE_OPTIONS: readonly {
@@ -145,6 +165,7 @@ export const RUNTIME_SCOPE_LABELS: Readonly<
     'logs.read': 'Logs read',
     'logs.write': 'Logs write',
     'metrics.read': 'Metrics read',
+    'metrics.write': 'Metrics write',
     'usage.read': 'Usage read',
     'health.read': 'Health read',
     'health.report': 'Health report',
@@ -168,6 +189,17 @@ export const RUNTIME_SCOPE_LABELS: Readonly<
     'auth.peer': 'Auth peer',
     'auth.verify': 'Auth verify',
     'access_log.read': 'Access log read',
+    'gateway.exchange': 'Gateway exchange',
+    'gateway.read': 'Gateway read',
+    'gateway.revoke': 'Gateway revoke',
+    'network.read': 'Network read',
+    'network.manage': 'Network manage',
+    'webhooks.read': 'Webhooks read',
+    'webhooks.manage': 'Webhooks manage',
+    'cdn.read': 'CDN read',
+    'cdn.write': 'CDN write',
+    'sidecars.read': 'Sidecars read',
+    'sidecars.manage': 'Sidecars manage',
 }
 
 export const RUNTIME_SCOPE_OPTIONS: readonly {

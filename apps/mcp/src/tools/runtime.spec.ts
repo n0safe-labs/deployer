@@ -10,6 +10,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { tools, toolsByName } from './index'
+import { resolveRuntimeTarget } from './runtime'
 
 import type { McpConfig } from '../config/config'
 import type { ToolContext } from './types'
@@ -148,6 +149,57 @@ async function startRuntimeServer(): Promise<{
     )
     return { socketPath, requests }
 }
+
+describe('resolveRuntimeTarget', () => {
+    it('prefers the explicit token, then the token file, then the env token fallback', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'deployer-mcp-runtime-target-'))
+        cleanups.push(() => {
+            rmSync(dir, { recursive: true, force: true })
+        })
+        const tokenFile = join(dir, 'token')
+        writeFileSync(tokenFile, 'file-token\n', 'utf8')
+
+        const env = {
+            DEPLOYER_RUNTIME_SOCKET: '/run/deployer-runtime/runtime.sock',
+            DEPLOYER_RUNTIME_TOKEN: 'env-token',
+        }
+        expect(
+            resolveRuntimeTarget(
+                buildConfig({
+                    runtimeToken: 'config-token',
+                    runtimeTokenFile: tokenFile,
+                }),
+                env
+            ).token
+        ).toBe('config-token')
+        expect(
+            resolveRuntimeTarget(
+                buildConfig({ runtimeTokenFile: tokenFile }),
+                env
+            ).token
+        ).toBe('file-token')
+        expect(
+            resolveRuntimeTarget(
+                buildConfig({
+                    runtimeToken: 'env-token',
+                    runtimeTokenFile: tokenFile,
+                }),
+                env
+            ).token
+        ).toBe('file-token')
+        expect(
+            resolveRuntimeTarget(
+                buildConfig({
+                    runtimeTokenFile: join(dir, 'missing-token'),
+                }),
+                env
+            ).token
+        ).toBe('env-token')
+        expect(resolveRuntimeTarget(buildConfig(), {}).tokenFile).toBe(
+            '/run/deployer-runtime-token/token'
+        )
+    })
+})
 
 describe('runtime debug tools', () => {
     it('registers runtime.info, runtime.whoami and runtime.call', () => {

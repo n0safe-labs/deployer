@@ -46,6 +46,27 @@ export const roleGrantExplanationSchema = z.object({
 
 export type RoleGrantExplanation = z.infer<typeof roleGrantExplanationSchema>
 
+/**
+ * A typed fail-closed refusal: a missing client IP, an unresolved node selector,
+ * or a condition that did not hold/could not be evaluated. Additive on explain
+ * and simulation responses so callers can name the missing dependency.
+ */
+export const roleViolationSchema = z.object({
+    code: z.enum([
+        'client_ip_unavailable',
+        'node_selector_unresolved',
+        'condition_not_met',
+        'unknown_condition',
+        'missing_request_fact',
+    ]),
+    permission: z.string().nullable(),
+    grantId: z.string().nullable(),
+    dependency: z.string().nullable(),
+    detail: z.string(),
+})
+
+export type RoleViolation = z.infer<typeof roleViolationSchema>
+
 export const roleEffectiveDecisionSchema = z.object({
     permission: z.string(),
     allowed: z.boolean(),
@@ -58,10 +79,13 @@ export const roleEffectiveDecisionSchema = z.object({
     conditionRefusal: z
         .enum([
             'missing-request-fact',
+            'client_ip_unavailable',
             'unknown-condition',
             'condition-not-met',
         ])
         .nullable(),
+    /** Typed fail-closed refusals for this permission; empty when none applied. */
+    violations: z.array(roleViolationSchema).default([]),
 })
 
 export type RoleEffectiveDecision = z.infer<typeof roleEffectiveDecisionSchema>
@@ -100,6 +124,8 @@ export const roleEffectiveExplainSchema = z.object({
     decisions: z.array(roleEffectiveDecisionSchema),
     /** Access seen but not attributable to catalog permissions; never omitted (see `roleUnattributedSchema`). */
     unattributed: z.array(roleUnattributedSchema),
+    /** Typed fail-closed refusals across every evaluated permission and unresolved grant. */
+    violations: z.array(roleViolationSchema).default([]),
 })
 
 export type RoleEffectiveExplain = z.infer<typeof roleEffectiveExplainSchema>
@@ -177,6 +203,8 @@ export const roleSimulationSchema = z.object({
     decisions: z.array(roleEffectiveDecisionSchema),
     /** Access seen in the post-change state that cannot be folded into catalog permissions. */
     unattributed: z.array(roleUnattributedSchema),
+    /** Typed fail-closed refusals in the post-change state. */
+    violations: z.array(roleViolationSchema).default([]),
 })
 
 export type RoleSimulation = z.infer<typeof roleSimulationSchema>

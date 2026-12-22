@@ -1,6 +1,6 @@
-import { domainError } from '@n0safe-labs/effect-core'
-
 import { ORPCError } from '@orpc/server'
+
+import { domainError } from '@n0safe-labs/effect-core'
 
 /** The request breaks a rule the contract's zod shape cannot express (a direct recorder call). */
 export class ActivityInvalid extends domainError(

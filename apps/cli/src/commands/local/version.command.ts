@@ -1,17 +1,17 @@
 import { Injectable } from '@nestjs/common'
 import { Effect } from 'effect'
 
-import { DeploymentMode } from '../../runtime/config/deployment-mode'
 import { Command } from '../../runtime/command/effect-command'
+import { DeploymentMode } from '../../runtime/config/deployment-mode'
 import { versionReport } from '../../runtime/version'
 import { CliCommand } from '../cli-command'
 
-import type { CommandResult } from '../../runtime/output-errors/cli-output'
+import type { CommandError } from '../../runtime/command/effect-command'
 import type {
     DeployerEnvironment,
     ImageSource,
 } from '../../runtime/config/config'
-import type { CommandError } from '../../runtime/command/effect-command'
+import type { CommandResult } from '../../runtime/output-errors/cli-output'
 
 export type VersionView = {
     readonly cli: string

@@ -13,32 +13,193 @@ import { actionHash } from '@identity/core/utils/action-hash'
 import { AuditService } from '@identity/modules/audit/audit.service'
 import { StepUpService } from '@identity/modules/step-up/step-up.service'
 
+import { approvalActionHash } from './approval.action'
 import {
+    ApprovalAlreadyConsumed,
+    ApprovalExpired,
     ApprovalForbidden,
     ApprovalInvalid,
     ApprovalNotFound,
+    ApprovalPolicyMissing,
+    ApprovalRequired,
     type ApprovalFailure,
 } from './approval.errors'
-import { approvalPolicyFor } from './approval.policy'
+import { approvalActionPolicyFor, approvalPolicyFor } from './approval.policy'
 import {
     ApprovalRepository,
     type AccessRequestFilter,
     type AccessRequestRow,
     type AccessRequestVote,
+    type ApprovalRepositoryShape,
 } from './approval.repository'
+
+export { approvalActionHash } from './approval.action'
 
 export type ApprovalRequestInput = {
     readonly permission: string
     readonly scope: Record<string, unknown>
     readonly actionHash: string
+    /** Optional action-bound fields; when present all three must be supplied. */
+    readonly actionType?: string | undefined
+    readonly actionId?: string | undefined
+    readonly resourceHash?: string | undefined
     readonly reason: string
     readonly ttlSec: number
     readonly requiredApprovals: number
 }
 
+/** A concrete high-risk action an approval is bound to. */
+export type ApprovalActionInput = {
+    readonly actionType: string
+    readonly actionId: string
+    readonly resourceHash: string
+    /** Optional assertion; when supplied it must match the action policy. */
+    readonly permission?: string | undefined
+}
+
+/** Ask for approval of one concrete action; the policy supplies permission/quorum/ttl defaults. */
+export type ApprovalActionRequestInput = ApprovalActionInput & {
+    readonly scope: Record<string, unknown>
+    readonly reason: string
+    readonly ttlSec?: number | undefined
+    readonly requiredApprovals?: number | undefined
+}
+
+export type ApprovalActionBinding = {
+    readonly actionType: string
+    readonly actionId: string
+    readonly resourceHash: string
+}
+
+export type ApprovalActionStatus = {
+    readonly actionType: string
+    readonly actionId: string
+    readonly resourceHash: string
+    readonly actionHash: string
+    readonly requestId: string | null
+    readonly status: AccessRequestRow['status'] | null
+    readonly expired: boolean
+    readonly consumed: boolean
+    readonly expiresAt: Date | null
+    readonly consumedAt: Date | null
+}
+
+const ACTION_TYPE_MAX = 128
+const ACTION_ID_MAX = 512
+const RESOURCE_HASH_MAX = 256
+const REASON_MAX = 2_000
+
+type Normalized =
+    | { readonly ok: true; readonly value: ApprovalActionBinding }
+    | {
+          readonly ok: false
+          readonly error: ApprovalInvalid
+      }
+
+function normalizeBinding(input: {
+    readonly actionType: string
+    readonly actionId: string
+    readonly resourceHash: string
+}): Normalized {
+    const actionType = input.actionType.trim()
+    const actionId = input.actionId.trim()
+    const resourceHash = input.resourceHash.trim()
+    if (actionType.length === 0 || actionType.length > ACTION_TYPE_MAX) {
+        return {
+            ok: false,
+            error: new ApprovalInvalid({
+                reason: `actionType must be a non-empty string no longer than ${String(ACTION_TYPE_MAX)} characters`,
+            }),
+        }
+    }
+    if (actionId.length === 0 || actionId.length > ACTION_ID_MAX) {
+        return {
+            ok: false,
+            error: new ApprovalInvalid({
+                reason: `actionId must be a non-empty string no longer than ${String(ACTION_ID_MAX)} characters`,
+            }),
+        }
+    }
+    if (resourceHash.length === 0 || resourceHash.length > RESOURCE_HASH_MAX) {
+        return {
+            ok: false,
+            error: new ApprovalInvalid({
+                reason: `resourceHash must be a non-empty string no longer than ${String(RESOURCE_HASH_MAX)} characters`,
+            }),
+        }
+    }
+    return { ok: true, value: { actionType, actionId, resourceHash } }
+}
+
+function isExpired(row: AccessRequestRow, now: Date): boolean {
+    if (row.status === 'expired') return true
+    return (
+        (row.status === 'pending' || row.status === 'approved') &&
+        row.expiresAt.getTime() <= now.getTime()
+    )
+}
+
+function isConsumed(row: AccessRequestRow): boolean {
+    return row.status === 'consumed' || row.consumedAt !== null
+}
+
+function refusalFor(
+    row: AccessRequestRow | null,
+    actionHash: string,
+    now: Date
+): ApprovalFailure {
+    if (row !== null) {
+        if (isConsumed(row)) {
+            return new ApprovalAlreadyConsumed({ actionHash })
+        }
+        if (isExpired(row, now)) {
+            return new ApprovalExpired({
+                requestId: row.id,
+                actionHash,
+            })
+        }
+    }
+    return new ApprovalRequired({ actionHash })
+}
+
+function findLatest(
+    repository: ApprovalRepositoryShape,
+    lookup: {
+        readonly requesterId: string
+        readonly actionHash: string
+        readonly actionType?: string | null
+        readonly actionId?: string | null
+        readonly resourceHash?: string | null
+    }
+): Effect.Effect<
+    AccessRequestRow | null,
+    ApprovalFailure,
+    ApprovalRepository | DatabasePort
+> {
+    // Preserve compatibility with older test doubles that omit the classification lookup.
+    const finder = repository.findLatestForAction
+    if (typeof finder !== 'function') return Effect.succeed(null)
+    return finder.call(repository, lookup) as Effect.Effect<
+        AccessRequestRow | null,
+        ApprovalFailure,
+        ApprovalRepository | DatabasePort
+    >
+}
+
 export type ApprovalServiceShape = {
     readonly request: (
         input: ApprovalRequestInput
+    ) => Effect.Effect<
+        AccessRequestRow,
+        ApprovalFailure,
+        | ApprovalRepository
+        | CurrentActor
+        | DatabasePort
+        | HttpRequest
+        | AuditService
+    >
+    readonly requestAction: (
+        input: ApprovalActionRequestInput
     ) => Effect.Effect<
         AccessRequestRow,
         ApprovalFailure,
@@ -85,6 +246,17 @@ export type ApprovalServiceShape = {
         ApprovalRepository | CurrentActor | DatabasePort | HttpRequest
     >
     /**
+     * Action-bound guard for concrete high-risk actions: checks the policy, capability/bypass rules
+     * and consumes the exact requester/actionHash/actionType/actionId/resourceHash approval once.
+     */
+    readonly requireAction: (
+        input: ApprovalActionInput
+    ) => Effect.Effect<
+        void,
+        ApprovalFailure,
+        ApprovalRepository | CurrentActor | DatabasePort | HttpRequest
+    >
+    /**
      * The same guard for a PEER service, which names the actor it authenticated (`SEC-069`).
      *
      * A mesh call carries no browser session, so the peer asserts who it verified; the mesh trust is what makes that
@@ -99,6 +271,11 @@ export type ApprovalServiceShape = {
         ApprovalFailure,
         ApprovalRepository | CurrentActor | DatabasePort | HttpRequest
     >
+    /** Action-bound peer guard; the peer names the authenticated requester. */
+    readonly requireActionFor: (
+        requesterId: string,
+        input: ApprovalActionInput
+    ) => Effect.Effect<void, ApprovalFailure, ApprovalRepository | DatabasePort>
     readonly consume: (
         actionHash: string
     ) => Effect.Effect<
@@ -109,6 +286,26 @@ export type ApprovalServiceShape = {
         | DatabasePort
         | HttpRequest
         | AuditService
+    >
+    /** Action-bound consume API for the requester; exact binding + consume-once. */
+    readonly consumeAction: (
+        input: ApprovalActionInput
+    ) => Effect.Effect<
+        { readonly consumed: boolean },
+        ApprovalFailure,
+        | ApprovalRepository
+        | CurrentActor
+        | DatabasePort
+        | HttpRequest
+        | AuditService
+    >
+    /** Latest status for one bound action (dashboard/status surface), or null when never asked. */
+    readonly statusFor: (
+        input: ApprovalActionInput & { readonly requesterId?: string }
+    ) => Effect.Effect<
+        ApprovalActionStatus | null,
+        ApprovalFailure,
+        ApprovalRepository | CurrentActor | DatabasePort
     >
 }
 
@@ -170,25 +367,194 @@ export class ApprovalService extends Context.Service<
                 )
                 if (approvers < 2) return
 
+                const now = new Date()
                 const consumed = yield* repository.consume(
                     requesterId,
                     actionHash,
-                    new Date()
+                    now
                 )
                 if (!consumed) {
+                    const latest = yield* findLatest(repository, {
+                        requesterId,
+                        actionHash,
+                    })
                     return yield* Effect.fail(
-                        new ApprovalForbidden({
-                            reason: `approval required: ask another admin to approve action ${actionHash}`,
+                        refusalFor(latest, actionHash, now)
+                    )
+                }
+            })
+        }
+
+        /** Action-bound guard: validates the binding/policy, respects capable bypass, then consumes once. */
+        private guardAction(
+            requesterId: string,
+            input: ApprovalActionInput
+        ): Effect.Effect<
+            void,
+            ApprovalFailure,
+            ApprovalRepository | DatabasePort
+        > {
+            return Effect.gen(function* () {
+                const normalized = normalizeBinding(input)
+                if (!normalized.ok) return yield* Effect.fail(normalized.error)
+                const binding = normalized.value
+
+                const policy = approvalActionPolicyFor(binding.actionType)
+                if (policy === null) {
+                    return yield* Effect.fail(
+                        new ApprovalPolicyMissing({
+                            actionType: binding.actionType,
                         })
                     )
                 }
+                if (
+                    input.permission !== undefined &&
+                    input.permission !== policy.permission
+                ) {
+                    return yield* Effect.fail(
+                        new ApprovalInvalid({
+                            reason: `"${input.permission}" does not match policy permission "${policy.permission}" for action type "${binding.actionType}"`,
+                        })
+                    )
+                }
+
+                const repository = yield* ApprovalRepository
+                const role = yield* repository.roleOf(requesterId)
+                if (
+                    policy.allowCapableBypass !== false &&
+                    role !== null &&
+                    roleHasPermission(role, policy.permission)
+                ) {
+                    return
+                }
+
+                // Solo installs degrade to the caller's step-up; no second approver exists.
+                const approvers = yield* repository.countApprovers(
+                    roleNamesWithPermission('approval:approve')
+                )
+                if (approvers < 2) return
+
+                const hash = approvalActionHash(
+                    binding.actionType,
+                    binding.actionId,
+                    binding.resourceHash
+                )
+                const now = new Date()
+                const consumed = yield* repository.consumeAction({
+                    requesterId,
+                    actionHash: hash,
+                    actionType: binding.actionType,
+                    actionId: binding.actionId,
+                    resourceHash: binding.resourceHash,
+                    now,
+                })
+                if (consumed) return
+
+                const latest = yield* findLatest(repository, {
+                    requesterId,
+                    actionHash: hash,
+                    actionType: binding.actionType,
+                    actionId: binding.actionId,
+                    resourceHash: binding.resourceHash,
+                })
+                return yield* Effect.fail(refusalFor(latest, hash, now))
+            })
+        }
+
+        private createAction(
+            actorId: string,
+            input: ApprovalActionRequestInput
+        ): Effect.Effect<
+            AccessRequestRow,
+            ApprovalFailure,
+            ApprovalRepository | DatabasePort | AuditService | HttpRequest
+        > {
+            return Effect.gen(function* () {
+                const normalized = normalizeBinding(input)
+                if (!normalized.ok) return yield* Effect.fail(normalized.error)
+                const binding = normalized.value
+
+                const policy = approvalActionPolicyFor(binding.actionType)
+                if (policy === null) {
+                    return yield* Effect.fail(
+                        new ApprovalPolicyMissing({
+                            actionType: binding.actionType,
+                        })
+                    )
+                }
+                if (
+                    input.permission !== undefined &&
+                    input.permission !== policy.permission
+                ) {
+                    return yield* Effect.fail(
+                        new ApprovalInvalid({
+                            reason: `"${input.permission}" does not match policy permission "${policy.permission}" for action type "${binding.actionType}"`,
+                        })
+                    )
+                }
+                const reason = input.reason.trim()
+                if (reason.length === 0 || reason.length > REASON_MAX) {
+                    return yield* Effect.fail(
+                        new ApprovalInvalid({
+                            reason: `reason must be a non-empty string no longer than ${String(REASON_MAX)} characters`,
+                        })
+                    )
+                }
+
+                const requestedTtl = input.ttlSec ?? policy.ttlSec
+                const ttlSec = Math.max(
+                    1,
+                    Math.min(requestedTtl, policy.ttlSec)
+                )
+                const requestedQuorum =
+                    input.requiredApprovals ?? policy.requiredApprovals
+                const requiredApprovals = Math.max(
+                    requestedQuorum,
+                    policy.requiredApprovals
+                )
+                const hash = approvalActionHash(
+                    binding.actionType,
+                    binding.actionId,
+                    binding.resourceHash
+                )
+                const repository = yield* ApprovalRepository
+                const created = yield* repository.create({
+                    permission: policy.permission,
+                    requesterId: actorId,
+                    via: null,
+                    scope: input.scope,
+                    actionHash: hash,
+                    actionType: binding.actionType,
+                    actionId: binding.actionId,
+                    resourceHash: binding.resourceHash,
+                    reason,
+                    requiredApprovals,
+                    ttlSec,
+                    expiresAt: new Date(Date.now() + ttlSec * 1000),
+                })
+
+                const audit = yield* AuditService
+                yield* audit.record({
+                    action: 'approval-requested',
+                    actorId,
+                    detail: {
+                        requestId: created.id,
+                        permission: created.permission,
+                        actionHash: created.actionHash,
+                        actionType: created.actionType,
+                        actionId: created.actionId,
+                        resourceHash: created.resourceHash,
+                        requiredApprovals: created.requiredApprovals,
+                    },
+                })
+                return created
             })
         }
 
         request(
             input: ApprovalRequestInput
         ): ReturnType<ApprovalServiceShape['request']> {
-            return Effect.gen(function* () {
+            return Effect.gen({ self: this }, function* () {
                 const actor = yield* CurrentActor
                 if (actor.kind !== 'user') {
                     return yield* Effect.fail(
@@ -196,6 +562,35 @@ export class ApprovalService extends Context.Service<
                             reason: 'only a signed-in account can ask for approval',
                         })
                     )
+                }
+                const hasBindingFields =
+                    input.actionType !== undefined ||
+                    input.actionId !== undefined ||
+                    input.resourceHash !== undefined
+                if (hasBindingFields) {
+                    if (
+                        input.actionType === undefined ||
+                        input.actionId === undefined ||
+                        input.resourceHash === undefined
+                    ) {
+                        return yield* Effect.fail(
+                            new ApprovalInvalid({
+                                reason: 'actionType, actionId and resourceHash must be provided together',
+                            })
+                        )
+                    }
+                    // Legacy `/approvals` callers that provide action binding use the canonical hash,
+                    // not a caller-supplied one.
+                    return yield* this.createAction(actor.id, {
+                        actionType: input.actionType,
+                        actionId: input.actionId,
+                        resourceHash: input.resourceHash,
+                        permission: input.permission,
+                        scope: input.scope,
+                        reason: input.reason,
+                        ttlSec: input.ttlSec,
+                        requiredApprovals: input.requiredApprovals,
+                    })
                 }
                 // The ledger names a capability the guard will later check; a typo would record consent for nothing.
                 if (!isPermission(input.permission)) {
@@ -211,8 +606,8 @@ export class ApprovalService extends Context.Service<
                 const policy = approvalPolicyFor(input.permission)
                 if (policy === null) {
                     return yield* Effect.fail(
-                        new ApprovalInvalid({
-                            reason: `"${input.permission}" cannot be approved; it is not a policied action`,
+                        new ApprovalPolicyMissing({
+                            permission: input.permission,
                         })
                     )
                 }
@@ -226,6 +621,9 @@ export class ApprovalService extends Context.Service<
                     via: null,
                     scope: input.scope,
                     actionHash: input.actionHash,
+                    actionType: null,
+                    actionId: null,
+                    resourceHash: null,
                     reason: input.reason,
                     // The policy decides the quorum, never the requester's payload: asking for fewer approvers must not shorten
                     // the rule.
@@ -249,6 +647,22 @@ export class ApprovalService extends Context.Service<
                     },
                 })
                 return created
+            })
+        }
+
+        requestAction(
+            input: ApprovalActionRequestInput
+        ): ReturnType<ApprovalServiceShape['requestAction']> {
+            return Effect.gen({ self: this }, function* () {
+                const actor = yield* CurrentActor
+                if (actor.kind !== 'user') {
+                    return yield* Effect.fail(
+                        new ApprovalForbidden({
+                            reason: 'only a signed-in account can ask for approval',
+                        })
+                    )
+                }
+                return yield* this.createAction(actor.id, input)
             })
         }
 
@@ -316,18 +730,27 @@ export class ApprovalService extends Context.Service<
                         })
                     )
                 }
+                const now = new Date()
+                if (isConsumed(request)) {
+                    return yield* Effect.fail(
+                        new ApprovalAlreadyConsumed({
+                            actionHash: request.actionHash,
+                        })
+                    )
+                }
+                if (isExpired(request, now)) {
+                    return yield* Effect.fail(
+                        new ApprovalExpired({
+                            requestId: request.id,
+                            actionHash: request.actionHash,
+                        })
+                    )
+                }
                 if (request.status !== 'pending') {
                     return yield* Effect.fail(
                         new ApprovalInvalid({
                             reason: `request is already ${request.status}`,
                         })
-                    )
-                }
-
-                const now = new Date()
-                if (request.expiresAt.getTime() <= now.getTime()) {
-                    return yield* Effect.fail(
-                        new ApprovalInvalid({ reason: 'request has expired' })
                     )
                 }
 
@@ -387,12 +810,35 @@ export class ApprovalService extends Context.Service<
             })
         }
 
+        requireAction(
+            input: ApprovalActionInput
+        ): ReturnType<ApprovalServiceShape['requireAction']> {
+            return Effect.gen({ self: this }, function* () {
+                const actor = yield* CurrentActor
+                if (actor.kind !== 'user') {
+                    return yield* Effect.fail(
+                        new ApprovalForbidden({
+                            reason: 'a system caller cannot be approved for this action',
+                        })
+                    )
+                }
+                return yield* this.guardAction(actor.id, input)
+            })
+        }
+
         requireFor(
             requesterId: string,
             permission: string,
             actionHash: string
         ): ReturnType<ApprovalServiceShape['requireFor']> {
             return this.guard(requesterId, permission, actionHash)
+        }
+
+        requireActionFor(
+            requesterId: string,
+            input: ApprovalActionInput
+        ): ReturnType<ApprovalServiceShape['requireActionFor']> {
+            return this.guardAction(requesterId, input)
         }
 
         consume(
@@ -408,11 +854,40 @@ export class ApprovalService extends Context.Service<
                     )
                 }
                 const repository = yield* ApprovalRepository
+                const now = new Date()
                 const consumed = yield* repository.consume(
                     actor.id,
                     actionHash,
-                    new Date()
+                    now
                 )
+                if (!consumed) {
+                    const latest = yield* findLatest(repository, {
+                        requesterId: actor.id,
+                        actionHash,
+                    })
+                    const audit = yield* AuditService
+                    yield* audit.record({
+                        action: 'approval-consumed',
+                        actorId: actor.id,
+                        detail: { actionHash, consumed: false },
+                    })
+                    if (latest !== null) {
+                        if (isConsumed(latest)) {
+                            return yield* Effect.fail(
+                                new ApprovalAlreadyConsumed({ actionHash })
+                            )
+                        }
+                        if (isExpired(latest, now)) {
+                            return yield* Effect.fail(
+                                new ApprovalExpired({
+                                    requestId: latest.id,
+                                    actionHash,
+                                })
+                            )
+                        }
+                    }
+                    return { consumed: false }
+                }
 
                 const audit = yield* AuditService
                 yield* audit.record({
@@ -421,6 +896,137 @@ export class ApprovalService extends Context.Service<
                     detail: { actionHash, consumed },
                 })
                 return { consumed }
+            })
+        }
+
+        consumeAction(
+            input: ApprovalActionInput
+        ): ReturnType<ApprovalServiceShape['consumeAction']> {
+            return Effect.gen(function* () {
+                const actor = yield* CurrentActor
+                if (actor.kind !== 'user') {
+                    return yield* Effect.fail(
+                        new ApprovalForbidden({
+                            reason: 'only the requester can spend an approval',
+                        })
+                    )
+                }
+                const normalized = normalizeBinding(input)
+                if (!normalized.ok) return yield* Effect.fail(normalized.error)
+                const binding = normalized.value
+                const policy = approvalActionPolicyFor(binding.actionType)
+                if (policy === null) {
+                    return yield* Effect.fail(
+                        new ApprovalPolicyMissing({
+                            actionType: binding.actionType,
+                        })
+                    )
+                }
+                if (
+                    input.permission !== undefined &&
+                    input.permission !== policy.permission
+                ) {
+                    return yield* Effect.fail(
+                        new ApprovalInvalid({
+                            reason: `"${input.permission}" does not match policy permission "${policy.permission}" for action type "${binding.actionType}"`,
+                        })
+                    )
+                }
+                const hash = approvalActionHash(
+                    binding.actionType,
+                    binding.actionId,
+                    binding.resourceHash
+                )
+                const repository = yield* ApprovalRepository
+                const now = new Date()
+                const consumed = yield* repository.consumeAction({
+                    requesterId: actor.id,
+                    actionHash: hash,
+                    actionType: binding.actionType,
+                    actionId: binding.actionId,
+                    resourceHash: binding.resourceHash,
+                    now,
+                })
+                const audit = yield* AuditService
+                const detail = {
+                    actionHash: hash,
+                    actionType: binding.actionType,
+                    actionId: binding.actionId,
+                    resourceHash: binding.resourceHash,
+                    consumed,
+                }
+                yield* audit.record({
+                    action: 'approval-consumed',
+                    actorId: actor.id,
+                    detail,
+                })
+                if (!consumed) {
+                    const latest = yield* findLatest(repository, {
+                        requesterId: actor.id,
+                        actionHash: hash,
+                        actionType: binding.actionType,
+                        actionId: binding.actionId,
+                        resourceHash: binding.resourceHash,
+                    })
+                    return yield* Effect.fail(refusalFor(latest, hash, now))
+                }
+                return { consumed }
+            })
+        }
+
+        statusFor(
+            input: ApprovalActionInput & { readonly requesterId?: string }
+        ): ReturnType<ApprovalServiceShape['statusFor']> {
+            return Effect.gen(function* () {
+                const normalized = normalizeBinding(input)
+                if (!normalized.ok) return yield* Effect.fail(normalized.error)
+                const binding = normalized.value
+                let requesterId = input.requesterId
+                if (requesterId === undefined) {
+                    const actor = yield* CurrentActor
+                    if (actor.kind !== 'user') {
+                        return yield* Effect.fail(
+                            new ApprovalForbidden({
+                                reason: 'only a signed-in account can inspect approval status',
+                            })
+                        )
+                    }
+                    requesterId = actor.id
+                }
+                const hash = approvalActionHash(
+                    binding.actionType,
+                    binding.actionId,
+                    binding.resourceHash
+                )
+                const repository = yield* ApprovalRepository
+                const row = yield* findLatest(repository, {
+                    requesterId,
+                    actionHash: hash,
+                    actionType: binding.actionType,
+                    actionId: binding.actionId,
+                    resourceHash: binding.resourceHash,
+                })
+                if (row === null) return null
+                const now = new Date()
+                const expired = isExpired(row, now)
+                const consumed = isConsumed(row)
+                const status: AccessRequestRow['status'] = consumed
+                    ? 'consumed'
+                    : expired
+                      ? 'expired'
+                      : row.status
+                return {
+                    actionType: binding.actionType,
+                    actionId: binding.actionId,
+                    resourceHash: binding.resourceHash,
+                    actionHash: hash,
+                    requestId: row.id,
+                    status,
+                    expired,
+                    consumed,
+                    expiresAt: row.expiresAt,
+                    consumedAt: row.consumedAt,
+                }
             })
         }
     }

@@ -1,12 +1,12 @@
 {
     "protocolVersion": 1,
     "summary": {
-        "procedures": 64,
-        "vectors": 185,
-        "withVector": 64,
-        "withSuccessVector": 64,
-        "withOpenApi": 64,
-        "withFakeAgent": 64,
+        "procedures": 134,
+        "vectors": 349,
+        "withVector": 134,
+        "withSuccessVector": 134,
+        "withOpenApi": 134,
+        "withFakeAgent": 134,
         "issues": 0
     },
     "procedures": [
@@ -269,9 +269,18 @@
             "scope": "usage.read",
             "stream": false,
             "mutation": false,
-            "vectors": ["unary-usage-get", "unary-usage-no-samples"],
-            "successVectors": ["unary-usage-get", "unary-usage-no-samples"],
-            "errorCodes": [],
+            "vectors": [
+                "error-usage-quota-policy-unavailable",
+                "unary-usage-get",
+                "unary-usage-no-samples",
+                "unary-usage-runtime-policy"
+            ],
+            "successVectors": [
+                "unary-usage-get",
+                "unary-usage-no-samples",
+                "unary-usage-runtime-policy"
+            ],
+            "errorCodes": ["UNAVAILABLE"],
             "openapi": true,
             "openapiSuccessSchema": true,
             "fakeAgent": true
@@ -648,9 +657,16 @@
             "scope": "processes.read",
             "stream": false,
             "mutation": false,
-            "vectors": ["unary-processes-get"],
-            "successVectors": ["unary-processes-get"],
-            "errorCodes": [],
+            "vectors": [
+                "auth-processes-policy-get-missing-scope",
+                "unary-processes-get",
+                "unary-processes-policy-get"
+            ],
+            "successVectors": [
+                "unary-processes-get",
+                "unary-processes-policy-get"
+            ],
+            "errorCodes": ["PERMISSION_DENIED"],
             "openapi": true,
             "openapiSuccessSchema": true,
             "fakeAgent": true
@@ -711,6 +727,82 @@
             "vectors": ["unary-processes-restart"],
             "successVectors": ["unary-processes-restart"],
             "errorCodes": [],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "processes.policy.get",
+            "method": "GET",
+            "path": "/api/v1/processes/policy",
+            "feature": "processes",
+            "scope": "processes.read",
+            "stream": false,
+            "mutation": false,
+            "vectors": [
+                "auth-processes-policy-get-missing-scope",
+                "unary-processes-policy-get"
+            ],
+            "successVectors": ["unary-processes-policy-get"],
+            "errorCodes": ["PERMISSION_DENIED"],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "processes.policy.update",
+            "method": "POST",
+            "path": "/api/v1/processes/policy",
+            "feature": "processes",
+            "scope": "processes.write",
+            "stream": false,
+            "mutation": true,
+            "vectors": [
+                "auth-processes-policy-update-missing-scope",
+                "error-processes-policy-update-capabilities-drop",
+                "error-processes-policy-update-weakening",
+                "unary-processes-policy-update"
+            ],
+            "successVectors": ["unary-processes-policy-update"],
+            "errorCodes": ["FAILED_PRECONDITION", "PERMISSION_DENIED"],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "processes.start",
+            "method": "POST",
+            "path": "/api/v1/processes/{processId}/start",
+            "feature": "processes",
+            "scope": "processes.write",
+            "stream": false,
+            "mutation": true,
+            "vectors": [
+                "auth-processes-start-missing-scope",
+                "error-processes-start-not-found",
+                "unary-processes-start"
+            ],
+            "successVectors": ["unary-processes-start"],
+            "errorCodes": ["NOT_FOUND", "PERMISSION_DENIED"],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "processes.signal",
+            "method": "POST",
+            "path": "/api/v1/processes/{processId}/signal",
+            "feature": "processes",
+            "scope": "processes.write",
+            "stream": false,
+            "mutation": true,
+            "vectors": [
+                "auth-processes-signal-missing-scope",
+                "error-processes-signal-unsupported",
+                "unary-processes-signal"
+            ],
+            "successVectors": ["unary-processes-signal"],
+            "errorCodes": ["FAILED_PRECONDITION", "PERMISSION_DENIED"],
             "openapi": true,
             "openapiSuccessSchema": true,
             "fakeAgent": true
@@ -1125,14 +1217,1210 @@
                 "error-access-log-host-not-owned",
                 "error-access-log-invalid-cursor",
                 "error-access-log-source-unconfigured",
+                "unary-access-log-source-filter",
                 "unary-access-log"
             ],
-            "successVectors": ["unary-access-log"],
+            "successVectors": [
+                "unary-access-log-source-filter",
+                "unary-access-log"
+            ],
             "errorCodes": [
                 "FAILED_PRECONDITION",
                 "INVALID_ARGUMENT",
                 "PERMISSION_DENIED"
             ],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "accessLog.sources",
+            "method": "GET",
+            "path": "/api/v1/access-log/sources",
+            "feature": "access_log",
+            "scope": "access_log.read",
+            "stream": false,
+            "mutation": false,
+            "vectors": [
+                "auth-access-log-sources-missing-scope",
+                "unary-access-log-sources"
+            ],
+            "successVectors": ["unary-access-log-sources"],
+            "errorCodes": ["PERMISSION_DENIED"],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "storage.volumeBackups.list",
+            "method": "GET",
+            "path": "/api/v1/storage/volume-backups",
+            "feature": "storage",
+            "scope": "storage.read",
+            "stream": false,
+            "mutation": false,
+            "vectors": ["unary-storage-volume-backups-list"],
+            "successVectors": ["unary-storage-volume-backups-list"],
+            "errorCodes": [],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "storage.volumeBackups.get",
+            "method": "GET",
+            "path": "/api/v1/storage/volume-backups/{backupId}",
+            "feature": "storage",
+            "scope": "storage.read",
+            "stream": false,
+            "mutation": false,
+            "vectors": ["unary-storage-volume-backups-get"],
+            "successVectors": ["unary-storage-volume-backups-get"],
+            "errorCodes": [],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "storage.volumeBackups.create",
+            "method": "POST",
+            "path": "/api/v1/storage/volume-backups",
+            "feature": "storage",
+            "scope": "storage.write",
+            "stream": false,
+            "mutation": true,
+            "vectors": [
+                "auth-storage-volume-backups-create-missing-scope",
+                "unary-storage-volume-backups-create"
+            ],
+            "successVectors": ["unary-storage-volume-backups-create"],
+            "errorCodes": ["PERMISSION_DENIED"],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "storage.volumeBackups.restore",
+            "method": "POST",
+            "path": "/api/v1/storage/volume-backups/{backupId}/restore",
+            "feature": "storage",
+            "scope": "storage.write",
+            "stream": false,
+            "mutation": true,
+            "vectors": [
+                "error-storage-volume-backups-restore-confirm-required",
+                "unary-storage-volume-backups-restore"
+            ],
+            "successVectors": ["unary-storage-volume-backups-restore"],
+            "errorCodes": ["INVALID_ARGUMENT"],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "storage.volumeBackups.drill",
+            "method": "POST",
+            "path": "/api/v1/storage/volume-backups/{backupId}/drill",
+            "feature": "storage",
+            "scope": "storage.write",
+            "stream": false,
+            "mutation": true,
+            "vectors": ["unary-storage-volume-backups-drill"],
+            "successVectors": ["unary-storage-volume-backups-drill"],
+            "errorCodes": [],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "storage.volumeBackups.delete",
+            "method": "DELETE",
+            "path": "/api/v1/storage/volume-backups/{backupId}",
+            "feature": "storage",
+            "scope": "storage.write",
+            "stream": false,
+            "mutation": true,
+            "vectors": ["unary-storage-volume-backups-delete"],
+            "successVectors": ["unary-storage-volume-backups-delete"],
+            "errorCodes": [],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "secrets.write",
+            "method": "POST",
+            "path": "/api/v1/secrets/write",
+            "feature": "secrets",
+            "scope": "secrets.write",
+            "stream": false,
+            "mutation": true,
+            "vectors": [
+                "auth-secrets-write-missing-scope",
+                "error-secrets-write-invalid-name",
+                "unary-secrets-write"
+            ],
+            "successVectors": ["unary-secrets-write"],
+            "errorCodes": ["INVALID_ARGUMENT", "PERMISSION_DENIED"],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "secrets.bind",
+            "method": "POST",
+            "path": "/api/v1/secrets/bind",
+            "feature": "secrets",
+            "scope": "secrets.write",
+            "stream": false,
+            "mutation": true,
+            "vectors": [
+                "auth-secrets-bind-missing-scope",
+                "unary-secrets-bind"
+            ],
+            "successVectors": ["unary-secrets-bind"],
+            "errorCodes": ["PERMISSION_DENIED"],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "secrets.revoke",
+            "method": "POST",
+            "path": "/api/v1/secrets/revoke",
+            "feature": "secrets",
+            "scope": "secrets.write",
+            "stream": false,
+            "mutation": true,
+            "vectors": ["unary-secrets-revoke"],
+            "successVectors": ["unary-secrets-revoke"],
+            "errorCodes": [],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "secretBindings.list",
+            "method": "GET",
+            "path": "/api/v1/secret-bindings",
+            "feature": "secrets",
+            "scope": "secrets.metadata",
+            "stream": false,
+            "mutation": false,
+            "vectors": ["unary-secret-bindings-list"],
+            "successVectors": ["unary-secret-bindings-list"],
+            "errorCodes": [],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "secretBindings.resolve",
+            "method": "POST",
+            "path": "/api/v1/secret-bindings/resolve",
+            "feature": "secrets",
+            "scope": "secrets.read",
+            "stream": false,
+            "mutation": true,
+            "vectors": ["unary-secret-bindings-resolve"],
+            "successVectors": ["unary-secret-bindings-resolve"],
+            "errorCodes": [],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "stepUp.issue",
+            "method": "POST",
+            "path": "/api/v1/secrets/step-up",
+            "feature": "secrets",
+            "scope": "secrets.read",
+            "stream": false,
+            "mutation": true,
+            "vectors": ["unary-step-up-issue"],
+            "successVectors": ["unary-step-up-issue"],
+            "errorCodes": [],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "databases.credentials.list",
+            "method": "GET",
+            "path": "/api/v1/databases/credentials",
+            "feature": "database",
+            "scope": "database.read",
+            "stream": false,
+            "mutation": false,
+            "vectors": ["unary-databases-credentials-list"],
+            "successVectors": ["unary-databases-credentials-list"],
+            "errorCodes": [],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "databases.credentials.lease",
+            "method": "POST",
+            "path": "/api/v1/databases/credentials/lease",
+            "feature": "database",
+            "scope": "database.write",
+            "stream": false,
+            "mutation": true,
+            "vectors": [
+                "auth-databases-credentials-lease-missing-scope",
+                "unary-databases-credentials-lease"
+            ],
+            "successVectors": ["unary-databases-credentials-lease"],
+            "errorCodes": ["PERMISSION_DENIED"],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "databases.credentials.redeem",
+            "method": "POST",
+            "path": "/api/v1/databases/credentials/redeem",
+            "feature": "database",
+            "scope": "database.read",
+            "stream": false,
+            "mutation": true,
+            "vectors": ["unary-databases-credentials-redeem"],
+            "successVectors": ["unary-databases-credentials-redeem"],
+            "errorCodes": [],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "databases.credentials.revoke",
+            "method": "POST",
+            "path": "/api/v1/databases/credentials/revoke",
+            "feature": "database",
+            "scope": "database.write",
+            "stream": false,
+            "mutation": true,
+            "vectors": ["unary-databases-credentials-revoke"],
+            "successVectors": ["unary-databases-credentials-revoke"],
+            "errorCodes": [],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "databases.connectionDelivery",
+            "method": "GET",
+            "path": "/api/v1/databases/connection-delivery",
+            "feature": "database",
+            "scope": "database.read",
+            "stream": false,
+            "mutation": false,
+            "vectors": ["unary-databases-connection-delivery"],
+            "successVectors": ["unary-databases-connection-delivery"],
+            "errorCodes": [],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "storage.freeSpace",
+            "method": "GET",
+            "path": "/api/v1/storage/free-space",
+            "feature": "storage",
+            "scope": "storage.read",
+            "stream": false,
+            "mutation": false,
+            "vectors": ["unary-storage-free-space"],
+            "successVectors": ["unary-storage-free-space"],
+            "errorCodes": [],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "volumeSnapshots.list",
+            "method": "GET",
+            "path": "/api/v1/volume-snapshots",
+            "feature": "storage",
+            "scope": "storage.read",
+            "stream": false,
+            "mutation": false,
+            "vectors": ["unary-volume-snapshots-list"],
+            "successVectors": ["unary-volume-snapshots-list"],
+            "errorCodes": [],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "volumeSnapshots.backup",
+            "method": "POST",
+            "path": "/api/v1/volume-snapshots",
+            "feature": "storage",
+            "scope": "storage.write",
+            "stream": false,
+            "mutation": true,
+            "vectors": [
+                "auth-volume-snapshots-backup-missing-scope",
+                "unary-volume-snapshots-backup"
+            ],
+            "successVectors": ["unary-volume-snapshots-backup"],
+            "errorCodes": ["PERMISSION_DENIED"],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "volumeSnapshots.restore",
+            "method": "POST",
+            "path": "/api/v1/volume-snapshots/{operationId}/restore",
+            "feature": "storage",
+            "scope": "storage.write",
+            "stream": false,
+            "mutation": true,
+            "vectors": [
+                "error-volume-snapshots-restore-confirm-required",
+                "unary-volume-snapshots-restore"
+            ],
+            "successVectors": ["unary-volume-snapshots-restore"],
+            "errorCodes": ["INVALID_ARGUMENT"],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "volumeSnapshots.delete",
+            "method": "DELETE",
+            "path": "/api/v1/volume-snapshots/{operationId}",
+            "feature": "storage",
+            "scope": "storage.write",
+            "stream": false,
+            "mutation": true,
+            "vectors": ["unary-volume-snapshots-delete"],
+            "successVectors": ["unary-volume-snapshots-delete"],
+            "errorCodes": [],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "gateway.tokenExchange",
+            "method": "POST",
+            "path": "/api/v1/gateway/token",
+            "feature": "gateway",
+            "scope": "gateway.exchange",
+            "stream": false,
+            "mutation": true,
+            "vectors": [
+                "auth-gateway-tokenexchange-missing-scope",
+                "error-gateway-token-invalid",
+                "unary-gateway-token-exchange"
+            ],
+            "successVectors": ["unary-gateway-token-exchange"],
+            "errorCodes": ["INVALID_ARGUMENT", "PERMISSION_DENIED"],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "gateway.session",
+            "method": "GET",
+            "path": "/api/v1/gateway/session",
+            "feature": "gateway",
+            "scope": "gateway.read",
+            "stream": false,
+            "mutation": false,
+            "vectors": [
+                "auth-gateway-session-missing-scope",
+                "unary-gateway-session"
+            ],
+            "successVectors": ["unary-gateway-session"],
+            "errorCodes": ["PERMISSION_DENIED"],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "gateway.revoke",
+            "method": "POST",
+            "path": "/api/v1/gateway/revoke",
+            "feature": "gateway",
+            "scope": "gateway.revoke",
+            "stream": false,
+            "mutation": true,
+            "vectors": [
+                "auth-gateway-revoke-missing-scope",
+                "error-gateway-revoke-unknown",
+                "unary-gateway-revoke"
+            ],
+            "successVectors": ["unary-gateway-revoke"],
+            "errorCodes": ["NOT_FOUND", "PERMISSION_DENIED"],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "network.urls.list",
+            "method": "GET",
+            "path": "/api/v1/network/urls",
+            "feature": "network",
+            "scope": "network.read",
+            "stream": false,
+            "mutation": false,
+            "vectors": [
+                "auth-network-urls-list-missing-scope",
+                "unary-network-urls-list"
+            ],
+            "successVectors": ["unary-network-urls-list"],
+            "errorCodes": ["PERMISSION_DENIED"],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "network.hostnames.add",
+            "method": "POST",
+            "path": "/api/v1/network/hostnames",
+            "feature": "network",
+            "scope": "network.manage",
+            "stream": false,
+            "mutation": true,
+            "vectors": [
+                "auth-network-hostnames-add-missing-scope",
+                "error-network-hostname-invalid",
+                "unary-network-hostnames-add"
+            ],
+            "successVectors": ["unary-network-hostnames-add"],
+            "errorCodes": ["INVALID_ARGUMENT", "PERMISSION_DENIED"],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "network.hostnames.verify",
+            "method": "POST",
+            "path": "/api/v1/network/hostnames/{requestId}/verify",
+            "feature": "network",
+            "scope": "network.manage",
+            "stream": false,
+            "mutation": true,
+            "vectors": [
+                "auth-network-hostnames-verify-missing-scope",
+                "error-network-hostname-unknown-verify",
+                "unary-network-hostnames-verify"
+            ],
+            "successVectors": ["unary-network-hostnames-verify"],
+            "errorCodes": ["NOT_FOUND", "PERMISSION_DENIED"],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "network.hostnames.remove",
+            "method": "DELETE",
+            "path": "/api/v1/network/hostnames/{requestId}",
+            "feature": "network",
+            "scope": "network.manage",
+            "stream": false,
+            "mutation": true,
+            "vectors": [
+                "auth-network-hostnames-remove-missing-scope",
+                "error-network-hostname-invalid-id",
+                "error-network-hostname-unknown-remove",
+                "unary-network-hostnames-remove"
+            ],
+            "successVectors": ["unary-network-hostnames-remove"],
+            "errorCodes": [
+                "INVALID_ARGUMENT",
+                "NOT_FOUND",
+                "PERMISSION_DENIED"
+            ],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "network.ports.list",
+            "method": "GET",
+            "path": "/api/v1/network/ports",
+            "feature": "network",
+            "scope": "network.read",
+            "stream": false,
+            "mutation": false,
+            "vectors": [
+                "auth-network-ports-list-missing-scope",
+                "unary-network-ports-list"
+            ],
+            "successVectors": ["unary-network-ports-list"],
+            "errorCodes": ["PERMISSION_DENIED"],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "network.ports.allocate",
+            "method": "POST",
+            "path": "/api/v1/network/ports",
+            "feature": "network",
+            "scope": "network.manage",
+            "stream": false,
+            "mutation": true,
+            "vectors": [
+                "auth-network-ports-allocate-missing-scope",
+                "error-network-port-allocate-invalid",
+                "unary-network-ports-allocate"
+            ],
+            "successVectors": ["unary-network-ports-allocate"],
+            "errorCodes": ["INVALID_ARGUMENT", "PERMISSION_DENIED"],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "network.ports.expose",
+            "method": "POST",
+            "path": "/api/v1/network/ports/{publicationId}/expose",
+            "feature": "network",
+            "scope": "network.manage",
+            "stream": false,
+            "mutation": true,
+            "vectors": [
+                "auth-network-ports-expose-missing-scope",
+                "error-network-port-unknown-expose",
+                "unary-network-ports-expose"
+            ],
+            "successVectors": ["unary-network-ports-expose"],
+            "errorCodes": ["NOT_FOUND", "PERMISSION_DENIED"],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "network.ports.release",
+            "method": "POST",
+            "path": "/api/v1/network/ports/{publicationId}/release",
+            "feature": "network",
+            "scope": "network.manage",
+            "stream": false,
+            "mutation": true,
+            "vectors": [
+                "auth-network-ports-release-missing-scope",
+                "error-network-port-unknown-release",
+                "unary-network-ports-release"
+            ],
+            "successVectors": ["unary-network-ports-release"],
+            "errorCodes": ["NOT_FOUND", "PERMISSION_DENIED"],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "webhooks.inbound.list",
+            "method": "GET",
+            "path": "/api/v1/webhooks/inbound",
+            "feature": "webhooks",
+            "scope": "webhooks.read",
+            "stream": false,
+            "mutation": false,
+            "vectors": [
+                "auth-webhooks-inbound-list-missing-scope",
+                "unary-webhooks-inbound-list"
+            ],
+            "successVectors": ["unary-webhooks-inbound-list"],
+            "errorCodes": ["PERMISSION_DENIED"],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "webhooks.inbound.create",
+            "method": "POST",
+            "path": "/api/v1/webhooks/inbound",
+            "feature": "webhooks",
+            "scope": "webhooks.manage",
+            "stream": false,
+            "mutation": true,
+            "vectors": [
+                "auth-webhooks-inbound-create-missing-scope",
+                "error-webhooks-inbound-create-invalid",
+                "unary-webhooks-inbound-create"
+            ],
+            "successVectors": ["unary-webhooks-inbound-create"],
+            "errorCodes": ["INVALID_ARGUMENT", "PERMISSION_DENIED"],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "webhooks.inbound.rotateSecret",
+            "method": "POST",
+            "path": "/api/v1/webhooks/inbound/{endpointId}/rotate-secret",
+            "feature": "webhooks",
+            "scope": "webhooks.manage",
+            "stream": false,
+            "mutation": true,
+            "vectors": [
+                "auth-webhooks-inbound-rotatesecret-missing-scope",
+                "error-webhooks-inbound-rotate-unknown",
+                "unary-webhooks-inbound-rotate-secret"
+            ],
+            "successVectors": ["unary-webhooks-inbound-rotate-secret"],
+            "errorCodes": ["NOT_FOUND", "PERMISSION_DENIED"],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "webhooks.inbound.delete",
+            "method": "DELETE",
+            "path": "/api/v1/webhooks/inbound/{endpointId}",
+            "feature": "webhooks",
+            "scope": "webhooks.manage",
+            "stream": false,
+            "mutation": true,
+            "vectors": [
+                "auth-webhooks-inbound-delete-missing-scope",
+                "error-webhooks-inbound-delete-unknown",
+                "unary-webhooks-inbound-delete"
+            ],
+            "successVectors": ["unary-webhooks-inbound-delete"],
+            "errorCodes": ["NOT_FOUND", "PERMISSION_DENIED"],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "webhooks.inbound.deliveries",
+            "method": "GET",
+            "path": "/api/v1/webhooks/inbound/deliveries",
+            "feature": "webhooks",
+            "scope": "webhooks.read",
+            "stream": false,
+            "mutation": false,
+            "vectors": [
+                "auth-webhooks-inbound-deliveries-missing-scope",
+                "error-webhooks-inbound-deliveries-invalid-query",
+                "unary-webhooks-inbound-deliveries"
+            ],
+            "successVectors": ["unary-webhooks-inbound-deliveries"],
+            "errorCodes": ["INVALID_ARGUMENT", "PERMISSION_DENIED"],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "webhooks.outbound.list",
+            "method": "GET",
+            "path": "/api/v1/webhooks/outbound",
+            "feature": "webhooks",
+            "scope": "webhooks.read",
+            "stream": false,
+            "mutation": false,
+            "vectors": [
+                "auth-webhooks-outbound-list-missing-scope",
+                "unary-webhooks-outbound-list"
+            ],
+            "successVectors": ["unary-webhooks-outbound-list"],
+            "errorCodes": ["PERMISSION_DENIED"],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "webhooks.outbound.create",
+            "method": "POST",
+            "path": "/api/v1/webhooks/outbound",
+            "feature": "webhooks",
+            "scope": "webhooks.manage",
+            "stream": false,
+            "mutation": true,
+            "vectors": [
+                "auth-webhooks-outbound-create-missing-scope",
+                "error-webhooks-outbound-create-blocked-url",
+                "error-webhooks-outbound-create-invalid-url",
+                "unary-webhooks-outbound-create"
+            ],
+            "successVectors": ["unary-webhooks-outbound-create"],
+            "errorCodes": ["INVALID_ARGUMENT", "PERMISSION_DENIED"],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "webhooks.outbound.delete",
+            "method": "DELETE",
+            "path": "/api/v1/webhooks/outbound/{subscriptionId}",
+            "feature": "webhooks",
+            "scope": "webhooks.manage",
+            "stream": false,
+            "mutation": true,
+            "vectors": [
+                "auth-webhooks-outbound-delete-missing-scope",
+                "error-webhooks-outbound-delete-unknown",
+                "unary-webhooks-outbound-delete"
+            ],
+            "successVectors": ["unary-webhooks-outbound-delete"],
+            "errorCodes": ["NOT_FOUND", "PERMISSION_DENIED"],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "webhooks.outbound.deliveries",
+            "method": "GET",
+            "path": "/api/v1/webhooks/outbound/deliveries",
+            "feature": "webhooks",
+            "scope": "webhooks.read",
+            "stream": false,
+            "mutation": false,
+            "vectors": [
+                "auth-webhooks-outbound-deliveries-missing-scope",
+                "error-webhooks-outbound-deliveries-invalid-query",
+                "unary-webhooks-outbound-deliveries"
+            ],
+            "successVectors": ["unary-webhooks-outbound-deliveries"],
+            "errorCodes": ["INVALID_ARGUMENT", "PERMISSION_DENIED"],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "cdn.purges.create",
+            "method": "POST",
+            "path": "/api/v1/cdn/purges",
+            "feature": "cdn",
+            "scope": "cdn.write",
+            "stream": false,
+            "mutation": true,
+            "vectors": [
+                "auth-cdn-purges-create-missing-scope",
+                "error-cdn-purge-invalid-targets",
+                "unary-cdn-purges-create"
+            ],
+            "successVectors": ["unary-cdn-purges-create"],
+            "errorCodes": ["INVALID_ARGUMENT", "PERMISSION_DENIED"],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "cdn.purges.list",
+            "method": "GET",
+            "path": "/api/v1/cdn/purges",
+            "feature": "cdn",
+            "scope": "cdn.read",
+            "stream": false,
+            "mutation": false,
+            "vectors": [
+                "auth-cdn-purges-list-missing-scope",
+                "error-cdn-purge-list-invalid-query",
+                "unary-cdn-purges-list"
+            ],
+            "successVectors": ["unary-cdn-purges-list"],
+            "errorCodes": ["INVALID_ARGUMENT", "PERMISSION_DENIED"],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "cdn.purges.get",
+            "method": "GET",
+            "path": "/api/v1/cdn/purges/{purgeId}",
+            "feature": "cdn",
+            "scope": "cdn.read",
+            "stream": false,
+            "mutation": false,
+            "vectors": [
+                "auth-cdn-purges-get-missing-scope",
+                "error-cdn-purge-unknown",
+                "unary-cdn-purges-get"
+            ],
+            "successVectors": ["unary-cdn-purges-get"],
+            "errorCodes": ["NOT_FOUND", "PERMISSION_DENIED"],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "sidecars.list",
+            "method": "GET",
+            "path": "/api/v1/sidecars",
+            "feature": "sidecars",
+            "scope": "sidecars.read",
+            "stream": false,
+            "mutation": false,
+            "vectors": [
+                "auth-sidecars-list-missing-scope",
+                "unary-sidecars-list"
+            ],
+            "successVectors": ["unary-sidecars-list"],
+            "errorCodes": ["PERMISSION_DENIED"],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "sidecars.create",
+            "method": "POST",
+            "path": "/api/v1/sidecars",
+            "feature": "sidecars",
+            "scope": "sidecars.manage",
+            "stream": false,
+            "mutation": true,
+            "vectors": [
+                "auth-sidecars-create-missing-scope",
+                "error-sidecars-create-hardening",
+                "error-sidecars-create-invalid",
+                "unary-sidecars-create"
+            ],
+            "successVectors": ["unary-sidecars-create"],
+            "errorCodes": ["INVALID_ARGUMENT", "PERMISSION_DENIED"],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "sidecars.get",
+            "method": "GET",
+            "path": "/api/v1/sidecars/{sidecarId}",
+            "feature": "sidecars",
+            "scope": "sidecars.read",
+            "stream": false,
+            "mutation": false,
+            "vectors": [
+                "auth-sidecars-get-missing-scope",
+                "error-sidecars-unknown-get",
+                "unary-sidecars-get"
+            ],
+            "successVectors": ["unary-sidecars-get"],
+            "errorCodes": ["NOT_FOUND", "PERMISSION_DENIED"],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "sidecars.start",
+            "method": "POST",
+            "path": "/api/v1/sidecars/{sidecarId}/start",
+            "feature": "sidecars",
+            "scope": "sidecars.manage",
+            "stream": false,
+            "mutation": true,
+            "vectors": [
+                "auth-sidecars-start-missing-scope",
+                "unary-sidecars-start"
+            ],
+            "successVectors": ["unary-sidecars-start"],
+            "errorCodes": ["PERMISSION_DENIED"],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "sidecars.stop",
+            "method": "POST",
+            "path": "/api/v1/sidecars/{sidecarId}/stop",
+            "feature": "sidecars",
+            "scope": "sidecars.manage",
+            "stream": false,
+            "mutation": true,
+            "vectors": [
+                "auth-sidecars-stop-missing-scope",
+                "unary-sidecars-stop"
+            ],
+            "successVectors": ["unary-sidecars-stop"],
+            "errorCodes": ["PERMISSION_DENIED"],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "sidecars.logs",
+            "method": "GET",
+            "path": "/api/v1/sidecars/{sidecarId}/logs",
+            "feature": "sidecars",
+            "scope": "sidecars.read",
+            "stream": false,
+            "mutation": false,
+            "vectors": [
+                "auth-sidecars-logs-missing-scope",
+                "error-sidecars-logs-invalid-query",
+                "unary-sidecars-logs"
+            ],
+            "successVectors": ["unary-sidecars-logs"],
+            "errorCodes": ["INVALID_ARGUMENT", "PERMISSION_DENIED"],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "sidecars.remove",
+            "method": "DELETE",
+            "path": "/api/v1/sidecars/{sidecarId}",
+            "feature": "sidecars",
+            "scope": "sidecars.manage",
+            "stream": false,
+            "mutation": true,
+            "vectors": [
+                "auth-sidecars-remove-missing-scope",
+                "error-sidecars-remove-unknown",
+                "unary-sidecars-remove"
+            ],
+            "successVectors": ["unary-sidecars-remove"],
+            "errorCodes": ["NOT_FOUND", "PERMISSION_DENIED"],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "logs.tail",
+            "method": "GET",
+            "path": "/api/v1/logs/tail",
+            "feature": "logs",
+            "scope": "logs.read",
+            "stream": true,
+            "mutation": false,
+            "vectors": [
+                "error-logs-tail-invalid-cursor",
+                "sse-logs-tail-mid-stream-error",
+                "sse-logs-tail"
+            ],
+            "successVectors": [
+                "sse-logs-tail-mid-stream-error",
+                "sse-logs-tail"
+            ],
+            "errorCodes": ["INVALID_ARGUMENT"],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "metrics.emit",
+            "method": "POST",
+            "path": "/api/v1/metrics/emit",
+            "feature": "metrics",
+            "scope": "metrics.write",
+            "stream": false,
+            "mutation": true,
+            "vectors": [
+                "auth-metrics-emit-missing-scope",
+                "error-metrics-emit-invalid",
+                "unary-metrics-emit"
+            ],
+            "successVectors": ["unary-metrics-emit"],
+            "errorCodes": ["INVALID_ARGUMENT", "PERMISSION_DENIED"],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "metrics.stream",
+            "method": "GET",
+            "path": "/api/v1/metrics/stream",
+            "feature": "metrics",
+            "scope": "metrics.read",
+            "stream": true,
+            "mutation": false,
+            "vectors": [
+                "error-metrics-stream-invalid-cursor",
+                "sse-metrics-stream"
+            ],
+            "successVectors": ["sse-metrics-stream"],
+            "errorCodes": ["INVALID_ARGUMENT"],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "metrics.scrapeConfig.get",
+            "method": "GET",
+            "path": "/api/v1/metrics/scrape-config",
+            "feature": "metrics",
+            "scope": "metrics.read",
+            "stream": false,
+            "mutation": false,
+            "vectors": [
+                "unary-metrics-scrape-config-get",
+                "unary-metrics-scrape-config-provider-refused"
+            ],
+            "successVectors": [
+                "unary-metrics-scrape-config-get",
+                "unary-metrics-scrape-config-provider-refused"
+            ],
+            "errorCodes": [],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "metrics.scrapeConfig.set",
+            "method": "POST",
+            "path": "/api/v1/metrics/scrape-config",
+            "feature": "metrics",
+            "scope": "metrics.write",
+            "stream": false,
+            "mutation": true,
+            "vectors": [
+                "auth-metrics-scrape-config-set-missing-scope",
+                "error-metrics-scrape-config-version-conflict",
+                "unary-metrics-scrape-config-set"
+            ],
+            "successVectors": ["unary-metrics-scrape-config-set"],
+            "errorCodes": ["CONFLICT", "PERMISSION_DENIED"],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "metrics.scrapeConfig.delete",
+            "method": "DELETE",
+            "path": "/api/v1/metrics/scrape-config",
+            "feature": "metrics",
+            "scope": "metrics.write",
+            "stream": false,
+            "mutation": true,
+            "vectors": [
+                "auth-metrics-scrape-config-delete-missing-scope",
+                "unary-metrics-scrape-config-delete"
+            ],
+            "successVectors": ["unary-metrics-scrape-config-delete"],
+            "errorCodes": ["PERMISSION_DENIED"],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "metrics.collectors.list",
+            "method": "GET",
+            "path": "/api/v1/metrics/collectors",
+            "feature": "metrics",
+            "scope": "metrics.read",
+            "stream": false,
+            "mutation": false,
+            "vectors": ["unary-metrics-collectors-list"],
+            "successVectors": ["unary-metrics-collectors-list"],
+            "errorCodes": [],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "metrics.collectors.run",
+            "method": "POST",
+            "path": "/api/v1/metrics/collectors/{collectorId}/run",
+            "feature": "metrics",
+            "scope": "metrics.write",
+            "stream": false,
+            "mutation": true,
+            "vectors": [
+                "auth-metrics-collectors-run-missing-scope",
+                "error-metrics-collectors-run-invalid-id",
+                "unary-metrics-collectors-run-refused",
+                "unary-metrics-collectors-run"
+            ],
+            "successVectors": [
+                "unary-metrics-collectors-run-refused",
+                "unary-metrics-collectors-run"
+            ],
+            "errorCodes": ["INVALID_ARGUMENT", "PERMISSION_DENIED"],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "config.history",
+            "method": "GET",
+            "path": "/api/v1/config/history",
+            "feature": "config",
+            "scope": "config.read",
+            "stream": false,
+            "mutation": false,
+            "vectors": [
+                "error-config-history-cursor-expired",
+                "error-config-history-invalid-cursor",
+                "unary-config-history"
+            ],
+            "successVectors": ["unary-config-history"],
+            "errorCodes": ["FAILED_PRECONDITION", "INVALID_ARGUMENT"],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "config.watchPoll",
+            "method": "GET",
+            "path": "/api/v1/config/watch/poll",
+            "feature": "config",
+            "scope": "config.read",
+            "stream": false,
+            "mutation": false,
+            "vectors": [
+                "unary-config-watch-poll-not-modified",
+                "unary-config-watch-poll"
+            ],
+            "successVectors": [
+                "unary-config-watch-poll-not-modified",
+                "unary-config-watch-poll"
+            ],
+            "errorCodes": [],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "flags.history",
+            "method": "GET",
+            "path": "/api/v1/flags/history",
+            "feature": "flags",
+            "scope": "flags.read",
+            "stream": false,
+            "mutation": false,
+            "vectors": [
+                "error-flags-history-cursor-expired",
+                "error-flags-history-invalid-cursor",
+                "unary-flags-history"
+            ],
+            "successVectors": ["unary-flags-history"],
+            "errorCodes": ["FAILED_PRECONDITION", "INVALID_ARGUMENT"],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "flags.watchPoll",
+            "method": "GET",
+            "path": "/api/v1/flags/watch/poll",
+            "feature": "flags",
+            "scope": "flags.read",
+            "stream": false,
+            "mutation": false,
+            "vectors": [
+                "unary-flags-watch-poll-not-modified",
+                "unary-flags-watch-poll"
+            ],
+            "successVectors": [
+                "unary-flags-watch-poll-not-modified",
+                "unary-flags-watch-poll"
+            ],
+            "errorCodes": [],
+            "openapi": true,
+            "openapiSuccessSchema": true,
+            "fakeAgent": true
+        },
+        {
+            "id": "flags.evaluateBatch",
+            "method": "POST",
+            "path": "/api/v1/flags/evaluate-batch",
+            "feature": "flags",
+            "scope": "flags.read",
+            "stream": false,
+            "mutation": true,
+            "vectors": [
+                "error-flags-evaluate-batch-invalid",
+                "unary-flags-evaluate-batch"
+            ],
+            "successVectors": ["unary-flags-evaluate-batch"],
+            "errorCodes": ["INVALID_ARGUMENT"],
             "openapi": true,
             "openapiSuccessSchema": true,
             "fakeAgent": true

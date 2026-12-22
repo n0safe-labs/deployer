@@ -1,13 +1,12 @@
-import { platformRoleRank } from '../hierarchy/hierarchy'
-
 import {
     credentialScopeCovers,
     type Ceiling,
     type CredentialConstraint,
     type CredentialScope,
 } from '../actor/actor'
-
 import { isPermission, type Permission } from '../definition'
+import { platformRoleRank } from '../hierarchy/hierarchy'
+
 import type { Scope } from '../types'
 
 /**

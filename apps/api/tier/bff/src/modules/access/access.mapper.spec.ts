@@ -251,6 +251,7 @@ describe('invitation and key rows', () => {
                 start: 'dk_abc',
                 role: 'viewer',
                 permissions: [],
+                ipAllowlist: ['203.0.113.0/24'],
                 scope: {
                     type: 'environment',
                     projectId: 'p1',
@@ -280,6 +281,32 @@ describe('invitation and key rows', () => {
             projectName: 'Payments',
             environmentName: 'Production',
         })
+        expect(key.ipAllowlist).toEqual(['203.0.113.0/24'])
+    })
+
+    it('carries the stored allowlist and defaults to unrestricted when identity omits it', () => {
+        const key = toApiKeyRow(
+            {
+                id: 'k2',
+                name: 'legacy',
+                start: 'dk_old',
+                role: 'viewer',
+                permissions: [],
+                scope: { type: 'platform' },
+                rotatedFromId: null,
+                rotatedToId: null,
+                rotationEndsAt: null,
+                expiresAt: null,
+                createdAt: new Date('2026-12-01T00:00:00Z'),
+                lastUsedAt: null,
+                enabled: true,
+                revokedAt: null,
+            },
+            [],
+            Date.now()
+        )
+
+        expect(key.ipAllowlist).toEqual([])
     })
 })
 
@@ -465,6 +492,24 @@ describe('toRoleEffectiveExplain unattributed access', () => {
 })
 
 describe('toRoleEffectiveExplain and toRoleSimulation new identity fields', () => {
+    const baseDecision = {
+        permission: 'service:deploy',
+        allowed: false,
+        reason: 'condition not satisfied: missing request fact',
+        grantId: 'group:g-1',
+        expiresAt: null,
+        conditions: ['only from 10.0.0.0/8'],
+        conditionRefusal: 'missing-request-fact' as const,
+        violations: [
+            {
+                code: 'client_ip_unavailable' as const,
+                permission: 'service:deploy',
+                grantId: 'group:g-1',
+                dependency: 'trusted_proxy_client_ip',
+                detail: 'the client IP is unavailable',
+            },
+        ],
+    }
     const base = {
         subjectId: 'u1',
         scope: 'project',
@@ -476,15 +521,14 @@ describe('toRoleEffectiveExplain and toRoleSimulation new identity fields', () =
         permissions: ['role:read', 'service:deploy'],
         denied: [],
         sources: ['group:group-1'],
-        decisions: [
+        decisions: [baseDecision],
+        violations: [
             {
+                code: 'client_ip_unavailable' as const,
                 permission: 'service:deploy',
-                allowed: false,
-                reason: 'condition not satisfied: missing request fact',
                 grantId: 'group:g-1',
-                expiresAt: null,
-                conditions: ['only from 10.0.0.0/8'],
-                conditionRefusal: 'missing-request-fact' as const,
+                dependency: 'trusted_proxy_client_ip',
+                detail: 'the client IP is unavailable',
             },
         ],
         grants: [
@@ -524,7 +568,28 @@ describe('toRoleEffectiveExplain and toRoleSimulation new identity fields', () =
         expect(explain.decisions[0]?.conditionRefusal).toBe(
             'missing-request-fact'
         )
+        expect(explain.decisions[0]?.violations).toEqual(base.violations)
+        expect(explain.violations).toEqual(base.violations)
         expect(explain.unattributed).toEqual(base.unattributed)
+    })
+
+    it('carries a client_ip_unavailable condition refusal and defaults violations to empty lists', () => {
+        const explain = toRoleEffectiveExplain({
+            ...base,
+            decisions: [
+                {
+                    ...baseDecision,
+                    conditionRefusal: 'client_ip_unavailable',
+                    violations: undefined,
+                },
+            ],
+            violations: undefined,
+        })
+        expect(explain.decisions[0]?.conditionRefusal).toBe(
+            'client_ip_unavailable'
+        )
+        expect(explain.decisions[0]?.violations).toEqual([])
+        expect(explain.violations).toEqual([])
     })
 
     it('defaults conditionRefusal to null when old identity omits it', () => {
@@ -557,8 +622,10 @@ describe('toRoleEffectiveExplain and toRoleSimulation new identity fields', () =
             denied: [],
             decisions: [],
             unattributed: base.unattributed,
+            violations: base.violations,
         })
         expect(mapped.unattributed).toEqual(base.unattributed)
+        expect(mapped.violations).toEqual(base.violations)
         const legacy = toRoleSimulation({
             subjectId: 'u1',
             scope: 'project',
@@ -572,6 +639,7 @@ describe('toRoleEffectiveExplain and toRoleSimulation new identity fields', () =
             decisions: [],
         })
         expect(legacy.unattributed).toEqual([])
+        expect(legacy.violations).toEqual([])
     })
 })
 

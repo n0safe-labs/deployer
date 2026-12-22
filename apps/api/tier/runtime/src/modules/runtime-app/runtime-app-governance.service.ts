@@ -6,14 +6,21 @@ import {
     runtimeGovernanceQuotaLimitsSchema,
     runtimeGovernanceQuotaScopeRefinement,
     type RuntimeGovernanceAuditCheckpoint,
+    type RuntimeGovernanceAuditCheckpointCreateAll,
     type RuntimeGovernanceAuditCheckpointCreated,
     type RuntimeGovernanceAuditCheckpoints,
+    type RuntimeGovernanceAuditCheckpointsAll,
     type RuntimeGovernanceAuditExport,
+    type RuntimeGovernanceAuditExportAll,
+    type RuntimeGovernanceAuditFanoutFailure,
+    type RuntimeGovernanceAuditRetentionApplyAll,
     type RuntimeGovernanceAuditRetentionApplyResult,
     type RuntimeGovernanceAuditRetentionPolicy,
     type RuntimeGovernanceAuditRetentionPolicyEnvelope,
     type RuntimeGovernanceAuditRetentionStats,
+    type RuntimeGovernanceAuditRetentionStatsAll,
     type RuntimeGovernanceAuditVerification,
+    type RuntimeGovernanceAuditVerifyAll,
     type RuntimeGovernanceQuotaEffective,
     type RuntimeGovernanceQuotaLimits,
     type RuntimeGovernanceQuotaPolicy,
@@ -32,6 +39,7 @@ import {
 } from './runtime-app-governance.errors'
 import {
     NodeAgentGovernancePort,
+    type NodeAgentGovernancePortShape,
     type NodeAgentGovernanceUnavailableError,
     type NodeAgentRawRetentionStats,
 } from './runtime-app-governance.node-gateway'
@@ -171,6 +179,92 @@ const mapStats = (
     checkpointCount: stats.checkpointCount,
     prunedCount: stats.prunedCount,
 })
+
+const stringField = (value: unknown): string | undefined =>
+    typeof value === 'string' && value.length > 0 ? value : undefined
+
+const toFanoutFailure = (
+    nodeId: string,
+    error: unknown
+): RuntimeGovernanceAuditFanoutFailure => {
+    const record =
+        typeof error === 'object' && error !== null
+            ? (error as Record<string, unknown>)
+            : {}
+    const data =
+        typeof record.data === 'object' && record.data !== null
+            ? (record.data as Record<string, unknown>)
+            : {}
+    const rawCode = stringField(record.code)
+    const message =
+        stringField(data.message) ??
+        (error instanceof Error && error.message.length > 0
+            ? error.message
+            : `Runtime governance operation failed on node '${nodeId}'`)
+    return {
+        nodeId,
+        code:
+            rawCode === 'RUNTIME_GOVERNANCE_PRECONDITION_FAILED'
+                ? 'RUNTIME_GOVERNANCE_PRECONDITION_FAILED'
+                : 'RUNTIME_GOVERNANCE_DEPENDENCY_UNAVAILABLE',
+        dependency:
+            stringField(data.dependency) ??
+            stringField(record.dependency) ??
+            NODE_AGENT_ADMIN_SOCKET_DEPENDENCY,
+        manualPath:
+            stringField(data.manualPath) ??
+            stringField(record.manualPath) ??
+            NODE_AGENT_ADMIN_SOCKET_MANUAL_PATH,
+        reason:
+            stringField(data.reason) ??
+            stringField(record.reason) ??
+            (error instanceof Error && error.message.length > 0
+                ? error.message
+                : 'unknown_error'),
+        message,
+    }
+}
+
+const runFanout = <A, R>(
+    port: NodeAgentGovernancePortShape,
+    call: (nodeId: string | undefined) => Effect.Effect<A, unknown, R>
+): Effect.Effect<
+    {
+        readonly ok: boolean
+        readonly successes: A[]
+        readonly failures: RuntimeGovernanceAuditFanoutFailure[]
+    },
+    unknown,
+    R
+> =>
+    Effect.gen(function* () {
+        const nodes = yield* nodeCall(port.nodes())
+        if (nodes.length <= 1) {
+            const value = yield* call(nodes[0])
+            return { ok: true, successes: [value], failures: [] }
+        }
+        const outcomes = yield* Effect.all(
+            nodes.map((nodeId) =>
+                call(nodeId).pipe(
+                    Effect.map((value) => ({ ok: true as const, value })),
+                    Effect.catch((error) =>
+                        Effect.succeed({
+                            ok: false as const,
+                            failure: toFanoutFailure(nodeId, error),
+                        })
+                    )
+                )
+            ),
+            { concurrency: 'unbounded' }
+        )
+        const successes: A[] = []
+        const failures: RuntimeGovernanceAuditFanoutFailure[] = []
+        for (const outcome of outcomes) {
+            if (outcome.ok) successes.push(outcome.value)
+            else failures.push(outcome.failure)
+        }
+        return { ok: failures.length === 0, successes, failures }
+    })
 
 export type RuntimeAppGovernanceServiceShape = {
     readonly quotaList: (
@@ -323,6 +417,52 @@ export type RuntimeAppGovernanceServiceShape = {
         }
     ) => Effect.Effect<
         RuntimeGovernanceAuditRetentionApplyResult,
+        unknown,
+        RuntimeAppGovernanceRepository | NodeAgentGovernancePort
+    >
+    readonly auditVerifyAll: (
+        organizationId: string
+    ) => Effect.Effect<
+        RuntimeGovernanceAuditVerifyAll,
+        unknown,
+        NodeAgentGovernancePort
+    >
+    readonly auditExportAll: (
+        organizationId: string,
+        actorId: string
+    ) => Effect.Effect<
+        RuntimeGovernanceAuditExportAll,
+        unknown,
+        RuntimeAppGovernanceRepository | NodeAgentGovernancePort
+    >
+    readonly auditCheckpointsListAll: (
+        organizationId: string
+    ) => Effect.Effect<
+        RuntimeGovernanceAuditCheckpointsAll,
+        unknown,
+        RuntimeAppGovernanceRepository | NodeAgentGovernancePort
+    >
+    readonly auditCheckpointCreateAll: (
+        organizationId: string,
+        actorId: string
+    ) => Effect.Effect<
+        RuntimeGovernanceAuditCheckpointCreateAll,
+        unknown,
+        RuntimeAppGovernanceRepository | NodeAgentGovernancePort
+    >
+    readonly retentionStatsAll: (
+        organizationId: string
+    ) => Effect.Effect<
+        RuntimeGovernanceAuditRetentionStatsAll,
+        unknown,
+        NodeAgentGovernancePort
+    >
+    readonly retentionApplyAll: (
+        organizationId: string,
+        actorId: string,
+        input: { readonly dryRun: boolean }
+    ) => Effect.Effect<
+        RuntimeGovernanceAuditRetentionApplyAll,
         unknown,
         RuntimeAppGovernanceRepository | NodeAgentGovernancePort
     >
@@ -641,7 +781,7 @@ export class RuntimeAppGovernanceService extends Context.Service<
         ): ReturnType<RuntimeAppGovernanceServiceShape['auditVerify']> {
             return Effect.gen(function* () {
                 const port = yield* NodeAgentGovernancePort
-                const raw = yield* nodeCall(port.verify())
+                const raw = yield* nodeCall(port.verify(nodeId))
                 yield* assertNodeId(nodeId, raw.nodeId)
                 return {
                     nodeId: raw.nodeId,
@@ -662,7 +802,7 @@ export class RuntimeAppGovernanceService extends Context.Service<
             return Effect.gen(function* () {
                 const repository = yield* RuntimeAppGovernanceRepository
                 const port = yield* NodeAgentGovernancePort
-                const raw = yield* nodeCall(port.exportJsonl())
+                const raw = yield* nodeCall(port.exportJsonl(nodeId))
                 yield* assertNodeId(nodeId, raw.nodeId)
                 if (raw.jsonl.endsWith('\n')) {
                     return yield* Effect.fail(
@@ -726,7 +866,7 @@ export class RuntimeAppGovernanceService extends Context.Service<
             return Effect.gen(function* () {
                 const repository = yield* RuntimeAppGovernanceRepository
                 const port = yield* NodeAgentGovernancePort
-                const raw = yield* nodeCall(port.listCheckpoints())
+                const raw = yield* nodeCall(port.listCheckpoints(nodeId))
                 yield* assertNodeId(nodeId, raw.nodeId)
                 const mirrored: RuntimeGovernanceAuditCheckpoint[] = []
                 for (const checkpoint of raw.checkpoints) {
@@ -758,7 +898,7 @@ export class RuntimeAppGovernanceService extends Context.Service<
             return Effect.gen(function* () {
                 const repository = yield* RuntimeAppGovernanceRepository
                 const port = yield* NodeAgentGovernancePort
-                const raw = yield* nodeCall(port.createCheckpoint())
+                const raw = yield* nodeCall(port.createCheckpoint(nodeId))
                 yield* assertNodeId(nodeId, raw.nodeId)
                 const record = yield* fromRepo(() =>
                     repository.upsertAuditCheckpoint({
@@ -878,7 +1018,7 @@ export class RuntimeAppGovernanceService extends Context.Service<
         ): ReturnType<RuntimeAppGovernanceServiceShape['retentionStats']> {
             return Effect.gen(function* () {
                 const port = yield* NodeAgentGovernancePort
-                const raw = yield* nodeCall(port.retentionStats())
+                const raw = yield* nodeCall(port.retentionStats(nodeId))
                 yield* assertNodeId(nodeId, raw.nodeId)
                 return mapStats(raw.nodeId, raw)
             })
@@ -918,12 +1058,15 @@ export class RuntimeAppGovernanceService extends Context.Service<
                     )
                 }
                 const raw = yield* nodeCall(
-                    port.applyRetention({
-                        maxAgeMs: policy.maxAgeMs,
-                        maxEvents: policy.maxEvents,
-                        maxBytes: policy.maxBytes,
-                        dryRun: input.dryRun,
-                    })
+                    port.applyRetention(
+                        {
+                            maxAgeMs: policy.maxAgeMs,
+                            maxEvents: policy.maxEvents,
+                            maxBytes: policy.maxBytes,
+                            dryRun: input.dryRun,
+                        },
+                        input.nodeId
+                    )
                 )
                 yield* assertNodeId(input.nodeId, raw.nodeId)
                 if (!raw.ok) {
@@ -948,6 +1091,119 @@ export class RuntimeAppGovernanceService extends Context.Service<
                         | 'no_anchored_checkpoint'
                         | 'nothing_to_prune'
                         | null,
+                }
+            })
+        }
+
+        auditVerifyAll(
+            organizationId: string
+        ): ReturnType<RuntimeAppGovernanceServiceShape['auditVerifyAll']> {
+            const self = this
+            return Effect.gen(function* () {
+                const port = yield* NodeAgentGovernancePort
+                const outcome = yield* runFanout(port, (nodeId) =>
+                    self.auditVerify(organizationId, nodeId)
+                )
+                return {
+                    ok: outcome.ok,
+                    nodes: outcome.successes,
+                    failures: outcome.failures,
+                }
+            })
+        }
+
+        auditExportAll(
+            organizationId: string,
+            actorId: string
+        ): ReturnType<RuntimeAppGovernanceServiceShape['auditExportAll']> {
+            const self = this
+            return Effect.gen(function* () {
+                const port = yield* NodeAgentGovernancePort
+                const outcome = yield* runFanout(port, (nodeId) =>
+                    self.auditExport(organizationId, actorId, nodeId)
+                )
+                return {
+                    ok: outcome.ok,
+                    exports: outcome.successes,
+                    failures: outcome.failures,
+                }
+            })
+        }
+
+        auditCheckpointsListAll(
+            organizationId: string
+        ): ReturnType<
+            RuntimeAppGovernanceServiceShape['auditCheckpointsListAll']
+        > {
+            const self = this
+            return Effect.gen(function* () {
+                const port = yield* NodeAgentGovernancePort
+                const outcome = yield* runFanout(port, (nodeId) =>
+                    self.auditCheckpointsList(organizationId, nodeId)
+                )
+                return {
+                    ok: outcome.ok,
+                    nodes: outcome.successes,
+                    failures: outcome.failures,
+                }
+            })
+        }
+
+        auditCheckpointCreateAll(
+            organizationId: string,
+            actorId: string
+        ): ReturnType<
+            RuntimeAppGovernanceServiceShape['auditCheckpointCreateAll']
+        > {
+            const self = this
+            return Effect.gen(function* () {
+                const port = yield* NodeAgentGovernancePort
+                const outcome = yield* runFanout(port, (nodeId) =>
+                    self.auditCheckpointCreate(organizationId, actorId, nodeId)
+                )
+                return {
+                    ok: outcome.ok,
+                    nodes: outcome.successes,
+                    failures: outcome.failures,
+                }
+            })
+        }
+
+        retentionStatsAll(
+            organizationId: string
+        ): ReturnType<RuntimeAppGovernanceServiceShape['retentionStatsAll']> {
+            const self = this
+            return Effect.gen(function* () {
+                const port = yield* NodeAgentGovernancePort
+                const outcome = yield* runFanout(port, (nodeId) =>
+                    self.retentionStats(organizationId, nodeId)
+                )
+                return {
+                    ok: outcome.ok,
+                    nodes: outcome.successes,
+                    failures: outcome.failures,
+                }
+            })
+        }
+
+        retentionApplyAll(
+            organizationId: string,
+            actorId: string,
+            input: { readonly dryRun: boolean }
+        ): ReturnType<RuntimeAppGovernanceServiceShape['retentionApplyAll']> {
+            const self = this
+            return Effect.gen(function* () {
+                const port = yield* NodeAgentGovernancePort
+                const outcome = yield* runFanout(port, (nodeId) =>
+                    self.retentionApply(organizationId, actorId, {
+                        nodeId,
+                        dryRun: input.dryRun,
+                    })
+                )
+                return {
+                    ok: outcome.ok,
+                    nodes: outcome.successes,
+                    failures: outcome.failures,
                 }
             })
         }

@@ -674,7 +674,9 @@ class ProjectsWriteServiceImpl {
     ) {
         return Effect.gen({ self: this }, function* () {
             const projects = yield* ProjectReadsPort
-            if (!hasServiceSource(input)) {
+            // H07: a persisted draft may be saved before a source is ready;
+            // the project owner validates config and publish refuses an empty source.
+            if (input.draft === undefined && !hasServiceSource(input)) {
                 return yield* new ProjectServiceSourceError({
                     source: input.source,
                 })

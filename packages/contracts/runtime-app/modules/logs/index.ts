@@ -277,6 +277,212 @@ export const runtimeLogsHistoryStreamContract = standard
     .errors((e) => [...runtimeErrorContracts(e)])
     .build()
 
+export const RUNTIME_LOG_TAIL_FEATURE = 'logs' as const
+export const RUNTIME_LOG_TAIL_SCOPE = 'logs.read' as const
+export const RUNTIME_LOG_TAIL_PATH = '/v1/logs/tail' as const
+
+export const RUNTIME_LOG_TAIL_TEXT_MAX_LENGTH = 512
+export const RUNTIME_LOG_TAIL_FIELDS_MAX_LENGTH = 2048
+export const RUNTIME_LOG_TAIL_FIELD_SELECTOR_MAX_LENGTH = 128
+export const RUNTIME_LOG_TAIL_FIELD_SELECTOR_MAX_COUNT = 32
+export const RUNTIME_LOG_TAIL_AFTER_MAX_LENGTH = 512
+export const RUNTIME_LOG_TAIL_DEFAULT_TAIL = 200
+export const RUNTIME_LOG_TAIL_MAX_TAIL = 5000
+export const RUNTIME_LOG_TAIL_DEFAULT_BUFFER = 1000
+export const RUNTIME_LOG_TAIL_MAX_BUFFER = 10_000
+export const RUNTIME_LOG_TAIL_MAX_LINE_BYTES = 64 * 1024
+
+export const runtimeLogTailModeSchema = z.enum([
+    'text',
+    'structured',
+    'json',
+    'fields',
+])
+export const runtimeLogTailLevelSchema = z.enum([
+    'trace',
+    'debug',
+    'info',
+    'warn',
+    'error',
+    'fatal',
+])
+export const runtimeLogTailSourceSchema = z.enum([
+    'docker',
+    'kubernetes',
+    'nomad',
+    'process',
+    'local-file',
+])
+export const runtimeLogTailErrorCodeSchema = z.enum([
+    'log_source_unavailable',
+    'log_stream_failed',
+    'cursor_expired',
+    'cursor_invalid',
+    'backpressure',
+])
+export const runtimeLogTailEndReasonSchema = z.enum([
+    'completed',
+    'until_reached',
+    'source_closed',
+    'cancelled',
+    'backpressure',
+])
+
+export const RUNTIME_LOG_TAIL_FIELD_SELECTOR_PATTERN =
+    /^[A-Za-z0-9_$-]+(?:\[\d+\])?(?:\.[A-Za-z0-9_$-]+(?:\[\d+\])?)*$/
+
+export function parseRuntimeLogTailFieldSelectors(
+    raw: string
+): readonly string[] | null {
+    const trimmed = raw.trim()
+    if (trimmed === '' || trimmed.length > RUNTIME_LOG_TAIL_FIELDS_MAX_LENGTH) {
+        return null
+    }
+    const selectors = trimmed.split(',').map((part) => part.trim())
+    if (
+        selectors.length === 0 ||
+        selectors.length > RUNTIME_LOG_TAIL_FIELD_SELECTOR_MAX_COUNT
+    ) {
+        return null
+    }
+    for (const selector of selectors) {
+        if (
+            selector.length === 0 ||
+            selector.length > RUNTIME_LOG_TAIL_FIELD_SELECTOR_MAX_LENGTH ||
+            !RUNTIME_LOG_TAIL_FIELD_SELECTOR_PATTERN.test(selector)
+        ) {
+            return null
+        }
+    }
+    return selectors
+}
+
+const runtimeLogTailBooleanSchema = z.preprocess((value) => {
+    if (typeof value !== 'string') return value
+    const normalized = value.trim().toLowerCase()
+    if (['true', '1', 'yes', 'on'].includes(normalized)) return true
+    if (['false', '0', 'no', 'off', ''].includes(normalized)) return false
+    return value
+}, z.boolean())
+
+export const runtimeLogTailQuerySchema = z.object({
+    mode: runtimeLogTailModeSchema.default('structured'),
+    level: runtimeLogTailLevelSchema.optional(),
+    stream: runtimeLogStreamSchema.optional(),
+    text: z
+        .string()
+        .trim()
+        .min(1)
+        .max(RUNTIME_LOG_TAIL_TEXT_MAX_LENGTH)
+        .optional(),
+    fields: z
+        .string()
+        .trim()
+        .min(1)
+        .max(RUNTIME_LOG_TAIL_FIELDS_MAX_LENGTH)
+        .refine((value) => parseRuntimeLogTailFieldSelectors(value) !== null, {
+            message: 'fields must be comma-separated dotted field selectors',
+        })
+        .optional(),
+    after: z.string().min(1).max(RUNTIME_LOG_TAIL_AFTER_MAX_LENGTH).optional(),
+    since: z.coerce.date().optional(),
+    until: z.coerce.date().optional(),
+    tail: z.coerce
+        .number()
+        .int()
+        .min(0)
+        .max(RUNTIME_LOG_TAIL_MAX_TAIL)
+        .default(RUNTIME_LOG_TAIL_DEFAULT_TAIL),
+    follow: runtimeLogTailBooleanSchema.default(true),
+    maxBuffer: z.coerce
+        .number()
+        .int()
+        .min(1)
+        .max(RUNTIME_LOG_TAIL_MAX_BUFFER)
+        .optional(),
+})
+
+export type RuntimeLogTailQuery = z.infer<typeof runtimeLogTailQuerySchema>
+export type RuntimeLogTailMode = z.infer<typeof runtimeLogTailModeSchema>
+export type RuntimeLogTailLevel = z.infer<typeof runtimeLogTailLevelSchema>
+export type RuntimeLogTailSource = z.infer<typeof runtimeLogTailSourceSchema>
+export type RuntimeLogTailErrorCode = z.infer<
+    typeof runtimeLogTailErrorCodeSchema
+>
+export type RuntimeLogTailEndReason = z.infer<
+    typeof runtimeLogTailEndReasonSchema
+>
+
+export const runtimeLogTailLineSchema = z.object({
+    id: z.string(),
+    cursor: z.string().min(1).max(RUNTIME_LOG_TAIL_AFTER_MAX_LENGTH),
+    at: z.iso.datetime(),
+    containerId: z.string(),
+    containerName: z.string(),
+    source: runtimeLogTailSourceSchema,
+    stream: runtimeLogStreamSchema,
+    level: runtimeLogTailLevelSchema,
+    format: runtimeLogTailModeSchema,
+    text: z.string().optional(),
+    message: z.string().optional(),
+    fields: z.record(z.string(), z.unknown()).optional(),
+    truncated: z.boolean().optional(),
+})
+
+export type RuntimeLogTailLine = z.infer<typeof runtimeLogTailLineSchema>
+
+export const runtimeLogTailLineEventSchema = z.object({
+    type: z.literal('line'),
+    line: runtimeLogTailLineSchema,
+})
+
+export const runtimeLogTailErrorEventSchema = z.object({
+    type: z.literal('error'),
+    code: runtimeLogTailErrorCodeSchema,
+    message: z.string(),
+    reason: z.string().optional(),
+    retryable: z.boolean(),
+    details: z.record(z.string(), z.unknown()).optional(),
+})
+
+export type RuntimeLogTailErrorEvent = z.infer<
+    typeof runtimeLogTailErrorEventSchema
+>
+
+export const runtimeLogTailEndEventSchema = z.object({
+    type: z.literal('end'),
+    cursor: z.string().nullable(),
+    reason: runtimeLogTailEndReasonSchema,
+    at: z.iso.datetime(),
+})
+
+export type RuntimeLogTailEndEvent = z.infer<
+    typeof runtimeLogTailEndEventSchema
+>
+
+export const runtimeLogTailEventSchema = z.discriminatedUnion('type', [
+    runtimeLogTailLineEventSchema,
+    runtimeLogTailErrorEventSchema,
+    runtimeLogTailEndEventSchema,
+])
+
+export type RuntimeLogTailEvent = z.infer<typeof runtimeLogTailEventSchema>
+
+/**
+ * Structured live tail with modes, filters, redaction and typed stream events.
+ *
+ * Served by the node agent for the authenticated workload's own deployment;
+ * `after` resumes strictly after an opaque `tail_` cursor.
+ */
+export const runtimeLogsTailContract = standard
+    .zod(runtimeLogTailEventSchema, 'runtimeLogTailEvent')
+    .list()
+    .path(RUNTIME_LOG_TAIL_PATH)
+    .input((b) => b.query(runtimeLogTailQuerySchema))
+    .output(eventIterator(runtimeLogTailEventSchema))
+    .errors((e) => [...runtimeErrorContracts(e)])
+    .build()
+
 // The logs module as one router. Consumers compose this with the other
 // modules themselves; the package deliberately has no combined root router.
 export const runtimeLogsContract = oc.router({
@@ -285,6 +491,7 @@ export const runtimeLogsContract = oc.router({
     emit: runtimeLogsEmitContract,
     history: runtimeLogsHistoryContract,
     historyStream: runtimeLogsHistoryStreamContract,
+    tail: runtimeLogsTailContract,
 })
 
 export type RuntimeLogsContract = typeof runtimeLogsContract

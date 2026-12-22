@@ -455,6 +455,217 @@ describe('RuntimeController G04 procedures', () => {
         expect(createProcess).toHaveBeenCalledTimes(1)
     })
 
+    it('serves policy get/update, start and signal with scopes, idempotency and typed details', async () => {
+        const policy = {
+            maxChildren: 8,
+            createRateLimitPerMinute: 10,
+            killSwitch: false,
+            execEnabled: true,
+            execRequiresApproval: false,
+            taskCommandAllowlist: null,
+            maxCpuNano: 1000000000,
+            maxMemoryBytes: 536870912,
+            runAsUid: 1000,
+            runAsGid: 1000,
+            privileged: false,
+            capabilitiesDrop: ['ALL'],
+            capabilitiesAdd: [],
+            readonlyRootfs: true,
+            noNewPrivileges: true,
+            seccompProfile: 'RuntimeDefault',
+            revision: 1,
+        }
+        const getProcessPolicy = vi.fn(() => Effect.succeed(policy as never))
+        const updateProcessPolicy = vi.fn(() =>
+            Effect.succeed({ ...policy, maxChildren: 4, revision: 2 } as never)
+        )
+        const startProcess = vi.fn(() => Effect.succeed(PROCESS))
+        const signalProcess = vi.fn(() => Effect.succeed(PROCESS))
+        const gateway = gatewayWith({
+            getProcessPolicy,
+            updateProcessPolicy,
+            startProcess,
+            signalProcess,
+        })
+
+        const readContext = contextFor({
+            gateway,
+            features: ['processes'],
+            scopes: ['processes.read'],
+        })
+        await expect(
+            callProcedure(controller.processesPolicyGet(), {}, readContext)
+        ).resolves.toMatchObject({ revision: 1 })
+        expect(getProcessPolicy).toHaveBeenCalledTimes(1)
+
+        const writeDenied = await callProcedure(
+            controller.processesPolicyUpdate(),
+            { maxChildren: 4 },
+            readContext
+        ).catch((error: unknown) => error)
+        expect(writeDenied).toMatchObject({
+            code: 'PERMISSION_DENIED',
+            data: { statusCode: 403 },
+        })
+        const startDenied = await callProcedure(
+            controller.processesStart(),
+            { params: { processId: PROCESS_ID } },
+            readContext
+        ).catch((error: unknown) => error)
+        expect(startDenied).toMatchObject({
+            code: 'PERMISSION_DENIED',
+            data: { statusCode: 403 },
+        })
+        const signalDenied = await callProcedure(
+            controller.processesSignal(),
+            {
+                params: { processId: PROCESS_ID },
+                body: { signal: 'SIGTERM' },
+            },
+            readContext
+        ).catch((error: unknown) => error)
+        expect(signalDenied).toMatchObject({
+            code: 'PERMISSION_DENIED',
+            data: { statusCode: 403 },
+        })
+
+        const writeContext = contextFor({
+            gateway,
+            features: ['processes'],
+            scopes: ['processes.write'],
+            headers: { 'idempotency-key': 'ctrl-policy-update' },
+        })
+        await expect(
+            callProcedure(
+                controller.processesPolicyUpdate(),
+                { maxChildren: 4 },
+                writeContext
+            )
+        ).resolves.toMatchObject({ maxChildren: 4, revision: 2 })
+        await expect(
+            callProcedure(
+                controller.processesPolicyUpdate(),
+                { maxChildren: 4 },
+                writeContext
+            )
+        ).resolves.toMatchObject({ maxChildren: 4, revision: 2 })
+        expect(updateProcessPolicy).toHaveBeenCalledTimes(1)
+        const conflict = await callProcedure(
+            controller.processesPolicyUpdate(),
+            { maxChildren: 5 },
+            writeContext
+        ).catch((error: unknown) => error)
+        expect(conflict).toMatchObject({
+            code: 'CONFLICT',
+            data: { statusCode: 409, reason: 'idempotency_conflict' },
+        })
+
+        const startContext = contextFor({
+            gateway,
+            features: ['processes'],
+            scopes: ['processes.write'],
+            headers: { 'idempotency-key': 'ctrl-process-start' },
+        })
+        await expect(
+            callProcedure(
+                controller.processesStart(),
+                { params: { processId: PROCESS_ID } },
+                startContext
+            )
+        ).resolves.toEqual(PROCESS)
+        await callProcedure(
+            controller.processesStart(),
+            { params: { processId: PROCESS_ID } },
+            startContext
+        )
+        expect(startProcess).toHaveBeenCalledTimes(1)
+        expect(startProcess).toHaveBeenCalledWith(
+            expect.objectContaining({ requestId: 'req-1' }),
+            PROCESS_ID
+        )
+
+        const signalContext = contextFor({
+            gateway,
+            features: ['processes'],
+            scopes: ['processes.write'],
+            headers: { 'idempotency-key': 'ctrl-process-signal' },
+        })
+        await expect(
+            callProcedure(
+                controller.processesSignal(),
+                {
+                    params: { processId: PROCESS_ID },
+                    body: { signal: 'SIGTERM' },
+                },
+                signalContext
+            )
+        ).resolves.toEqual(PROCESS)
+        await callProcedure(
+            controller.processesSignal(),
+            {
+                params: { processId: PROCESS_ID },
+                body: { signal: 'SIGTERM' },
+            },
+            signalContext
+        )
+        expect(signalProcess).toHaveBeenCalledTimes(1)
+        expect(signalProcess).toHaveBeenCalledWith(
+            expect.objectContaining({ requestId: 'req-1' }),
+            PROCESS_ID,
+            { signal: 'SIGTERM' }
+        )
+        const signalConflict = await callProcedure(
+            controller.processesSignal(),
+            {
+                params: { processId: PROCESS_ID },
+                body: { signal: 'SIGKILL' },
+            },
+            signalContext
+        ).catch((error: unknown) => error)
+        expect(signalConflict).toMatchObject({
+            code: 'CONFLICT',
+            data: { statusCode: 409, reason: 'idempotency_conflict' },
+        })
+
+        const typedGateway = gatewayWith({
+            updateProcessPolicy: vi.fn(() =>
+                Effect.fail(
+                    new RuntimeDomainPreconditionError(
+                        'runtime',
+                        'hardening_policy_weakening_forbidden',
+                        {
+                            field: 'privileged',
+                            dependency: 'process-policy',
+                            manualPath:
+                                'Operator → Runtime → workload process policy',
+                        }
+                    )
+                )
+            ),
+        })
+        const typed = await callProcedure(
+            controller.processesPolicyUpdate(),
+            { privileged: true },
+            contextFor({
+                gateway: typedGateway,
+                features: ['processes'],
+                scopes: ['processes.write'],
+            })
+        ).catch((error: unknown) => error)
+        expect(typed).toMatchObject({
+            code: 'FAILED_PRECONDITION',
+            data: {
+                statusCode: 412,
+                reason: 'hardening_policy_weakening_forbidden',
+                details: {
+                    field: 'privileged',
+                    dependency: 'process-policy',
+                    manualPath: 'Operator → Runtime → workload process policy',
+                },
+            },
+        })
+    })
+
     it('maps process exec failures to typed contract errors', async () => {
         const failures = [
             [

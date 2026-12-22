@@ -24,6 +24,8 @@ export interface SessionCredentialFacts {
         readonly totp: boolean
         readonly passkey: boolean
     }
+    /** The key's persisted CIDR allowlist (`H06`). Absent/empty means no IP restriction. */
+    readonly ipAllowlist?: readonly string[]
 }
 
 /** The subset of a Better Auth session this module rewrites; structural so the package stays free of the app's types. */

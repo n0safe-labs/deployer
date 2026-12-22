@@ -125,6 +125,115 @@ export type RuntimeStorageCredentialRedeem = z.infer<
     typeof runtimeStorageCredentialRedeemSchema
 >
 
+export {
+    STORAGE_H03_FEATURE,
+    STORAGE_H03_FEATURE_SCOPES,
+    STORAGE_H03_FREE_SPACE_SCOPE,
+    STORAGE_H03_PROCEDURE_REGISTRY_ADDITIONS,
+} from './registry'
+
+export const RUNTIME_STORAGE_FREE_SPACE_DEFAULT_STALE_AFTER_MS = 60_000
+export const RUNTIME_STORAGE_FREE_SPACE_MIN_STALE_AFTER_MS = 1_000
+export const RUNTIME_STORAGE_FREE_SPACE_MAX_STALE_AFTER_MS = 3_600_000
+
+export const runtimeStorageFreeSpaceStatusSchema = z.enum([
+    'ok',
+    'stale',
+    'unknown',
+])
+
+export type RuntimeStorageFreeSpaceStatus = z.infer<
+    typeof runtimeStorageFreeSpaceStatusSchema
+>
+
+export const runtimeStorageFreeSpaceWarningCodeSchema = z.enum([
+    'free_space_low',
+    'free_space_critical',
+    'inodes_low',
+])
+
+export const runtimeStorageFreeSpaceWarningSchema = z.object({
+    code: runtimeStorageFreeSpaceWarningCodeSchema,
+    thresholdBytes: z.number().int().nonnegative().nullable(),
+    thresholdPercent: z.number().min(0).max(100).nullable(),
+    message: z.string(),
+})
+
+export type RuntimeStorageFreeSpaceWarning = z.infer<
+    typeof runtimeStorageFreeSpaceWarningSchema
+>
+
+export const runtimeStorageVolumeStatSchema = z.object({
+    volumeName: z.string(),
+    mountPath: z.string(),
+    provider: z.enum(['local', 'volume', 'nfs', 's3', 'unknown']),
+    status: runtimeStorageFreeSpaceStatusSchema,
+    totalBytes: z.number().int().nonnegative().nullable(),
+    freeBytes: z.number().int().nonnegative().nullable(),
+    usedBytes: z.number().int().nonnegative().nullable(),
+    inodesTotal: z.number().int().nonnegative().nullable(),
+    inodesFree: z.number().int().nonnegative().nullable(),
+    collectedAt: z.iso.datetime().nullable(),
+    staleAfterMs: z.number().int().positive(),
+    reason: z.string().nullable(),
+    dependency: z.string().nullable(),
+    manualPath: z.string().nullable(),
+    warnings: z.array(runtimeStorageFreeSpaceWarningSchema),
+})
+
+export type RuntimeStorageVolumeStat = z.infer<
+    typeof runtimeStorageVolumeStatSchema
+>
+
+export const runtimeStorageFreeSpaceQuerySchema = z.object({
+    volumeName: z.string().trim().min(1).max(255).optional(),
+    staleAfterMs: z.coerce
+        .number()
+        .int()
+        .min(RUNTIME_STORAGE_FREE_SPACE_MIN_STALE_AFTER_MS)
+        .max(RUNTIME_STORAGE_FREE_SPACE_MAX_STALE_AFTER_MS)
+        .default(RUNTIME_STORAGE_FREE_SPACE_DEFAULT_STALE_AFTER_MS),
+    warnFreeBytes: z.coerce.number().int().nonnegative().optional(),
+    warnFreePercent: z.coerce.number().min(0).max(100).optional(),
+})
+
+export type RuntimeStorageFreeSpaceQuery = z.infer<
+    typeof runtimeStorageFreeSpaceQuerySchema
+>
+export type RuntimeStorageFreeSpaceQueryInput = z.input<
+    typeof runtimeStorageFreeSpaceQuerySchema
+>
+
+export const runtimeStorageVolumeStatsSchema = z.object({
+    serviceId: z.string(),
+    deploymentId: z.string(),
+    environment: z.string(),
+    volumes: z.array(runtimeStorageVolumeStatSchema),
+    generatedAt: z.iso.datetime(),
+})
+
+export type RuntimeStorageVolumeStats = z.infer<
+    typeof runtimeStorageVolumeStatsSchema
+>
+
+export const runtimeStorageFreeSpaceContract = standard
+    .zod(runtimeStorageVolumeStatsSchema, 'runtimeStorageFreeSpace')
+    .list()
+    .path('/v1/storage/free-space')
+    .input((b) => b.query(runtimeStorageFreeSpaceQuerySchema))
+    .output(runtimeStorageVolumeStatsSchema)
+    .errors((e) => [...runtimeErrorContracts(e)])
+    .build()
+
+export const domainAppStorageFreeSpaceContract = standard
+    .zod(runtimeStorageVolumeStatsSchema, 'domainAppStorageFreeSpace')
+    .list()
+    .path('/app/v1/runtime/storage/free-space')
+    .input((b) => b.query(runtimeStorageFreeSpaceQuerySchema))
+    .output(runtimeStorageVolumeStatsSchema)
+    .errors((e) => [...runtimeErrorContracts(e)])
+    .build()
+
 export const runtimeStorageVolumesContract = standard
     .zod(runtimeStorageVolumesSchema, 'runtimeStorageVolumes')
     .list()
@@ -166,6 +275,7 @@ export const runtimeStorageContract = oc.router({
     presignGet: runtimeStoragePresignGetContract,
     presignPut: runtimeStoragePresignPutContract,
     credentialRedeem: runtimeStorageCredentialRedeemContract,
+    freeSpace: runtimeStorageFreeSpaceContract,
 })
 
 export type RuntimeStorageContract = typeof runtimeStorageContract

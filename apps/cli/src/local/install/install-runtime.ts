@@ -20,7 +20,8 @@ export type InstallRuntimeOptions = {
 export const DEFAULT_INSTALL_RUNTIME_SOCKET =
     '/run/deployer-runtime/runtime.sock'
 export const DEFAULT_INSTALL_RUNTIME_VOLUME = 'deployer-node-runtime'
-export const DEFAULT_INSTALL_RUNTIME_TOKEN_PATH = '/run/deployer-runtime/token'
+export const DEFAULT_INSTALL_RUNTIME_TOKEN_PATH =
+    '/run/deployer-runtime-token/token'
 export const DEFAULT_INSTALL_RUNTIME_UID = 1001
 export const DEFAULT_INSTALL_RUNTIME_GID = 1001
 export const DEFAULT_INSTALL_RUNTIME_SOCKET_MODE = '0660'
@@ -104,14 +105,15 @@ export function parseInstallRuntimeOptions(
         )
     }
     const tokenPath = input.tokenPath ?? DEFAULT_INSTALL_RUNTIME_TOKEN_PATH
+    const tokenDirectory = '/run/deployer-runtime-token/'
     if (
-        !tokenPath.startsWith('/run/deployer-runtime/') ||
+        !tokenPath.startsWith(tokenDirectory) ||
         tokenPath.includes('..') ||
-        tokenPath.length <= '/run/deployer-runtime/'.length
+        tokenPath.length <= tokenDirectory.length
     ) {
         throw new InstallRuntimeError(
-            `runtime token path ${JSON.stringify(tokenPath)} must be inside /run/deployer-runtime`,
-            'Use the default token path or a path inside /run/deployer-runtime.'
+            `runtime token path ${JSON.stringify(tokenPath)} must be inside /run/deployer-runtime-token`,
+            'Use the default token path or a path inside /run/deployer-runtime-token.'
         )
     }
     return {

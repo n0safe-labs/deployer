@@ -10,6 +10,7 @@ export const runtimeSecretKindSchema = z.enum([
     'secret_reference',
     'external_provider',
     'platform_secret',
+    'app_owned',
 ])
 
 export type RuntimeSecretKind = z.infer<typeof runtimeSecretKindSchema>
@@ -117,6 +118,89 @@ export const runtimeSecretRotateSchema = z.object({
 
 export type RuntimeSecretRotate = z.infer<typeof runtimeSecretRotateSchema>
 
+export const runtimeAppSecretNameSchema = z
+    .string()
+    .regex(/^[A-Za-z][A-Za-z0-9._-]{0,127}$/)
+
+export type RuntimeAppSecretName = z.infer<typeof runtimeAppSecretNameSchema>
+
+export const runtimeSecretWriteInputSchema = z
+    .object({
+        name: runtimeAppSecretNameSchema,
+        value: z.string().min(1).max(65536),
+        expectedVersion: z.number().int().positive().optional(),
+    })
+    .strict()
+
+export type RuntimeSecretWriteInput = z.infer<
+    typeof runtimeSecretWriteInputSchema
+>
+
+export const runtimeSecretWriteSchema = z.object({
+    ref: z.string(),
+    name: runtimeAppSecretNameSchema,
+    version: z.number().int().positive(),
+    sizeBytes: z.number().int().positive(),
+    status: z.literal('active'),
+    createdAt: z.iso.datetime(),
+    rotatedAt: z.iso.datetime().nullable(),
+})
+
+export type RuntimeSecretWrite = z.infer<typeof runtimeSecretWriteSchema>
+
+export const runtimeSecretBindInputSchema = z
+    .object({
+        name: runtimeAppSecretNameSchema,
+        bindingName: runtimeAppSecretNameSchema.optional(),
+        expiresSeconds: z.number().int().min(60).max(2592000).optional(),
+        stepUpProof: z.string().optional(),
+    })
+    .strict()
+
+export type RuntimeSecretBindInput = z.infer<
+    typeof runtimeSecretBindInputSchema
+>
+
+export const runtimeSecretBindingSchema = z.object({
+    bindingId: z.uuid(),
+    ref: z.string(),
+    name: runtimeAppSecretNameSchema,
+    bindingName: runtimeAppSecretNameSchema,
+    secretVersion: z.number().int().positive(),
+    status: z.enum(['active', 'revoked', 'expired']),
+    expiresAt: z.iso.datetime().nullable(),
+    lease: runtimeSecretLeaseSchema,
+})
+
+export type RuntimeSecretBinding = z.infer<typeof runtimeSecretBindingSchema>
+
+export const runtimeSecretBindSchema = z.object({
+    binding: runtimeSecretBindingSchema,
+})
+
+export type RuntimeSecretBind = z.infer<typeof runtimeSecretBindSchema>
+
+export const runtimeSecretRevokeInputSchema = z
+    .object({
+        name: runtimeAppSecretNameSchema,
+        bindingId: z.uuid().optional(),
+        reason: z.string().max(200).optional(),
+    })
+    .strict()
+
+export type RuntimeSecretRevokeInput = z.infer<
+    typeof runtimeSecretRevokeInputSchema
+>
+
+export const runtimeSecretRevokeSchema = z.object({
+    revoked: z.literal(true),
+    ref: z.string(),
+    revokedBindingIds: z.array(z.string()),
+    revokedLeaseIds: z.array(z.string()),
+})
+
+export type RuntimeSecretRevoke = z.infer<typeof runtimeSecretRevokeSchema>
+
 export const runtimeSecretsListContract = standard
     .zod(runtimeSecretsListSchema, 'runtimeSecretsList')
     .list()
@@ -144,10 +228,67 @@ export const runtimeSecretsRotateContract = new RouteBuilder({
     .errors((e) => [...runtimeErrorContracts(e)])
     .build()
 
+export const runtimeSecretsWriteContract = new RouteBuilder({
+    method: 'POST',
+    path: '/v1/secrets/write',
+})
+    .input((b) => b.body(runtimeSecretWriteInputSchema))
+    .output(runtimeSecretWriteSchema)
+    .errors((e) => [...runtimeErrorContracts(e)])
+    .build()
+
+export const runtimeSecretsBindContract = new RouteBuilder({
+    method: 'POST',
+    path: '/v1/secrets/bind',
+})
+    .input((b) => b.body(runtimeSecretBindInputSchema))
+    .output(runtimeSecretBindSchema)
+    .errors((e) => [...runtimeErrorContracts(e)])
+    .build()
+
+export const runtimeSecretsRevokeContract = new RouteBuilder({
+    method: 'POST',
+    path: '/v1/secrets/revoke',
+})
+    .input((b) => b.body(runtimeSecretRevokeInputSchema))
+    .output(runtimeSecretRevokeSchema)
+    .errors((e) => [...runtimeErrorContracts(e)])
+    .build()
+
 export const runtimeSecretsContract = oc.router({
     list: runtimeSecretsListContract,
     read: runtimeSecretsReadContract,
     rotate: runtimeSecretsRotateContract,
+    write: runtimeSecretsWriteContract,
+    bind: runtimeSecretsBindContract,
+    revoke: runtimeSecretsRevokeContract,
 })
+
+export const domainAppSecretWriteContract = new RouteBuilder({
+    method: 'POST',
+    path: '/app/v1/runtime/secrets/write',
+})
+    .input((b) => b.body(runtimeSecretWriteInputSchema))
+    .output(runtimeSecretWriteSchema)
+    .errors((e) => [...runtimeErrorContracts(e)])
+    .build()
+
+export const domainAppSecretBindContract = new RouteBuilder({
+    method: 'POST',
+    path: '/app/v1/runtime/secrets/bind',
+})
+    .input((b) => b.body(runtimeSecretBindInputSchema))
+    .output(runtimeSecretBindSchema)
+    .errors((e) => [...runtimeErrorContracts(e)])
+    .build()
+
+export const domainAppSecretRevokeContract = new RouteBuilder({
+    method: 'POST',
+    path: '/app/v1/runtime/secrets/revoke',
+})
+    .input((b) => b.body(runtimeSecretRevokeInputSchema))
+    .output(runtimeSecretRevokeSchema)
+    .errors((e) => [...runtimeErrorContracts(e)])
+    .build()
 
 export type RuntimeSecretsContract = typeof runtimeSecretsContract

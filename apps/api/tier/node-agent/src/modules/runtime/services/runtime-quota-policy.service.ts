@@ -4,6 +4,10 @@ import {
     RateLimitUnavailableError,
     type UnixRateLimitInput,
 } from '@deployer/effect-unix'
+import {
+    RUNTIME_USAGE_QUOTA_DEFAULTS,
+    type RuntimeQuotaSummary,
+} from '@deployer/runtime-app-contracts'
 
 import {
     RuntimeGovernanceGateway,
@@ -46,10 +50,33 @@ export type RuntimeQuotaPolicyServiceOptions = {
     /** Cached policy age before it is considered stale; 0 disables expiry. */
     readonly cacheTtlMs?: number
     readonly now?: () => number
+    /**
+     * Whether remote policy sync may reach the app. False means the gate is
+     * disabled: no network call is made and callers honestly fall back to
+     * `runtime_defaults`.
+     */
+    readonly syncEnabled?: boolean
+}
+
+/**
+ * Shared remote-policy gate: disabled when explicitly false, or in test with
+ * no runtime origin configured. Matches `RuntimeContextBuilder`.
+ */
+export function remoteQuotaPolicySyncEnabled(): boolean {
+    // eslint-disable-next-line turbo/no-undeclared-env-vars -- runtime policy remote gate
+    const flag = process.env.NODE_AGENT_RUNTIME_POLICY_REMOTE
+    if (flag === 'true') return true
+    if (flag === 'false') return false
+    return (
+        // eslint-disable-next-line turbo/no-undeclared-env-vars -- runtime origin input
+        (process.env.DEPLOYER_APP_ORIGIN_RUNTIME ?? '') !== '' ||
+        process.env.NODE_ENV !== 'test'
+    )
 }
 
 export type RuntimeQuotaPolicyServiceShape = {
     readonly failureMode: RuntimeQuotaPolicyFailureMode
+    readonly syncEnabled: boolean
     readonly sync: (
         call: RuntimeDomainCall
     ) => Effect.Effect<
@@ -95,6 +122,59 @@ const fallbackResolution = (
     workloadKey,
 })
 
+const defaultResolution = (
+    workloadKey: string,
+    fetchedAt: number
+): RuntimeQuotaPolicyResolution => ({
+    config: RUNTIME_QUOTA_DEFAULTS,
+    source: 'default',
+    policyId: null,
+    scopeKind: null,
+    scopeRef: null,
+    revision: null,
+    fetchedAt,
+    workloadKey,
+})
+
+/** Honest `runtime_defaults` summary used when no policy may be resolved. */
+export function runtimeDefaultsQuotaSummary(): RuntimeQuotaSummary {
+    return { ...RUNTIME_USAGE_QUOTA_DEFAULTS }
+}
+
+/**
+ * Map a resolved quota policy to the public summary. `default_fallback` is a
+ * failed lookup under fallback mode and returns null so callers fail or omit
+ * instead of passing it off as honest defaults.
+ */
+export function runtimeQuotaSummaryFromResolution(
+    resolution: RuntimeQuotaPolicyResolution
+): RuntimeQuotaSummary | null {
+    if (resolution.source === 'default_fallback') return null
+    const limits = {
+        requestWindowMs: resolution.config.requestWindowMs,
+        requestMax: resolution.config.requestMax,
+        mutationWindowMs: resolution.config.mutationWindowMs,
+        mutationMax: resolution.config.mutationMax,
+        maxConcurrency: resolution.config.maxConcurrency,
+        maxStreams: resolution.config.maxStreams,
+    }
+    if (resolution.source === 'default') {
+        return { source: 'runtime_defaults', ...limits }
+    }
+    const fetchedAt = new Date(resolution.fetchedAt)
+    return {
+        source: 'runtime_policy',
+        ...limits,
+        policyId: resolution.policyId,
+        scopeKind: resolution.scopeKind,
+        scopeRef: resolution.scopeRef,
+        revision: resolution.revision,
+        ...(Number.isFinite(resolution.fetchedAt)
+            ? { fetchedAt: fetchedAt.toISOString() }
+            : {}),
+    }
+}
+
 /**
  * Node-local effective quota policy cache.
  *
@@ -109,12 +189,14 @@ export class RuntimeQuotaPolicyService extends Context.Service<
 >()('node-agent/RuntimeQuotaPolicyService') {
     static readonly live = class RuntimeQuotaPolicyServiceImpl implements RuntimeQuotaPolicyServiceShape {
         readonly failureMode: RuntimeQuotaPolicyFailureMode
+        readonly syncEnabled: boolean
         private readonly cacheTtlMs: number
         private readonly now: () => number
         private readonly cache = new Map<string, RuntimeQuotaPolicyResolution>()
 
         constructor(options: RuntimeQuotaPolicyServiceOptions = {}) {
             this.failureMode = options.failureMode ?? 'fail_closed'
+            this.syncEnabled = options.syncEnabled ?? true
             this.cacheTtlMs = options.cacheTtlMs ?? DEFAULT_CACHE_TTL_MS
             this.now = options.now ?? (() => Date.now())
         }
@@ -127,6 +209,20 @@ export class RuntimeQuotaPolicyService extends Context.Service<
         sync(
             call: RuntimeDomainCall
         ): ReturnType<RuntimeQuotaPolicyServiceShape['sync']> {
+            if (!this.syncEnabled) {
+                return Effect.sync(() => {
+                    const workloadKey = runtimeQuotaWorkloadKey({
+                        workloadId: call.workload.workloadId,
+                        deploymentId: call.workload.deploymentId,
+                    })
+                    const resolution = defaultResolution(
+                        workloadKey,
+                        this.now()
+                    )
+                    this.cache.set(workloadKey, resolution)
+                    return resolution
+                })
+            }
             return Effect.gen({ self: this }, function* () {
                 const workloadKey = runtimeQuotaWorkloadKey({
                     workloadId: call.workload.workloadId,
@@ -164,6 +260,7 @@ export class RuntimeQuotaPolicyService extends Context.Service<
         syncIfNeeded(
             call: RuntimeDomainCall
         ): ReturnType<RuntimeQuotaPolicyServiceShape['syncIfNeeded']> {
+            if (!this.syncEnabled) return Effect.succeed(null)
             return Effect.gen({ self: this }, function* () {
                 const workloadKey = runtimeQuotaWorkloadKey({
                     workloadId: call.workload.workloadId,
@@ -206,6 +303,9 @@ export class RuntimeQuotaPolicyService extends Context.Service<
         }
 
         readonly resolveConfig: RuntimeQuotaConfigResolver = (input) => {
+            if (!this.syncEnabled) {
+                return Effect.succeed(RUNTIME_QUOTA_DEFAULTS)
+            }
             return Effect.gen({ self: this }, function* () {
                 const key = runtimeQuotaWorkloadKey({
                     workloadId: input.workloadId,
@@ -241,3 +341,22 @@ export function runtimeQuotaConfigResolverFromPolicy(
 }
 
 export type { RuntimeQuotaConfig }
+
+/** Services the quota-policy resolver reads from the ambient app context. */
+export type RuntimeQuotaPolicyContext =
+    RuntimeGovernanceGateway | RuntimeDomainGateway | NodeState
+
+/**
+ * Run a quota-policy resolution against the ambient Effect context. Keeps
+ * best-effort identity introspection from advertising gateway/state tags.
+ */
+export function provideRuntimeQuotaPolicyContext<A, E>(
+    effect: Effect.Effect<A, E, RuntimeQuotaPolicyContext>
+): Effect.Effect<A, E> {
+    return Effect.contextWith((context) =>
+        Effect.provide(
+            effect,
+            context as Context.Context<RuntimeQuotaPolicyContext>
+        )
+    )
+}

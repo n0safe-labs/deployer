@@ -4,6 +4,10 @@ import {
     ServiceScope,
 } from '@deployer/nest-effect'
 import { ConfigurationCoreModule } from '@deployer/shared/core/modules/configuration/configuration-core.module'
+import {
+    DatabasePort,
+    type DatabaseShape,
+} from '@deployer/shared/core/modules/database/storage'
 import { CoreDomainModule } from '@deployer/shared/core/modules/domain/domain.module'
 import { DomainRoutingService } from '@deployer/shared/core/modules/domain/services/domain-routing/domain-routing.service'
 import { CorePlatformIngressModule } from '@deployer/shared/core/modules/platform-ingress/platform-ingress.module'
@@ -17,10 +21,6 @@ import {
     ProjectScopeLive,
     ServiceScopeLive,
 } from '@project/core/access/scope-resolvers'
-import {
-    DatabasePort,
-    type DatabaseShape,
-} from '@deployer/shared/core/modules/database/storage'
 
 import { ProjectDomainController } from './controllers/project-domain.controller'
 import { ServiceDomainController } from './controllers/service-domain.controller'

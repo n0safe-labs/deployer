@@ -4,7 +4,7 @@ import { request as httpRequest } from 'node:http'
 import { CliError } from '../../runtime/output-errors/errors'
 
 export const DEFAULT_RUNTIME_SOCKET = '/run/deployer-runtime/runtime.sock'
-export const DEFAULT_RUNTIME_TOKEN_FILE = '/run/deployer-runtime/token'
+export const DEFAULT_RUNTIME_TOKEN_FILE = '/run/deployer-runtime-token/token'
 export const RUNTIME_PROTOCOL_VERSION = 1
 
 export type RuntimeCliOptions = {
@@ -54,8 +54,8 @@ export function resolveRuntimeTarget(
         DEFAULT_RUNTIME_TOKEN_FILE
     const token =
         defined(options.token) ??
-        defined(env.DEPLOYER_RUNTIME_TOKEN) ??
-        readRuntimeTokenFile(tokenFile)
+        readRuntimeTokenFile(tokenFile) ??
+        defined(env.DEPLOYER_RUNTIME_TOKEN)
     const timeoutMs = options.timeoutMs ?? 30_000
     return { socketPath, token: token ?? '', timeoutMs }
 }

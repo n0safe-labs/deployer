@@ -4,8 +4,9 @@ import { join } from 'node:path'
 import { getTableName } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
 
-import { servicePatches } from './deployment'
 import { GLOBAL_MIGRATIONS_DIR, listGlobalMigrations } from '../../migrations'
+
+import { servicePatches } from './deployment'
 
 const migration = listGlobalMigrations(GLOBAL_MIGRATIONS_DIR).find(
     (candidate) => candidate.name.endsWith('_0090_service_patches')

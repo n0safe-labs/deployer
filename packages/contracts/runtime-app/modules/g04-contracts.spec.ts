@@ -73,7 +73,11 @@ import {
     runtimeProcedureRegistry,
     runtimeProcessCreateInputSchema,
     runtimeProcessExecInputSchema,
+    runtimeProcessHealthSchema,
     runtimeProcessLogsQuerySchema,
+    runtimeProcessPolicySchema,
+    runtimeProcessPolicyUpdateInputSchema,
+    runtimeProcessSignalSchema,
     runtimeProcessTaskInputSchema,
     runtimeScheduleActionInputSchema,
     runtimeScheduleCreateInputSchema,
@@ -584,6 +588,77 @@ describe('G04 event schemas and cursors', () => {
     })
 })
 
+describe('H02 process hardening schemas', () => {
+    it('validates health, policy, policy update and signal inputs', () => {
+        expect(
+            runtimeProcessHealthSchema.parse({
+                status: 'healthy',
+                source: 'engine',
+                checkedAt: NOW,
+                reason: null,
+            })
+        ).toEqual({
+            status: 'healthy',
+            source: 'engine',
+            checkedAt: NOW,
+            reason: null,
+        })
+        expect(
+            runtimeProcessHealthSchema.safeParse({
+                status: 'degraded',
+                source: 'engine',
+                checkedAt: null,
+                reason: null,
+            }).success
+        ).toBe(false)
+        const policy = {
+            maxChildren: 8,
+            createRateLimitPerMinute: 10,
+            killSwitch: false,
+            execEnabled: true,
+            execRequiresApproval: false,
+            taskCommandAllowlist: null,
+            maxCpuNano: 1_000_000_000,
+            maxMemoryBytes: 536_870_912,
+            runAsUid: 1000,
+            runAsGid: 1000,
+            privileged: false,
+            capabilitiesDrop: ['ALL'],
+            capabilitiesAdd: [],
+            readonlyRootfs: true,
+            noNewPrivileges: true,
+            seccompProfile: 'RuntimeDefault',
+            revision: 1,
+        }
+        expect(runtimeProcessPolicySchema.parse(policy)).toEqual(policy)
+        expect(
+            runtimeProcessPolicySchema.safeParse({
+                ...policy,
+                seccompProfile: 'Unconfined',
+            }).success
+        ).toBe(false)
+        expect(
+            runtimeProcessPolicyUpdateInputSchema.parse({
+                maxChildren: 4,
+                revision: 2,
+            })
+        ).toEqual({ maxChildren: 4, revision: 2 })
+        expect(
+            runtimeProcessPolicyUpdateInputSchema.safeParse({}).success
+        ).toBe(false)
+        expect(
+            runtimeProcessPolicyUpdateInputSchema.safeParse({ extra: true })
+                .success
+        ).toBe(false)
+        expect(
+            runtimeProcessSignalSchema.safeParse({ signal: 'SIGTERM' }).success
+        ).toBe(true)
+        expect(
+            runtimeProcessSignalSchema.safeParse({ signal: 'SIGBOGUS' }).success
+        ).toBe(false)
+    })
+})
+
 describe('G04 procedure registry', () => {
     const expected = [
         [
@@ -626,6 +701,42 @@ describe('G04 procedure registry', () => {
             'processes.restart',
             'POST',
             '/v1/processes/{processId}/restart',
+            'processes',
+            'processes.write',
+            true,
+            false,
+        ],
+        [
+            'processes.policy.get',
+            'GET',
+            '/v1/processes/policy',
+            'processes',
+            'processes.read',
+            false,
+            false,
+        ],
+        [
+            'processes.policy.update',
+            'POST',
+            '/v1/processes/policy',
+            'processes',
+            'processes.write',
+            true,
+            false,
+        ],
+        [
+            'processes.start',
+            'POST',
+            '/v1/processes/{processId}/start',
+            'processes',
+            'processes.write',
+            true,
+            false,
+        ],
+        [
+            'processes.signal',
+            'POST',
+            '/v1/processes/{processId}/signal',
             'processes',
             'processes.write',
             true,
@@ -807,7 +918,7 @@ describe('G04 procedure registry', () => {
     ] as const
 
     it('registers all G04 procedures with exact metadata and path lookup', () => {
-        expect(expected).toHaveLength(26)
+        expect(expected).toHaveLength(30)
         for (const [
             id,
             method,
@@ -866,6 +977,18 @@ describe('G04 procedure registry', () => {
         expect(runtimeProcedureForPath('/v1/processes/exec', 'POST')?.id).toBe(
             'processes.exec'
         )
+        expect(runtimeProcedureForPath('/v1/processes/policy', 'GET')?.id).toBe(
+            'processes.policy.get'
+        )
+        expect(
+            runtimeProcedureForPath('/v1/processes/policy', 'POST')?.id
+        ).toBe('processes.policy.update')
+        expect(
+            runtimeProcedureForPath(`/v1/processes/${UUID}/start`, 'POST')?.id
+        ).toBe('processes.start')
+        expect(
+            runtimeProcedureForPath(`/v1/processes/${UUID}/signal`, 'POST')?.id
+        ).toBe('processes.signal')
         expect(runtimeProcedureForPath('/v1/processes/tasks', 'POST')?.id).toBe(
             'processes.tasks.run'
         )
@@ -986,6 +1109,9 @@ describe('G04 domain contracts and OpenAPI', () => {
             '/app/v1/runtime/processes/{processId}/restart',
             '/app/v1/runtime/processes/{processId}/logs',
             '/app/v1/runtime/processes/exec',
+            '/app/v1/runtime/processes/policy',
+            '/app/v1/runtime/processes/{processId}/start',
+            '/app/v1/runtime/processes/{processId}/signal',
             '/app/v1/runtime/processes/tasks',
             '/app/v1/runtime/processes/tasks/{taskId}',
             '/app/v1/runtime/jobs',

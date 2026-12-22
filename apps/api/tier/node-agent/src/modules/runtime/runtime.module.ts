@@ -4,9 +4,31 @@ import { AgentLocalModule } from '../../local/agent-local.module'
 import { MeshDomainModule } from '../mesh/mesh.module'
 
 import { RuntimeAccessLogController } from './controllers/runtime-access-log.controller'
+import { RuntimeAppDatabaseCredentialsController } from './controllers/runtime-database-credentials.controller'
+import { RuntimeH04Controller } from './controllers/runtime-h04.controller'
+import { RuntimeH05AccessLogController } from './controllers/runtime-h05-access-log.controller'
+import { RuntimeH05CollectorsController } from './controllers/runtime-h05-collectors.controller'
+import { RuntimeH05ConfigController } from './controllers/runtime-h05-config.controller'
+import { RuntimeH05LogsController } from './controllers/runtime-h05-logs.controller'
+import { RuntimeH05MetricsController } from './controllers/runtime-h05-metrics.controller'
 import { RuntimePeerController } from './controllers/runtime-peer.controller'
+import { RuntimePlatformSecretBindingsController } from './controllers/runtime-platform-secret-bindings.controller'
+import { RuntimeSecretWriteController } from './controllers/runtime-secret-write.controller'
+import { RuntimeStorageStatController } from './controllers/runtime-storage-stat.controller'
+import { RuntimeVolumeBackupsController } from './controllers/runtime-volume-backups.controller'
+import { RuntimeVolumeSnapshotsController } from './controllers/runtime-volume-snapshots.controller'
 import { RuntimeController } from './controllers/runtime.controller'
 import { WorkloadCredentialsController } from './controllers/workload-credentials.controller'
+import { RuntimeDatabaseCredentialsService } from './services/runtime-database-credentials.service'
+import { RuntimeH05CollectorsService } from './services/runtime-h05-collectors.service'
+import { RuntimeH05ConfigService } from './services/runtime-h05-config.service'
+import { RuntimeH05MetricsService } from './services/runtime-h05-metrics.service'
+import { RuntimeLogTailService } from './services/runtime-log-tail.service'
+import { RuntimePlatformSecretBindingsService } from './services/runtime-platform-secret-bindings.service'
+import { RuntimeSecretWriteService } from './services/runtime-secret-write.service'
+import { RuntimeStorageStatService } from './services/runtime-storage-stat.service'
+import { RuntimeVolumeBackupsService } from './services/runtime-volume-backups.service'
+import { RuntimeVolumeSnapshotsService } from './services/runtime-volume-snapshots.service'
 import {
     resolveRuntimeFeatures,
     RuntimeService,
@@ -49,6 +71,18 @@ export class RuntimeModule extends createModuleContext({
         WorkloadCredentialsController,
         RuntimePeerController,
         RuntimeAccessLogController,
+        RuntimeVolumeBackupsController,
+        RuntimeSecretWriteController,
+        RuntimePlatformSecretBindingsController,
+        RuntimeAppDatabaseCredentialsController,
+        RuntimeVolumeSnapshotsController,
+        RuntimeStorageStatController,
+        RuntimeH04Controller,
+        RuntimeH05LogsController,
+        RuntimeH05MetricsController,
+        RuntimeH05CollectorsController,
+        RuntimeH05AccessLogController,
+        RuntimeH05ConfigController,
     ],
     // Nest requires an exported token to be a provider of the module; the
     // controller is stateless (procedures resolve RuntimeService via
@@ -69,15 +103,90 @@ export class RuntimeModule extends createModuleContext({
             provide: WorkloadCredentialSync,
             useClass: WorkloadCredentialSync.live,
         },
+        {
+            provide: RuntimeVolumeBackupsService,
+            useClass: RuntimeVolumeBackupsService.live,
+        },
+        {
+            provide: RuntimeSecretWriteService,
+            useClass: RuntimeSecretWriteService.live,
+        },
+        {
+            provide: RuntimePlatformSecretBindingsService,
+            useClass: RuntimePlatformSecretBindingsService.live,
+        },
+        {
+            provide: RuntimeDatabaseCredentialsService,
+            useClass: RuntimeDatabaseCredentialsService.live,
+        },
+        {
+            provide: RuntimeVolumeSnapshotsService,
+            useClass: RuntimeVolumeSnapshotsService.live,
+        },
+        {
+            provide: RuntimeStorageStatService,
+            useClass: RuntimeStorageStatService.live,
+        },
+        {
+            provide: RuntimeLogTailService,
+            useFactory: (): RuntimeLogTailService['Service'] =>
+                new RuntimeLogTailService.live(),
+        },
+        {
+            provide: RuntimeH05MetricsService,
+            useClass: RuntimeH05MetricsService.live,
+        },
+        {
+            provide: RuntimeH05CollectorsService,
+            useClass: RuntimeH05CollectorsService.live,
+        },
+        {
+            provide: RuntimeH05ConfigService,
+            useClass: RuntimeH05ConfigService.live,
+        },
         RuntimeController,
         RuntimePeerController,
         RuntimeAccessLogController,
+        RuntimeVolumeBackupsController,
+        RuntimeSecretWriteController,
+        RuntimePlatformSecretBindingsController,
+        RuntimeAppDatabaseCredentialsController,
+        RuntimeVolumeSnapshotsController,
+        RuntimeStorageStatController,
+        RuntimeH04Controller,
+        RuntimeH05LogsController,
+        RuntimeH05MetricsController,
+        RuntimeH05CollectorsController,
+        RuntimeH05AccessLogController,
+        RuntimeH05ConfigController,
     ],
     exports: [
         RuntimeService,
         RuntimeController,
         RuntimePeerController,
         RuntimeAccessLogController,
+        RuntimeVolumeBackupsController,
+        RuntimeSecretWriteController,
+        RuntimePlatformSecretBindingsController,
+        RuntimeAppDatabaseCredentialsController,
+        RuntimeVolumeSnapshotsController,
+        RuntimeStorageStatController,
+        RuntimeH04Controller,
+        RuntimeH05LogsController,
+        RuntimeH05MetricsController,
+        RuntimeH05CollectorsController,
+        RuntimeH05AccessLogController,
+        RuntimeH05ConfigController,
+        RuntimeVolumeBackupsService,
+        RuntimeSecretWriteService,
+        RuntimePlatformSecretBindingsService,
+        RuntimeDatabaseCredentialsService,
+        RuntimeVolumeSnapshotsService,
+        RuntimeStorageStatService,
+        RuntimeLogTailService,
+        RuntimeH05MetricsService,
+        RuntimeH05CollectorsService,
+        RuntimeH05ConfigService,
         WorkloadCredentialSync,
     ],
 }) {}

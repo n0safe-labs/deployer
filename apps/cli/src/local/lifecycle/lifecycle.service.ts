@@ -7,14 +7,14 @@ import type { ReleaseResolution } from '@deployer/release'
 
 import { DeploymentMode } from '../../runtime/config/deployment-mode'
 import { CliError } from '../../runtime/output-errors/errors'
+import { OrchestratorClient } from '../clients/orchestrator-client'
 
 import { BackupGate } from './backup-gate'
 import { ComposeStack } from './compose-stack'
-import { OrchestratorClient } from '../clients/orchestrator-client'
 import { ReleaseService } from './release.service'
 
-import type { OrchestratorStatus } from '../clients/orchestrator-client'
 import type { CommandResult } from '../../runtime/output-errors/cli-output'
+import type { OrchestratorStatus } from '../clients/orchestrator-client'
 
 export type LifecycleStartInput = {
     readonly build?: boolean

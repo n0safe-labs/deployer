@@ -1,0 +1,22 @@
+{
+    "name": "auth-volume-snapshots-backup-missing-scope",
+    "category": "auth",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/volume-snapshots",
+        "headers": {
+            "authorization": "Bearer tok_limited",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json"
+        },
+        "body": "{\"volumeName\":\"data\",\"provider\":\"kubernetes\"}"
+    },
+    "expect": {
+        "status": 403,
+        "errorCode": "PERMISSION_DENIED",
+        "json": {
+            "code": "PERMISSION_DENIED"
+        }
+    },
+    "requires": "fake-agent"
+}

@@ -1,13 +1,18 @@
 import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
-import { accessDelegated, procedure } from '@deployer/nest-effect'
+import {
+    accessDelegated,
+    accessRequired,
+    procedure,
+} from '@deployer/nest-effect'
 import { secretRotationContract } from '@deployer/runtime-contracts/modules/secret-rotation'
 import {
     requireAuth,
     requirePlatformRole,
 } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
+import { SecretAccess } from '../secret-rotation.access'
 import { SecretRotationService } from '../services/secret-rotation.service'
 
 /** Platform configuration: a policy can rotate production credentials. */
@@ -163,7 +168,7 @@ export class SecretRotationController {
         return procedure(secretRotationContract.leases.reveal)
             .use(requireAuth())
             .use(requirePlatformRole([...REVEAL_ROLES]))
-            .use(accessDelegated(DELEGATED))
+            .use(accessRequired(SecretAccess.can('reveal')))
             .effect(function* ({ input, context }) {
                 const rotation = yield* SecretRotationService
                 return yield* rotation.revealLease(

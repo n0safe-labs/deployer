@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "collectorId": {
+      "enum": [
+        "metric-history",
+        "kubernetes-logs",
+        "kubernetes-metrics",
+        "nomad-logs",
+        "nomad-metrics"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "collectorId"
+  ],
+  "type": "object"
+}

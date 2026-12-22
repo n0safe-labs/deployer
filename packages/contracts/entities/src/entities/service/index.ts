@@ -122,6 +122,10 @@ export type {
 
 export {
     envVariableScopeSchema,
+    serviceStateSchema,
+    serviceDraftIntentSchema,
+    serviceDraftSetupSchema,
+    serviceDraftViewShape,
     serviceSchema,
     serviceObjectShape,
     serviceEffectiveConfigSchema,
@@ -130,6 +134,9 @@ export {
 
 export type {
     EnvVariableScope,
+    ServiceState,
+    ServiceDraftIntent,
+    ServiceDraftSetup,
     Service,
     ServiceEffectiveConfig,
     ServiceWithEffectiveConfig,

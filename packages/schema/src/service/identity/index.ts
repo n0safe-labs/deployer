@@ -60,6 +60,11 @@ export { analyticsReportDeliveries } from '../../global/identity/report-delivery
 export { roles } from '../../global/identity/role'
 export { scimGroups, scimTokens, scimUsers } from '../../global/identity/scim'
 export {
+    serviceAccountMemberships,
+    serviceAccountTokens,
+    serviceAccounts,
+} from '../../global/identity/service-account'
+export {
     ssoConfigState,
     ssoDomainVerifications,
     ssoProviders,

@@ -63,6 +63,7 @@ import {
 import {
     groupEnvironments,
     groupServiceEnvironments,
+    groupSettingAllows,
     groupSettings,
     groups,
 } from '@deployer/schema/global/project/group'
@@ -111,7 +112,7 @@ import {
 } from '@deployer/shared/core/utils/keyset-cursor.utils'
 
 import { runtimeDbOver } from '../../../core/database/runtime-db'
-import { RuntimeConflict } from '../../../core/runtime.errors'
+import { RuntimeConflict, RuntimeInvalid } from '../../../core/runtime.errors'
 import { truncateLogMessage } from '../log-limits'
 import { toQueueJob } from '../queue/repositories/deployment-queue.repository'
 import {
@@ -120,6 +121,8 @@ import {
 } from '../services/environment-placement/environment-placement'
 
 import { sealDeploymentManifest } from './deployment-manifest.repository'
+import { resolveGroupSettingSeed } from './group-setting-seed'
+import { assertServiceDeployable } from './service-draft-gate'
 
 import type { ProjectActivityClientShape } from '../activity/project-activity.client'
 
@@ -1484,6 +1487,7 @@ export class DeploymentRepository {
         projectId: string
         isActive: boolean
         deployHookTokenHash: string | null
+        state?: string
     } | null> {
         const [row] = await this.databaseService.db
             .select({
@@ -1491,6 +1495,7 @@ export class DeploymentRepository {
                 projectId: services.projectId,
                 isActive: services.isActive,
                 deployHookTokenHash: services.deployHookTokenHash,
+                state: services.state,
             })
             .from(services)
             .where(eq(services.id, serviceId))
@@ -1583,6 +1588,7 @@ export class DeploymentRepository {
         const db = this.databaseService.db
         const [row] = await db
             .select({
+                state: services.state,
                 projectId: services.projectId,
                 projectName: projects.name,
                 groupName: groups.name,
@@ -1630,6 +1636,8 @@ export class DeploymentRepository {
         if (!row) {
             return null
         }
+
+        assertServiceDeployable(row.state)
 
         const settingRows = await db
             .select({
@@ -1684,47 +1692,35 @@ export class DeploymentRepository {
                       })
                       .from(groupSettings)
                       .where(inArray(groupSettings.groupId, lineage))
-        const depthOf = new Map(
-            lineage.map((id, depth) => [id, depth] as const)
-        )
-        const orderedGroups = [...groupRows].sort(
-            (left, right) =>
-                (depthOf.get(left.groupId) ?? 0) -
-                (depthOf.get(right.groupId) ?? 0)
-        )
-        // Scoped rows beat unscoped at the SAME level; nearest group wins over an ancestor; an
-        // enforced row wins over everything below it. Applying the environment overlay here is
-        // what makes a per-environment value reach a deployment.
-        const chooseScoped = <T extends { envKind: string | null }>(
-            rows: readonly T[]
-        ): T | undefined =>
-            rows.find((row) => envKind !== null && row.envKind === envKind) ??
-            rows.find((row) => row.envKind === null)
-
-        const effective: Record<string, unknown> = {}
-        const groupKeys = new Set(orderedGroups.map((entry) => entry.key))
-        for (const key of groupKeys) {
-            const atDepth = orderedGroups.filter((entry) => entry.key === key)
-            const enforced = atDepth.filter((entry) => entry.enforced)
-            const chosen =
-                enforced.length > 0
-                    ? chooseScoped(enforced)
-                    : chooseScoped(atDepth)
-            if (chosen !== undefined) effective[key] = chosen.value
-        }
-        const enforcedKeys = new Set(
-            orderedGroups
-                .filter((entry) => entry.enforced)
-                .map((entry) => entry.key)
-        )
-        const serviceKeys = new Set(settingRows.map((entry) => entry.key))
-        for (const key of serviceKeys) {
-            if (enforcedKeys.has(key)) continue
-            const chosen = chooseScoped(
-                settingRows.filter((entry) => entry.key === key)
-            )
-            if (chosen !== undefined) effective[key] = chosen.value
-        }
+        const groupAllowRows =
+            lineage.length === 0
+                ? []
+                : await db
+                      .select({
+                          key: groupSettingAllows.key,
+                          allow: groupSettingAllows.allow,
+                          envKind: groupSettingAllows.envKind,
+                          groupId: groupSettingAllows.groupId,
+                      })
+                      .from(groupSettingAllows)
+                      .where(
+                          and(
+                              inArray(groupSettingAllows.groupId, lineage),
+                              envKind === null
+                                  ? isNull(groupSettingAllows.envKind)
+                                  : or(
+                                        isNull(groupSettingAllows.envKind),
+                                        eq(groupSettingAllows.envKind, envKind)
+                                    )
+                          )
+                      )
+        const effective: Record<string, unknown> = resolveGroupSettingSeed({
+            lineage,
+            groupRows,
+            allowRows: groupAllowRows,
+            serviceRows: settingRows,
+            envKind,
+        }).settings
 
         return {
             projectId: row.projectId,

@@ -168,7 +168,7 @@ export function commandMatchesDeclaration(
     declared: string | null,
     requested: string
 ): boolean {
-    return declared !== null && declared.trim() === requested.trim()
+    return declared?.trim() === requested.trim()
 }
 
 /** The HTTP status the command printed, or null when it printed none. */

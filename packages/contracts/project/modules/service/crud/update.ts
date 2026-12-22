@@ -14,6 +14,11 @@ export const serviceUpdateInputSchema = serviceObjectSchema
         // Server-written audit (PROJ-021): a client may never claim to be the
         // author of a secret write.
         environmentVariablesAudit: true,
+        // H07: lifecycle/draft metadata is written only by the drafts procedures.
+        state: true,
+        revision: true,
+        setup: true,
+        createdBy: true,
     })
     .partial()
     .extend({

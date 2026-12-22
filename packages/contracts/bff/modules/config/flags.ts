@@ -1,7 +1,12 @@
 import { oc } from '@orpc/contract'
 import z from 'zod/v4'
 
-import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
+import {
+    standard,
+    standardDomainErrorContracts,
+    standardDomainErrorPayloadSchema,
+} from '@deployer/orpc-utils'
+import type { ErrorDefinitionBuilder } from '@deployer/orpc-utils'
 
 /**
  * Feature flags — persisted typed decisions, scoped to the platform, a project,
@@ -428,6 +433,346 @@ export const featureFlagEventsContract = flagEventsOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+// ── Scheduled changes, approvals and delegations ────────────────────────────
+
+export const featureFlagScheduleStatusSchema = z.enum([
+    'pending_approval',
+    'approved',
+    'applied',
+    'rejected',
+    'cancelled',
+    'refused',
+])
+export type FeatureFlagScheduleStatus = z.output<
+    typeof featureFlagScheduleStatusSchema
+>
+
+export const featureFlagScheduleFailureCodeSchema = z.enum([
+    'flag_change_pending_approval',
+    'flag_schedule_conflict',
+])
+export type FeatureFlagScheduleFailureCode = z.output<
+    typeof featureFlagScheduleFailureCodeSchema
+>
+
+/**
+ * The fields a scheduled change may patch. Key and scope are intentionally absent:
+ * a delayed mutation cannot rename or move a flag out from under its approvers.
+ */
+export const featureFlagSchedulePatchSchema = z
+    .object({
+        name: z.string().trim().min(1).max(200).optional(),
+        description: z.string().max(4000).optional(),
+        kind: featureFlagKindSchema.optional(),
+        value: featureFlagValueSchema.optional(),
+        enabled: z.boolean().optional(),
+        priority: z.number().int().optional(),
+        rolloutPercentage: z.number().int().min(0).max(100).optional(),
+    })
+    .strict()
+    .superRefine((value, context) => {
+        if (value.kind !== undefined && value.value !== undefined) {
+            featureFlagValueKindRefinement(
+                { kind: value.kind, value: value.value },
+                context
+            )
+        }
+    })
+export type FeatureFlagSchedulePatch = z.output<
+    typeof featureFlagSchedulePatchSchema
+>
+
+export const featureFlagScheduleSchema = z.object({
+    id: z.uuid(),
+    flagId: z.uuid(),
+    /** Snapshot of the flag's scope at request time. */
+    flagScopeKind: featureFlagScopeKindSchema,
+    scopeRef: z.string(),
+    patch: featureFlagSchedulePatchSchema,
+    baseRowVersion: z.number().int().positive(),
+    scheduledFor: z.iso.datetime(),
+    status: featureFlagScheduleStatusSchema,
+    requestedBy: z.string(),
+    approvedBy: z.string().nullable(),
+    approvedAt: z.iso.datetime().nullable(),
+    appliedAt: z.iso.datetime().nullable(),
+    appliedBy: z.string().nullable(),
+    failureCode: featureFlagScheduleFailureCodeSchema.nullable(),
+    failureReason: z.string().nullable(),
+    cancelledBy: z.string().nullable(),
+    cancelledAt: z.iso.datetime().nullable(),
+    cancelNote: z.string(),
+    note: z.string(),
+    createdAt: z.iso.datetime(),
+    updatedAt: z.iso.datetime(),
+})
+export type FeatureFlagSchedule = z.output<typeof featureFlagScheduleSchema>
+
+export const featureFlagScheduleCreateSchema = z.object({
+    /** The version the requester read; a delayed apply refuses if it moved. */
+    rowVersion: z.number().int().positive(),
+    scheduledFor: z.iso.datetime(),
+    patch: featureFlagSchedulePatchSchema,
+    note: z.string().trim().max(500).optional(),
+})
+export type FeatureFlagScheduleCreate = z.output<
+    typeof featureFlagScheduleCreateSchema
+>
+
+export const featureFlagScheduleListSchema = z.object({
+    items: z.array(featureFlagScheduleSchema),
+    generatedAt: z.iso.datetime(),
+})
+export type FeatureFlagScheduleList = z.output<
+    typeof featureFlagScheduleListSchema
+>
+
+export const featureFlagScheduleApproveSchema = z.object({
+    note: z.string().trim().max(500).optional(),
+})
+export type FeatureFlagScheduleApprove = z.output<
+    typeof featureFlagScheduleApproveSchema
+>
+
+export const featureFlagScheduleRejectSchema = z.object({
+    reason: z.string().trim().min(1).max(500),
+})
+export type FeatureFlagScheduleReject = z.output<
+    typeof featureFlagScheduleRejectSchema
+>
+
+export const featureFlagScheduleCancelSchema = z.object({
+    note: z.string().trim().max(500).optional(),
+})
+export type FeatureFlagScheduleCancel = z.output<
+    typeof featureFlagScheduleCancelSchema
+>
+
+export const featureFlagScheduleDueQuerySchema = z.object({
+    flagId: z.uuid().optional(),
+})
+export type FeatureFlagScheduleDueQuery = z.output<
+    typeof featureFlagScheduleDueQuerySchema
+>
+
+/** The two custom 409 refusals the schedule surface can raise. */
+export const featureFlagScheduleConflictReasonSchema = z.enum([
+    'flag_change_pending_approval',
+    'flag_schedule_conflict',
+])
+export type FeatureFlagScheduleConflictReason = z.output<
+    typeof featureFlagScheduleConflictReasonSchema
+>
+
+export const featureFlagScheduleConflictPayloadSchema =
+    standardDomainErrorPayloadSchema.extend({
+        reason: featureFlagScheduleConflictReasonSchema,
+    })
+export type FeatureFlagScheduleConflictPayload = z.output<
+    typeof featureFlagScheduleConflictPayloadSchema
+>
+
+export const featureFlagChangePendingApprovalCode =
+    'flag_change_pending_approval'
+export const featureFlagScheduleConflictCode = 'flag_schedule_conflict'
+
+export const featureFlagDelegationScopeKindSchema = z.enum([
+    'organization',
+    'flag',
+])
+export type FeatureFlagDelegationScopeKind = z.output<
+    typeof featureFlagDelegationScopeKindSchema
+>
+
+export const featureFlagDelegationSchema = z.object({
+    id: z.uuid(),
+    delegatorId: z.string(),
+    delegateId: z.string(),
+    scopeKind: featureFlagDelegationScopeKindSchema,
+    flagId: z.uuid().nullable(),
+    startsAt: z.iso.datetime(),
+    expiresAt: z.iso.datetime(),
+    revokedAt: z.iso.datetime().nullable(),
+    revokedBy: z.string().nullable(),
+    note: z.string(),
+    createdBy: z.string(),
+    createdAt: z.iso.datetime(),
+    updatedAt: z.iso.datetime(),
+})
+export type FeatureFlagDelegation = z.output<typeof featureFlagDelegationSchema>
+export type FeatureFlagApprovalDelegation = FeatureFlagDelegation
+
+export const featureFlagDelegationListSchema = z.object({
+    items: z.array(featureFlagDelegationSchema),
+    generatedAt: z.iso.datetime(),
+})
+export type FeatureFlagDelegationList = z.output<
+    typeof featureFlagDelegationListSchema
+>
+
+export const featureFlagDelegationCreateSchema = z
+    .object({
+        delegatorId: z.string().trim().min(1).max(200),
+        delegateId: z.string().trim().min(1).max(200),
+        scopeKind: featureFlagDelegationScopeKindSchema.default('organization'),
+        flagId: z.uuid().nullable().default(null),
+        startsAt: z.iso.datetime().optional(),
+        expiresAt: z.iso.datetime(),
+        note: z.string().trim().max(500).optional(),
+    })
+    .superRefine((value, context) => {
+        if (value.scopeKind === 'organization' && value.flagId !== null) {
+            context.addIssue({
+                code: 'custom',
+                message: 'an organization delegation must not name a flag',
+                path: ['flagId'],
+            })
+        }
+        if (value.scopeKind === 'flag' && value.flagId === null) {
+            context.addIssue({
+                code: 'custom',
+                message: 'a flag delegation must name the flag',
+                path: ['flagId'],
+            })
+        }
+        if (
+            value.startsAt !== undefined &&
+            Date.parse(value.expiresAt) <= Date.parse(value.startsAt)
+        ) {
+            context.addIssue({
+                code: 'custom',
+                message: 'expiresAt must be after startsAt',
+                path: ['expiresAt'],
+            })
+        }
+    })
+export type FeatureFlagDelegationCreate = z.output<
+    typeof featureFlagDelegationCreateSchema
+>
+
+function featureFlagScheduleErrorContracts(
+    e: (code?: string) => ErrorDefinitionBuilder
+) {
+    return [
+        ...standardDomainErrorContracts(e),
+        e(featureFlagChangePendingApprovalCode)
+            .message('This flag change is waiting for approval.')
+            .status(409)
+            .data(featureFlagScheduleConflictPayloadSchema),
+        e(featureFlagScheduleConflictCode)
+            .message(
+                'The schedule conflicts with the current flag or cannot apply.'
+            )
+            .status(409)
+            .data(featureFlagScheduleConflictPayloadSchema),
+    ]
+}
+
+const flagScheduleOps = standard.zod(
+    featureFlagScheduleSchema,
+    'featureFlagSchedule'
+)
+const flagScheduleListOps = standard.zod(
+    featureFlagScheduleListSchema,
+    'featureFlagScheduleList'
+)
+const flagDelegationOps = standard.zod(
+    featureFlagDelegationSchema,
+    'featureFlagDelegation'
+)
+const flagDelegationListOps = standard.zod(
+    featureFlagDelegationListSchema,
+    'featureFlagDelegationList'
+)
+
+export const featureFlagScheduleContract = flagScheduleOps
+    .create()
+    .path('/flags/{id}/schedules')
+    .input((b) =>
+        b
+            .params(z.object({ id: z.uuid() }))
+            .body(featureFlagScheduleCreateSchema)
+    )
+    .output(featureFlagScheduleSchema)
+    .errors((e) => featureFlagScheduleErrorContracts(e))
+    .build()
+
+export const featureFlagSchedulesContract = flagScheduleListOps
+    .read()
+    .path('/flags/{id}/schedules')
+    .input((b) => b.params(z.object({ id: z.uuid() })))
+    .output(featureFlagScheduleListSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const featureFlagScheduleApproveContract = flagScheduleOps
+    .create()
+    .path('/flags/schedules/{scheduleId}/approve')
+    .input((b) =>
+        b
+            .params(z.object({ scheduleId: z.uuid() }))
+            .body(featureFlagScheduleApproveSchema.optional())
+    )
+    .output(featureFlagScheduleSchema)
+    .errors((e) => featureFlagScheduleErrorContracts(e))
+    .build()
+
+export const featureFlagScheduleRejectContract = flagScheduleOps
+    .create()
+    .path('/flags/schedules/{scheduleId}/reject')
+    .input((b) =>
+        b
+            .params(z.object({ scheduleId: z.uuid() }))
+            .body(featureFlagScheduleRejectSchema)
+    )
+    .output(featureFlagScheduleSchema)
+    .errors((e) => featureFlagScheduleErrorContracts(e))
+    .build()
+
+export const featureFlagScheduleCancelContract = flagScheduleOps
+    .create()
+    .path('/flags/schedules/{scheduleId}/cancel')
+    .input((b) =>
+        b
+            .params(z.object({ scheduleId: z.uuid() }))
+            .body(featureFlagScheduleCancelSchema.optional())
+    )
+    .output(featureFlagScheduleSchema)
+    .errors((e) => featureFlagScheduleErrorContracts(e))
+    .build()
+
+export const featureFlagScheduleListDueContract = flagScheduleListOps
+    .read()
+    .path('/flags/schedules/due')
+    .input((b) => b.query(featureFlagScheduleDueQuerySchema))
+    .output(featureFlagScheduleListSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const featureFlagDelegationListContract = flagDelegationListOps
+    .list()
+    .path('/flags/delegations')
+    .input(z.object({}).optional())
+    .output(featureFlagDelegationListSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const featureFlagDelegationCreateContract = flagDelegationOps
+    .create()
+    .path('/flags/delegations')
+    .input((b) => b.body(featureFlagDelegationCreateSchema))
+    .output(featureFlagDelegationSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const featureFlagDelegationRevokeContract = flagDelegationOps
+    .delete()
+    .path('/flags/delegations/{id}')
+    .input((b) => b.params(z.object({ id: z.uuid() })))
+    .output(featureFlagDelegationSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const flagsContract = oc.router({
     list: featureFlagListContract,
     get: featureFlagGetContract,
@@ -436,6 +781,15 @@ export const flagsContract = oc.router({
     delete: featureFlagDeleteContract,
     evaluate: featureFlagEvaluateContract,
     events: featureFlagEventsContract,
+    schedule: featureFlagScheduleContract,
+    schedules: featureFlagSchedulesContract,
+    approve: featureFlagScheduleApproveContract,
+    reject: featureFlagScheduleRejectContract,
+    cancel: featureFlagScheduleCancelContract,
+    listDue: featureFlagScheduleListDueContract,
+    listDelegations: featureFlagDelegationListContract,
+    createDelegation: featureFlagDelegationCreateContract,
+    revokeDelegation: featureFlagDelegationRevokeContract,
 })
 
 export type FlagsContract = typeof flagsContract

@@ -14,6 +14,15 @@ const GOVERNANCE_ROLES = ['superAdmin', 'admin'] as const
 const DELEGATED =
     'runtime governance is platform configuration; the BFF derives the tenant from the request context, re-checks the platform role and forwards the caller to the runtime service that owns persistence and the node-agent admin link'
 
+function retentionDryRun(input: unknown): boolean {
+    if (typeof input !== 'object' || input === null) return false
+    if ('dryRun' in input && typeof input.dryRun === 'boolean') {
+        return input.dryRun
+    }
+    if ('body' in input) return retentionDryRun(input.body)
+    return false
+}
+
 @Controller()
 export class RuntimeAppGovernanceController {
     @Implement(runtimeAppGovernanceContract.quotaPolicies.list)
@@ -202,6 +211,87 @@ export class RuntimeAppGovernanceController {
                 return yield* service.applyRetention(
                     context.auth.requireAuth().user.id,
                     input.body
+                )
+            })
+    }
+
+    @Implement(runtimeAppGovernanceContract.audit.verifyAll)
+    verifyAuditAll() {
+        return procedure(runtimeAppGovernanceContract.audit.verifyAll)
+            .use(requireAuth())
+            .use(requirePlatformRole([...GOVERNANCE_ROLES]))
+            .use(accessDelegated(DELEGATED))
+            .effect(function* () {
+                const service = yield* RuntimeAppGovernanceService
+                return yield* service.verifyAuditAll()
+            })
+    }
+
+    @Implement(runtimeAppGovernanceContract.audit.exportAll)
+    exportAuditAll() {
+        return procedure(runtimeAppGovernanceContract.audit.exportAll)
+            .use(requireAuth())
+            .use(requirePlatformRole([...GOVERNANCE_ROLES]))
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ context }) {
+                const service = yield* RuntimeAppGovernanceService
+                return yield* service.exportAuditAll(
+                    context.auth.requireAuth().user.id
+                )
+            })
+    }
+
+    @Implement(runtimeAppGovernanceContract.audit.checkpointsAll.list)
+    listAuditCheckpointsAll() {
+        return procedure(runtimeAppGovernanceContract.audit.checkpointsAll.list)
+            .use(requireAuth())
+            .use(requirePlatformRole([...GOVERNANCE_ROLES]))
+            .use(accessDelegated(DELEGATED))
+            .effect(function* () {
+                const service = yield* RuntimeAppGovernanceService
+                return yield* service.listAuditCheckpointsAll()
+            })
+    }
+
+    @Implement(runtimeAppGovernanceContract.audit.checkpointsAll.create)
+    createAuditCheckpointAll() {
+        return procedure(
+            runtimeAppGovernanceContract.audit.checkpointsAll.create
+        )
+            .use(requireAuth())
+            .use(requirePlatformRole([...GOVERNANCE_ROLES]))
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ context }) {
+                const service = yield* RuntimeAppGovernanceService
+                return yield* service.createAuditCheckpointAll(
+                    context.auth.requireAuth().user.id
+                )
+            })
+    }
+
+    @Implement(runtimeAppGovernanceContract.audit.retentionStatsAll)
+    retentionStatsAll() {
+        return procedure(runtimeAppGovernanceContract.audit.retentionStatsAll)
+            .use(requireAuth())
+            .use(requirePlatformRole([...GOVERNANCE_ROLES]))
+            .use(accessDelegated(DELEGATED))
+            .effect(function* () {
+                const service = yield* RuntimeAppGovernanceService
+                return yield* service.retentionStatsAll()
+            })
+    }
+
+    @Implement(runtimeAppGovernanceContract.audit.retentionApplyAll)
+    retentionApplyAll() {
+        return procedure(runtimeAppGovernanceContract.audit.retentionApplyAll)
+            .use(requireAuth())
+            .use(requirePlatformRole([...GOVERNANCE_ROLES]))
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input, context }) {
+                const service = yield* RuntimeAppGovernanceService
+                return yield* service.retentionApplyAll(
+                    context.auth.requireAuth().user.id,
+                    { dryRun: retentionDryRun(input) }
                 )
             })
     }

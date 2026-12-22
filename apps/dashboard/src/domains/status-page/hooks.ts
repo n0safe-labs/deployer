@@ -10,16 +10,26 @@ import type {
     StatusPageDraft,
     StatusPageIncidentStatus,
 } from '@deployer/bff-contracts'
+import type { StatusPageAdminSubscriber } from '@deployer/bff-contracts/modules/status-page-admin/status-page-admin'
 
+import { orpc } from '@/lib/orpc'
 import { useTree } from '@/domains/tree/core/store'
 import type { TreeState } from '@/domains/tree/core/types'
 import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
-import { statusPageEndpoints } from './endpoints'
-import { statusPageInvalidations } from './invalidations'
-import { activeByServiceId, type StatusIncidentUpdateKind } from './model'
+import { statusPageAdminEndpoints, statusPageEndpoints } from './endpoints'
+import {
+    statusPageAdminInvalidations,
+    statusPageInvalidations,
+} from './invalidations'
+import {
+    activeByServiceId,
+    buildStatusAdminSubscriberQuery,
+    type StatusAdminSubscriberFilter,
+    type StatusIncidentUpdateKind,
+} from './model'
 
 /**
  * The status page preview's service reads.
@@ -300,3 +310,121 @@ export function useAddStatusIncidentUpdate() {
         ),
     })
 }
+
+// ─── Subscriber administration (H10 F3) ──────────────────────────────────────
+
+export function useStatusPageAdminSubscribers(
+    rootId: string | undefined,
+    filter: StatusAdminSubscriberFilter = {}
+) {
+    return useQuery({
+        ...statusPageAdminEndpoints.subscribersList.queryOptions({
+            input: {
+                query: buildStatusAdminSubscriberQuery(rootId ?? '', filter),
+            },
+        }),
+        enabled: rootId !== undefined,
+        placeholderData: keepPreviousData,
+        staleTime: 15_000,
+    })
+}
+
+export function useStatusPageAdminSubscriber(
+    rootId: string | undefined,
+    subscriberId: string | null | undefined
+) {
+    return useQuery({
+        ...statusPageAdminEndpoints.subscriberGet.queryOptions({
+            input: {
+                params: { subscriberId: subscriberId ?? '' },
+                query: { rootId: rootId ?? '' },
+            },
+        }),
+        enabled:
+            rootId !== undefined &&
+            subscriberId !== null &&
+            subscriberId !== undefined &&
+            subscriberId !== '',
+        placeholderData: keepPreviousData,
+        staleTime: 15_000,
+    })
+}
+
+type SubscriberTarget = {
+    readonly rootId: string
+    readonly subscriberId: string
+}
+
+type SubscriberTargetKey =
+    | 'subscriberVerify'
+    | 'subscriberRemove'
+    | 'subscriberResend'
+    | 'subscriberUnsuppress'
+
+function useSubscriberAdminMutation(key: SubscriberTargetKey) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        statusPageAdminEndpoints,
+        statusPageAdminInvalidations,
+        qc
+    )
+    const endpoint = statusPageAdminEndpoints[key]
+    return useMutation({
+        mutationFn: (input: SubscriberTarget) =>
+            endpoint.call({
+                params: { subscriberId: input.subscriberId },
+                body: { rootId: input.rootId },
+            }),
+        onSuccess: enhanced[key].withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
+        onError: () => {
+            void qc.invalidateQueries({ queryKey: orpc.statusPageAdmin.key() })
+        },
+    })
+}
+
+export function useVerifyStatusPageAdminSubscriber() {
+    return useSubscriberAdminMutation('subscriberVerify')
+}
+
+export function useRemoveStatusPageAdminSubscriber() {
+    return useSubscriberAdminMutation('subscriberRemove')
+}
+
+export function useResendStatusPageAdminSubscriber() {
+    return useSubscriberAdminMutation('subscriberResend')
+}
+
+export function useSuppressStatusPageAdminSubscriber() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        statusPageAdminEndpoints,
+        statusPageAdminInvalidations,
+        qc
+    )
+    return useMutation({
+        mutationFn: (input: SubscriberTarget & { readonly reason?: string }) =>
+            statusPageAdminEndpoints.subscriberSuppress.call({
+                params: { subscriberId: input.subscriberId },
+                body: {
+                    rootId: input.rootId,
+                    ...(input.reason === undefined
+                        ? {}
+                        : { reason: input.reason }),
+                },
+            }),
+        onSuccess: enhanced.subscriberSuppress.withInvalidationOnSuccess(() => {
+            /* noop */
+        }),
+        onError: () => {
+            void qc.invalidateQueries({ queryKey: orpc.statusPageAdmin.key() })
+        },
+    })
+}
+
+export function useUnsuppressStatusPageAdminSubscriber() {
+    return useSubscriberAdminMutation('subscriberUnsuppress')
+}
+
+export type { StatusPageAdminSubscriber }

@@ -1,0 +1,50 @@
+{
+    "name": "unary-storage-volume-backups-create",
+    "category": "unary",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/storage/volume-backups",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json"
+        },
+        "body": "{\"volumeName\":\"data\",\"provider\":\"docker\"}"
+    },
+    "expect": {
+        "status": 200,
+        "json": {
+            "backup": {
+                "id": "00000000-0000-4000-8000-0000000000f1",
+                "volumeName": "data",
+                "provider": "docker",
+                "destination": "local",
+                "status": "ready",
+                "sizeBytes": 1048576,
+                "checksum": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "compression": "gzip",
+                "storageLocation": "local://volume-backups/00000000-0000-4000-8000-0000000000f1.tar.gz",
+                "credentialRef": null,
+                "manifest": {
+                    "formatVersion": 1,
+                    "fileCount": 3
+                },
+                "error": null,
+                "createdBy": "wl_conformance",
+                "createdAt": "2026-01-02T00:00:00.000Z",
+                "updatedAt": "2026-01-02T00:00:00.000Z",
+                "deletedAt": null
+            },
+            "run": {
+                "id": "00000000-0000-4000-8000-0000000000f2",
+                "backupId": "00000000-0000-4000-8000-0000000000f1",
+                "kind": "backup",
+                "status": "succeeded",
+                "error": null,
+                "startedAt": "2026-01-02T00:00:00.000Z",
+                "finishedAt": "2026-01-02T00:00:00.000Z"
+            }
+        }
+    },
+    "requires": "fake-agent"
+}

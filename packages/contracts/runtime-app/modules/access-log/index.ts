@@ -16,6 +16,49 @@ export const ACCESS_LOG_WINDOWS = ['1h', '6h', '24h', '7d'] as const
 export const accessLogWindowSchema = z.enum(ACCESS_LOG_WINDOWS)
 export type AccessLogWindow = z.infer<typeof accessLogWindowSchema>
 
+export const ACCESS_LOG_SOURCES = [
+    'traefik',
+    'docker',
+    'kubernetes',
+    'nomad',
+] as const
+export const accessLogSourceSchema = z.enum(ACCESS_LOG_SOURCES)
+export type AccessLogSource = z.infer<typeof accessLogSourceSchema>
+
+export const accessLogSourceFilterSchema = z.enum([
+    'all',
+    ...ACCESS_LOG_SOURCES,
+])
+export type AccessLogSourceFilter = z.infer<typeof accessLogSourceFilterSchema>
+
+export const ACCESS_LOG_SOURCE_STATUSES = [
+    'available',
+    'unavailable',
+    'refused',
+    'not_checked',
+] as const
+export const accessLogSourceStatusSchema = z.enum(ACCESS_LOG_SOURCE_STATUSES)
+export type AccessLogSourceStatus = z.infer<typeof accessLogSourceStatusSchema>
+
+export const accessLogSourceInfoSchema = z.object({
+    source: accessLogSourceSchema,
+    available: z.boolean(),
+    status: accessLogSourceStatusSchema,
+    eventCount: z.number().int().nonnegative().optional(),
+    dependency: z.string().optional(),
+    manualPath: z.string().optional(),
+    reason: z.string().optional(),
+})
+export type AccessLogSourceInfo = z.infer<typeof accessLogSourceInfoSchema>
+
+export const accessLogSourcesResponseSchema = z.object({
+    sources: z.array(accessLogSourceInfoSchema),
+    generatedAt: z.iso.datetime(),
+})
+export type AccessLogSourcesResponse = z.infer<
+    typeof accessLogSourcesResponseSchema
+>
+
 export const ACCESS_LOG_WINDOW_MS: Readonly<Record<AccessLogWindow, number>> = {
     '1h': 60 * 60 * 1000,
     '6h': 6 * 60 * 60 * 1000,
@@ -41,6 +84,7 @@ export const accessLogQuerySchema = z.object({
     window: accessLogWindowSchema.default('1h'),
     /** Exact hostname or leading wildcard (`*.example.com`); validated by the service. */
     hostname: z.string().min(1).max(253).optional(),
+    source: accessLogSourceFilterSchema.default('all'),
     cursor: z.string().min(1).max(1_024).optional(),
     limit: z.coerce
         .number()
@@ -112,6 +156,8 @@ export const accessLogResponseSchema = z.object({
     paths: z.array(accessLogPathCountSchema),
     latency: accessLogLatencySchema,
     events: z.array(accessLogEventSchema),
+    /** Additive source availability report; optional for older G05 fixtures. */
+    sources: z.array(accessLogSourceInfoSchema).optional(),
 })
 export type AccessLogResponse = z.infer<typeof accessLogResponseSchema>
 
@@ -125,8 +171,19 @@ export const runtimeAccessLogContract = standard
     .errors((e) => [...runtimeErrorContracts(e)])
     .build()
 
+/** Own-service access-log source availability (honest dependency/refusal report). */
+export const runtimeAccessLogSourcesContract = standard
+    .zod(accessLogSourcesResponseSchema, 'runtimeAccessLogSources')
+    .list()
+    .path('/v1/access-log/sources')
+    .input(z.object({}))
+    .output(accessLogSourcesResponseSchema)
+    .errors((e) => [...runtimeErrorContracts(e)])
+    .build()
+
 export const runtimeAccessLogRouterContract = oc.router({
     query: runtimeAccessLogContract,
+    sources: runtimeAccessLogSourcesContract,
 })
 
 /** Domain-app route on runtime-tier (called by the node-agent gateway). */

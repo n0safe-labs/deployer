@@ -7,6 +7,7 @@ import {
 } from '@n0safe-labs/effect-core'
 
 import { isPermission, platformRoleRank } from '@deployer/auth/authz'
+import { normalizeIpAllowlist } from '@deployer/auth/server'
 import { roleHasPermission } from '@deployer/shared/core/authz/role-catalog/role-catalog'
 import { AuthCoreService } from '@deployer/shared/core/modules/auth/services/auth-core.service'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
@@ -18,6 +19,7 @@ import { StepUpService } from '@identity/modules/step-up/step-up.service'
 import {
     ApiKeyForbidden,
     ApiKeyInvalid,
+    ApiKeyIpAllowlistInvalid,
     ApiKeyNotFound,
     ApiKeyRepositoryFailure,
     type ApiKeyFailure,
@@ -52,6 +54,8 @@ export type ApiKeyServiceShape = {
         readonly role: string
         readonly expiresInDays: number
         readonly scope?: ApiKeyScopeInput
+        /** Exact IPs or CIDRs; absent/`[]` means no network restriction. Canonicalized by the service. */
+        readonly ipAllowlist?: readonly string[]
     }) => Effect.Effect<
         IssuedApiKey,
         ApiKeyFailure,
@@ -86,6 +90,8 @@ export type ApiKeyServiceShape = {
         options?: {
             readonly expiresInDays?: number
             readonly overlapHours?: number
+            /** Replacement allowlist override; absent preserves the current key's allowlist. */
+            readonly ipAllowlist?: readonly string[]
         }
     ) => Effect.Effect<
         IssuedApiKey & { readonly rotated: ApiKeyRow },
@@ -125,6 +131,16 @@ export type ApiKeyServiceShape = {
 const DAY_MS = 24 * 60 * 60 * 1000
 const HOUR_MS = 60 * 60 * 1000
 const DEFAULT_ROTATION_DAYS = 90
+
+function sameAllowlist(
+    left: readonly string[],
+    right: readonly string[]
+): boolean {
+    return (
+        left.length === right.length &&
+        left.every((entry, index) => entry === right[index])
+    )
+}
 
 /** The column values a scope produces. */
 function scopeColumns(scope: ApiKeyScopeInput): {
@@ -267,6 +283,7 @@ export class ApiKeyService extends Context.Service<
                 readonly role: string
                 readonly scope: ApiKeyScopeInput
                 readonly expiresAt: Date
+                readonly ipAllowlist: readonly string[]
                 readonly rotatedFromId?: string
             },
             actorUserId: string
@@ -318,6 +335,7 @@ export class ApiKeyService extends Context.Service<
                     scopeType: columns.scopeType,
                     scopeId: columns.scopeId,
                     scopeProjectId: columns.scopeProjectId,
+                    ipAllowlist: [...input.ipAllowlist],
                     ...(input.rotatedFromId === undefined
                         ? {}
                         : { rotatedFromId: input.rotatedFromId }),
@@ -334,6 +352,7 @@ export class ApiKeyService extends Context.Service<
                         role: input.role,
                         permissions: roleForRow?.permissions ?? [],
                         scope: input.scope,
+                        ipAllowlist: [...input.ipAllowlist],
                         rotatedFromId: input.rotatedFromId ?? null,
                         rotatedToId: null,
                         rotationEndsAt: null,
@@ -381,6 +400,16 @@ export class ApiKeyService extends Context.Service<
 
                 yield* this.ceilingFor(actor.role, input.role)
 
+                const normalizedAllowlist = normalizeIpAllowlist(
+                    input.ipAllowlist ?? []
+                )
+                if (!normalizedAllowlist.ok) {
+                    return yield* new ApiKeyIpAllowlistInvalid({
+                        reason: normalizedAllowlist.reason,
+                    })
+                }
+                const ipAllowlist = normalizedAllowlist.value
+
                 const expiresAt = new Date(
                     Date.now() + input.expiresInDays * DAY_MS
                 )
@@ -390,6 +419,7 @@ export class ApiKeyService extends Context.Service<
                         role: input.role,
                         scope,
                         expiresAt,
+                        ipAllowlist,
                     },
                     actor.userId
                 )
@@ -404,6 +434,8 @@ export class ApiKeyService extends Context.Service<
                         role: input.role,
                         expiresInDays: input.expiresInDays,
                         scope: scope.type,
+                        ipAllowlist,
+                        ipAllowlistCount: ipAllowlist.length,
                         ...(scope.type === 'project'
                             ? { projectId: scope.projectId }
                             : {}),
@@ -522,6 +554,17 @@ export class ApiKeyService extends Context.Service<
                 }
                 yield* this.ceilingFor(actor.role, current.role)
 
+                const previousAllowlist = [...current.ipAllowlist]
+                const normalizedAllowlist = normalizeIpAllowlist(
+                    options?.ipAllowlist ?? previousAllowlist
+                )
+                if (!normalizedAllowlist.ok) {
+                    return yield* new ApiKeyIpAllowlistInvalid({
+                        reason: normalizedAllowlist.reason,
+                    })
+                }
+                const replacementAllowlist = normalizedAllowlist.value
+
                 const now = Date.now()
                 const overlapHours = options?.overlapHours ?? 24
                 const proposedOverlapEnd = now + overlapHours * HOUR_MS
@@ -559,6 +602,7 @@ export class ApiKeyService extends Context.Service<
                         role: current.role,
                         scope: toScopeInput(current.scope),
                         expiresAt,
+                        ipAllowlist: replacementAllowlist,
                         rotatedFromId: current.id,
                     },
                     actor.userId
@@ -586,6 +630,15 @@ export class ApiKeyService extends Context.Service<
                         replacementId: issued.apiKey.id,
                         overlapHours,
                         rotationEndsAt: rotationEndsAt.toISOString(),
+                        previousIpAllowlist: previousAllowlist,
+                        ipAllowlist: replacementAllowlist,
+                        ipAllowlistCount: replacementAllowlist.length,
+                        ipAllowlistOverridden:
+                            options?.ipAllowlist !== undefined,
+                        ipAllowlistChanged: !sameAllowlist(
+                            previousAllowlist,
+                            replacementAllowlist
+                        ),
                     },
                 })
 
@@ -667,6 +720,16 @@ export class ApiKeyService extends Context.Service<
                     })
                 }
 
+                const previousAllowlist = [...current.ipAllowlist]
+                const normalizedAllowlist =
+                    normalizeIpAllowlist(previousAllowlist)
+                if (!normalizedAllowlist.ok) {
+                    return yield* new ApiKeyIpAllowlistInvalid({
+                        reason: normalizedAllowlist.reason,
+                    })
+                }
+                const replacementAllowlist = normalizedAllowlist.value
+
                 const now = Date.now()
                 const overlapHours = 24
                 const proposedOverlapEnd = now + overlapHours * HOUR_MS
@@ -700,6 +763,7 @@ export class ApiKeyService extends Context.Service<
                         role: current.role,
                         scope: toScopeInput(current.scope),
                         expiresAt,
+                        ipAllowlist: replacementAllowlist,
                         rotatedFromId: current.id,
                     },
                     target.ownerId
@@ -727,6 +791,14 @@ export class ApiKeyService extends Context.Service<
                         overlapHours,
                         rotationEndsAt: rotationEndsAt.toISOString(),
                         trigger: 'scheduled',
+                        previousIpAllowlist: previousAllowlist,
+                        ipAllowlist: replacementAllowlist,
+                        ipAllowlistCount: replacementAllowlist.length,
+                        ipAllowlistOverridden: false,
+                        ipAllowlistChanged: !sameAllowlist(
+                            previousAllowlist,
+                            replacementAllowlist
+                        ),
                     },
                 })
 

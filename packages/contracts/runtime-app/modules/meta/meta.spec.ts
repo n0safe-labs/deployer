@@ -113,6 +113,14 @@ describe('runtime meta OpenAPI document', () => {
             'scopes',
             'protocolVersion',
         ])
+        expect(schema.properties).toMatchObject({
+            features: expect.anything(),
+            effectivePolicy: expect.anything(),
+            quota: expect.anything(),
+        })
+        expect(schema.required).not.toEqual(
+            expect.arrayContaining(['features', 'effectivePolicy', 'quota'])
+        )
     })
 })
 

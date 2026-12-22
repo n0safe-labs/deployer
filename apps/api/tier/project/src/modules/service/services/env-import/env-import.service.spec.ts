@@ -1,18 +1,21 @@
 import { Effect } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { ProjectInvalid } from '@/modules/project/domain/project/project.errors'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+
+import { ProjectInvalid } from '@/modules/project/domain/project/project.errors'
+
 import { ProjectDb } from '@project/core/database/project-db'
 
 import { EnvImportRepository } from '../../repositories/env-import.repository'
-import type { EnvImportVariableRow } from '../../repositories/env-import.repository'
 
 import {
     EnvImportServiceImpl,
     VariableReferenced,
     referrersForTarget,
 } from './env-import.service'
+
+import type { EnvImportVariableRow } from '../../repositories/env-import.repository'
 
 function row(
     overrides: Partial<EnvImportVariableRow> & Pick<EnvImportVariableRow, 'key'>

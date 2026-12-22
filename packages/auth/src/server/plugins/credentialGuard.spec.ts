@@ -1,4 +1,7 @@
+import { getSessionFromCtx } from 'better-auth/api'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { CREDENTIAL_RATE_LIMITS } from '../auth/auth'
 
 import { credentialGuard, credentialWriteRefusal } from './credentialGuard'
 
@@ -10,10 +13,6 @@ vi.mock('better-auth/api', async (importOriginal) => {
         getSessionFromCtx: vi.fn(),
     }
 })
-
-import { getSessionFromCtx } from 'better-auth/api'
-
-import { CREDENTIAL_RATE_LIMITS } from '../auth/auth'
 
 const handlerOf = (
     guard: ReturnType<typeof credentialGuard>

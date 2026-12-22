@@ -4,7 +4,7 @@ import z from 'zod/v4'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
 import { groupDependenciesContract } from './dependencies'
-import { groupSettingsRouter } from './settings'
+import { groupSettingAllowSchema, groupSettingsRouter } from './settings'
 import { settingsSchemaSchema } from './settings-schema'
 
 export * from './settings-schema'
@@ -57,31 +57,6 @@ export const groupSettingSchema = z.object({
     envKind: z.string().nullable(),
 })
 export type GroupSettingView = z.output<typeof groupSettingSchema>
-
-/**
- * Narrows the choices below a group (never widens): the values of a select or multiselect, or the
- * range of a number or duration. Restrictions intersect down the tree; a violation always blocks
- * deploys. Stored apart from the setting value, so a group can narrow a key without setting it.
- */
-export const groupAllowSchema = z.discriminatedUnion('kind', [
-    z.object({ kind: z.literal('values'), values: z.array(z.string()) }),
-    z.object({
-        kind: z.literal('range'),
-        min: z.number().optional(),
-        max: z.number().optional(),
-    }),
-])
-export type GroupAllowView = z.output<typeof groupAllowSchema>
-
-export const groupSettingAllowSchema = z.object({
-    id: z.uuid(),
-    groupId: groupIdSchema,
-    key: z.string(),
-    /** A group value may be scoped to any environment NAME (they are free-form since 0057). */
-    envKind: z.string().nullable(),
-    allow: groupAllowSchema,
-})
-export type GroupSettingAllowView = z.output<typeof groupSettingAllowSchema>
 
 export const groupEnvironmentSchema = z.object({
     id: z.uuid(),

@@ -42,6 +42,7 @@ export const RUNBOOK_TRIGGER_KINDS = [
     'alert',
     'incident',
     'schedule',
+    'webhook',
 ] as const
 export type RunbookTriggerKind = (typeof RUNBOOK_TRIGGER_KINDS)[number]
 
@@ -199,7 +200,7 @@ export const runbooks = pgTable(
         ),
         check(
             'runbooks_trigger_kind_check',
-            sql`${table.triggerKind} in ('manual', 'alert', 'incident', 'schedule')`
+            sql`${table.triggerKind} in ('manual', 'alert', 'incident', 'schedule', 'webhook')`
         ),
         check(
             'runbooks_retry_limit_check',
@@ -305,7 +306,7 @@ export const runbookRuns = pgTable(
         ),
         check(
             'runbook_runs_trigger_check',
-            sql`${table.trigger} in ('manual', 'alert', 'incident', 'schedule')`
+            sql`${table.trigger} in ('manual', 'alert', 'incident', 'schedule', 'webhook')`
         ),
     ]
 )

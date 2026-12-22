@@ -230,3 +230,107 @@ export class AccessReviewUnknownReviewerError extends domainError(
             : `These reviewers are not members of this organization: ${ids}.`
     }
 }
+
+/**
+ * A scoped reviewer token tried to decide its own grant/access.
+ *
+ * Distinct from `AccessReviewSelfRevokeError`: the token surface refuses every
+ * decision on an item whose subject is the reviewer (four-eyes), not only a
+ * self revoke. `forbidden` (403); no state is written.
+ */
+export class AccessReviewSelfReviewError extends domainError(
+    'AccessReviewSelfReviewError',
+    'forbidden'
+)() {
+    override publicMessage(): string {
+        return 'You cannot decide your own access in a review. Ask another reviewer to decide it.'
+    }
+}
+
+/** A reviewer assignment was requested for someone not named on the campaign. */
+export class AccessReviewReviewerNotNamedError extends domainError(
+    'AccessReviewReviewerNotNamedError',
+    'validation'
+)<{ readonly reviewerUserId: string }>() {
+    override publicMessage(): string {
+        return 'That reviewer is not named on this access review.'
+    }
+}
+
+/** A reminder setting or reviewer assignment input failed service-side validation. */
+export class AccessReviewExtensionInvalidError extends domainError(
+    'AccessReviewExtensionInvalidError',
+    'validation'
+)<{ readonly reason: string }>() {
+    override publicMessage(): string {
+        return this.reason
+    }
+}
+
+/** The reviewer assignment id names nothing on the campaign in the caller's tenant. */
+export class AccessReviewReviewerAssignmentNotFoundError extends domainError(
+    'AccessReviewReviewerAssignmentNotFoundError',
+    'not_found'
+)<{ readonly assignmentId: string }>() {
+    override publicMessage(): string {
+        return 'That reviewer access assignment does not exist.'
+    }
+}
+
+/**
+ * The presented reviewer token matched no assignment.
+ *
+ * Generic `unauthorized` refusal: an unknown/malformed token and a wrong
+ * campaign binding probe cannot be distinguished from a nonexistent credential.
+ * A valid token that is revoked or expired gets its explicit typed refusal below
+ * because possession of the 256-bit secret is already proven by the hash lookup.
+ */
+export class AccessReviewReviewerTokenInvalidError extends domainError(
+    'AccessReviewReviewerTokenInvalidError',
+    'unauthorized'
+)() {
+    override publicMessage(): string {
+        return 'That reviewer access token is not valid.'
+    }
+}
+
+export class AccessReviewReviewerTokenRevokedError extends domainError(
+    'AccessReviewReviewerTokenRevokedError',
+    'unauthorized'
+)() {
+    override publicMessage(): string {
+        return 'That reviewer access token was revoked.'
+    }
+}
+
+export class AccessReviewReviewerTokenExpiredError extends domainError(
+    'AccessReviewReviewerTokenExpiredError',
+    'unauthorized'
+)() {
+    override publicMessage(): string {
+        return 'That reviewer access token has expired.'
+    }
+}
+
+/** A valid token was used against a campaign other than the one it was issued for. */
+export class AccessReviewReviewerAssignmentScopeError extends domainError(
+    'AccessReviewReviewerAssignmentScopeError',
+    'forbidden'
+)() {
+    override publicMessage(): string {
+        return 'That reviewer access token is not valid for this access review.'
+    }
+}
+
+/**
+ * The active campaign passed its deadline; the token reviewer path locks
+ * decisions at the due instant. `conflict` (409); reads remain available.
+ */
+export class AccessReviewDueLockedError extends domainError(
+    'AccessReviewDueLockedError',
+    'conflict'
+)<{ readonly dueAt: string }>() {
+    override publicMessage(): string {
+        return `This access review passed its deadline (${this.dueAt}); reviewer decisions are locked.`
+    }
+}

@@ -13,6 +13,11 @@ import {
 
 import { AccessRolesService } from './access-roles/access-roles.service'
 
+import type {
+    IdentityEffectiveDecision,
+    IdentityRoleSimulation,
+} from '../access.mapper'
+
 const template = {
     id: null,
     slug: 'administrator',
@@ -52,15 +57,23 @@ const grant = {
     inherited: false,
 }
 
-const decision = {
+const decision: IdentityEffectiveDecision = {
     permission: 'service:deploy',
     allowed: true,
     reason: 'granted by release-manager',
     grantId: 'g-1',
     expiresAt: new Date('2027-01-01T00:00:00Z'),
     conditions: ['time: until 2027'],
-    conditionRefusal: 'condition-not-met' as
-        'missing-request-fact' | 'unknown-condition' | 'condition-not-met',
+    conditionRefusal: 'condition-not-met',
+    violations: [
+        {
+            code: 'condition_not_met' as const,
+            permission: 'service:deploy',
+            grantId: 'g-1',
+            dependency: null,
+            detail: 'the condition did not hold',
+        },
+    ],
 }
 
 const explainAnswer = {
@@ -88,9 +101,10 @@ const explainAnswer = {
             permissions: ['legacy:act'],
         },
     ],
+    violations: decision.violations,
 }
 
-const simulation = {
+const simulation: IdentityRoleSimulation = {
     subjectId: 'u-1',
     scope: 'project' as const,
     scopeId: 'p-1',
@@ -101,6 +115,7 @@ const simulation = {
     removed: [],
     denied: [],
     decisions: [decision],
+    violations: decision.violations,
 }
 
 const logRow = {
@@ -123,11 +138,7 @@ const logRow = {
     correlationId: 'c-1',
 }
 
-function makeService(
-    explainResult:
-        | typeof explainAnswer
-        | Omit<typeof explainAnswer, 'unattributed'> = explainAnswer
-) {
+function makeService(explainResult: unknown = explainAnswer) {
     const templates = vi.fn(() => Effect.succeed({ templates: [template] }))
     const templateDiff = vi.fn(() => Effect.succeed(diff))
     const explain = vi.fn(() => Effect.succeed(explainResult))
@@ -225,6 +236,8 @@ describe('AccessRolesService preview reads', () => {
         expect(answer.grants[0]?.expiresAt).toBe('2027-01-01T00:00:00.000Z')
         expect(answer.decisions[0]?.conditions).toEqual(decision.conditions)
         expect(answer.decisions[0]?.conditionRefusal).toBe('condition-not-met')
+        expect(answer.decisions[0]?.violations).toEqual(decision.violations)
+        expect(answer.violations).toEqual(decision.violations)
         expect(answer.unattributed).toEqual(explainAnswer.unattributed)
     })
 
@@ -267,6 +280,40 @@ describe('AccessRolesService preview reads', () => {
         )
 
         expect(answer.unattributed).toEqual([])
+        expect(answer.violations).toEqual(decision.violations)
+        expect(answer.decisions[0]?.violations).toEqual(decision.violations)
+    })
+
+    it('answers empty violations when identity predates the field', async () => {
+        const { violations: _explainViolations, ...explainWithoutViolations } =
+            explainAnswer
+        const {
+            violations: _decisionViolations,
+            ...decisionWithoutViolations
+        } = decision
+        const { service } = makeService({
+            ...explainWithoutViolations,
+            decisions: [
+                {
+                    ...decisionWithoutViolations,
+                    conditionRefusal: 'client_ip_unavailable',
+                },
+            ],
+        })
+
+        const answer = await Effect.runPromise(
+            service.effectiveExplain({
+                subjectId: 'u-1',
+                scope: 'project',
+                scopeId: 'p-1',
+            })
+        )
+
+        expect(answer.violations).toEqual([])
+        expect(answer.decisions[0]?.violations).toEqual([])
+        expect(answer.decisions[0]?.conditionRefusal).toBe(
+            'client_ip_unavailable'
+        )
     })
 
     it('posts the simulation whole, returns applied:false and writes nothing', async () => {
@@ -347,6 +394,8 @@ describe('AccessRolesService preview reads', () => {
         expect(answer.decisions[0]?.conditionRefusal).toBe(
             'missing-request-fact'
         )
+        expect(answer.decisions[0]?.violations).toEqual(decision.violations)
+        expect(answer.violations).toEqual(decision.violations)
         expect(answer.unattributed).toEqual([
             {
                 source: 'group',
@@ -354,6 +403,64 @@ describe('AccessRolesService preview reads', () => {
                 permissions: [],
             },
         ])
+    })
+
+    it('carries client_ip_unavailable refusals and violations on simulation', async () => {
+        const { service, simulate } = makeService()
+        simulate.mockReturnValueOnce(
+            Effect.succeed({
+                ...simulation,
+                decisions: [
+                    {
+                        ...decision,
+                        allowed: false,
+                        conditionRefusal: 'client_ip_unavailable' as const,
+                        violations: [
+                            {
+                                code: 'client_ip_unavailable' as const,
+                                permission: 'service:deploy',
+                                grantId: 'g-1',
+                                dependency: 'trusted_proxy_client_ip',
+                                detail: 'the client IP is unavailable',
+                            },
+                        ],
+                    },
+                ],
+                violations: [
+                    {
+                        code: 'client_ip_unavailable' as const,
+                        permission: 'service:deploy',
+                        grantId: 'g-1',
+                        dependency: 'trusted_proxy_client_ip',
+                        detail: 'the client IP is unavailable',
+                    },
+                ],
+            })
+        )
+
+        const answer = await Effect.runPromise(
+            service.simulate({
+                subjectId: 'u-1',
+                scope: 'project',
+                scopeId: 'p-1',
+                change: {
+                    kind: 'grant',
+                    roleId: 'r-1',
+                    permissions: ['service:deploy'],
+                    effect: 'allow',
+                    expiresAt: null,
+                    condition: null,
+                },
+            })
+        )
+
+        expect(answer.decisions[0]?.conditionRefusal).toBe(
+            'client_ip_unavailable'
+        )
+        expect(answer.decisions[0]?.violations[0]?.code).toBe(
+            'client_ip_unavailable'
+        )
+        expect(answer.violations[0]?.dependency).toBe('trusted_proxy_client_ip')
     })
 
     it('binds the preview to a POST route', () => {

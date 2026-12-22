@@ -8,7 +8,7 @@ import type { McpConfig } from '../config/config'
 import type { ToolDefinition } from './types'
 
 const DEFAULT_RUNTIME_SOCKET = '/run/deployer-runtime/runtime.sock'
-const DEFAULT_RUNTIME_TOKEN_FILE = '/run/deployer-runtime/token'
+const DEFAULT_RUNTIME_TOKEN_FILE = '/run/deployer-runtime-token/token'
 const RUNTIME_PROTOCOL_VERSION = 1
 
 export class RuntimeToolUnavailableError extends ToolExecutionError {
@@ -62,10 +62,19 @@ export function resolveRuntimeTarget(
         defined(config.runtimeTokenFile) ??
         defined(env.DEPLOYER_RUNTIME_TOKEN_FILE) ??
         DEFAULT_RUNTIME_TOKEN_FILE
+    const configuredToken = defined(config.runtimeToken)
+    const environmentToken = defined(env.DEPLOYER_RUNTIME_TOKEN)
+    // readMcpConfig copies the env token into runtimeToken; when the two match
+    // it is the env fallback and stays behind the token file.
+    const explicitToken =
+        configuredToken !== undefined && configuredToken !== environmentToken
+            ? configuredToken
+            : undefined
     const token =
-        defined(config.runtimeToken) ??
-        defined(env.DEPLOYER_RUNTIME_TOKEN) ??
+        explicitToken ??
         readTokenFile(tokenFile) ??
+        configuredToken ??
+        environmentToken ??
         ''
     return { socketPath, token, tokenFile }
 }

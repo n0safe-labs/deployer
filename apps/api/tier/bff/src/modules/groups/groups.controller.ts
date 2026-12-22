@@ -355,4 +355,20 @@ export class GroupsController {
                 })
             })
     }
+
+    @Implement(contract.settings.violations)
+    settingsViolations() {
+        return procedure(contract.settings.violations)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const projects = yield* ProjectReadsPort
+                return yield* projects.effect.group.settings.violations({
+                    params: { groupId: input.params.groupId },
+                    ...(input.query?.envKind === undefined
+                        ? {}
+                        : { query: { envKind: input.query.envKind } }),
+                })
+            })
+    }
 }

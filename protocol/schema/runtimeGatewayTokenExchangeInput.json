@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "audience": {
+      "maxLength": 200,
+      "minLength": 1,
+      "type": "string"
+    },
+    "nonce": {
+      "maxLength": 200,
+      "minLength": 1,
+      "type": "string"
+    },
+    "scopes": {
+      "items": {
+        "enum": [
+          "identity",
+          "discovery",
+          "config.read",
+          "flags.read",
+          "logs.read",
+          "logs.write",
+          "metrics.read",
+          "metrics.write",
+          "usage.read",
+          "health.read",
+          "health.report",
+          "storage.read",
+          "storage.write",
+          "database.read",
+          "database.write",
+          "secrets.metadata",
+          "secrets.read",
+          "secrets.write",
+          "secrets.rotate",
+          "processes.read",
+          "processes.write",
+          "processes.exec",
+          "jobs.read",
+          "jobs.write",
+          "schedules.read",
+          "schedules.manage",
+          "events.read",
+          "events.publish",
+          "auth.peer",
+          "auth.verify",
+          "access_log.read",
+          "gateway.exchange",
+          "gateway.read",
+          "gateway.revoke",
+          "network.read",
+          "network.manage",
+          "webhooks.read",
+          "webhooks.manage",
+          "cdn.read",
+          "cdn.write",
+          "sidecars.read",
+          "sidecars.manage"
+        ],
+        "type": "string"
+      },
+      "maxItems": 64,
+      "type": "array"
+    },
+    "ttlSeconds": {
+      "default": 900,
+      "maximum": 3600,
+      "minimum": 60,
+      "type": "integer"
+    }
+  },
+  "type": "object"
+}

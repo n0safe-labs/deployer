@@ -435,6 +435,26 @@ export type AccessRoleGrantExplanation = z.output<
     typeof accessRoleGrantExplanationSchema
 >
 
+/**
+ * A typed fail-closed refusal reported by explain/simulate: a missing client IP, an unresolved node
+ * selector, or a condition that did not hold/could not be evaluated. Mirrors identity's shape;
+ * the BFF forwards it instead of hiding the missing dependency.
+ */
+export const accessRoleViolationSchema = z.object({
+    code: z.enum([
+        'client_ip_unavailable',
+        'node_selector_unresolved',
+        'condition_not_met',
+        'unknown_condition',
+        'missing_request_fact',
+    ]),
+    permission: z.string().nullable(),
+    grantId: z.string().nullable(),
+    dependency: z.string().nullable(),
+    detail: z.string(),
+})
+export type AccessRoleViolation = z.output<typeof accessRoleViolationSchema>
+
 /** The decision for one permission, as the gate would resolve it. */
 export const accessEffectiveDecisionSchema = z.object({
     permission: z.string(),
@@ -447,10 +467,13 @@ export const accessEffectiveDecisionSchema = z.object({
     conditionRefusal: z
         .enum([
             'missing-request-fact',
+            'client_ip_unavailable',
             'unknown-condition',
             'condition-not-met',
         ])
         .nullable(),
+    /** Typed fail-closed refusals for this permission; empty when none applied. */
+    violations: z.array(accessRoleViolationSchema).default([]),
 })
 export type AccessEffectiveDecision = z.output<
     typeof accessEffectiveDecisionSchema
@@ -503,6 +526,8 @@ export const accessEffectiveExplainSchema = z.object({
     grants: z.array(accessRoleGrantExplanationSchema),
     decisions: z.array(accessEffectiveDecisionSchema),
     unattributed: z.array(accessUnattributedAccessSchema),
+    /** Typed fail-closed refusals across every evaluated permission and unresolved grant. */
+    violations: z.array(accessRoleViolationSchema).default([]),
 })
 export type AccessEffectiveExplain = z.output<
     typeof accessEffectiveExplainSchema
@@ -559,6 +584,8 @@ export const accessSimulationSchema = z.object({
     decisions: z.array(accessEffectiveDecisionSchema),
     /** Access identity found but could not pin on a grant; empty when every permission is attributed. */
     unattributed: z.array(accessUnattributedAccessSchema),
+    /** Typed fail-closed refusals in the post-change state. */
+    violations: z.array(accessRoleViolationSchema).default([]),
 })
 export type AccessSimulation = z.output<typeof accessSimulationSchema>
 
@@ -678,6 +705,8 @@ export const accessApiKeySchema = z.object({
     role: z.string(),
     roleLabel: z.string(),
     permissions: z.array(z.string()),
+    /** Canonical CIDR allowlist; empty means no IP restriction. */
+    ipAllowlist: z.array(z.string()),
     /** `platform`, or the project/environment the credential is for. */
     scope: z.object({
         type: z.enum(['platform', 'project', 'environment']),
@@ -1226,6 +1255,8 @@ export const accessKeysCreateContract = keyOps
                  * so an omitted field can never silently become a platform key.
                  */
                 scope: accessApiKeyScopeSchema,
+                /** Optional source IP/CIDR allowlist; absent or empty means no restriction. */
+                ipAllowlist: z.array(z.string()).optional(),
             })
         )
     )
@@ -1271,6 +1302,11 @@ export const accessKeysRotateContract = keyOps
                         .min(1)
                         .max(72)
                         .optional(),
+                    /**
+                     * Optional allowlist override for the replacement. Absent keeps the old key's
+                     * allowlist; `[]` clears it on the replacement.
+                     */
+                    ipAllowlist: z.array(z.string()).optional(),
                 })
                 .optional()
         )

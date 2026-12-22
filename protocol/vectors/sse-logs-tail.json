@@ -1,0 +1,72 @@
+{
+    "name": "sse-logs-tail",
+    "category": "sse",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/logs/tail?mode=structured&level=info&follow=false&tail=2",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "accept": "text/event-stream"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "text/event-stream"
+        },
+        "sse": {
+            "frames": [
+                {
+                    "event": "message",
+                    "id": "tail_1",
+                    "data": {
+                        "type": "line",
+                        "line": {
+                            "id": "cur_1",
+                            "cursor": "tail_1",
+                            "containerId": "cid_conformance",
+                            "containerName": "web",
+                            "source": "docker",
+                            "stream": "stdout",
+                            "level": "info",
+                            "format": "structured",
+                            "message": "hello world"
+                        }
+                    }
+                },
+                {
+                    "event": "message",
+                    "id": "tail_4",
+                    "data": {
+                        "type": "line",
+                        "line": {
+                            "id": "cur_4",
+                            "cursor": "tail_4",
+                            "containerId": "cid_conformance",
+                            "containerName": "web",
+                            "source": "docker",
+                            "stream": "stdout",
+                            "level": "info",
+                            "format": "structured",
+                            "message": "second info"
+                        }
+                    }
+                },
+                {
+                    "event": "message",
+                    "data": {
+                        "type": "end",
+                        "cursor": "tail_4",
+                        "reason": "completed",
+                        "at": "2026-01-02T00:00:00.000Z"
+                    }
+                },
+                {
+                    "event": "close"
+                }
+            ]
+        }
+    },
+    "requires": "fake-agent"
+}

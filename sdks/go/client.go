@@ -32,9 +32,10 @@ type Options struct {
 type Client struct {
 	socketPath      string
 	socketConfigured bool
-	explicitToken   string
-	tokenFile       string
-	timeout         time.Duration
+	explicitToken    string
+	environmentToken string
+	tokenFile        string
+	timeout          time.Duration
 	autoNegotiate   bool
 	env             map[string]string
 
@@ -61,10 +62,8 @@ func New(options Options) *Client {
 	if socketPath == "" {
 		socketPath = DefaultSocketPath
 	}
-	token := trimmed(options.Token)
-	if token == "" {
-		token = trimmed(getenv("DEPLOYER_RUNTIME_TOKEN"))
-	}
+	explicitToken := trimmed(options.Token)
+	environmentToken := trimmed(getenv("DEPLOYER_RUNTIME_TOKEN"))
 	tokenFile := trimmed(options.TokenFile)
 	if tokenFile == "" {
 		tokenFile = trimmed(getenv("DEPLOYER_RUNTIME_TOKEN_FILE"))
@@ -79,7 +78,8 @@ func New(options Options) *Client {
 	return &Client{
 		socketPath:       socketPath,
 		socketConfigured: configuredSocket != "",
-		explicitToken:    token,
+		explicitToken:    explicitToken,
+		environmentToken: environmentToken,
 		tokenFile:        tokenFile,
 		timeout:          timeout,
 		autoNegotiate:    !options.DisableAutoNegotiate,
@@ -105,7 +105,10 @@ func (c *Client) currentToken() string {
 	if c.explicitToken != "" {
 		return c.explicitToken
 	}
-	return readTokenFile(c.tokenFile)
+	if token := readTokenFile(c.tokenFile); token != "" {
+		return token
+	}
+	return c.environmentToken
 }
 
 // IsAvailable is the synchronous, no-network hint: configured socket, live

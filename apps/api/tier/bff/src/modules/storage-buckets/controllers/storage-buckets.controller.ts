@@ -208,4 +208,92 @@ export class StorageBucketsController {
                 return yield* buckets.health(input)
             })
     }
+
+    @Implement(contract.measureRuns)
+    measureRuns() {
+        return procedure(contract.measureRuns)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const buckets = yield* StorageBucketsService
+                return yield* buckets.measureRuns(input)
+            })
+    }
+
+    @Implement(contract.objects.list)
+    objectsList() {
+        return procedure(contract.objects.list)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const buckets = yield* StorageBucketsService
+                return yield* buckets.objectsList(input)
+            })
+    }
+
+    @Implement(contract.objects.stat)
+    objectsStat() {
+        return procedure(contract.objects.stat)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const buckets = yield* StorageBucketsService
+                return yield* buckets.objectsStat(input)
+            })
+    }
+
+    @Implement(contract.objects.download)
+    objectsDownload() {
+        return procedure(contract.objects.download)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const buckets = yield* StorageBucketsService
+                return yield* buckets.objectsDownload(input)
+            })
+    }
+
+    @Implement(contract.objects.upload)
+    objectsUpload() {
+        return procedure(contract.objects.upload)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const buckets = yield* StorageBucketsService
+                return yield* buckets.objectsUpload(input)
+            })
+    }
+
+    @Implement(contract.objects.presignGet)
+    objectsPresignGet() {
+        return procedure(contract.objects.presignGet)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const buckets = yield* StorageBucketsService
+                return yield* buckets.objectsPresignGet(input)
+            })
+    }
+
+    @Implement(contract.objects.presignPut)
+    objectsPresignPut() {
+        return procedure(contract.objects.presignPut)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const buckets = yield* StorageBucketsService
+                return yield* buckets.objectsPresignPut(input)
+            })
+    }
+
+    @Implement(contract.objects.delete)
+    objectsDelete() {
+        return procedure(contract.objects.delete)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const buckets = yield* StorageBucketsService
+                return yield* buckets.objectsDelete(input)
+            })
+    }
 }

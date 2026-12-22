@@ -13,21 +13,21 @@ import { LocalSessionBridge } from '../session/local-session-bridge'
 import { TunnelSocketService } from '../tunnel/tunnel-socket.service'
 import { TunnelService } from '../tunnel/tunnel.service'
 
-import { BackupGate } from './lifecycle/backup-gate'
-import { ComposeStack } from './lifecycle/compose-stack'
+import { OrchestratorClient } from './clients/orchestrator-client'
+import { SetupSessionClient } from './clients/setup-session-client'
 import { CommandRunner, InstallPreflight } from './install/install-preflight'
 import { InstallerService } from './install/installer.service'
+import { BackupGate } from './lifecycle/backup-gate'
+import { ComposeStack } from './lifecycle/compose-stack'
 import { LifecycleService } from './lifecycle/lifecycle.service'
 import { LocalSnapshotService } from './lifecycle/local-snapshot.service'
+import { ReleaseService } from './lifecycle/release.service'
 import { LazyNodeConfigRepository } from './state/local-state'
-import { OrchestratorClient } from './clients/orchestrator-client'
 import {
     lifecycleSettings,
     resolveComposeSettings,
     resolveProductRoot,
 } from './state/project-paths'
-import { ReleaseService } from './lifecycle/release.service'
-import { SetupSessionClient } from './clients/setup-session-client'
 
 import type { CommandRunnerShape } from './install/install-preflight'
 import type { DeployerConfig } from '../runtime/config/config'

@@ -19,8 +19,8 @@ import {
     servicePreviewTopologyContract,
 } from '@deployer/project-contracts'
 import { projectTransferContract } from '@deployer/project-contracts/modules/project-transfer/index'
-import { projectDomainAppContract } from '@deployer/runtime-app-contracts'
 import { templateContract } from '@deployer/project-contracts/modules/template/index'
+import { projectDomainAppContract } from '@deployer/runtime-app-contracts'
 import {
     collectControllerRoutes,
     collectContractRoutes,

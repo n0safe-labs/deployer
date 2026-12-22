@@ -2,10 +2,10 @@ import { and, eq, inArray } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import { environmentMatrixRows } from '@deployer/schema/global/project/environment-matrix'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { attempt } from '@/modules/project/project-effects'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ProjectDb } from '@project/core/database/project-db'
 
 /**

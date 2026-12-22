@@ -116,4 +116,15 @@ export class SettingsNodeController {
                 return yield* node.revokeAppInstance(input.instanceId)
             })
     }
+
+    @Implement(bffContract.settings.appInstanceRotate)
+    appInstanceRotate() {
+        return procedure(bffContract.settings.appInstanceRotate)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const node = yield* NodeService
+                return yield* node.rotateAppInstance(input.instanceId)
+            })
+    }
 }

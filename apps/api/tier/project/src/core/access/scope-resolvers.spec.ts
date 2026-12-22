@@ -2,7 +2,6 @@ import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import { ScopeNotFound } from '@deployer/nest-effect'
-
 import type { DatabaseShape } from '@deployer/shared/core/modules/database/storage'
 
 import {

@@ -1,8 +1,9 @@
 import { groupById, serviceById } from '../../core/path'
+import { ladderOf } from '../../routing-policy/policy'
 import { levelsOf, type Resolved } from '../../settings-previews/settings'
 
 import type { SettingSpec } from '../../schema/types'
-import type { SettingValue, TreeState } from '../../core/types'
+import type { Allow, SettingValue, TreeState } from '../../core/types'
 
 /**
  * The inheritance ladder of one setting: every level from the platform down to this node, with the
@@ -25,6 +26,11 @@ export interface Rung {
     winner: boolean
     /** A list or map: this level adds to what the levels above set. */
     adds: boolean
+    /** This level narrows the choices below it, and the allow it writes (policy.ts). */
+    allow?: Allow
+    narrowed?: boolean
+    /** The policy ladder marks this level's value as skipped (excluded by an allow). */
+    skipped?: boolean
 }
 
 /** A group or service by the name a person reads. */
@@ -43,6 +49,9 @@ export function buildLadder(
     resolved: Resolved | null
 ): Rung[] {
     const merge = spec.mode === 'merge'
+    const policy = new Map(
+        ladderOf(state, nodeId, spec.key).map((rung) => [rung.nodeId, rung])
+    )
     const rungs: Rung[] = []
     if (spec.default !== undefined) {
         rungs.push({
@@ -59,6 +68,7 @@ export function buildLadder(
     }
     for (const level of levelsOf(state, nodeId)) {
         const layer = resolved?.layers.find((entry) => entry.nodeId === level)
+        const policyRung = policy.get(level)
         rungs.push({
             id: level,
             name: nodeName(state, level),
@@ -73,9 +83,16 @@ export function buildLadder(
                 layer !== undefined &&
                 resolved.fromNodeId === level,
             adds: merge && layer !== undefined,
+            ...(policyRung?.allow === undefined
+                ? {}
+                : { allow: policyRung.allow }),
+            narrowed:
+                policyRung?.status === 'narrowed' ||
+                (policyRung?.allow !== undefined &&
+                    policyRung.status !== 'skipped'),
+            skipped: policyRung?.status === 'skipped',
         })
     }
-    // narrowing rung slot: the allowed set each level leaves (policy.ts `ladderOf`) joins the rungs here.
     return rungs
 }
 

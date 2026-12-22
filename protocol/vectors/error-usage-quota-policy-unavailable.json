@@ -1,0 +1,28 @@
+{
+    "name": "error-usage-quota-policy-unavailable",
+    "category": "error",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/usage",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "x-deployer-test-case": "quota-policy-unavailable"
+        }
+    },
+    "expect": {
+        "status": 503,
+        "errorCode": "UNAVAILABLE",
+        "json": {
+            "code": "UNAVAILABLE",
+            "message": "Runtime quota policy is unavailable",
+            "reason": "quota_policy_unavailable",
+            "retryable": true
+        },
+        "headers": {
+            "content-type": "application/json",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "requires": "fake-agent"
+}

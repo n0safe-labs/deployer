@@ -2,13 +2,14 @@ import { multiSession } from 'better-auth/plugins'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-import { betterAuthFactory } from './auth'
 import {
     loginAsPlugin,
     masterTokenPlugin,
     usePasskey,
     useTwoFactor,
 } from '../plugins'
+
+import { betterAuthFactory } from './auth'
 
 // Mock better-auth
 vi.mock('better-auth', () => ({

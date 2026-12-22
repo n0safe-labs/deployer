@@ -89,7 +89,7 @@
         {
             "file": "apps/api/shared/src/core/modules/mesh/controllers/mesh.controller.ts",
             "hash": "0f592451bf3b1005fcf2c46ef19c4b8c13de8a078464c6370ce6fe74898bb823",
-            "line": 214
+            "line": 218
         },
         {
             "file": "apps/api/shared/src/core/modules/mesh/initialization/services/mesh-initialization.service.ts",
@@ -284,22 +284,22 @@
         {
             "file": "apps/api/tier/identity/src/modules/api-key/api-key.repository.ts",
             "hash": "b90a35361e7aec99f4e7d0879525aba3d6cbd9449d4b788476c84b61dd7e9a60",
-            "line": 175
+            "line": 184
         },
         {
             "file": "apps/api/tier/identity/src/modules/approval/approval.repository.ts",
             "hash": "4d26c93363906c064ad00eec76a67be4d0f70891d19f581e9ea05d41f7b508b1",
-            "line": 170
+            "line": 218
         },
         {
             "file": "apps/api/tier/identity/src/modules/authz/permission-resolver.service.ts",
             "hash": "ed345f9b6051a3a69ee411c8f9e35e47dd94f4bbdd1dbeb620fdbc6a66fe6c19",
-            "line": 211
+            "line": 536
         },
         {
             "file": "apps/api/tier/identity/src/modules/authz/permission-resolver.service.ts",
             "hash": "feb593f01db7c80fc53913a00f7e735e9a297ad32b0bdfd58fd71342714223e5",
-            "line": 220
+            "line": 545
         },
         {
             "file": "apps/api/tier/identity/src/modules/push/repositories/push.repository.utils.ts",
@@ -397,36 +397,6 @@
             "line": 697
         },
         {
-            "file": "apps/api/tier/project/src/modules/config-repo/services/config-repo-git.ts",
-            "hash": "e1755ba063fcad635e931fcef2bf868dcfde5c3c6ac9ddadc95f92fa9ffa6f41",
-            "line": 129
-        },
-        {
-            "file": "apps/api/tier/project/src/modules/config-repo/services/config-repo-git.ts",
-            "hash": "cb9abd7021020269c9a349b368a4bb641032aaa53a91640d7274d7a944852563",
-            "line": 151
-        },
-        {
-            "file": "apps/api/tier/project/src/modules/config-repo/services/config-repo-git.ts",
-            "hash": "27bb55eee58981f3ee736418473d26dfdbf679f239881512317bfd2d42b5bb3c",
-            "line": 175
-        },
-        {
-            "file": "apps/api/tier/project/src/modules/config-repo/services/config-repo-git.ts",
-            "hash": "395e27b55e70c36aa8f2eeb2e5086a198019d51c821ec91310d841bab9f550c9",
-            "line": 218
-        },
-        {
-            "file": "apps/api/tier/project/src/modules/config-repo/services/config-repo-git.ts",
-            "hash": "9a3d08ff7ba6a0762318a38a3b1c52004cb0c9e9a4c55dd0e0335d879f997de5",
-            "line": 340
-        },
-        {
-            "file": "apps/api/tier/project/src/modules/config-repo/services/config-repo-git.ts",
-            "hash": "8e27c7a5464526a2eb6eaf701e13f6d6b54bcfd21eef1598bd06cb4649f3e68d",
-            "line": 395
-        },
-        {
             "file": "apps/api/tier/project/src/modules/project/project-effects.ts",
             "hash": "169d2fa53d0089dcf4bea8f23c159fd404ad72f337e53fdda87d3466ecc67016",
             "line": 52
@@ -469,7 +439,7 @@
         {
             "file": "apps/api/tier/runtime/src/modules/database/services/database-backup.service.ts",
             "hash": "f47be1378f6eaea59347e87397fd85ebf4ac8e716e3e0c11e3b201986d301179",
-            "line": 733
+            "line": 730
         },
         {
             "file": "apps/api/tier/runtime/src/modules/database/services/platform-db-backup/platform-db-backup.service.ts",
@@ -624,7 +594,7 @@
         {
             "file": "apps/api/tier/runtime/src/modules/runners/compose/local-compose-realizer.ts",
             "hash": "3050055995d917df99744f2f1a8bffb964c5c8a98479143e961466d5847d25fb",
-            "line": 116
+            "line": 117
         },
         {
             "file": "apps/api/tier/runtime/src/modules/runners/kubernetes/kubernetes-cluster-config.ts",
@@ -635,16 +605,6 @@
             "file": "apps/api/tier/runtime/src/modules/runners/kubernetes/kubernetes-cluster-config.ts",
             "hash": "0ab508240f3ec6bebf93bdf1d2f174262ef45c0b33bfeaf46b188b049da862bd",
             "line": 287
-        },
-        {
-            "file": "apps/api/tier/runtime/src/modules/runners/nomad/nomad-api-client/nomad-api-client.ts",
-            "hash": "3f63addc0730ba88d78f2a461ee6a7c825bd14622ccafb7678b5eff6cf3b51ee",
-            "line": 66
-        },
-        {
-            "file": "apps/api/tier/runtime/src/modules/runners/nomad/nomad-api-client/nomad-api-client.ts",
-            "hash": "a17c89c9af483aa9bebfb26a570ec0b15b4ccadd3aeca4d19b18e17573a2fd28",
-            "line": 135
         },
         {
             "file": "apps/cli/src/client/credential-store.ts",
@@ -709,22 +669,22 @@
         {
             "file": "apps/cli/src/local/lifecycle/backup-gate.ts",
             "hash": "1cfc25b2386beca158908db760a63ca8dc9e52a7927ec656d5b27cbd313e586f",
-            "line": 141
+            "line": 140
         },
         {
             "file": "apps/cli/src/local/lifecycle/compose-stack.ts",
             "hash": "f088da9ff4d9a1f92adbe803da7cca6bb54a8ee91883a42a67ca3649cad63b29",
-            "line": 357
+            "line": 356
         },
         {
             "file": "apps/cli/src/local/lifecycle/compose-stack.ts",
             "hash": "de821326a94851057b5fd38b5be9ddbe05a9c5b66dd11b6be8cad93e0f23e0a2",
-            "line": 396
+            "line": 395
         },
         {
             "file": "apps/cli/src/local/lifecycle/compose-stack.ts",
             "hash": "710a696ce5e8f7cf88be6d14c160df262935975a6ef9c9b51a29e9248d33e6b4",
-            "line": 470
+            "line": 469
         },
         {
             "file": "apps/cli/src/session/local-session-bridge.ts",

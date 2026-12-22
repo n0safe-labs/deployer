@@ -1,7 +1,11 @@
 import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
-import { accessDelegated, procedure } from '@deployer/nest-effect'
+import {
+    accessDelegated,
+    accessRequired,
+    procedure,
+} from '@deployer/nest-effect'
 import {
     platformSecretsContract,
     secretsProviderContract,
@@ -11,6 +15,7 @@ import {
     requirePlatformRole,
 } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
+import { PlatformSecretAccess } from './secrets-providers.access'
 import { SecretsProviders } from './secrets-provider.service'
 
 /**
@@ -219,7 +224,7 @@ export class SecretsProvidersController {
         return procedure(platformSecretsContract.reveal)
             .use(requireAuth())
             .use(requirePlatformRole([...SECRET_REVEAL_ROLES]))
-            .use(accessDelegated(SECRET_DELEGATED))
+            .use(accessRequired(PlatformSecretAccess.can('reveal')))
             .effect(function* ({ input, context }) {
                 const providers = yield* SecretsProviders
                 return yield* providers.revealPlatformSecret(

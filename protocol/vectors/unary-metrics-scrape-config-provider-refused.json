@@ -1,0 +1,30 @@
+{
+    "name": "unary-metrics-scrape-config-provider-refused",
+    "category": "unary",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/metrics/scrape-config",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "x-deployer-test-case": "provider-refused"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "application/json"
+        },
+        "json": {
+            "configured": false,
+            "applied": false,
+            "provider": {
+                "available": false,
+                "status": "refused",
+                "dependency": "metrics-scraper",
+                "reason": "scrape_provider_refused"
+            }
+        }
+    },
+    "requires": "fake-agent"
+}

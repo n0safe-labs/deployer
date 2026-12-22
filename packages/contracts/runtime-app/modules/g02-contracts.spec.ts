@@ -355,6 +355,33 @@ describe('G02 usage schemas and contracts', () => {
                 remaining: { requests: 120, mutations: 30 },
             }).success
         ).toBe(true)
+        expect(
+            runtimeUsageQuotaSchema.safeParse({
+                source: 'runtime_policy',
+                requestWindowMs: 120_000,
+                requestMax: 10,
+                mutationWindowMs: 60_000,
+                mutationMax: 5,
+                maxConcurrency: 3,
+                maxStreams: 1,
+                policyId: 'policy-1',
+                scopeKind: 'workload',
+                scopeRef: 'api:production',
+                revision: 2,
+                fetchedAt: NOW,
+                leaseRetryAfterMs: 500,
+                used: { requests: 2, mutations: 1 },
+                remaining: { requests: 8, mutations: 4 },
+            }).success
+        ).toBe(true)
+        expect(
+            runtimeUsageQuotaSchema.safeParse({
+                ...RUNTIME_USAGE_QUOTA_DEFAULTS,
+                source: 'default_fallback',
+                used: { requests: null, mutations: null },
+                remaining: { requests: null, mutations: null },
+            }).success
+        ).toBe(false)
     })
 
     it('defaults sample procedure empty and requires at least one sample', () => {

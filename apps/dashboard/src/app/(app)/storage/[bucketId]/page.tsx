@@ -24,6 +24,9 @@ import { BucketOverviewPanel } from '@/domains/storage/components/bucket-overvie
 import { BucketPolicyPanel } from '@/domains/storage/components/bucket-policy-panel'
 import { BucketUsagePanel } from '@/domains/storage/components/bucket-usage-panel'
 import { BucketPresignPanel } from '@/domains/storage/components/presign-panel'
+import { MeasureRunsPanel } from '@/domains/storage/components/measure-runs-panel'
+import { ObjectBrowserPanel } from '@/domains/storage/components/object-browser-panel'
+import { storageCopy } from '@/domains/storage/copy'
 import {
     useDeleteStorageBucket,
     useRefreshStorage,
@@ -39,21 +42,25 @@ import { usePush } from '@/routes/hooks'
 
 const TABS = [
     'overview',
+    'objects',
     'policy',
     'credentials',
     'lifecycle',
     'usage',
     'access',
+    'sweeps',
 ] as const
 const VIEW = { tab: param.oneOf(TABS, 'overview') }
 
 const TAB_LABELS: Record<(typeof TABS)[number], string> = {
     overview: 'Overview',
+    objects: storageCopy.tabs.objects,
     policy: 'Access policy',
     credentials: 'Credentials',
     lifecycle: 'Lifecycle',
     usage: 'Usage',
     access: 'Presigned URLs',
+    sweeps: storageCopy.tabs.sweeps,
 }
 
 /**
@@ -213,6 +220,12 @@ export default function StorageBucketPage() {
             {state.tab === 'overview' ? (
                 <BucketOverviewPanel bucket={bucket} />
             ) : null}
+            {state.tab === 'objects' ? (
+                <ObjectBrowserPanel
+                    bucketId={bucket.id}
+                    bucketStatus={bucket.status}
+                />
+            ) : null}
             {state.tab === 'policy' ? (
                 <BucketPolicyPanel bucketId={bucket.id} />
             ) : null}
@@ -228,6 +241,7 @@ export default function StorageBucketPage() {
             {state.tab === 'access' ? (
                 <BucketPresignPanel bucketId={bucket.id} />
             ) : null}
+            {state.tab === 'sweeps' ? <MeasureRunsPanel /> : null}
 
             <ConfirmDialog
                 open={deleteForce !== null}

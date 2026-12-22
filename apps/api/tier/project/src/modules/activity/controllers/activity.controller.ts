@@ -10,9 +10,9 @@ import {
 import { activityContract } from '@deployer/project-contracts/modules/activity/index'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 import { requireSystemActor } from '@deployer/shared/core/modules/auth/orpc/middlewares'
+import { actorFromContext } from '@deployer/shared/core/utils/actor.utils'
 
 import { Project } from '@project/core/access/project.resources'
-import { actorFromContext } from '@deployer/shared/core/utils/actor.utils'
 
 import { ActivityRecorder } from '../services/activity-recorder.service'
 import { ActivityService } from '../services/activity.service'

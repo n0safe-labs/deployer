@@ -1,10 +1,10 @@
 import { Context, Effect } from 'effect'
 
 import {
-    RUNTIME_USAGE_QUOTA_DEFAULTS,
     runtimeUsageQuerySchema,
     runtimeUsageReadSchema,
     runtimeUsageSchema,
+    type RuntimeUsageQuota,
 } from '@deployer/runtime-app-contracts'
 
 import { NodeState } from '../../node/services/node-state/node-state.service'
@@ -17,6 +17,12 @@ import {
     type RuntimeUsageQuery,
     type RuntimeUsageRead,
 } from './runtime-domain-gateway.service'
+import {
+    RuntimeQuotaPolicyService,
+    provideRuntimeQuotaPolicyContext,
+    runtimeDefaultsQuotaSummary,
+    runtimeQuotaSummaryFromResolution,
+} from './runtime-quota-policy.service'
 import { RuntimeUsageMeter } from './runtime-usage-meter.service'
 
 export class RuntimeUsageInvalidArgumentError extends Error {
@@ -38,6 +44,16 @@ export class RuntimeUsageStoreUnavailableError extends Error {
     constructor() {
         super('Runtime usage store is unavailable')
         this.name = 'RuntimeUsageStoreUnavailableError'
+    }
+}
+
+export class RuntimeUsageQuotaPolicyUnavailableError extends Error {
+    readonly code = 'UNAVAILABLE' as const
+    readonly reason = 'quota_policy_unavailable' as const
+
+    constructor() {
+        super('Runtime quota policy is unavailable')
+        this.name = 'RuntimeUsageQuotaPolicyUnavailableError'
     }
 }
 
@@ -71,28 +87,16 @@ export type RuntimeUsageServiceShape = {
         query: RuntimeUsageQuery | { readonly range?: string }
     ) => Effect.Effect<
         RuntimeUsageRead & {
-            readonly quota: {
-                readonly source: 'runtime_defaults'
-                readonly requestWindowMs: number
-                readonly requestMax: number
-                readonly mutationWindowMs: number
-                readonly mutationMax: number
-                readonly maxConcurrency: number
-                readonly maxStreams: number
-                readonly used: {
-                    readonly requests: number | null
-                    readonly mutations: number | null
-                }
-                readonly remaining: {
-                    readonly requests: number | null
-                    readonly mutations: number | null
-                }
-            }
+            readonly quota: RuntimeUsageQuota
         },
         | RuntimeUsageInvalidArgumentError
         | RuntimeUsageStoreUnavailableError
+        | RuntimeUsageQuotaPolicyUnavailableError
         | RuntimeDomainError,
-        RuntimeDomainGateway | RuntimeUsageMeter | NodeState
+        | RuntimeDomainGateway
+        | RuntimeUsageMeter
+        | NodeState
+        | RuntimeQuotaPolicyService
     >
 }
 
@@ -138,17 +142,40 @@ export class RuntimeUsageServiceImpl implements RuntimeUsageServiceShape {
                 )
             }
             const read = parsedRead.data
+            const quotaPolicy = yield* RuntimeQuotaPolicyService
+            const summary = !quotaPolicy.syncEnabled
+                ? runtimeDefaultsQuotaSummary()
+                : yield* provideRuntimeQuotaPolicyContext(
+                      quotaPolicy.syncIfNeeded(call)
+                  ).pipe(
+                      Effect.mapError(
+                          () => new RuntimeUsageQuotaPolicyUnavailableError()
+                      ),
+                      Effect.flatMap((resolution) => {
+                          if (resolution === null) {
+                              return Effect.succeed(
+                                  runtimeDefaultsQuotaSummary()
+                              )
+                          }
+                          const mapped =
+                              runtimeQuotaSummaryFromResolution(resolution)
+                          return mapped === null
+                              ? Effect.fail(
+                                    new RuntimeUsageQuotaPolicyUnavailableError()
+                                )
+                              : Effect.succeed(mapped)
+                      })
+                  )
             const nowValue = this.now()
             const nowMs =
                 nowValue instanceof Date ? nowValue.getTime() : nowValue
-            const quotaDefaults = RUNTIME_USAGE_QUOTA_DEFAULTS
             const usedRequests =
                 read.sampleCount === 0
                     ? null
                     : sumWithinWindow(
                           read.series,
                           nowMs,
-                          quotaDefaults.requestWindowMs,
+                          summary.requestWindowMs,
                           'requests'
                       )
             const usedMutations =
@@ -157,11 +184,11 @@ export class RuntimeUsageServiceImpl implements RuntimeUsageServiceShape {
                     : sumWithinWindow(
                           read.series,
                           nowMs,
-                          quotaDefaults.mutationWindowMs,
+                          summary.mutationWindowMs,
                           'mutations'
                       )
             const quota = {
-                ...quotaDefaults,
+                ...summary,
                 used: {
                     requests: usedRequests,
                     mutations: usedMutations,
@@ -170,17 +197,11 @@ export class RuntimeUsageServiceImpl implements RuntimeUsageServiceShape {
                     requests:
                         usedRequests === null
                             ? null
-                            : Math.max(
-                                  0,
-                                  quotaDefaults.requestMax - usedRequests
-                              ),
+                            : Math.max(0, summary.requestMax - usedRequests),
                     mutations:
                         usedMutations === null
                             ? null
-                            : Math.max(
-                                  0,
-                                  quotaDefaults.mutationMax - usedMutations
-                              ),
+                            : Math.max(0, summary.mutationMax - usedMutations),
                 },
             }
             const parsed = runtimeUsageSchema.safeParse({

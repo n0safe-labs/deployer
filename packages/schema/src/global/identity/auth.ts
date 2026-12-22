@@ -4,6 +4,7 @@ import {
     timestamp,
     boolean,
     integer,
+    jsonb,
     index,
     uniqueIndex,
 } from 'drizzle-orm/pg-core'
@@ -216,6 +217,11 @@ export const apikey = pgTable(
         rotationEndsAt: timestamp('rotation_ends_at'),
         /** Soft revocation. The row stays for the audit trail; auth is refused by `enabled` + expiry. */
         revokedAt: timestamp('revoked_at'),
+        /** CIDR allowlist (`H06`); empty array means no IP restriction. */
+        ipAllowlist: jsonb('ip_allowlist')
+            .$type<string[]>()
+            .notNull()
+            .default([]),
     },
     (table) => [
         index('apikey_configId_idx').on(table.configId),
@@ -289,3 +295,5 @@ export const deviceCode = pgTable(
         uniqueIndex('deviceCode_userCode_uidx').on(table.userCode),
     ]
 )
+
+export * from './service-account'

@@ -62,6 +62,7 @@ import {
     databaseContract,
     deploymentContract,
 } from '@deployer/runtime-contracts'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ProjectAccessRepository } from '@deployer/shared/core/modules/project/repositories/project-access.repository'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 import { ServiceClient } from '@deployer/shared/server'
@@ -82,7 +83,6 @@ import { ServiceStore } from '@/modules/service/repositories/service.repository'
 import { ServiceService } from '@/modules/service/services/service/service.service'
 import { ServiceEventService } from '@/modules/service/services/service-event.service'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ProjectDb } from '@project/core/database/project-db'
 import { RuntimeConfigurationAccessor } from '@project/core/ports/runtime-configuration-accessor.port'
 

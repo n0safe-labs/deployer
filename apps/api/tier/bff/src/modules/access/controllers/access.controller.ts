@@ -433,7 +433,8 @@ export class AccessController {
                     input.name,
                     input.role,
                     input.expiresInDays,
-                    input.scope
+                    input.scope,
+                    input.ipAllowlist
                 )
             })
     }

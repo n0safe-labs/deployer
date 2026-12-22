@@ -1329,7 +1329,7 @@ export class SsoService extends Context.Service<SsoService, SsoServiceShape>()(
                 }
                 const domain = yield* normalizeDomainStrict(domainInput)
                 const existing = yield* repository.findDomainByDomain(domain)
-                if (existing !== null && existing.status === 'verified') {
+                if (existing?.status === 'verified') {
                     return toDomainView(existing)
                 }
                 const verificationToken = `deployer-sso-verify=${randomBytes(24).toString('hex')}`

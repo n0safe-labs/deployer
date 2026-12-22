@@ -10,15 +10,14 @@ import {
     type ReleasePolicyRecord,
     type ReleasePolicyWriteInput,
 } from '@deployer/project-contracts'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import type { Actor } from '@deployer/shared/core/utils/actor.utils'
 
 import {
     ProjectInvalid,
     ResourceMissing,
 } from '@/modules/project/domain/project/project.errors'
 import type { AttemptFailure } from '@/modules/project/project-effects'
-
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-import type { Actor } from '@deployer/shared/core/utils/actor.utils'
 
 import {
     ReleasePolicyRepository,

@@ -103,6 +103,10 @@ export const storageBuckets = pgTable(
             .notNull()
             .default(0),
         lastMeasuredAt: timestamp('last_measured_at', { withTimezone: true }),
+        /** True when the latest measurement hit the listing cap: stored totals are a lower bound. */
+        lastMeasureTruncated: boolean('last_measure_truncated')
+            .notNull()
+            .default(false),
         /** A bounded, credential-free sentence describing the last failure. */
         lastError: text('last_error'),
         createdAt: timestamp('created_at', { withTimezone: true })
@@ -138,6 +142,8 @@ export const storageBucketUsageSamples = pgTable(
             .defaultNow(),
         sizeBytes: bigint('size_bytes', { mode: 'number' }).notNull(),
         objectCount: bigint('object_count', { mode: 'number' }).notNull(),
+        /** True when this measurement stopped at the listing cap (totals are a lower bound). */
+        truncated: boolean('truncated').notNull().default(false),
     },
     (table) => [
         index('storage_bucket_usage_samples_bucket_measured_idx').on(

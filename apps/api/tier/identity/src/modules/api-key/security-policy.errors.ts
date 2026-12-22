@@ -21,16 +21,20 @@ export class SecurityPolicyInvalid extends domainError(
 }
 
 /**
- * The caller may not change the platform-wide factor policy.
+ * The caller may not change the policy.
  *
- * This is a role rule, not a capability one: the policy is what the capability gate enforces,
- * so an administrator of settings must not be able to widen or narrow it for every account.
+ * Platform policy is a platform-administrator rule; an organization policy requires
+ * an `owner` or `admin` membership of the target organization (cross-organization
+ * access is refused with a typed reason naming the membership failure).
  */
 export class SecurityPolicyForbidden extends domainError(
     'SecurityPolicyForbidden',
     'forbidden'
-)() {
+)<{ readonly reason?: string; readonly organizationId?: string }>() {
     override publicMessage(): string {
-        return 'only a platform administrator may change the MFA policy'
+        return (
+            this.reason ??
+            'only a platform administrator may change the MFA policy'
+        )
     }
 }

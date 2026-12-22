@@ -97,9 +97,7 @@ class ContainersServiceImpl {
             )
 
             const container =
-                inspected !== null &&
-                inspected.kind === 'container' &&
-                'name' in inspected
+                inspected?.kind === 'container' && 'name' in inspected
                     ? toFleetContainer(inspected)
                     : null
 

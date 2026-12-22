@@ -6,13 +6,20 @@ import {
     deriveBucketStatusFromProbe,
     encodeCredentialMaterial,
     normalizeBucketPrefix,
+    relativeBucketKey,
     safeBucketErrorText,
     validateBucketKey,
     validateBucketName,
+    validateContinuationToken,
     validateCorsRules,
+    validateExpectedEtag,
     validateLifecycleRules,
+    validateListDelimiter,
+    validateObjectContentType,
+    validateObjectListPrefix,
     validatePresignInput,
     validateRetentionDays,
+    validateUploadBase64,
 } from './bucket.rules'
 
 describe('bucket name rules', () => {
@@ -183,6 +190,51 @@ describe('object key and presign rules', () => {
         expect(
             validatePresignInput({ key: 'a', expiresSeconds: 604_801 })
         ).toMatchObject({ ok: false })
+    })
+
+    it('normalizes list prefixes, delimiters and continuation tokens', () => {
+        expect(validateObjectListPrefix('reports/2026/')).toEqual({
+            ok: true,
+            value: 'reports/2026/',
+        })
+        expect(validateObjectListPrefix('  //bad')).toMatchObject({ ok: false })
+        expect(validateObjectListPrefix('a/../b')).toMatchObject({ ok: false })
+        expect(validateObjectListPrefix('')).toEqual({ ok: true, value: null })
+        expect(validateListDelimiter('/')).toEqual({ ok: true, value: '/' })
+        expect(validateListDelimiter('a\nb')).toMatchObject({ ok: false })
+        expect(validateContinuationToken(' token ')).toEqual({
+            ok: true,
+            value: 'token',
+        })
+        expect(validateContinuationToken('a\u0000b')).toMatchObject({
+            ok: false,
+        })
+    })
+
+    it('validates bounded base64 uploads, content types and expected ETags', () => {
+        expect(validateUploadBase64('aGVsbG8=', 5)).toEqual({
+            ok: true,
+            value: { base64: 'aGVsbG8=', estimatedBytes: 5 },
+        })
+        expect(validateUploadBase64('aGVsbG8=', 4)).toMatchObject({
+            ok: false,
+        })
+        expect(validateUploadBase64('not base64', 100)).toMatchObject({
+            ok: false,
+        })
+        expect(validateObjectContentType(' text/plain ')).toEqual({
+            ok: true,
+            value: 'text/plain',
+        })
+        expect(validateObjectContentType('text/plain\n')).toMatchObject({
+            ok: false,
+        })
+        expect(validateExpectedEtag('"abc"')).toEqual({
+            ok: true,
+            value: 'abc',
+        })
+        expect(relativeBucketKey('app/reports/a', 'app')).toBe('reports/a')
+        expect(relativeBucketKey('other/a', 'app')).toBe('other/a')
     })
 })
 

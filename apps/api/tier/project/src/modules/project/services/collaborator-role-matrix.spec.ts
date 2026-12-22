@@ -17,8 +17,8 @@ vi.mock('@/modules/activity/services/activity-recorder.service', async () => {
 })
 
 import { ApprovalGuard } from '@deployer/shared/core/modules/approval/approval.guard'
-
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+
 import { ProjectDb } from '@project/core/database/project-db'
 import type { CoreEventSyncShape } from '@project/core/ports/core-event-sync.port'
 import { CoreEventSync } from '@project/core/ports/core-event-sync.port'
@@ -31,11 +31,11 @@ import {
 } from '../domain/project/project.errors'
 import { ProjectStore } from '../repositories/project.repository'
 
+import { ProjectServiceImpl } from './project/project.service'
 import {
     ProjectEventService,
     type ProjectEventServiceShape,
 } from './project-event.service'
-import { ProjectServiceImpl } from './project/project.service'
 
 import type { ProjectStoreShape } from '../repositories/project.repository'
 

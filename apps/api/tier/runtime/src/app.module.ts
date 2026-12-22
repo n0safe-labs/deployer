@@ -41,6 +41,8 @@ import { RuntimeAppRouteModule } from './modules/runtime-app/runtime-app.module'
 import { SchedulesModule } from './modules/schedules/schedules.module'
 import { SecretsProvidersModule } from './modules/secrets-providers/secrets-providers.module'
 import { WebhooksModule } from './modules/webhooks/webhooks.module'
+import { TraceStoreModule } from './modules/trace-store/trace-store.module'
+import { ScheduleExecutorsModule } from './modules/schedule-executors/schedule-executors.module'
 
 // Module-load, not a lifecycle hook: the column codecs run at QUERY time and the
 // first query can happen during bootstrap — before any `onModuleInit`.
@@ -142,5 +144,7 @@ export class RuntimeServiceModule extends createModuleContext({
         AutomationModule,
         EdgeModule,
         CdnModule,
+        TraceStoreModule,
+        ScheduleExecutorsModule,
     ],
 }) {}

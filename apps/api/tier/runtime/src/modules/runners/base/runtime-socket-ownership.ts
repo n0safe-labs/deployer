@@ -8,6 +8,8 @@
  */
 import { RuntimeInvalid } from '../../../core/runtime.errors'
 import {
+    DEFAULT_RUNTIME_TOKEN_DIR,
+    DEFAULT_RUNTIME_TOKEN_PATH,
     DEFAULT_SOCKET_MODE,
     DEFAULT_TOKEN_MODE,
     DEFAULT_WORKLOAD_GID,
@@ -69,16 +71,17 @@ export function resolveRuntimeSocketOwnership(input: {
     }
     const tokenPath =
         input.tokenPath === undefined || input.tokenPath.trim() === ''
-            ? '/run/deployer-runtime/token'
+            ? DEFAULT_RUNTIME_TOKEN_PATH
             : input.tokenPath.trim()
+    const tokenDirPrefix = `${DEFAULT_RUNTIME_TOKEN_DIR}/`
     if (
         !PATH_SAFE.test(tokenPath) ||
         tokenPath.includes('..') ||
-        !tokenPath.startsWith('/run/deployer-runtime/') ||
-        tokenPath.length <= '/run/deployer-runtime/'.length
+        !tokenPath.startsWith(tokenDirPrefix) ||
+        tokenPath.length <= tokenDirPrefix.length
     ) {
         throw new RuntimeInvalid({
-            reason: `NODE_AGENT_RUNTIME_TOKEN_PATH=${JSON.stringify(tokenPath)} must be an absolute file inside the dedicated runtime directory /run/deployer-runtime`,
+            reason: `NODE_AGENT_RUNTIME_TOKEN_PATH=${JSON.stringify(tokenPath)} must be an absolute file inside the dedicated runtime token directory ${DEFAULT_RUNTIME_TOKEN_DIR}`,
         })
     }
     const socketMode = input.socketMode ?? DEFAULT_SOCKET_MODE

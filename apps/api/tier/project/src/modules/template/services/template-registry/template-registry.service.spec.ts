@@ -3,13 +3,12 @@ import { describe, expect, it, vi } from 'vitest'
 
 import type { DeploymentTemplate } from '@deployer/contracts-entities'
 import type { TemplateRegistryManifest } from '@deployer/project-contracts/modules/template/index'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import {
     ProjectConflict,
     ProjectInvalid,
 } from '@/modules/project/domain/project/project.errors'
-
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { TemplateStore } from '../../repositories/template.repository'
 import { TemplateRegistryUntrusted } from '../../template.errors'

@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "signal": {
+      "enum": [
+        "SIGTERM",
+        "SIGKILL",
+        "SIGHUP",
+        "SIGINT",
+        "SIGUSR1",
+        "SIGUSR2",
+        "SIGSTOP",
+        "SIGCONT"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "signal"
+  ],
+  "type": "object"
+}

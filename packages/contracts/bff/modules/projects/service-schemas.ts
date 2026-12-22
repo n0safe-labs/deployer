@@ -12,6 +12,10 @@ import {
     serviceSidecarsInputSchema,
 } from '@deployer/contracts-entities'
 import {
+    serviceDraftSetupSchema,
+    serviceStateSchema,
+} from '@deployer/contracts-entities/entities/service/index'
+import {
     MASKED_ENV_VALUE,
     environmentVariableEntrySchema,
     environmentVariableReferenceSchema,
@@ -106,6 +110,11 @@ export const projectServiceRowSchema = z.object({
     providerId: z.string(),
     port: z.number().nullable(),
     active: z.boolean(),
+    /** H07: `draft` rows are persisted but cannot deploy. */
+    state: serviceStateSchema.optional(),
+    revision: z.number().int().min(1).optional(),
+    setup: serviceDraftSetupSchema.nullable().optional(),
+    createdBy: z.string().nullable().optional(),
     updatedAt: z.string(),
     /** Null when the service has no release, or when `releases` is in `notChecked`. */
     latestRelease: projectLatestReleaseSchema.nullable(),
@@ -252,6 +261,10 @@ export const projectServiceViewSchema = z.object({
         builderId: z.string(),
         port: z.number().nullable(),
         active: z.boolean(),
+        state: serviceStateSchema.optional(),
+        revision: z.number().int().min(1).optional(),
+        setup: serviceDraftSetupSchema.nullable().optional(),
+        createdBy: z.string().nullable().optional(),
         healthCheckPath: z.string().nullable(),
         sourceUrl: z.string().nullable(),
         branch: z.string().nullable(),
@@ -781,6 +794,8 @@ export const projectServiceCreateInputSchema = z.object({
     cleanUrls: z.boolean().optional(),
     /** Static builder: Cache-Control for the default and `/assets/` classes. */
     cacheControl: staticCacheControlInputSchema.optional(),
+    /** H07: when present the row is persisted as a draft (state='draft'). */
+    draft: serviceDraftSetupSchema.optional(),
 })
 export const projectServiceUpdateInputSchema = z.object({
     name: nameSchema.optional(),

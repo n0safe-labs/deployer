@@ -11,7 +11,10 @@ import {
     PopoverTrigger,
 } from '@deployer/ui/dashboard'
 
+import { allowedSet, allowText } from '../../routing-policy/policy'
+
 import { buildLadder } from './ladder-model'
+import { narrowingCopy } from './narrowing-copy'
 import { summarise } from './value-editor'
 
 import type { DescribedState } from './describe-state/describe-state'
@@ -48,6 +51,23 @@ export function LadderPopover({
     const { state, nodeId, schemaCtx, isGroup } = ctx
     const rungs = buildLadder(state, nodeId, spec, editor.resolved)
     const winner = rungs.find((rung) => rung.winner)
+    const allowed = allowedSet(state, nodeId, spec, schemaCtx, ctx.scope)
+    const allowedText = !allowed.limited
+        ? null
+        : allowed.values !== null
+          ? allowed.values.length === 0
+              ? narrowingCopy.ladderNoAllowed
+              : allowText({ kind: 'values', values: allowed.values }, spec)
+          : allowText(
+                {
+                    kind: 'range',
+                    ...(allowed.range ?? {}),
+                },
+                spec
+            )
+    const allowedBy = [
+        ...new Set(allowed.limitedBy.map((entry) => entry.groupName)),
+    ].join(', ')
     const node = isGroup ? 'group' : 'service'
     const text = summarise(
         spec,
@@ -121,6 +141,18 @@ export function LadderPopover({
                                 )}
                             >
                                 {rung.name}
+                                {rung.allow === undefined ? null : (
+                                    <span className="text-muted-foreground block text-xs">
+                                        {narrowingCopy.ladderNarrowed(
+                                            allowText(rung.allow, spec)
+                                        )}
+                                    </span>
+                                )}
+                                {rung.skipped === true ? (
+                                    <span className="text-muted-foreground block text-xs">
+                                        {narrowingCopy.ladderSkipped}
+                                    </span>
+                                ) : null}
                                 {rung.self ? (
                                     <span className="text-muted-foreground font-normal">
                                         {' '}
@@ -178,7 +210,14 @@ export function LadderPopover({
                         ? ` ${described.detail}`
                         : ''}
                 </p>
-                {/* narrowing rung slot: "Limited by Acme to 3 registries" goes here once policy.ts is in. */}
+                {allowedText === null ? null : (
+                    <p className="text-muted-foreground text-xs">
+                        {narrowingCopy.ladderAllowedLine(
+                            allowedText,
+                            allowedBy
+                        )}
+                    </p>
+                )}
                 {editable || (hasScoped && ctx.lensName === null) ? (
                     <div className="flex flex-wrap gap-2">
                         {editable && !setHere ? (

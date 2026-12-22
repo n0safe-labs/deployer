@@ -69,6 +69,13 @@ function schemaSummary(schema: unknown, depth = 0): string {
     if (Array.isArray(schema.enum)) {
         return `enum(${schema.enum.map((value) => JSON.stringify(value)).join(', ')})`
     }
+    if (Array.isArray(schema.type)) {
+        return schema.type
+            .map((entry) =>
+                schemaSummary({ ...schema, type: entry }, depth + 1)
+            )
+            .join(' | ')
+    }
     const type = typeof schema.type === 'string' ? schema.type : undefined
     if (Array.isArray(schema.anyOf)) {
         return schema.anyOf

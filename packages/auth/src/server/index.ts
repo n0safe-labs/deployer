@@ -64,7 +64,25 @@ export {
     type MeshRosterMember,
     type SetupClaimStore,
     type TokenConstraints,
+    type TokenRefusal,
+    type TokenRefusalCode,
 } from './credentials/credentials'
+
+// CIDR allowlists (`H06`): validation, matching and trusted proxy client-IP extraction
+export {
+    clientIpFromTrustedProxyHeaders,
+    evaluateIpAllowlist,
+    INVALID_IP_ALLOWLIST,
+    MAX_IP_ALLOWLIST_ENTRIES,
+    MAX_IP_ALLOWLIST_ENTRY_LENGTH,
+    normalizeIpAllowlist,
+    parseTrustedProxyHeaders,
+    TRUSTED_PROXY_HEADERS_ENV,
+    trustedProxyHeadersFromEnv,
+    type IpAllowlistEvaluation,
+    type IpAllowlistNormalization,
+    type TrustedProxyHeadersInput,
+} from './credentials/ip-allowlist'
 
 // The credential facts a resolved session carries (`AUTH-056`, `AUTH-064`)
 export {

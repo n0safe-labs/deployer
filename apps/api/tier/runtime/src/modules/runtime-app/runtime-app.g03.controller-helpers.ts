@@ -66,13 +66,14 @@ export function authorizeG03Request(
 }
 
 /** Body-only RouteBuilder inputs may arrive directly or under `body`. */
-export function bodyOf<T>(input: T): T {
-    return typeof input === 'object' &&
-        input !== null &&
-        'body' in input &&
-        (input as { readonly body?: unknown }).body !== undefined
-        ? (input as { readonly body: T }).body
-        : input
+export function bodyOf<T>(input: { readonly body: T }): T
+export function bodyOf<T>(input: T): T
+export function bodyOf(input: unknown): unknown {
+    if (typeof input === 'object' && input !== null && 'body' in input) {
+        const body = (input as { readonly body?: unknown }).body
+        if (body !== undefined) return body
+    }
+    return input
 }
 
 /** Query inputs may arrive directly or under `query`. */

@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "after": {
+      "maxLength": 512,
+      "minLength": 1,
+      "type": "string"
+    },
+    "limit": {
+      "default": 100,
+      "maximum": 500,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "tail": {
+      "default": 100,
+      "maximum": 500,
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "type": "object"
+}

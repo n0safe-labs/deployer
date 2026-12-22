@@ -5,7 +5,7 @@ import {
     assertSafeNotificationUrl,
 } from '@deployer/shared/core/modules/notifications/ssrf/ssrf'
 
-import type { LogDrainRecord } from './log-drain.types'
+import type { LogDrainRecord, LogDrainRecordFilter } from './log-drain.types'
 
 /** Invalid drain configuration. `reason` is safe to return to an administrator. */
 export class LogDrainValidationError extends Error {
@@ -121,10 +121,12 @@ export async function validateLogDrainUrl(
 }
 
 export function normalizeLogDrainFilter(
-    input: Partial<LogDrainFilter> | null | undefined
-): LogDrainFilter {
+    input: Partial<LogDrainRecordFilter> | null | undefined
+): LogDrainRecordFilter {
     const environment = input?.environment?.trim()
     const textPattern = input?.textPattern?.trim()
+    const source = input?.source?.trim().toLowerCase()
+    const stream = input?.stream?.trim().toLowerCase()
     return {
         projectId: input?.projectId ?? null,
         serviceId: input?.serviceId ?? null,
@@ -137,6 +139,8 @@ export function normalizeLogDrainFilter(
             textPattern === undefined || textPattern === ''
                 ? null
                 : textPattern,
+        ...(source === undefined || source === '' ? {} : { source }),
+        ...(stream === undefined || stream === '' ? {} : { stream }),
     }
 }
 
@@ -149,6 +153,8 @@ function searchableText(record: LogDrainRecord): string {
         record.phase,
         record.step,
         record.stage,
+        record.source ?? null,
+        record.stream ?? null,
     ]
         .filter((value): value is string => value !== null && value !== '')
         .join(' ')
@@ -158,11 +164,28 @@ function searchableText(record: LogDrainRecord): string {
 /** Does one line pass a drain's saved filters? Every set filter must match (AND). */
 export function matchesLogDrainFilters(
     record: LogDrainRecord,
-    filters: LogDrainFilter
+    filters: LogDrainFilter | LogDrainRecordFilter
 ): boolean {
     if (filters.projectId !== null && record.projectId !== filters.projectId)
         return false
     if (filters.serviceId !== null && record.serviceId !== filters.serviceId)
+        return false
+    const extended = filters as LogDrainRecordFilter
+    if (
+        extended.source !== undefined &&
+        extended.source !== null &&
+        (record.source === undefined ||
+            record.source === null ||
+            record.source.toLowerCase() !== extended.source.toLowerCase())
+    )
+        return false
+    if (
+        extended.stream !== undefined &&
+        extended.stream !== null &&
+        (record.stream === undefined ||
+            record.stream === null ||
+            record.stream.toLowerCase() !== extended.stream.toLowerCase())
+    )
         return false
     if (
         filters.environment !== null &&

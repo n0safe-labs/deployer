@@ -4,7 +4,13 @@ import { APIError, createAuthMiddleware } from 'better-auth/api'
 import { bearer, multiSession, openAPI } from 'better-auth/plugins'
 
 import { auditEventFromRequest, type AuthAuditSink } from '../../audit'
-
+import { impersonationWriteGuard } from '../impersonation-write-guard/impersonation-write-guard'
+import {
+    renderEmailChangeEmail,
+    renderEmailChangingEmail,
+    renderPasswordResetEmail,
+    renderVerifyEmail,
+} from '../mail-templates'
 import {
     buildTrustedOrigins,
     originMatchedToRequest,
@@ -26,20 +32,13 @@ import {
     stepUpPlugin,
     useTwoFactor,
 } from '../plugins'
-import { passkeyCoordinates } from '../plugins/securityPlugins'
 import { credentialGuard } from '../plugins/credentialGuard'
-import { impersonationWriteGuard } from '../impersonation-write-guard/impersonation-write-guard'
-import {
-    renderEmailChangeEmail,
-    renderEmailChangingEmail,
-    renderPasswordResetEmail,
-    renderVerifyEmail,
-} from '../mail-templates'
+import { passkeyCoordinates } from '../plugins/securityPlugins'
 import { buildSsoPlugin } from '../sso/provider'
-import type { SsoProviderConfig } from '../sso/types'
 
 import type { MailSink } from '../../mail'
 import type { StepUpSink } from '../plugins/step-up/step-up'
+import type { SsoProviderConfig } from '../sso/types'
 import type { AnyRelations } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 

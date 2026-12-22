@@ -14,6 +14,7 @@ import { apiKeyCredential, permissionsOfStatement } from '@deployer/auth/authz'
 import {
     apiTokenVerifier,
     authenticate,
+    tokenRefusal,
     Unauthenticated,
     type ApiTokenRecord,
 } from '@deployer/auth/server'
@@ -55,6 +56,7 @@ type FakeKeyRow = {
     enabled: boolean
     revokedAt: Date | null
     expiresAt: Date | null
+    ipAllowlist: string[]
     readonly metadata: Record<string, unknown>
     readonly statement: Record<string, string[]>
 }
@@ -86,6 +88,7 @@ const createApiKey = vi.fn(
             enabled: true,
             revokedAt: null,
             expiresAt,
+            ipAllowlist: [],
             metadata: input.body.metadata,
             statement: input.body.permissions,
         })
@@ -120,6 +123,7 @@ const repo = {
                 enabled?: boolean
                 revokedAt?: Date | null
                 expiresAt?: Date | null
+                ipAllowlist?: readonly string[]
             }
         ) => {
             const row = store.get(id)
@@ -135,6 +139,8 @@ const repo = {
                 mutable.revokedAt = patch.revokedAt
             if (patch.expiresAt !== undefined)
                 mutable.expiresAt = patch.expiresAt
+            if (patch.ipAllowlist !== undefined)
+                mutable.ipAllowlist = [...patch.ipAllowlist]
             return Effect.succeed('updated' as const)
         }
     ),
@@ -213,6 +219,7 @@ const resolve = (token: string): Promise<ApiTokenRecord | null> => {
             kind: 'pat',
             permissions:
                 permissions as unknown as ApiTokenRecord['constraints']['permissions'],
+            ipAllowlist: row.ipAllowlist,
             ...(row.expiresAt === null ? {} : { expiresAt: row.expiresAt }),
         },
         credential: apiKeyCredential({
@@ -223,13 +230,14 @@ const resolve = (token: string): Promise<ApiTokenRecord | null> => {
 }
 
 const verifier = () => apiTokenVerifier({ resolve })
-const mint = () =>
+const mint = (ipAllowlist?: readonly string[]) =>
     Effect.runPromise(
         run((keys) =>
             keys.create({
                 name: 'ci',
                 role: 'viewer',
                 expiresInDays: 30,
+                ...(ipAllowlist === undefined ? {} : { ipAllowlist }),
                 scope: {
                     type: 'environment',
                     projectId: 'p1',
@@ -342,5 +350,48 @@ describe('a minted key authenticates', () => {
             now: new Date(expiresAt!.getTime() + 1000),
         })
         expect(actor).toBeNull()
+    })
+
+    it('enforces the persisted ipAllowlist and exposes typed refusal codes', async () => {
+        const issued = await mint(['10.1.2.3', '2001:db8::/32'])
+        expect(issued.apiKey.ipAllowlist).toEqual([
+            '10.1.2.3/32',
+            '2001:db8::/32',
+        ])
+
+        const headers = new Headers({ 'x-api-key': issued.key })
+        expect(await verifier().verify({ headers })).toBeNull()
+        expect(
+            await verifier().verify({ headers, ip: '192.168.1.10' })
+        ).toBeNull()
+        expect(
+            await verifier().verify({ headers, ip: '::ffff:10.1.2.3' })
+        ).not.toBeNull()
+        expect(
+            await verifier().verify({ headers, ip: '2001:db8::99' })
+        ).not.toBeNull()
+
+        const record = await resolve(issued.key)
+        expect(record).not.toBeNull()
+        expect(
+            tokenRefusal({
+                constraints: record!.constraints,
+                owner: record!.owner,
+            })
+        ).toMatchObject({ code: 'client_ip_unavailable' })
+        expect(
+            tokenRefusal({
+                constraints: record!.constraints,
+                owner: record!.owner,
+                ip: '192.168.1.10',
+            })
+        ).toMatchObject({ code: 'ip_not_allowed' })
+        expect(
+            tokenRefusal({
+                constraints: record!.constraints,
+                owner: record!.owner,
+                ip: '10.1.2.3',
+            })
+        ).toBeNull()
     })
 })

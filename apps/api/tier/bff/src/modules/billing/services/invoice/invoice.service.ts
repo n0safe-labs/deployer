@@ -1188,11 +1188,7 @@ class InvoiceServiceImpl {
             const hasSubscriptionLine = invoiceLines.some(
                 (line) => line.kind === 'subscription'
             )
-            if (
-                current !== null &&
-                current.status === 'incomplete' &&
-                hasSubscriptionLine
-            ) {
+            if (current?.status === 'incomplete' && hasSubscriptionLine) {
                 const periodEnd = new Date(now)
                 periodEnd.setUTCMonth(periodEnd.getUTCMonth() + 1)
                 yield* accounts.updateSubscription(current.id, {

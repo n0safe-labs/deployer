@@ -36,6 +36,10 @@ export interface StateFacts {
     /** Why the setting cannot be changed here (a precondition), as a sentence. */
     reason: string | null
     isGroup: boolean
+    /** The groups that narrow this key above, when any, as a sentence. */
+    narrowedBy?: string | null
+    /** A stored value outside the allow policy, as a sentence. */
+    violation?: string | null
 }
 
 export interface DescribedState {
@@ -103,6 +107,23 @@ export function describeState(facts: StateFacts): DescribedState {
             : `${upperFirst(facts.lens)} follows everywhere.`
         detail = detail === null ? lead : `${lead} ${detail}`
     }
+
+    if (
+        facts.narrowedBy !== undefined &&
+        facts.narrowedBy !== null &&
+        facts.narrowedBy !== ''
+    ) {
+        const limit = `Choices are limited by ${facts.narrowedBy}.`
+        detail = detail === null ? limit : `${detail} ${limit}`
+    }
+
+    if (
+        facts.violation !== undefined &&
+        facts.violation !== null &&
+        facts.violation !== ''
+    )
+        detail =
+            detail === null ? facts.violation : `${detail} ${facts.violation}`
 
     if (facts.reason !== null && kind !== 'locked-above') detail = facts.reason
 

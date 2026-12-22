@@ -1,5 +1,10 @@
 import { createHash, createHmac } from 'node:crypto'
 
+import {
+    RUNTIME_SCOPE_CATALOGUE,
+    runtimeProcedureRegistry,
+} from '@deployer/runtime-app-contracts'
+
 import { RuntimeInvalid } from '../../../../core/runtime.errors'
 
 /**
@@ -72,25 +77,110 @@ export const WORKLOAD_TOKEN_TTL_SECONDS = 7 * 24 * 60 * 60
 export const WORKLOAD_TOKEN_ROTATION_OVERLAP_SECONDS = 72 * 60 * 60
 
 /**
- * The read-only scope catalogue. Mutating scopes are not granted by default
- * and none exist yet; adding one is an explicit policy decision here plus a
- * handler that enforces it.
+ * The shared runtime scope catalogue (all 30 scopes). Mutating scopes such as
+ * `secrets.write` are valid when explicitly requested or granted by policy,
+ * but only scopes a shipped procedure actually requires are minted by default.
  */
-export const WORKLOAD_TOKEN_SCOPES = [
-    'identity',
-    'discovery',
-    'config.read',
-    'flags.read',
-    'logs.read',
-] as const
+export const WORKLOAD_TOKEN_SCOPES = RUNTIME_SCOPE_CATALOGUE
 export type WorkloadTokenScope = (typeof WORKLOAD_TOKEN_SCOPES)[number]
 export const WORKLOAD_TOKEN_SCOPE_CATALOGUE: readonly WorkloadTokenScope[] =
-    WORKLOAD_TOKEN_SCOPES
-export const DEFAULT_WORKLOAD_TOKEN_SCOPES: readonly WorkloadTokenScope[] =
     WORKLOAD_TOKEN_SCOPES
 
 const isWorkloadTokenScope = (value: string): value is WorkloadTokenScope =>
     (WORKLOAD_TOKEN_SCOPES as readonly string[]).includes(value)
+
+type ScopeFeatureRequirements = ReadonlyMap<
+    WorkloadTokenScope,
+    readonly (string | null)[]
+>
+
+const SCOPE_FEATURE_REQUIREMENTS: ScopeFeatureRequirements = (() => {
+    const requirements = new Map<WorkloadTokenScope, Set<string | null>>()
+    for (const procedure of runtimeProcedureRegistry) {
+        const scope = procedure.scope
+        if (typeof scope !== 'string' || !isWorkloadTokenScope(scope)) continue
+        const features = requirements.get(scope) ?? new Set<string | null>()
+        features.add(procedure.feature)
+        requirements.set(scope, features)
+    }
+    const frozen = new Map<WorkloadTokenScope, readonly (string | null)[]>()
+    for (const [scope, features] of requirements) {
+        frozen.set(scope, [...features])
+    }
+    return frozen
+})()
+
+/**
+ * Scopes that are shipped procedures but stay opt-in through the workload
+ * capability policy: never minted by default even though a procedure requires
+ * them. `secrets.write` requires both an explicit scope allow and the
+ * `secrets` feature in the policy (fail closed).
+ */
+const POLICY_ONLY_WORKLOAD_TOKEN_SCOPES: readonly WorkloadTokenScope[] = [
+    'secrets.write',
+]
+
+const POLICY_ONLY_SCOPE_SET = new Set<WorkloadTokenScope>(
+    POLICY_ONLY_WORKLOAD_TOKEN_SCOPES
+)
+
+const SHIPPED_WORKLOAD_TOKEN_SCOPES: readonly WorkloadTokenScope[] =
+    WORKLOAD_TOKEN_SCOPES.filter(
+        (scope) =>
+            SCOPE_FEATURE_REQUIREMENTS.has(scope) &&
+            !POLICY_ONLY_SCOPE_SET.has(scope)
+    )
+
+/** Scopes derived from shipped procedures (currently all except secrets.write). */
+export const DEFAULT_WORKLOAD_TOKEN_SCOPES: readonly WorkloadTokenScope[] =
+    SHIPPED_WORKLOAD_TOKEN_SCOPES
+
+export type WorkloadTokenPolicyScopeInput = {
+    readonly allowedFeatures?: readonly string[]
+    readonly allowedScopes?: readonly string[]
+}
+
+/**
+ * Derive the scopes a deployed workload token may carry from the effective
+ * capability policy. No policy means the shipped default set. A supplied
+ * policy fails closed: scopes must be in `allowedScopes` and at least one
+ * procedure requiring the scope must have a null feature or a feature in
+ * `allowedFeatures`. Unknown catalogue entries are ignored.
+ */
+export function deriveDeployedWorkloadTokenScopes(
+    policy?: WorkloadTokenPolicyScopeInput | null
+): readonly WorkloadTokenScope[] {
+    if (policy === undefined || policy === null) {
+        return [...DEFAULT_WORKLOAD_TOKEN_SCOPES]
+    }
+    const allowedScopes = new Set<WorkloadTokenScope>()
+    if (Array.isArray(policy.allowedScopes)) {
+        for (const scope of policy.allowedScopes) {
+            if (typeof scope === 'string' && isWorkloadTokenScope(scope)) {
+                allowedScopes.add(scope)
+            }
+        }
+    }
+    const allowedFeatures = new Set<string>()
+    if (Array.isArray(policy.allowedFeatures)) {
+        for (const feature of policy.allowedFeatures) {
+            if (typeof feature === 'string') allowedFeatures.add(feature)
+        }
+    }
+    return WORKLOAD_TOKEN_SCOPES.filter((scope) => {
+        if (POLICY_ONLY_SCOPE_SET.has(scope)) {
+            return allowedScopes.has(scope) && allowedFeatures.has('secrets')
+        }
+        if (!SHIPPED_WORKLOAD_TOKEN_SCOPES.includes(scope)) return false
+        if (!allowedScopes.has(scope)) return false
+        const required = SCOPE_FEATURE_REQUIREMENTS.get(scope)
+        if (required === undefined) return false
+        if (required.includes(null)) return true
+        return required.some(
+            (feature) => feature !== null && allowedFeatures.has(feature)
+        )
+    })
+}
 
 export const WORKLOAD_TOKEN_ENVIRONMENT_ID_PATTERN =
     /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i

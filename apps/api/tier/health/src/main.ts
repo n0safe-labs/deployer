@@ -8,10 +8,10 @@ import '@deployer/shared/core/orpc/context'
 // Adds `effect/context` to `DefaultInitialContext` for `.effect()` handlers.
 
 import { apiServicePort } from '@deployer/env'
-import { waitForGate } from '@deployer/orchestrator'
 import { healthContract } from '@deployer/health-contracts'
 import { joinServiceMeshOnNode } from '@deployer/mesh-service'
 import { assertRequirementsMet, EffectRuntime } from '@deployer/nest-effect'
+import { waitForGate } from '@deployer/orchestrator'
 import {
     DEPENDENCIES,
     DependencyNotReadyError,

@@ -647,8 +647,7 @@ class SetupRunServiceImpl {
             const attempt = latest.attempt + 1
             const operation = yield* this.runs.findOperation(input.operationId)
             if (
-                operation !== null &&
-                operation.state === 'started' &&
+                operation?.state === 'started' &&
                 operation.operationId !== latest.operationId
             ) {
                 return yield* Effect.fail(

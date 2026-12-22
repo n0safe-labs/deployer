@@ -18,7 +18,7 @@ export type McpConfig = {
     readonly projectId?: string
     /** Optional local node-agent Unix socket for runtime debug tools. */
     readonly runtimeSocketPath?: string
-    /** Optional workload token for runtime debug tools. */
+    /** Optional workload token for runtime debug tools; explicit callers win over the token file. */
     readonly runtimeToken?: string
     /** Optional workload token file for runtime debug tools. */
     readonly runtimeTokenFile?: string

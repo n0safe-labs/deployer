@@ -15,6 +15,10 @@ import {
     requirePlatformRole,
     requireSystemActor,
 } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
+import {
+    actorFromContext,
+    isPlatformAdmin,
+} from '@deployer/shared/core/utils/actor.utils'
 
 import { PreviewTopologyService } from '@/modules/service/services/preview-topology/preview-topology.service'
 
@@ -25,17 +29,13 @@ import {
     Template,
 } from '@project/core/access/project.resources'
 import { requireProjectReads } from '@project/core/access/require-reads'
-import {
-    actorFromContext,
-    isPlatformAdmin,
-} from '@deployer/shared/core/utils/actor.utils'
 import { ProjectStore } from '@project/modules/project/repositories/project.repository'
 
 import { DeploymentRuleService } from '../services/deployment-rule/deployment-rule.service'
 import { EnvironmentStatusService } from '../services/environment-status/environment-status.service'
 import { EnvironmentVariableService } from '../services/environment-variable/environment-variable.service'
-import { ProjectNetworkService } from '../services/project-network.service'
 import { ProjectService } from '../services/project/project.service'
+import { ProjectNetworkService } from '../services/project-network.service'
 import { VariableGroupService } from '../services/variable-group/variable-group.service'
 
 /**

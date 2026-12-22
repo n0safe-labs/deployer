@@ -26,6 +26,32 @@ import {
     type ServiceUpdateInput,
 } from './crud'
 import {
+    serviceDraftsContract,
+    serviceDraftsListContract,
+    serviceDraftUpdateContract,
+    serviceDraftPublishContract,
+    serviceDraftDiscardContract,
+    serviceDraftAdoptLegacyContract,
+    serviceDraftUpdateInputSchema,
+    serviceDraftListQuerySchema,
+    serviceDraftListOutputSchema,
+    serviceDraftViewShape,
+    serviceDraftSetupSchema,
+    serviceDraftPublishBodySchema,
+    serviceDraftDiscardQuerySchema,
+    serviceDraftDiscardOutputSchema,
+    serviceDraftAdoptLegacyBodySchema,
+    draftConflictDataSchema,
+    draftNotReadyDataSchema,
+    draftDomainErrorContracts,
+    type ServiceDraftListOutput,
+    type ServiceDraftListQuery,
+    type ServiceDraftPublishBody,
+    type ServiceDraftAdoptLegacyBody,
+    type ServiceDraftUpdateInput,
+    type DraftConflictData,
+} from './drafts'
+import {
     serviceDependenciesContract,
     serviceGetDependenciesContract,
     serviceDependencyGraphContract,
@@ -111,6 +137,8 @@ export const serviceContract = oc
         settings: serviceSettingsContract,
         // E07 feature 3: .env dry-run import + bulk delete (preview/apply/delete).
         variablesImport: serviceVariablesImportContract,
+        // H07: server-persisted drafts: list/update/publish/discard/adopt-legacy.
+        drafts: serviceDraftsContract,
     })
 
 export type ServiceContract = typeof serviceContract
@@ -154,6 +182,36 @@ export {
     serviceStreamEventTypeSchema,
     serviceStreamEventSchema,
     serviceStreamQueryFiltersSchema,
+}
+
+export {
+    serviceDraftsContract,
+    serviceDraftsListContract,
+    serviceDraftUpdateContract,
+    serviceDraftPublishContract,
+    serviceDraftDiscardContract,
+    serviceDraftAdoptLegacyContract,
+    serviceDraftUpdateInputSchema,
+    serviceDraftListQuerySchema,
+    serviceDraftListOutputSchema,
+    serviceDraftViewShape,
+    serviceDraftSetupSchema,
+    serviceDraftPublishBodySchema,
+    serviceDraftDiscardQuerySchema,
+    serviceDraftDiscardOutputSchema,
+    serviceDraftAdoptLegacyBodySchema,
+    draftConflictDataSchema,
+    draftNotReadyDataSchema,
+    draftDomainErrorContracts,
+}
+
+export type {
+    ServiceDraftListOutput,
+    ServiceDraftListQuery,
+    ServiceDraftPublishBody,
+    ServiceDraftAdoptLegacyBody,
+    ServiceDraftUpdateInput,
+    DraftConflictData,
 }
 
 export type {

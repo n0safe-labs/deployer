@@ -1,7 +1,6 @@
+import { ORPCError } from '@orpc/server'
 import { Cause, Effect, Exit, Option } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
-
-import { ORPCError } from '@orpc/server'
 
 import type { ProjectActivityEventRow } from '@deployer/schema/global/project/project-activity'
 import type { WatchSubscriptionRow } from '@deployer/schema/global/project/watch-subscription'

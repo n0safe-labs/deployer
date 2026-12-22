@@ -5,6 +5,8 @@ import {
     runtimeProcessExecInputSchema,
     runtimeProcessIdParamsSchema,
     runtimeProcessLogsQuerySchema,
+    runtimeProcessPolicyUpdateInputSchema,
+    runtimeProcessSignalSchema,
     runtimeProcessTaskIdParamsSchema,
     runtimeProcessTaskInputSchema,
 } from '@deployer/runtime-app-contracts'
@@ -19,6 +21,7 @@ import {
     type RuntimeProcessExec,
     type RuntimeProcessList,
     type RuntimeProcessLogLine,
+    type RuntimeProcessPolicy,
     type RuntimeProcessTask,
 } from './runtime-domain-gateway.service'
 
@@ -69,6 +72,38 @@ export type RuntimeProcessesServiceShape = {
     readonly restart: (
         call: RuntimeDomainCall,
         processId: unknown
+    ) => Effect.Effect<
+        RuntimeProcess,
+        RuntimeProcessesInvalidArgumentError | RuntimeDomainError,
+        RuntimeDomainGateway | NodeState
+    >
+    readonly policyGet: (
+        call: RuntimeDomainCall
+    ) => Effect.Effect<
+        RuntimeProcessPolicy,
+        RuntimeDomainError,
+        RuntimeDomainGateway | NodeState
+    >
+    readonly policyUpdate: (
+        call: RuntimeDomainCall,
+        input: unknown
+    ) => Effect.Effect<
+        RuntimeProcessPolicy,
+        RuntimeProcessesInvalidArgumentError | RuntimeDomainError,
+        RuntimeDomainGateway | NodeState
+    >
+    readonly start: (
+        call: RuntimeDomainCall,
+        processId: unknown
+    ) => Effect.Effect<
+        RuntimeProcess,
+        RuntimeProcessesInvalidArgumentError | RuntimeDomainError,
+        RuntimeDomainGateway | NodeState
+    >
+    readonly signal: (
+        call: RuntimeDomainCall,
+        processId: unknown,
+        input: unknown
     ) => Effect.Effect<
         RuntimeProcess,
         RuntimeProcessesInvalidArgumentError | RuntimeDomainError,
@@ -195,6 +230,81 @@ export class RuntimeProcessesServiceImpl implements RuntimeProcessesServiceShape
             }
             const gateway = yield* RuntimeDomainGateway
             return yield* gateway.restartProcess(call, parsedProcessId)
+        })
+    }
+
+    policyGet(
+        call: RuntimeDomainCall
+    ): ReturnType<RuntimeProcessesServiceShape['policyGet']> {
+        return Effect.gen(function* () {
+            const gateway = yield* RuntimeDomainGateway
+            return yield* gateway.getProcessPolicy(call)
+        })
+    }
+
+    policyUpdate(
+        call: RuntimeDomainCall,
+        input: unknown
+    ): ReturnType<RuntimeProcessesServiceShape['policyUpdate']> {
+        return Effect.gen(function* () {
+            const parsed =
+                runtimeProcessPolicyUpdateInputSchema.safeParse(input)
+            if (!parsed.success) {
+                return yield* Effect.fail(
+                    new RuntimeProcessesInvalidArgumentError(
+                        'invalid_policy_input',
+                        'Process policy update request is invalid'
+                    )
+                )
+            }
+            const gateway = yield* RuntimeDomainGateway
+            return yield* gateway.updateProcessPolicy(call, parsed.data)
+        })
+    }
+
+    start(
+        call: RuntimeDomainCall,
+        processId: unknown
+    ): ReturnType<RuntimeProcessesServiceShape['start']> {
+        return Effect.gen(function* () {
+            const parsedProcessId = parseProcessId(processId)
+            if (
+                parsedProcessId instanceof RuntimeProcessesInvalidArgumentError
+            ) {
+                return yield* Effect.fail(parsedProcessId)
+            }
+            const gateway = yield* RuntimeDomainGateway
+            return yield* gateway.startProcess(call, parsedProcessId)
+        })
+    }
+
+    signal(
+        call: RuntimeDomainCall,
+        processId: unknown,
+        input: unknown
+    ): ReturnType<RuntimeProcessesServiceShape['signal']> {
+        return Effect.gen(function* () {
+            const parsedProcessId = parseProcessId(processId)
+            if (
+                parsedProcessId instanceof RuntimeProcessesInvalidArgumentError
+            ) {
+                return yield* Effect.fail(parsedProcessId)
+            }
+            const parsedSignal = runtimeProcessSignalSchema.safeParse(input)
+            if (!parsedSignal.success) {
+                return yield* Effect.fail(
+                    new RuntimeProcessesInvalidArgumentError(
+                        'invalid_signal',
+                        'Process signal request is invalid'
+                    )
+                )
+            }
+            const gateway = yield* RuntimeDomainGateway
+            return yield* gateway.signalProcess(
+                call,
+                parsedProcessId,
+                parsedSignal.data
+            )
         })
     }
 

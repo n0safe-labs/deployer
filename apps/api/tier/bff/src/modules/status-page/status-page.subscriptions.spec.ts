@@ -110,6 +110,7 @@ function memoryStore(seedSubscribers: StatusPageSubscriberRecord[] = []) {
                     confirmedAt: null,
                     unsubscribedAt: null,
                     createdAt: new Date(),
+                    updatedAt: new Date(),
                 }
                 subscribers.push(row)
                 return row
@@ -293,6 +294,7 @@ describe('subscribe → confirm → unsubscribe', () => {
             confirmedAt: null,
             unsubscribedAt: null,
             createdAt: new Date(),
+            updatedAt: new Date(),
         }
         const { store } = memoryStore([expired])
         const service = new StatusPageService.live()
@@ -387,6 +389,7 @@ describe('incident writes verify the root in the caller tree', () => {
             confirmedAt: new Date(),
             unsubscribedAt: null,
             createdAt: new Date(),
+            updatedAt: new Date(),
         }
         const { store, incidents, deliveries } = memoryStore([confirmed])
         incidents.push({

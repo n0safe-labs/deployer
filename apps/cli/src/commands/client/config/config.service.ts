@@ -14,8 +14,8 @@ import { BffClient } from '../../../client/bff-client'
 import { CliError } from '../../../runtime/output-errors/errors'
 
 import type { CredentialStore } from '../../../client/credential-store'
-import type { CommandResult } from '../../../runtime/output-errors/cli-output'
 import type { CommandError } from '../../../runtime/command/effect-command'
+import type { CommandResult } from '../../../runtime/output-errors/cli-output'
 
 export type ConfigExportView =
     EffectiveConfig | { readonly out: string; readonly bytes: number }

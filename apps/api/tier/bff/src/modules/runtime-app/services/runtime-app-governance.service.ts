@@ -2,16 +2,23 @@ import { ORPCError } from '@orpc/client'
 import { Context, Effect } from 'effect'
 
 import type {
+    RuntimeGovernanceAuditAllApplyInput,
     RuntimeGovernanceAuditApplyInput,
+    RuntimeGovernanceAuditCheckpointCreateAll,
     RuntimeGovernanceAuditCheckpointCreated,
     RuntimeGovernanceAuditCheckpoints,
+    RuntimeGovernanceAuditCheckpointsAll,
     RuntimeGovernanceAuditExport,
+    RuntimeGovernanceAuditExportAll,
+    RuntimeGovernanceAuditRetentionApplyAll,
     RuntimeGovernanceAuditRetentionApplyResult,
     RuntimeGovernanceAuditRetentionPolicy,
     RuntimeGovernanceAuditRetentionPolicyEnvelope,
     RuntimeGovernanceAuditRetentionPolicySet,
     RuntimeGovernanceAuditRetentionStats,
+    RuntimeGovernanceAuditRetentionStatsAll,
     RuntimeGovernanceAuditVerification,
+    RuntimeGovernanceAuditVerifyAll,
     RuntimeGovernanceNodeQuery,
     RuntimeGovernanceQuotaDeleteResult,
     RuntimeGovernanceQuotaEffective,
@@ -184,6 +191,43 @@ export type RuntimeAppGovernanceServiceShape = {
         input: RuntimeGovernanceAuditApplyInput
     ) => Effect.Effect<
         RuntimeGovernanceAuditRetentionApplyResult,
+        unknown,
+        RuntimeAppGovernanceClientsPort
+    >
+    readonly verifyAuditAll: () => Effect.Effect<
+        RuntimeGovernanceAuditVerifyAll,
+        unknown,
+        RuntimeAppGovernanceClientsPort
+    >
+    readonly exportAuditAll: (
+        actorId: string
+    ) => Effect.Effect<
+        RuntimeGovernanceAuditExportAll,
+        unknown,
+        RuntimeAppGovernanceClientsPort
+    >
+    readonly listAuditCheckpointsAll: () => Effect.Effect<
+        RuntimeGovernanceAuditCheckpointsAll,
+        unknown,
+        RuntimeAppGovernanceClientsPort
+    >
+    readonly createAuditCheckpointAll: (
+        actorId: string
+    ) => Effect.Effect<
+        RuntimeGovernanceAuditCheckpointCreateAll,
+        unknown,
+        RuntimeAppGovernanceClientsPort
+    >
+    readonly retentionStatsAll: () => Effect.Effect<
+        RuntimeGovernanceAuditRetentionStatsAll,
+        unknown,
+        RuntimeAppGovernanceClientsPort
+    >
+    readonly retentionApplyAll: (
+        actorId: string,
+        input: RuntimeGovernanceAuditAllApplyInput
+    ) => Effect.Effect<
+        RuntimeGovernanceAuditRetentionApplyAll,
         unknown,
         RuntimeAppGovernanceClientsPort
     >
@@ -493,6 +537,115 @@ export class RuntimeAppGovernanceService extends Context.Service<
                 )
                 return yield* runtime.audit.retention
                     .apply({
+                        body: {
+                            ...input,
+                            organizationId,
+                            actorId,
+                        },
+                    })
+                    .pipe(Effect.mapError(mapRuntimeError))
+            })
+        }
+
+        verifyAuditAll(): ReturnType<
+            RuntimeAppGovernanceServiceShape['verifyAuditAll']
+        > {
+            return Effect.gen(function* () {
+                const organizationId = currentOrganizationId()
+                const port = yield* RuntimeAppGovernanceClientsPort
+                const runtime = port.effectFor(
+                    'runtime',
+                    runtimeGovernanceContract
+                )
+                return yield* runtime.audit
+                    .verifyAll({ body: { organizationId } })
+                    .pipe(Effect.mapError(mapRuntimeError))
+            })
+        }
+
+        exportAuditAll(
+            actorId: string
+        ): ReturnType<RuntimeAppGovernanceServiceShape['exportAuditAll']> {
+            return Effect.gen(function* () {
+                const organizationId = currentOrganizationId()
+                const port = yield* RuntimeAppGovernanceClientsPort
+                const runtime = port.effectFor(
+                    'runtime',
+                    runtimeGovernanceContract
+                )
+                return yield* runtime.audit
+                    .exportAll({
+                        body: { organizationId, actorId },
+                    })
+                    .pipe(Effect.mapError(mapRuntimeError))
+            })
+        }
+
+        listAuditCheckpointsAll(): ReturnType<
+            RuntimeAppGovernanceServiceShape['listAuditCheckpointsAll']
+        > {
+            return Effect.gen(function* () {
+                const organizationId = currentOrganizationId()
+                const port = yield* RuntimeAppGovernanceClientsPort
+                const runtime = port.effectFor(
+                    'runtime',
+                    runtimeGovernanceContract
+                )
+                return yield* runtime.audit.checkpointsAll
+                    .list({ query: { organizationId } })
+                    .pipe(Effect.mapError(mapRuntimeError))
+            })
+        }
+
+        createAuditCheckpointAll(
+            actorId: string
+        ): ReturnType<
+            RuntimeAppGovernanceServiceShape['createAuditCheckpointAll']
+        > {
+            return Effect.gen(function* () {
+                const organizationId = currentOrganizationId()
+                const port = yield* RuntimeAppGovernanceClientsPort
+                const runtime = port.effectFor(
+                    'runtime',
+                    runtimeGovernanceContract
+                )
+                return yield* runtime.audit.checkpointsAll
+                    .create({
+                        body: { organizationId, actorId },
+                    })
+                    .pipe(Effect.mapError(mapRuntimeError))
+            })
+        }
+
+        retentionStatsAll(): ReturnType<
+            RuntimeAppGovernanceServiceShape['retentionStatsAll']
+        > {
+            return Effect.gen(function* () {
+                const organizationId = currentOrganizationId()
+                const port = yield* RuntimeAppGovernanceClientsPort
+                const runtime = port.effectFor(
+                    'runtime',
+                    runtimeGovernanceContract
+                )
+                return yield* runtime.audit
+                    .retentionStatsAll({ query: { organizationId } })
+                    .pipe(Effect.mapError(mapRuntimeError))
+            })
+        }
+
+        retentionApplyAll(
+            actorId: string,
+            input: RuntimeGovernanceAuditAllApplyInput
+        ): ReturnType<RuntimeAppGovernanceServiceShape['retentionApplyAll']> {
+            return Effect.gen(function* () {
+                const organizationId = currentOrganizationId()
+                const port = yield* RuntimeAppGovernanceClientsPort
+                const runtime = port.effectFor(
+                    'runtime',
+                    runtimeGovernanceContract
+                )
+                return yield* runtime.audit
+                    .retentionApplyAll({
                         body: {
                             ...input,
                             organizationId,

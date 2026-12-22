@@ -24,7 +24,10 @@ import {
     type ScopeKind,
     type ScopedRoleGrant,
 } from '@deployer/auth/authz'
-import { assertGrantable } from '@deployer/auth/permissions'
+import {
+    assertGrantable,
+    resolveNodeSelector,
+} from '@deployer/auth/permissions'
 import type {
     RoleCapabilityDiff,
     RoleDecisionPage,
@@ -51,7 +54,9 @@ import {
     evaluatePermission,
     foldGroupGrants,
     grantAppliesAt,
+    nodeSelectorUnresolvedViolation,
     unattributedSources,
+    type AccessViolation,
     type EvaluatedGrant,
     type PermissionDecision,
     type RequestFacts,
@@ -70,6 +75,7 @@ import {
     type AssignmentFilter,
     type ExternalGrantInfo,
     type NewDecisionRow,
+    type NodeInventoryResult,
     type RoleAssignmentRow,
     type RoleRow,
     type RoleTemplateRow,
@@ -397,6 +403,16 @@ function fallbackTemplateViews(scope: RoleScope | undefined): RoleTemplate[] {
         .filter((template) => scope === undefined || template.scope === scope)
 }
 
+/** Decisions as the contract serialises them (mutable arrays). */
+function contractDecisions(
+    decisions: readonly PermissionDecision[]
+): RoleEffectiveExplain['decisions'] {
+    return decisions.map((decision) => ({
+        ...decision,
+        violations: [...decision.violations],
+    }))
+}
+
 /** The explanation of one grant, with the typed condition reduced to its display form. */
 function grantExplanationOf(grant: EvaluatedGrant): RoleGrantExplanation {
     return {
@@ -464,6 +480,31 @@ function requestFactsOf(
         ...(ip.length === 0 ? {} : { ip }),
         ...(environmentKind.length === 0 ? {} : { environmentKind }),
     }
+}
+
+/** Collect and dedupe typed refusals from grant resolution and permission decisions. */
+function collectViolations(input: {
+    readonly selectorViolations: readonly AccessViolation[]
+    readonly decisions: readonly PermissionDecision[]
+}): AccessViolation[] {
+    const seen = new Set<string>()
+    const violations: AccessViolation[] = []
+    for (const violation of [
+        ...input.selectorViolations,
+        ...input.decisions.flatMap((decision) => decision.violations),
+    ]) {
+        const key = [
+            violation.code,
+            violation.permission ?? '',
+            violation.grantId ?? '',
+            violation.dependency ?? '',
+            violation.detail,
+        ].join('\u0000')
+        if (seen.has(key)) continue
+        seen.add(key)
+        violations.push(violation)
+    }
+    return violations
 }
 
 /** The role names whose role-subject group grants are relevant to a subject state. */
@@ -1996,13 +2037,14 @@ export class RoleService extends Context.Service<
                     scope,
                     input.scopeId
                 )
-                const authzGrants = yield* this.evaluatedGrants({
+                const evaluated = yield* this.evaluatedGrants({
                     subjectId: input.subjectId,
                     scope,
                     scopeId: input.scopeId,
                     subjectRole,
                     builtIn,
                 })
+                const authzGrants = evaluated.grants
                 // Fold group grants where the ladder role maps onto a project
                 // role and the grant sits in the requested group/project scope;
                 // everything else stays residual and is reported, never dropped.
@@ -2073,6 +2115,10 @@ export class RoleService extends Context.Service<
                     ),
                 ].sort()
 
+                const violations = collectViolations({
+                    selectorViolations: evaluated.violations,
+                    decisions,
+                })
                 const explanation: RoleEffectiveExplain = {
                     subjectId: input.subjectId,
                     scope,
@@ -2091,8 +2137,9 @@ export class RoleService extends Context.Service<
                     denied: deniedPermissions(decisions),
                     sources,
                     grants: grants.map(grantExplanationOf),
-                    decisions,
+                    decisions: contractDecisions(decisions),
                     unattributed,
+                    violations,
                 }
 
                 // The admin drawer reads this table; the append is also the retention write.
@@ -2325,13 +2372,14 @@ export class RoleService extends Context.Service<
                     scope,
                     input.scopeId
                 )
-                const currentAuthzGrants = yield* this.evaluatedGrants({
+                const currentEvaluated = yield* this.evaluatedGrants({
                     subjectId: input.subjectId,
                     scope,
                     scopeId: input.scopeId,
                     subjectRole,
                     builtIn,
                 })
+                const currentAuthzGrants = currentEvaluated.grants
                 const beforeFold = yield* this.foldGroupGrantsFor({
                     subjectId: input.subjectId,
                     scope,
@@ -2412,6 +2460,10 @@ export class RoleService extends Context.Service<
                     isDeclared: isPermission,
                     foldedGroupGrantIds: afterFold.foldedGroupGrantIds,
                 })
+                const violations = collectViolations({
+                    selectorViolations: currentEvaluated.violations,
+                    decisions: afterDecisions,
+                })
 
                 const before = beforeDecisions
                     .filter((decision) => decision.allowed)
@@ -2439,8 +2491,9 @@ export class RoleService extends Context.Service<
                         (permission) => !afterSet.has(permission)
                     ),
                     denied: deniedPermissions(afterDecisions),
-                    decisions: afterDecisions,
+                    decisions: contractDecisions(afterDecisions),
                     unattributed,
+                    violations,
                 }
             })
         }
@@ -2487,7 +2540,10 @@ export class RoleService extends Context.Service<
             readonly subjectRole: string | null
             readonly builtIn: readonly string[]
         }): Effect.Effect<
-            EvaluatedGrant[],
+            {
+                readonly grants: EvaluatedGrant[]
+                readonly violations: AccessViolation[]
+            },
             never,
             RoleRepository | DatabasePort | ProjectAccessService
         > {
@@ -2497,6 +2553,7 @@ export class RoleService extends Context.Service<
                     input.subjectId
                 )
                 const grants: EvaluatedGrant[] = []
+                const violations: AccessViolation[] = []
                 // The built-in pseudo-grant carries the SCOPED set (platform role ∪
                 // project membership): a project owner's `service:deploy` must be
                 // explainable, not silently dropped because it is not a platform
@@ -2528,13 +2585,80 @@ export class RoleService extends Context.Service<
                     scope: input.scope,
                     scopeId: input.scopeId,
                 }
-                for (const row of rows) {
+                const selectorRows = rows.filter(
+                    (row) => row.scope === 'node_selector'
+                )
+                const regularRows = rows.filter(
+                    (row) =>
+                        row.scope !== 'node_selector' &&
+                        (row.scopeSelector === null ||
+                            row.scopeSelector === undefined)
+                )
+                for (const row of regularRows) {
                     const grant = evaluatedGrantOf(row, {
                         scope: roleScopeOfKind(row.scope) ?? 'global',
                         scopeId: row.scopeId,
                         inherited: false,
                     })
                     if (grantAppliesAt(grant, requested)) grants.push(grant)
+                }
+                if (selectorRows.length > 0) {
+                    let inventory: NodeInventoryResult
+                    if (typeof repository.listNodeInventory === 'function') {
+                        inventory = yield* repository.listNodeInventory()
+                    } else {
+                        inventory = {
+                            ok: false,
+                            reason: 'cluster_nodes node inventory reader is unavailable',
+                        }
+                    }
+                    for (const row of selectorRows) {
+                        if (!inventory.ok) {
+                            violations.push(
+                                nodeSelectorUnresolvedViolation({
+                                    grantId: row.id,
+                                    detail: `cluster_nodes node inventory is unavailable: ${inventory.reason}`,
+                                })
+                            )
+                            continue
+                        }
+                        const resolution = resolveNodeSelector(
+                            row.scopeSelector,
+                            inventory.nodes
+                        )
+                        if (!resolution.ok) {
+                            violations.push(
+                                nodeSelectorUnresolvedViolation({
+                                    grantId: row.id,
+                                    detail: `node selector could not be resolved: ${resolution.reason}`,
+                                })
+                            )
+                            continue
+                        }
+                        if (resolution.nodeIds.length === 0) {
+                            violations.push(
+                                nodeSelectorUnresolvedViolation({
+                                    grantId: row.id,
+                                    detail: 'node selector matched no active node in cluster_nodes node inventory',
+                                })
+                            )
+                            continue
+                        }
+                        const roleScope =
+                            roleScopeOfKind(row.roleScope) ?? 'node'
+                        for (const nodeId of resolution.nodeIds) {
+                            const grant = evaluatedGrantOf(row, {
+                                scope: 'node',
+                                scopeId: nodeId,
+                                inherited: false,
+                            })
+                            grants.push({
+                                ...grant,
+                                id: `${grant.id}:${nodeId}`,
+                                roleScope,
+                            })
+                        }
+                    }
                 }
                 // A project grant is inherited by the environments under it. The gate
                 // walks the lineage; the preview folds the parent grant into the
@@ -2545,7 +2669,7 @@ export class RoleService extends Context.Service<
                         input.scopeId
                     )
                     if (projectId !== null) {
-                        for (const row of rows) {
+                        for (const row of regularRows) {
                             if (
                                 roleScopeOfKind(row.scope) !== 'project' ||
                                 row.scopeId !== projectId
@@ -2562,7 +2686,7 @@ export class RoleService extends Context.Service<
                         }
                     }
                 }
-                return grants
+                return { grants, violations }
             })
         }
 
@@ -2706,7 +2830,8 @@ export class RoleService extends Context.Service<
                 installRoleSnapshot(
                     catalogue.epoch,
                     catalogue.roles,
-                    catalogue.assignments
+                    catalogue.assignments,
+                    catalogue.violations ?? []
                 )
             })
         }

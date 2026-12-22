@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 
 import { MAX_FILTER_DEPTH } from '../filter-matcher/filter-matcher'
+
 import {
     parseResourceRules,
     safeParseResourceRules,

@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "enabled": {
+      "default": true,
+      "type": "boolean"
+    },
+    "eventFilters": {
+      "default": [
+        "*"
+      ],
+      "items": {
+        "maxLength": 200,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 50,
+      "type": "array"
+    },
+    "forwardTimeoutMs": {
+      "default": 10000,
+      "maximum": 60000,
+      "minimum": 100,
+      "type": "integer"
+    },
+    "maxBodyBytes": {
+      "default": 65536,
+      "maximum": 1048576,
+      "minimum": 256,
+      "type": "integer"
+    },
+    "name": {
+      "maxLength": 100,
+      "minLength": 1,
+      "type": "string"
+    },
+    "rateLimitPerMinute": {
+      "default": 60,
+      "maximum": 10000,
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "name"
+  ],
+  "type": "object"
+}

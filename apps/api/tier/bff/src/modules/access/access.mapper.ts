@@ -22,6 +22,7 @@ import type {
     AccessRoleGrantExplanation,
     AccessRoleOption,
     AccessRoleTemplate,
+    AccessRoleViolation,
     AccessSession,
     AccessSimulation,
     AccessUnattributedAccess,
@@ -446,6 +447,8 @@ export interface LedgerApiKey {
     start: string | null
     role: string
     permissions: readonly string[]
+    /** Optional only so an identity build that predates the field still maps: absence means unrestricted. */
+    ipAllowlist?: readonly string[] | undefined
     scope:
         | { readonly type: 'platform' }
         | { readonly type: 'project'; readonly projectId: string }
@@ -498,6 +501,7 @@ export function toApiKeyRow(
         role: key.role,
         roleLabel: roleLabelOf(roles, key.role) ?? key.role,
         permissions: [...key.permissions],
+        ipAllowlist: [...(key.ipAllowlist ?? [])],
         scope: {
             type: key.scope.type,
             projectId,
@@ -822,6 +826,31 @@ export function toGrantExplanation(
     }
 }
 
+export interface IdentityRoleViolation {
+    code:
+        | 'client_ip_unavailable'
+        | 'node_selector_unresolved'
+        | 'condition_not_met'
+        | 'unknown_condition'
+        | 'missing_request_fact'
+    permission: string | null
+    grantId: string | null
+    dependency: string | null
+    detail: string
+}
+
+export function toRoleViolation(
+    violation: IdentityRoleViolation
+): AccessRoleViolation {
+    return {
+        code: violation.code,
+        permission: violation.permission,
+        grantId: violation.grantId,
+        dependency: violation.dependency,
+        detail: violation.detail,
+    }
+}
+
 export interface IdentityEffectiveDecision {
     permission: string
     allowed: boolean
@@ -832,10 +861,13 @@ export interface IdentityEffectiveDecision {
     /** Optional only so an identity build that predates the field still maps as no refusal. */
     conditionRefusal?:
         | 'missing-request-fact'
+        | 'client_ip_unavailable'
         | 'unknown-condition'
         | 'condition-not-met'
         | null
         | undefined
+    /** Optional only so an identity build that predates the field still maps as no violations. */
+    violations?: readonly IdentityRoleViolation[] | undefined
 }
 
 export function toEffectiveDecision(
@@ -849,6 +881,7 @@ export function toEffectiveDecision(
         expiresAt: toIsoOrNull(decision.expiresAt),
         conditions: [...decision.conditions],
         conditionRefusal: decision.conditionRefusal ?? null,
+        violations: (decision.violations ?? []).map(toRoleViolation),
     }
 }
 
@@ -887,6 +920,8 @@ export interface IdentityEffectiveExplain {
      * "not reported", carried as an empty list rather than invented entries.
      */
     unattributed?: readonly IdentityUnattributedAccess[] | undefined
+    /** Optional only so an identity build that predates the field still maps as no violations. */
+    violations?: readonly IdentityRoleViolation[] | undefined
 }
 
 export function toRoleEffectiveExplain(
@@ -906,6 +941,7 @@ export function toRoleEffectiveExplain(
         grants: explain.grants.map(toGrantExplanation),
         decisions: explain.decisions.map(toEffectiveDecision),
         unattributed: (explain.unattributed ?? []).map(toUnattributedAccess),
+        violations: (explain.violations ?? []).map(toRoleViolation),
     }
 }
 
@@ -925,6 +961,8 @@ export interface IdentityRoleSimulation {
      * "not reported", carried as an empty list rather than invented entries.
      */
     unattributed?: readonly IdentityUnattributedAccess[] | undefined
+    /** Optional only so an identity build that predates the field still maps as no violations. */
+    violations?: readonly IdentityRoleViolation[] | undefined
 }
 
 export function toRoleSimulation(
@@ -942,6 +980,7 @@ export function toRoleSimulation(
         denied: [...simulation.denied],
         decisions: simulation.decisions.map(toEffectiveDecision),
         unattributed: (simulation.unattributed ?? []).map(toUnattributedAccess),
+        violations: (simulation.violations ?? []).map(toRoleViolation),
     }
 }
 

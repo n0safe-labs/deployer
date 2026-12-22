@@ -1,0 +1,32 @@
+{
+    "name": "unary-processes-policy-get",
+    "category": "unary",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/processes/policy",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "json": {
+            "maxChildren": 8,
+            "createRateLimitPerMinute": 10,
+            "killSwitch": false,
+            "execEnabled": true,
+            "execRequiresApproval": false,
+            "runAsUid": 1000,
+            "runAsGid": 1000,
+            "privileged": false,
+            "capabilitiesDrop": ["ALL"],
+            "capabilitiesAdd": [],
+            "readonlyRootfs": true,
+            "noNewPrivileges": true,
+            "seccompProfile": "RuntimeDefault",
+            "revision": 1
+        }
+    },
+    "requires": "fake-agent"
+}

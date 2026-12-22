@@ -341,8 +341,17 @@ export class WorkloadTokenVerifier {
             }
 
             const identity = yield* NodeIdentity
+            const configuredNodeId = state.config?.nodeId
+            const localNodeIds = [
+                identity.nodeId,
+                ...(typeof configuredNodeId === 'string' &&
+                configuredNodeId.length > 0 &&
+                configuredNodeId !== identity.nodeId
+                    ? [configuredNodeId]
+                    : []),
+            ]
             const targetNodes = claims.nodes ?? [claims.node]
-            if (!targetNodes.includes(identity.nodeId)) {
+            if (!targetNodes.some((nodeId) => localNodeIds.includes(nodeId))) {
                 return yield* reject(
                     401,
                     'WORKLOAD_TOKEN_WRONG_NODE',
@@ -385,7 +394,7 @@ export class WorkloadTokenVerifier {
             }
 
             if (
-                credential.nodeId !== identity.nodeId ||
+                !localNodeIds.includes(credential.nodeId) ||
                 !targetNodes.includes(credential.nodeId)
             ) {
                 return yield* reject(
@@ -450,7 +459,13 @@ export class WorkloadTokenVerifier {
                 )
             }
 
-            return {
+            const principal: WorkloadPrincipal & {
+                readonly gen: number
+                readonly exp: number
+                readonly jti: string
+                readonly aud: string
+                readonly nodes: readonly string[]
+            } = {
                 workloadId: credential.workloadId,
                 serviceId: credential.serviceId,
                 deploymentId: credential.deploymentId,
@@ -458,10 +473,16 @@ export class WorkloadTokenVerifier {
                 environment: credential.environment,
                 organizationId: credential.organizationId,
                 environmentId: claims.environmentId,
-                node: identity.nodeId,
+                node: credential.nodeId,
                 scopes: [...claims.scopes],
                 expiresAt,
+                gen: claims.gen,
+                exp: claims.exp,
+                jti: claims.jti,
+                aud: claims.aud,
+                nodes: claims.nodes ?? [claims.node],
             }
+            return principal
         })
     }
 }

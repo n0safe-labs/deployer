@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "provider": {
+      "enum": [
+        "kubernetes",
+        "nomad"
+      ],
+      "type": "string"
+    },
+    "snapshotClass": {
+      "maxLength": 200,
+      "minLength": 1,
+      "type": "string"
+    },
+    "volumeName": {
+      "maxLength": 255,
+      "minLength": 1,
+      "type": "string"
+    }
+  },
+  "required": [
+    "volumeName",
+    "provider"
+  ],
+  "type": "object"
+}

@@ -351,6 +351,7 @@ function fakePort(
     const jsonl = JSON.stringify({ seq: 1 })
     const contentHash = createHash('sha256').update(jsonl, 'utf8').digest('hex')
     return {
+        nodes: vi.fn(() => Effect.succeed([] as readonly string[])),
         verify: vi.fn(() =>
             Effect.succeed({
                 nodeId,
@@ -740,8 +741,8 @@ describe('RuntimeAppGovernanceService audit + retention proxy', () => {
         expect(error).toMatchObject({
             code: 'RUNTIME_GOVERNANCE_DEPENDENCY_UNAVAILABLE',
             data: {
-                dependency: 'node-agent admin socket',
-                reason: 'admin_socket_missing',
+                dependency: 'node-admin-transport',
+                reason: expect.stringContaining('admin_socket_missing'),
             },
         })
         expect(
@@ -846,12 +847,15 @@ describe('RuntimeAppGovernanceService audit + retention proxy', () => {
             dryRun: false,
             reason: null,
         })
-        expect(port.applyRetention).toHaveBeenCalledWith({
-            maxAgeMs: null,
-            maxEvents: 5,
-            maxBytes: null,
-            dryRun: false,
-        })
+        expect(port.applyRetention).toHaveBeenCalledWith(
+            {
+                maxAgeMs: null,
+                maxEvents: 5,
+                maxBytes: null,
+                dryRun: false,
+            },
+            undefined
+        )
 
         const invalidChainPort = fakePort({
             applyRetention: vi.fn(() =>
@@ -887,7 +891,591 @@ describe('RuntimeAppGovernanceService audit + retention proxy', () => {
     })
 })
 
+describe('RuntimeAppGovernanceService node targeting', () => {
+    it('passes explicit nodeId through every audit and retention port call', async () => {
+        const { repository } = makeRepository()
+        const port = fakePort()
+        const { service, run } = runWith(repository, port)
+
+        await run(service.auditVerify(ORG, 'node-a'))
+        expect(port.verify).toHaveBeenCalledWith('node-a')
+
+        await run(service.auditExport(ORG, 'user-1', 'node-a'))
+        expect(port.exportJsonl).toHaveBeenCalledWith('node-a')
+
+        await run(service.auditCheckpointsList(ORG, 'node-a'))
+        expect(port.listCheckpoints).toHaveBeenCalledWith('node-a')
+
+        await run(service.auditCheckpointCreate(ORG, 'user-1', 'node-a'))
+        expect(port.createCheckpoint).toHaveBeenCalledWith('node-a')
+
+        await run(
+            service.retentionPolicySet(ORG, 'user-1', {
+                nodeId: 'node-a',
+                maxEvents: 5,
+                enabled: true,
+            })
+        )
+        await run(service.retentionStats(ORG, 'node-a'))
+        expect(port.retentionStats).toHaveBeenCalledWith('node-a')
+
+        await run(
+            service.retentionApply(ORG, 'user-1', {
+                nodeId: 'node-a',
+                dryRun: true,
+            })
+        )
+        expect(port.applyRetention).toHaveBeenCalledWith(
+            {
+                maxAgeMs: null,
+                maxEvents: 5,
+                maxBytes: null,
+                dryRun: true,
+            },
+            'node-a'
+        )
+    })
+
+    it('applies each node retention policy against that node through the port', async () => {
+        const { repository } = makeRepository({
+            retention: [
+                retentionRecord({
+                    id: '33333333-3333-4333-8333-333333333331',
+                    nodeId: 'node-a',
+                    maxAgeMs: null,
+                    maxEvents: 5,
+                }),
+                retentionRecord({
+                    id: '33333333-3333-4333-8333-333333333332',
+                    nodeId: 'node-b',
+                    maxAgeMs: null,
+                    maxEvents: 20,
+                }),
+            ],
+        })
+        const port = fakePort({
+            applyRetention: vi.fn((_input, nodeId?: string) =>
+                Effect.succeed({
+                    nodeId: nodeId ?? 'missing',
+                    ok: true,
+                    pruned: nodeId === 'node-a' ? 1 : 4,
+                    prunedThroughSeq: 1,
+                    retained: 5,
+                    reason: null,
+                })
+            ),
+        })
+        const { service, run } = runWith(repository, port)
+
+        await expect(
+            run(
+                service.retentionApply(ORG, 'user-1', {
+                    nodeId: 'node-a',
+                    dryRun: false,
+                })
+            )
+        ).resolves.toMatchObject({ nodeId: 'node-a', pruned: 1 })
+        await expect(
+            run(
+                service.retentionApply(ORG, 'user-1', {
+                    nodeId: 'node-b',
+                    dryRun: false,
+                })
+            )
+        ).resolves.toMatchObject({ nodeId: 'node-b', pruned: 4 })
+
+        expect(port.applyRetention).toHaveBeenNthCalledWith(
+            1,
+            {
+                maxAgeMs: null,
+                maxEvents: 5,
+                maxBytes: null,
+                dryRun: false,
+            },
+            'node-a'
+        )
+        expect(port.applyRetention).toHaveBeenNthCalledWith(
+            2,
+            {
+                maxAgeMs: null,
+                maxEvents: 20,
+                maxBytes: null,
+                dryRun: false,
+            },
+            'node-b'
+        )
+    })
+
+    it('refuses a node agent response that reports another node as a typed precondition', async () => {
+        const { repository } = makeRepository()
+        const port = fakePort({
+            verify: vi.fn(() =>
+                Effect.succeed({
+                    nodeId: 'node-b',
+                    ok: true,
+                    checked: 10,
+                    headSeq: 10,
+                    headHash: 'a'.repeat(64),
+                    firstBroken: null,
+                })
+            ),
+        })
+        const { service, run } = runWith(repository, port)
+        const error = await run(
+            service.auditVerify(ORG, 'node-a').pipe(Effect.flip)
+        )
+        expect(error).toMatchObject({
+            code: 'RUNTIME_GOVERNANCE_PRECONDITION_FAILED',
+            data: {
+                dependency: 'node-admin-transport',
+                reason: 'node_id_mismatch',
+            },
+        })
+    })
+})
+
+describe('RuntimeAppGovernanceService multi-node fan-out', () => {
+    const twoNodeIds = ['node-a', 'node-b'] as readonly string[]
+
+    const multiNodePort = (
+        overrides: Partial<NodeAgentGovernancePort['Service']> = {}
+    ) => {
+        const checkpointFor = (nodeId: string) => ({
+            id: nodeId === 'node-a' ? 1 : 2,
+            headSeq: nodeId === 'node-a' ? 10 : 20,
+            headHash: 'a'.repeat(64),
+            digest: 'b'.repeat(64),
+            createdAt: 1_700_000_000_000,
+        })
+        const jsonlFor = (nodeId: string) => JSON.stringify({ nodeId, seq: 1 })
+        return fakePort({
+            nodes: vi.fn(() => Effect.succeed(twoNodeIds)),
+            verify: vi.fn((nodeId?: string) =>
+                Effect.succeed({
+                    nodeId: nodeId ?? 'missing',
+                    ok: true,
+                    checked: nodeId === 'node-a' ? 10 : 20,
+                    headSeq: nodeId === 'node-a' ? 10 : 20,
+                    headHash: 'a'.repeat(64),
+                    firstBroken: null,
+                })
+            ),
+            createCheckpoint: vi.fn((nodeId?: string) =>
+                Effect.succeed({
+                    nodeId: nodeId ?? 'missing',
+                    checkpoint: checkpointFor(nodeId ?? 'missing'),
+                })
+            ),
+            listCheckpoints: vi.fn((nodeId?: string) =>
+                Effect.succeed({
+                    nodeId: nodeId ?? 'missing',
+                    checkpoints: [checkpointFor(nodeId ?? 'missing')],
+                })
+            ),
+            exportJsonl: vi.fn((nodeId?: string) => {
+                const jsonl = jsonlFor(nodeId ?? 'missing')
+                return Effect.succeed({
+                    nodeId: nodeId ?? 'missing',
+                    jsonl,
+                    contentHash: createHash('sha256')
+                        .update(jsonl, 'utf8')
+                        .digest('hex'),
+                    eventCount: 1,
+                    firstSeq: 1,
+                    lastSeq: 1,
+                })
+            }),
+            retentionStats: vi.fn((nodeId?: string) =>
+                Effect.succeed({
+                    nodeId: nodeId ?? 'missing',
+                    eventCount: nodeId === 'node-a' ? 10 : 20,
+                    bytes: 1_234,
+                    oldestSeq: 1,
+                    newestSeq: 20,
+                    oldestOccurredAt: 1_700_000_000_000,
+                    newestOccurredAt: 1_700_000_001_000,
+                    checkpointCount: 2,
+                    prunedCount: 0,
+                })
+            ),
+            applyRetention: vi.fn((input, nodeId?: string) =>
+                Effect.succeed({
+                    nodeId: nodeId ?? 'missing',
+                    ok: true,
+                    pruned: input.maxEvents ?? 0,
+                    prunedThroughSeq: 5,
+                    retained: 5,
+                    reason: null,
+                })
+            ),
+            ...overrides,
+        })
+    }
+
+    it('fans verify, export, checkpoints, stats and retention apply out across all nodes', async () => {
+        const { repository, checkpoints, exports } = makeRepository({
+            retention: [
+                retentionRecord({
+                    id: '33333333-3333-4333-8333-333333333331',
+                    nodeId: 'node-a',
+                    maxAgeMs: null,
+                    maxEvents: 5,
+                }),
+                retentionRecord({
+                    id: '33333333-3333-4333-8333-333333333332',
+                    nodeId: 'node-b',
+                    maxAgeMs: null,
+                    maxEvents: 20,
+                }),
+            ],
+        })
+        const port = multiNodePort()
+        const { service, run } = runWith(repository, port)
+
+        const verified = await run(service.auditVerifyAll(ORG))
+        expect(verified).toMatchObject({
+            ok: true,
+            failures: [],
+            nodes: [
+                { nodeId: 'node-a', checked: 10 },
+                { nodeId: 'node-b', checked: 20 },
+            ],
+        })
+        expect(port.nodes).toHaveBeenCalledTimes(1)
+        expect(port.verify).toHaveBeenNthCalledWith(1, 'node-a')
+        expect(port.verify).toHaveBeenNthCalledWith(2, 'node-b')
+
+        const exported = await run(service.auditExportAll(ORG, 'user-1'))
+        expect(exported).toMatchObject({
+            ok: true,
+            failures: [],
+            exports: [
+                { nodeId: 'node-a', eventCount: 1 },
+                { nodeId: 'node-b', eventCount: 1 },
+            ],
+        })
+        expect(exports).toHaveLength(2)
+        expect(exports.map((row) => row.nodeId).sort()).toEqual([
+            'node-a',
+            'node-b',
+        ])
+        expect(exports.every((row) => row.organizationId === ORG)).toBe(true)
+
+        const listed = await run(service.auditCheckpointsListAll(ORG))
+        expect(listed).toMatchObject({
+            ok: true,
+            failures: [],
+            nodes: [
+                {
+                    nodeId: 'node-a',
+                    checkpoints: [{ checkpointId: 1 }],
+                },
+                {
+                    nodeId: 'node-b',
+                    checkpoints: [{ checkpointId: 2 }],
+                },
+            ],
+        })
+        expect(checkpoints.size).toBe(2)
+        for (const entry of checkpoints.values()) {
+            expect(entry.organizationId).toBe(ORG)
+        }
+
+        const created = await run(
+            service.auditCheckpointCreateAll(ORG, 'user-1')
+        )
+        expect(created).toMatchObject({
+            ok: true,
+            failures: [],
+            nodes: [
+                { nodeId: 'node-a', checkpoint: { actor: 'user-1' } },
+                { nodeId: 'node-b', checkpoint: { actor: 'user-1' } },
+            ],
+        })
+
+        const stats = await run(service.retentionStatsAll(ORG))
+        expect(stats).toMatchObject({
+            ok: true,
+            failures: [],
+            nodes: [
+                { nodeId: 'node-a', eventCount: 10 },
+                { nodeId: 'node-b', eventCount: 20 },
+            ],
+        })
+
+        const applied = await run(
+            service.retentionApplyAll(ORG, 'user-1', { dryRun: true })
+        )
+        expect(applied).toMatchObject({
+            ok: true,
+            failures: [],
+            nodes: [
+                { nodeId: 'node-a', pruned: 5, dryRun: true },
+                { nodeId: 'node-b', pruned: 20, dryRun: true },
+            ],
+        })
+        expect(port.applyRetention).toHaveBeenNthCalledWith(
+            1,
+            {
+                maxAgeMs: null,
+                maxEvents: 5,
+                maxBytes: null,
+                dryRun: true,
+            },
+            'node-a'
+        )
+        expect(port.applyRetention).toHaveBeenNthCalledWith(
+            2,
+            {
+                maxAgeMs: null,
+                maxEvents: 20,
+                maxBytes: null,
+                dryRun: true,
+            },
+            'node-b'
+        )
+    })
+
+    it('returns honest partial results with typed per-node failures', async () => {
+        const { repository, exports } = makeRepository()
+        const port = multiNodePort({
+            verify: vi.fn((nodeId?: string) =>
+                nodeId === 'node-b'
+                    ? Effect.fail(
+                          new NodeAgentGovernanceUnavailableError(
+                              'admin_socket_missing: node b'
+                          )
+                      )
+                    : Effect.succeed({
+                          nodeId: nodeId ?? 'missing',
+                          ok: true,
+                          checked: 10,
+                          headSeq: 10,
+                          headHash: 'a'.repeat(64),
+                          firstBroken: null,
+                      })
+            ),
+            exportJsonl: vi.fn((nodeId?: string) => {
+                const jsonl =
+                    nodeId === 'node-b'
+                        ? `${JSON.stringify({ seq: 1 })}\n`
+                        : JSON.stringify({ seq: 1 })
+                return Effect.succeed({
+                    nodeId: nodeId ?? 'missing',
+                    jsonl,
+                    contentHash: createHash('sha256')
+                        .update(
+                            nodeId === 'node-b'
+                                ? JSON.stringify({ seq: 1 })
+                                : jsonl,
+                            'utf8'
+                        )
+                        .digest('hex'),
+                    eventCount: 1,
+                    firstSeq: 1,
+                    lastSeq: 1,
+                })
+            }),
+        })
+        const { service, run } = runWith(repository, port)
+
+        const verified = await run(service.auditVerifyAll(ORG))
+        expect(verified.ok).toBe(false)
+        expect(verified.nodes).toHaveLength(1)
+        expect(verified.nodes[0]).toMatchObject({ nodeId: 'node-a' })
+        expect(verified.failures).toEqual([
+            expect.objectContaining({
+                nodeId: 'node-b',
+                code: 'RUNTIME_GOVERNANCE_DEPENDENCY_UNAVAILABLE',
+                dependency: 'node-admin-transport',
+                reason: expect.stringContaining('admin_socket_missing'),
+                manualPath: expect.stringContaining('NODE_AGENT_ADMIN_SOCKETS'),
+                message: expect.any(String),
+            }),
+        ])
+
+        const exported = await run(service.auditExportAll(ORG, 'user-1'))
+        expect(exported.ok).toBe(false)
+        expect(exported.exports).toHaveLength(1)
+        expect(exported.exports[0]).toMatchObject({ nodeId: 'node-a' })
+        expect(exported.failures).toEqual([
+            expect.objectContaining({
+                nodeId: 'node-b',
+                code: 'RUNTIME_GOVERNANCE_PRECONDITION_FAILED',
+                dependency: 'node-agent runtime audit export',
+                reason: 'export_trailing_newline',
+            }),
+        ])
+        expect(exports.map((row) => row.nodeId)).toEqual(['node-a'])
+        expect(exports[0]?.organizationId).toBe(ORG)
+    })
+
+    it('records a per-node retention precondition failure and continues other nodes', async () => {
+        const { repository } = makeRepository({
+            retention: [
+                retentionRecord({
+                    id: '33333333-3333-4333-8333-333333333331',
+                    nodeId: 'node-a',
+                    maxAgeMs: null,
+                    maxEvents: 5,
+                }),
+            ],
+        })
+        const port = multiNodePort()
+        const { service, run } = runWith(repository, port)
+
+        const applied = await run(
+            service.retentionApplyAll(ORG, 'user-1', { dryRun: false })
+        )
+        expect(applied.ok).toBe(false)
+        expect(applied.nodes).toEqual([
+            expect.objectContaining({ nodeId: 'node-a', pruned: 5 }),
+        ])
+        expect(applied.failures).toEqual([
+            expect.objectContaining({
+                nodeId: 'node-b',
+                code: 'RUNTIME_GOVERNANCE_PRECONDITION_FAILED',
+                dependency: 'runtime audit retention policy',
+                reason: 'retention_policy_missing',
+                manualPath: expect.stringContaining('retention/policy'),
+            }),
+        ])
+        expect(port.applyRetention).toHaveBeenCalledTimes(1)
+    })
+
+    it('wraps the single-node and legacy no-map paths in the fan-out envelope', async () => {
+        const { repository } = makeRepository()
+        const noMapPort = fakePort()
+        const noMap = runWith(repository, noMapPort)
+        await expect(
+            noMap.run(noMap.service.auditVerifyAll(ORG))
+        ).resolves.toEqual({
+            ok: true,
+            nodes: [
+                expect.objectContaining({
+                    nodeId: 'node-a',
+                    ok: true,
+                }),
+            ],
+            failures: [],
+        })
+        expect(noMapPort.nodes).toHaveBeenCalledTimes(1)
+        expect(noMapPort.verify).toHaveBeenCalledWith(undefined)
+
+        const oneNodePort = fakePort({
+            nodes: vi.fn(() => Effect.succeed(['node-only'])),
+            verify: vi.fn((nodeId?: string) =>
+                Effect.succeed({
+                    nodeId: nodeId ?? 'missing',
+                    ok: true,
+                    checked: 1,
+                    headSeq: 1,
+                    headHash: 'a'.repeat(64),
+                    firstBroken: null,
+                })
+            ),
+        })
+        const oneNode = runWith(repository, oneNodePort)
+        await expect(
+            oneNode.run(oneNode.service.auditVerifyAll(ORG))
+        ).resolves.toEqual({
+            ok: true,
+            nodes: [
+                expect.objectContaining({
+                    nodeId: 'node-only',
+                    ok: true,
+                }),
+            ],
+            failures: [],
+        })
+        expect(oneNodePort.verify).toHaveBeenCalledWith('node-only')
+    })
+})
+
 describe('NodeAgentGovernancePort', () => {
+    const makePort = (
+        sockets: Record<string, string>,
+        responders: Record<string, string>
+    ) => {
+        const calls: {
+            socket: string
+            path: readonly string[]
+            input: unknown
+        }[] = []
+        const port = new NodeAgentGovernancePort.live({
+            sockets: () => sockets,
+            link: ((socketPath: string) => ({
+                call: async (path: readonly string[], input: unknown) => {
+                    calls.push({ socket: socketPath, path: [...path], input })
+                    const nodeId = responders[socketPath]
+                    if (nodeId === undefined) {
+                        throw new Error(`unexpected socket ${socketPath}`)
+                    }
+                    switch (path[1]) {
+                        case 'verify':
+                            return {
+                                nodeId,
+                                ok: true,
+                                checked: 1,
+                                headSeq: 1,
+                                headHash: 'a'.repeat(64),
+                                firstBroken: null,
+                            }
+                        case 'createCheckpoint':
+                            return {
+                                nodeId,
+                                checkpoint: {
+                                    id: 1,
+                                    headSeq: 1,
+                                    headHash: 'a'.repeat(64),
+                                    digest: 'b'.repeat(64),
+                                    createdAt: NOW_ISO,
+                                },
+                            }
+                        case 'listCheckpoints':
+                            return { nodeId, checkpoints: [] }
+                        case 'exportJsonl':
+                            return {
+                                nodeId,
+                                jsonl: '{}',
+                                contentHash: createHash('sha256')
+                                    .update('{}', 'utf8')
+                                    .digest('hex'),
+                                eventCount: 0,
+                                firstSeq: null,
+                                lastSeq: null,
+                            }
+                        case 'retentionStats':
+                            return {
+                                nodeId,
+                                eventCount: 0,
+                                bytes: 0,
+                                oldestSeq: null,
+                                newestSeq: null,
+                                oldestOccurredAt: null,
+                                newestOccurredAt: null,
+                                checkpointCount: 0,
+                                prunedCount: 0,
+                            }
+                        case 'applyRetention':
+                            return {
+                                nodeId,
+                                ok: true,
+                                pruned: 0,
+                                prunedThroughSeq: null,
+                                retained: 0,
+                                reason: null,
+                            }
+                        default:
+                            throw new Error(`unexpected path ${path.join('.')}`)
+                    }
+                },
+                closeAll: async () => undefined,
+            })) as never,
+        })
+        return { port, calls }
+    }
+
     it('fails with a typed unavailable error when the admin socket is missing', async () => {
         const port = new NodeAgentGovernancePort.live({
             socketPath: () => '/does/not/exist/node-agent-admin.sock',
@@ -895,8 +1483,166 @@ describe('NodeAgentGovernancePort', () => {
         const error = await Effect.runPromise(port.verify().pipe(Effect.flip))
         expect(error).toBeInstanceOf(NodeAgentGovernanceUnavailableError)
         expect(error).toMatchObject({
-            dependency: 'node-agent admin socket',
-            reason: 'admin_socket_missing',
+            dependency: 'node-admin-transport',
+            reason: expect.stringContaining('admin_socket_missing'),
         })
+        expect(error.reason).toContain('/does/not/exist/node-agent-admin.sock')
+        expect(error.manualPath).toContain('NODE_AGENT_ADMIN_SOCKETS')
+        expect(error.manualPath).toContain('NODE_AGENT_ADMIN_SOCKET')
+    })
+
+    it('lists sorted configured node ids and returns none without a socket map', async () => {
+        const { port } = makePort(
+            { 'node-b': '/run/b.sock', 'node-a': '/run/a.sock' },
+            { '/run/a.sock': 'node-a', '/run/b.sock': 'node-b' }
+        )
+        await expect(Effect.runPromise(port.nodes())).resolves.toEqual([
+            'node-a',
+            'node-b',
+        ])
+
+        const legacy = new NodeAgentGovernancePort.live({
+            sockets: () => ({}),
+            socketPath: () => '/run/legacy.sock',
+        })
+        await expect(Effect.runPromise(legacy.nodes())).resolves.toEqual([])
+
+        const invalid = new NodeAgentGovernancePort.live({
+            sockets: () => ({ 'node-a': '' }),
+        })
+        const error = await Effect.runPromise(invalid.nodes().pipe(Effect.flip))
+        expect(error).toBeInstanceOf(NodeAgentGovernanceUnavailableError)
+        expect(error.reason).toContain('admin_sockets_invalid')
+    })
+
+    it('routes an explicit nodeId to that node admin socket over two-node links', async () => {
+        const { port, calls } = makePort(
+            { 'node-a': '/run/a.sock', 'node-b': '/run/b.sock' },
+            { '/run/a.sock': 'node-a', '/run/b.sock': 'node-b' }
+        )
+
+        await expect(
+            Effect.runPromise(port.verify('node-b'))
+        ).resolves.toMatchObject({ nodeId: 'node-b', ok: true })
+        await expect(
+            Effect.runPromise(port.retentionStats('node-a'))
+        ).resolves.toMatchObject({ nodeId: 'node-a' })
+
+        expect(calls.map((call) => call.socket)).toEqual([
+            '/run/b.sock',
+            '/run/a.sock',
+        ])
+        expect(calls[0]?.path).toEqual(['runtimeAudit', 'verify'])
+        expect(calls[1]?.path).toEqual(['runtimeAudit', 'retentionStats'])
+    })
+
+    it('fails typed for an unmapped node, naming the node and node-admin-transport', async () => {
+        const { port, calls } = makePort(
+            { 'node-a': '/run/a.sock', 'node-b': '/run/b.sock' },
+            { '/run/a.sock': 'node-a', '/run/b.sock': 'node-b' }
+        )
+        const error = await Effect.runPromise(
+            port.verify('node-c').pipe(Effect.flip)
+        )
+        expect(error).toBeInstanceOf(NodeAgentGovernanceUnavailableError)
+        expect(error.dependency).toBe('node-admin-transport')
+        expect(error.reason).toContain('node-c')
+        expect(error.reason).toContain('node-admin-transport')
+        expect(error.manualPath).toContain('NODE_AGENT_ADMIN_SOCKETS')
+        expect(calls).toEqual([])
+    })
+
+    it('requires nodeId when multiple sockets are configured', async () => {
+        const { port, calls } = makePort(
+            { 'node-a': '/run/a.sock', 'node-b': '/run/b.sock' },
+            { '/run/a.sock': 'node-a', '/run/b.sock': 'node-b' }
+        )
+        const error = await Effect.runPromise(port.verify().pipe(Effect.flip))
+        expect(error).toBeInstanceOf(NodeAgentGovernanceUnavailableError)
+        expect(error.reason).toContain('node_id_required')
+        expect(error.reason).toContain('node-a')
+        expect(error.reason).toContain('node-b')
+        expect(calls).toEqual([])
+    })
+
+    it('auto-selects the only configured node socket when nodeId is omitted', async () => {
+        const { port, calls } = makePort(
+            { 'node-only': '/run/only.sock' },
+            { '/run/only.sock': 'node-only' }
+        )
+        await expect(Effect.runPromise(port.verify())).resolves.toMatchObject({
+            nodeId: 'node-only',
+        })
+        expect(calls.map((call) => call.socket)).toEqual(['/run/only.sock'])
+    })
+
+    it('fails typed when the node agent answers for another node', async () => {
+        const { port } = makePort(
+            { 'node-a': '/run/a.sock' },
+            { '/run/a.sock': 'node-b' }
+        )
+        const error = await Effect.runPromise(
+            port.verify('node-a').pipe(Effect.flip)
+        )
+        expect(error).toBeInstanceOf(NodeAgentGovernanceUnavailableError)
+        expect(error.reason).toContain('node_id_mismatch')
+        expect(error.reason).toContain('node-a')
+        expect(error.reason).toContain('node-b')
+        expect(error.reason).toContain('/run/a.sock')
+    })
+
+    it('uses the legacy env fallback only when no socket map is configured', async () => {
+        const port = new NodeAgentGovernancePort.live({
+            sockets: () => ({}),
+            socketPath: () => '/run/legacy.sock',
+            link: ((socketPath: string) => ({
+                call: async () => {
+                    if (socketPath !== '/run/legacy.sock') {
+                        throw new Error('unexpected socket')
+                    }
+                    return {
+                        nodeId: 'legacy-node',
+                        ok: true,
+                        checked: 0,
+                        headSeq: 0,
+                        headHash: 'a'.repeat(64),
+                        firstBroken: null,
+                    }
+                },
+                closeAll: async () => undefined,
+            })) as never,
+        })
+        await expect(Effect.runPromise(port.verify())).resolves.toMatchObject({
+            nodeId: 'legacy-node',
+        })
+    })
+
+    it('fails typed on an invalid socket map or env JSON', async () => {
+        const invalidEntry = new NodeAgentGovernancePort.live({
+            sockets: () => ({ 'node-a': '' }),
+        })
+        const invalidError = await Effect.runPromise(
+            invalidEntry.verify('node-a').pipe(Effect.flip)
+        )
+        expect(invalidError).toBeInstanceOf(NodeAgentGovernanceUnavailableError)
+        expect(invalidError.reason).toContain('admin_sockets_invalid')
+
+        const previous = process.env.NODE_AGENT_ADMIN_SOCKETS
+        process.env.NODE_AGENT_ADMIN_SOCKETS = '{not-json'
+        try {
+            const envPort = new NodeAgentGovernancePort.live()
+            const envError = await Effect.runPromise(
+                envPort.verify('node-a').pipe(Effect.flip)
+            )
+            expect(envError).toBeInstanceOf(NodeAgentGovernanceUnavailableError)
+            expect(envError.reason).toContain('admin_sockets_invalid')
+            expect(envError.reason).toContain('NODE_AGENT_ADMIN_SOCKETS')
+        } finally {
+            if (previous === undefined) {
+                delete process.env.NODE_AGENT_ADMIN_SOCKETS
+            } else {
+                process.env.NODE_AGENT_ADMIN_SOCKETS = previous
+            }
+        }
     })
 })

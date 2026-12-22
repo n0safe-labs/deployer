@@ -10,9 +10,9 @@ import {
     ResourceNotFound,
 } from '../../domain/project/project.errors'
 import { ProjectStore } from '../../repositories/project.repository'
+import { assertProjectAccess } from '../project-access'
 
 import type { EnvironmentUpdateInput } from '../../repositories/project.repository.types'
-import { assertProjectAccess } from '../project-access'
 
 /**
  * E03 — environment pause / resume.

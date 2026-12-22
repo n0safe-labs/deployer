@@ -13,8 +13,8 @@ import { DoctorCommandService } from './doctor.service'
 import type { DoctorReport } from './doctor.service'
 import type { CredentialStore } from '../../client/credential-store'
 import type { OrchestratorClient } from '../../local/clients/orchestrator-client'
-import type { CommandResult } from '../../runtime/output-errors/cli-output'
 import type { DeploymentMode } from '../../runtime/config/deployment-mode'
+import type { CommandResult } from '../../runtime/output-errors/cli-output'
 
 type DoctorRequirements =
     | DoctorCommandService

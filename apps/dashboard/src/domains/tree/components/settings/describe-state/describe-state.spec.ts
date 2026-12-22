@@ -160,4 +160,29 @@ describe('describeState', () => {
             'Adds up with Payments: a. This service adds b.'
         )
     })
+
+    it('mentions narrowing groups and a stored-value violation in the detail', () => {
+        expect(
+            describeState(
+                facts({
+                    hasValue: true,
+                    from: 'Acme',
+                    narrowedBy: 'Acme, Payments',
+                    violation:
+                        'api holds "blue-green" for Rollout strategy, which acme does not allow.',
+                })
+            ).detail
+        ).toContain('Choices are limited by Acme, Payments.')
+        expect(
+            describeState(
+                facts({
+                    hasValue: true,
+                    from: 'Acme',
+                    narrowedBy: 'Acme, Payments',
+                    violation:
+                        'api holds "blue-green" for Rollout strategy, which acme does not allow.',
+                })
+            ).detail
+        ).toContain('which acme does not allow')
+    })
 })

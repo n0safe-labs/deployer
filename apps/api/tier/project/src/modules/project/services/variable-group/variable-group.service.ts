@@ -17,7 +17,6 @@ import {
     type VariableGroupAggregate,
     type VariableGroupVariableWrite,
 } from '../../repositories/variable-group.repository'
-
 import { assertProjectAccess } from '../project-access'
 
 function visibleTo(aggregate: VariableGroupAggregate, projectId: string) {

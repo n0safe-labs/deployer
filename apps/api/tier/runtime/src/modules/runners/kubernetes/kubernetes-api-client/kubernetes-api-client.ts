@@ -28,8 +28,17 @@ export type KubernetesPodLogsOptions = {
     readonly container?: string | undefined
     readonly tailLines?: number | undefined
     readonly sinceSeconds?: number | undefined
+    readonly sinceTime?: string | undefined
+    readonly timestamps?: boolean | undefined
     readonly previous?: boolean | undefined
 }
+
+export type KubernetesPodMetricsOptions = {
+    readonly labelSelector?: string | undefined
+    readonly maxBytes?: number | undefined
+}
+
+export const KUBERNETES_POD_METRICS_DEFAULT_MAX_BYTES = 1_048_576
 
 export type KubernetesExecOptions = {
     readonly container?: string | undefined
@@ -70,13 +79,20 @@ export type KubernetesApiClientOptions = KubernetesClusterConfig & {
     readonly webSocketFactory?: KubernetesWebSocketFactory
 }
 
-type KubernetesResourceKind =
+export type KubernetesResourceKind =
     | 'deployments'
     | 'services'
     | 'ingresses'
     | 'httproutes'
     | 'persistentvolumeclaims'
     | 'horizontalpodautoscalers'
+    | 'jobs'
+    | 'cronjobs'
+    | 'networkpolicies'
+    | 'poddisruptionbudgets'
+    | 'daemonsets'
+    | 'configmaps'
+    | 'pods'
 
 const RESOURCE_PATHS: Record<KubernetesResourceKind, string> = {
     deployments: 'apis/apps/v1',
@@ -85,6 +101,13 @@ const RESOURCE_PATHS: Record<KubernetesResourceKind, string> = {
     httproutes: 'apis/gateway.networking.k8s.io/v1',
     persistentvolumeclaims: 'api/v1',
     horizontalpodautoscalers: 'apis/autoscaling/v2',
+    jobs: 'apis/batch/v1',
+    cronjobs: 'apis/batch/v1',
+    networkpolicies: 'apis/networking.k8s.io/v1',
+    poddisruptionbudgets: 'apis/policy/v1',
+    daemonsets: 'apis/apps/v1',
+    configmaps: 'api/v1',
+    pods: 'api/v1',
 }
 
 const DEFAULT_EXEC_TIMEOUT_MS = 30_000
@@ -116,6 +139,57 @@ function metadataName(manifest: Record<string, unknown>): string {
 
 function errorMessage(error: unknown): string {
     return error instanceof Error ? error.message : String(error)
+}
+
+async function readBoundedText(
+    response: Response,
+    maxBytes: number,
+    path: string
+): Promise<string> {
+    const body = response.body
+    if (body === null) return ''
+    const reader = body.getReader()
+    const chunks: Uint8Array[] = []
+    let total = 0
+    let finished = false
+    try {
+        for (;;) {
+            const step = await reader.read()
+            if (step.done) {
+                finished = true
+                break
+            }
+            const value = step.value
+            if (value.byteLength === 0) continue
+            if (total + value.byteLength > maxBytes) {
+                throw new RuntimeInvalid({
+                    reason: `Kubernetes API GET ${path} response exceeded ${String(maxBytes)} bytes`,
+                })
+            }
+            chunks.push(value)
+            total += value.byteLength
+        }
+    } finally {
+        if (!finished) {
+            try {
+                await reader.cancel()
+            } catch {
+                // The body may already be closed.
+            }
+        }
+        try {
+            reader.releaseLock()
+        } catch {
+            // The reader was already released.
+        }
+    }
+    const merged = new Uint8Array(total)
+    let offset = 0
+    for (const chunk of chunks) {
+        merged.set(chunk, offset)
+        offset += chunk.byteLength
+    }
+    return new TextDecoder().decode(merged)
 }
 
 function responseDetail(body: string): string {
@@ -392,11 +466,111 @@ export class KubernetesApiClient {
         if (options.sinceSeconds !== undefined) {
             query.set('sinceSeconds', String(Math.max(0, options.sinceSeconds)))
         }
+        if (options.sinceTime !== undefined && options.sinceTime !== '') {
+            query.set('sinceTime', options.sinceTime)
+        }
+        if (options.timestamps === true) query.set('timestamps', 'true')
         if (options.previous === true) query.set('previous', 'true')
         const suffix = query.toString() === '' ? '' : `?${query.toString()}`
         return this.requestText(
             'GET',
             `/api/v1/namespaces/${encodeURIComponent(namespace)}/pods/${encodeURIComponent(pod)}/log${suffix}`
+        )
+    }
+
+    /**
+     * Read pod usage from metrics.k8s.io (`v1beta1`). The response is bounded
+     * and malformed JSON or an oversized body is a typed `RuntimeInvalid`, never
+     * an empty "no metrics" success.
+     */
+    listPodMetrics(
+        namespace: string,
+        options: KubernetesPodMetricsOptions = {}
+    ): Effect.Effect<Record<string, unknown>[], RuntimeInvalid> {
+        const query = new URLSearchParams()
+        if (
+            options.labelSelector !== undefined &&
+            options.labelSelector !== ''
+        ) {
+            query.set('labelSelector', options.labelSelector)
+        }
+        const suffix = query.toString() === '' ? '' : `?${query.toString()}`
+        const path = `/apis/metrics.k8s.io/v1beta1/namespaces/${encodeURIComponent(namespace)}/pods${suffix}`
+        const maxBytes = Math.max(
+            1,
+            Math.trunc(
+                options.maxBytes ?? KUBERNETES_POD_METRICS_DEFAULT_MAX_BYTES
+            )
+        )
+        const url = `${this.apiUrl}${path}`
+        return fromAbortable(
+            async (signal) => {
+                const response = await this.fetchImpl(url, {
+                    method: 'GET',
+                    headers: {
+                        Accept: 'application/json',
+                        Authorization: `Bearer ${this.token}`,
+                    },
+                    ...(this.caCert === null
+                        ? {}
+                        : { tls: { ca: this.caCert } }),
+                    signal,
+                })
+                const text = await readBoundedText(response, maxBytes, path)
+                if (!response.ok) {
+                    return {
+                        ok: false as const,
+                        status: response.status,
+                        text,
+                    }
+                }
+                return { ok: true as const, status: response.status, text }
+            },
+            (error) =>
+                error instanceof RuntimeInvalid
+                    ? error
+                    : new RuntimeInvalid({
+                          reason: `Kubernetes API GET ${path} failed: ${errorMessage(error)}`,
+                      })
+        ).pipe(
+            Effect.flatMap((response) => {
+                if (!response.ok) {
+                    return Effect.fail(
+                        new RuntimeInvalid({
+                            reason: `Kubernetes API GET ${path} failed with HTTP ${String(response.status)}${responseDetail(response.text)}`,
+                        })
+                    )
+                }
+                if (response.text.trim() === '') return Effect.succeed([])
+                try {
+                    const parsed: unknown = JSON.parse(response.text)
+                    if (
+                        typeof parsed !== 'object' ||
+                        parsed === null ||
+                        Array.isArray(parsed)
+                    ) {
+                        return Effect.fail(
+                            new RuntimeInvalid({
+                                reason: `Kubernetes API GET ${path} returned an unexpected body`,
+                            })
+                        )
+                    }
+                    const items = (parsed as Record<string, unknown>).items
+                    if (!Array.isArray(items)) return Effect.succeed([])
+                    return Effect.succeed(
+                        items.filter(
+                            (item): item is Record<string, unknown> =>
+                                typeof item === 'object' && item !== null
+                        )
+                    )
+                } catch {
+                    return Effect.fail(
+                        new RuntimeInvalid({
+                            reason: `Kubernetes API GET ${path} returned invalid JSON`,
+                        })
+                    )
+                }
+            })
         )
     }
 

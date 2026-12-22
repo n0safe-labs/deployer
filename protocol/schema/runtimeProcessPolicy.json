@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "capabilitiesAdd": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "capabilitiesDrop": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "createRateLimitPerMinute": {
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991,
+      "type": "integer"
+    },
+    "execEnabled": {
+      "type": "boolean"
+    },
+    "execRequiresApproval": {
+      "type": "boolean"
+    },
+    "killSwitch": {
+      "type": "boolean"
+    },
+    "maxChildren": {
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991,
+      "type": "integer"
+    },
+    "maxCpuNano": {
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991,
+      "type": "integer"
+    },
+    "maxMemoryBytes": {
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991,
+      "type": "integer"
+    },
+    "noNewPrivileges": {
+      "type": "boolean"
+    },
+    "privileged": {
+      "type": "boolean"
+    },
+    "readonlyRootfs": {
+      "type": "boolean"
+    },
+    "revision": {
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991,
+      "type": "integer"
+    },
+    "runAsGid": {
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991,
+      "type": "integer"
+    },
+    "runAsUid": {
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991,
+      "type": "integer"
+    },
+    "seccompProfile": {
+      "enum": [
+        "RuntimeDefault"
+      ],
+      "type": "string"
+    },
+    "taskCommandAllowlist": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "maxChildren",
+    "createRateLimitPerMinute",
+    "killSwitch",
+    "execEnabled",
+    "execRequiresApproval",
+    "taskCommandAllowlist",
+    "maxCpuNano",
+    "maxMemoryBytes",
+    "runAsUid",
+    "runAsGid",
+    "privileged",
+    "capabilitiesDrop",
+    "capabilitiesAdd",
+    "readonlyRootfs",
+    "noNewPrivileges",
+    "seccompProfile",
+    "revision"
+  ],
+  "type": "object"
+}

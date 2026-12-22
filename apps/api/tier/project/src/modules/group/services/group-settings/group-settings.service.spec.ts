@@ -22,14 +22,16 @@ const row = (
     envKind: null,
 })
 
-const tree = (overrides: { settings?: unknown[] } = {}) => ({
+const tree = (
+    overrides: { settings?: unknown[]; allows?: unknown[] } = {}
+) => ({
     groups: [
         { id: 'root', name: 'Company', parentId: null, projectId: null },
         { id: 'shop', name: 'Shop', parentId: 'root', projectId: null },
     ],
     services: [],
     settings: overrides.settings ?? [],
-    allows: [],
+    allows: overrides.allows ?? [],
     environments: [],
     serviceEnvironments: [],
     blueprints: [],
@@ -37,6 +39,14 @@ const tree = (overrides: { settings?: unknown[] } = {}) => ({
     bindings: [],
     policies: [],
 })
+
+const allowRow = (
+    id: string,
+    groupId: string,
+    key: string,
+    allow: unknown,
+    envKind: string | null = null
+) => ({ id, groupId, key, allow, envKind })
 
 function harness(current = tree()) {
     const writes: unknown[] = []
@@ -85,6 +95,14 @@ function harness(current = tree()) {
                     'owner',
                     'shop',
                     key,
+                    envKind
+                )
+            ),
+        violations: (envKind?: string | null) =>
+            run(
+                new GroupSettingsService.live().violations(
+                    'owner',
+                    'shop',
                     envKind
                 )
             ),
@@ -339,7 +357,7 @@ describe('GroupSettingsService', () => {
         )
         expect(production.sourceGroupId).toBe('shop')
         expect(production.value).toBe(4)
-        expect(production.steps.map((step) => step.value)).toEqual([4])
+        expect(production.steps.map((step) => step.value)).toEqual([2, 4])
 
         const unscoped = await service.explain('runtime.replicas')
         expect(unscoped.sourceGroupId).toBe('root')
@@ -349,5 +367,157 @@ describe('GroupSettingsService', () => {
         const staging = await service.explain('runtime.replicas', 'staging')
         expect(staging.sourceGroupId).toBe('root')
         expect(staging.value).toBe(5)
+        expect(staging.steps.map((step) => step.value)).toEqual([2, 5])
+    })
+
+    it('exposes allows and violations on read and includes allows in the etag', async () => {
+        const settings = [row('r1', 'shop', 'runtime.replicas', 3)]
+        const plain = harness(tree({ settings }))
+        const narrowed = harness(
+            tree({
+                settings,
+                allows: [
+                    allowRow('a1', 'root', 'runtime.replicas', {
+                        kind: 'range',
+                        max: 2,
+                    }),
+                ],
+            })
+        )
+        const plainView = await plain.read()
+        const narrowedView = await narrowed.read()
+
+        expect(narrowedView.allows).toHaveLength(1)
+        expect(narrowedView.violations).toEqual([
+            expect.objectContaining({
+                code: 'not_allowed',
+                groupId: 'shop',
+                groupName: 'Shop',
+                key: 'runtime.replicas',
+                value: 3,
+                policyGroupId: 'root',
+                policyGroupName: 'Company',
+            }),
+        ])
+        expect(narrowedView.etag).not.toBe(plainView.etag)
+    })
+
+    it('lists violations through the violations query lens', async () => {
+        const service = harness(
+            tree({
+                settings: [row('r1', 'shop', 'runtime.replicas', 3)],
+                allows: [
+                    allowRow('a1', 'root', 'runtime.replicas', {
+                        kind: 'range',
+                        max: 2,
+                    }),
+                ],
+            })
+        )
+        const result = await service.violations()
+        expect(result.items).toEqual([
+            expect.objectContaining({
+                code: 'not_allowed',
+                groupId: 'shop',
+                key: 'runtime.replicas',
+                policyGroupId: 'root',
+            }),
+        ])
+    })
+
+    it('refuses a value outside the allow chain before writing anything', async () => {
+        const service = harness(
+            tree({
+                settings: [row('r1', 'root', 'runtime.replicas', 2)],
+                allows: [
+                    allowRow('a1', 'root', 'runtime.replicas', {
+                        kind: 'range',
+                        max: 2,
+                    }),
+                ],
+            })
+        )
+        const before = await service.read()
+
+        await expect(
+            service.patch({ set: { 'runtime.replicas': 4 } })
+        ).rejects.toMatchObject({
+            _tag: 'GroupSettingAllowViolation',
+        })
+        await expect(
+            service.patch({ set: { 'runtime.replicas': 4 } })
+        ).rejects.toThrow(/not_allowed:/)
+        expect(service.writes).toHaveLength(0)
+        expect((await service.read()).etag).toBe(before.etag)
+    })
+
+    it('refuses resetting under an enforced ancestor as one atomic rejection', async () => {
+        const service = harness(
+            tree({
+                settings: [
+                    row('r1', 'root', 'runtime.replicas', 2, true),
+                    row('r2', 'shop', 'runtime.replicas', 2),
+                ],
+            })
+        )
+
+        await expect(
+            service.patch({
+                set: { 'releases.approvers': 3 },
+                unset: ['runtime.replicas'],
+            })
+        ).rejects.toMatchObject({
+            _tag: 'GroupSettingEnforced',
+        })
+        expect(service.writes).toHaveLength(0)
+    })
+
+    it('narrows and skips excluded values in the explanation', async () => {
+        const service = harness(
+            tree({
+                settings: [
+                    row('r1', 'root', 'releases.rollout', 'recreate'),
+                    row('r2', 'shop', 'releases.rollout', 'rolling'),
+                ],
+                allows: [
+                    allowRow('a1', 'root', 'releases.rollout', {
+                        kind: 'values',
+                        values: ['rolling', 'canary'],
+                    }),
+                ],
+            })
+        )
+
+        const explanation = await service.explain('releases.rollout', null)
+        expect(explanation.value).toBe('rolling')
+        expect(explanation.sourceGroupId).toBe('shop')
+        expect(explanation.allow).toEqual({
+            kind: 'values',
+            values: ['rolling', 'canary'],
+        })
+        expect(explanation.steps).toMatchObject([
+            {
+                groupId: 'root',
+                action: 'narrowed',
+                allow: { kind: 'values', values: ['rolling', 'canary'] },
+            },
+            {
+                groupId: 'root',
+                action: 'skip-excluded',
+                value: 'recreate',
+            },
+            {
+                groupId: 'shop',
+                action: 'set',
+                value: 'rolling',
+            },
+        ])
+        expect(explanation.violations).toEqual([
+            expect.objectContaining({
+                code: 'not_allowed',
+                groupId: 'root',
+                policyGroupId: 'root',
+            }),
+        ])
     })
 })

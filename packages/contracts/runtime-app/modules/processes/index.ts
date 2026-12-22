@@ -52,6 +52,46 @@ export const runtimeProcessLogConfigSchema = z.object({
     maxFile: z.number().int().positive(),
 })
 
+export const RUNTIME_PROCESS_SIGNALS = [
+    'SIGTERM',
+    'SIGKILL',
+    'SIGHUP',
+    'SIGINT',
+    'SIGUSR1',
+    'SIGUSR2',
+    'SIGSTOP',
+    'SIGCONT',
+] as const
+
+export const runtimeProcessSignalSchema = z
+    .object({
+        signal: z.enum(RUNTIME_PROCESS_SIGNALS),
+    })
+    .strict()
+
+export type RuntimeProcessSignal = z.infer<typeof runtimeProcessSignalSchema>
+
+export const runtimeProcessSignalNameSchema = z.enum(RUNTIME_PROCESS_SIGNALS)
+export type RuntimeProcessSignalName = z.infer<
+    typeof runtimeProcessSignalNameSchema
+>
+
+export const runtimeProcessHealthStatusSchema = z.enum([
+    'healthy',
+    'unhealthy',
+    'unknown',
+])
+export const runtimeProcessHealthSourceSchema = z.enum(['engine', 'none'])
+
+export const runtimeProcessHealthSchema = z.object({
+    status: runtimeProcessHealthStatusSchema,
+    source: runtimeProcessHealthSourceSchema,
+    checkedAt: z.iso.datetime().nullable(),
+    reason: z.string().nullable(),
+})
+
+export type RuntimeProcessHealth = z.infer<typeof runtimeProcessHealthSchema>
+
 export const runtimeProcessSchema = z.object({
     id: z.uuid(),
     serviceId: z.string(),
@@ -78,9 +118,66 @@ export const runtimeProcessSchema = z.object({
     expiresAt: z.iso.datetime().nullable(),
     stoppedAt: z.iso.datetime().nullable(),
     lastError: z.string().nullable(),
+    health: runtimeProcessHealthSchema.optional(),
 })
 
 export type RuntimeProcess = z.infer<typeof runtimeProcessSchema>
+
+export const RUNTIME_PROCESS_HARDENING_MANUAL_PATH =
+    'Operator → Runtime → workload process policy (hardening must stay non-root/non-privileged/read-only/no-new-privileges/seccomp RuntimeDefault/cap drop ALL)'
+
+export const runtimeProcessSeccompProfileSchema = z.enum(['RuntimeDefault'])
+
+export const runtimeProcessPolicySchema = z.object({
+    maxChildren: z.number().int().positive(),
+    createRateLimitPerMinute: z.number().int().positive(),
+    killSwitch: z.boolean(),
+    execEnabled: z.boolean(),
+    execRequiresApproval: z.boolean(),
+    taskCommandAllowlist: z.array(z.string()).nullable(),
+    maxCpuNano: z.number().int().positive(),
+    maxMemoryBytes: z.number().int().positive(),
+    runAsUid: z.number().int().positive(),
+    runAsGid: z.number().int().positive(),
+    privileged: z.boolean(),
+    capabilitiesDrop: z.array(z.string()),
+    capabilitiesAdd: z.array(z.string()),
+    readonlyRootfs: z.boolean(),
+    noNewPrivileges: z.boolean(),
+    seccompProfile: runtimeProcessSeccompProfileSchema,
+    revision: z.number().int().positive(),
+})
+
+export type RuntimeProcessPolicy = z.infer<typeof runtimeProcessPolicySchema>
+
+export const runtimeProcessPolicyUpdateInputSchema = z
+    .object({
+        maxChildren: z.number().int().positive().optional(),
+        createRateLimitPerMinute: z.number().int().positive().optional(),
+        killSwitch: z.boolean().optional(),
+        execEnabled: z.boolean().optional(),
+        execRequiresApproval: z.boolean().optional(),
+        taskCommandAllowlist: z.array(z.string()).nullable().optional(),
+        maxCpuNano: z.number().int().positive().optional(),
+        maxMemoryBytes: z.number().int().positive().optional(),
+        runAsUid: z.number().int().optional(),
+        runAsGid: z.number().int().optional(),
+        privileged: z.boolean().optional(),
+        capabilitiesDrop: z.array(z.string()).optional(),
+        capabilitiesAdd: z.array(z.string()).optional(),
+        readonlyRootfs: z.boolean().optional(),
+        noNewPrivileges: z.boolean().optional(),
+        seccompProfile: z.string().optional(),
+        revision: z.number().int().positive().optional(),
+    })
+    .strict()
+    .refine((value) => Object.keys(value).length > 0, {
+        message: 'At least one policy field must be provided',
+    })
+
+export type RuntimeProcessPolicyUpdateInput = z.input<
+    typeof runtimeProcessPolicyUpdateInputSchema
+>
 
 export const runtimeProcessQuotaSchema = z.object({
     maxChildren: z.number().int().positive(),
@@ -315,6 +412,46 @@ export const runtimeProcessRestartContract = new RouteBuilder({
     .errors((e) => [...runtimeErrorContracts(e)])
     .build()
 
+export const runtimeProcessPolicyGetContract = standard
+    .zod(runtimeProcessPolicySchema, 'runtimeProcessPolicy')
+    .list()
+    .path('/v1/processes/policy')
+    .input((b) => b.query(z.object({})))
+    .output(runtimeProcessPolicySchema)
+    .errors((e) => [...runtimeErrorContracts(e)])
+    .build()
+
+export const runtimeProcessPolicyUpdateContract = new RouteBuilder({
+    method: 'POST',
+    path: '/v1/processes/policy',
+})
+    .input((b) => b.body(runtimeProcessPolicyUpdateInputSchema))
+    .output(runtimeProcessPolicySchema)
+    .errors((e) => [...runtimeErrorContracts(e)])
+    .build()
+
+export const runtimeProcessStartContract = new RouteBuilder({
+    method: 'POST',
+    path: '/v1/processes/{processId}/start',
+    use: new ZodPluginTransformer(),
+})
+    .input((b) => b.params(runtimeProcessIdParamsSchema))
+    .output(runtimeProcessSchema)
+    .errors((e) => [...runtimeErrorContracts(e)])
+    .build()
+
+export const runtimeProcessSignalContract = new RouteBuilder({
+    method: 'POST',
+    path: '/v1/processes/{processId}/signal',
+    use: new ZodPluginTransformer(),
+})
+    .input((b) =>
+        b.params(runtimeProcessIdParamsSchema).body(runtimeProcessSignalSchema)
+    )
+    .output(runtimeProcessSchema)
+    .errors((e) => [...runtimeErrorContracts(e)])
+    .build()
+
 export const runtimeProcessLogsContract = standard
     .zod(runtimeProcessLogLineSchema, 'runtimeProcessLogLine')
     .list()
@@ -357,10 +494,16 @@ export const runtimeProcessTaskGetContract = standard
 
 export const runtimeProcessesContract = oc.router({
     list: runtimeProcessesListContract,
+    policy: oc.router({
+        get: runtimeProcessPolicyGetContract,
+        update: runtimeProcessPolicyUpdateContract,
+    }),
     get: runtimeProcessGetContract,
     create: runtimeProcessCreateContract,
     stop: runtimeProcessStopContract,
     restart: runtimeProcessRestartContract,
+    start: runtimeProcessStartContract,
+    signal: runtimeProcessSignalContract,
     logs: runtimeProcessLogsContract,
     exec: runtimeProcessExecContract,
     tasks: oc.router({

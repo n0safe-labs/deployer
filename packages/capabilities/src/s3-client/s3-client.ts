@@ -29,10 +29,23 @@ import {
 
 export type S3Credentials = AwsCredentials
 
+export type S3FetchBodyReader = {
+    read(): Promise<{ readonly done: boolean; readonly value?: Uint8Array }>
+    cancel?(reason?: unknown): Promise<void>
+    releaseLock?(): void
+}
+
+export type S3FetchBody = {
+    getReader(): S3FetchBodyReader
+    cancel?(reason?: unknown): Promise<void>
+}
+
 export type S3FetchResponse = {
     readonly ok: boolean
     readonly status: number
     readonly headers?: { get(name: string): string | null }
+    /** Response body stream when the transport exposes one; null/absent falls back to arrayBuffer(). */
+    readonly body?: S3FetchBody | null
     text(): Promise<string>
     arrayBuffer(): Promise<ArrayBuffer>
 }
@@ -89,6 +102,23 @@ export type S3ObjectListing = {
     readonly objects: readonly S3ListedObject[]
     readonly sizeBytes: number
     readonly truncated: boolean
+}
+
+/** One bounded page of ListObjectsV2, optionally grouped by a delimiter. */
+export type S3ListObjectsPageInput = {
+    readonly prefix?: string
+    /** Group keys sharing this delimiter (typically `/`) into `commonPrefixes`. */
+    readonly delimiter?: string
+    readonly continuationToken?: string | null
+    /** Page size, 1-1000 (S3's own maximum). */
+    readonly maxKeys?: number
+}
+
+export type S3ListObjectsPage = {
+    readonly objects: readonly S3ListedObject[]
+    readonly commonPrefixes: readonly string[]
+    readonly nextContinuationToken: string | null
+    readonly isTruncated: boolean
 }
 
 export type S3BucketHealth =
@@ -162,6 +192,20 @@ export class S3RequestError extends Error {
     /** 404 is the only status a caller may treat as "absent" without guessing. */
     get notFound(): boolean {
         return this.status === 404
+    }
+}
+
+/** A GET body exceeded the caller's byte cap; the client aborted the read. */
+export class S3ObjectTooLargeError extends Error {
+    constructor(
+        readonly key: string,
+        readonly maxBytes: number,
+        readonly observedBytes: number | null
+    ) {
+        super(
+            `S3 GET '${key}' exceeds the ${String(maxBytes)} byte read limit${observedBytes === null ? '' : ` (reported ${String(observedBytes)} bytes)`}`
+        )
+        this.name = 'S3ObjectTooLargeError'
     }
 }
 
@@ -332,7 +376,19 @@ export function createS3Client(config: S3ClientConfig) {
         }
     }
 
-    const getObject = async (key: string): Promise<S3Object | null> => {
+    const getObject = async (
+        key: string,
+        options: { readonly maxBytes?: number } = {}
+    ): Promise<S3Object | null> => {
+        const maxBytes = options.maxBytes
+        if (
+            maxBytes !== undefined &&
+            (!Number.isSafeInteger(maxBytes) || maxBytes < 0)
+        ) {
+            throw new TypeError(
+                'S3 client: getObject maxBytes must be a non-negative integer'
+            )
+        }
         const fullKey = objectKey(key)
         const url = objectUrl(fullKey)
         const response = await request({
@@ -344,7 +400,10 @@ export function createS3Client(config: S3ClientConfig) {
         })
         if (response.status === 404) return null
         if (!response.ok) throw await requestError('GET', fullKey, response)
-        const body = new Uint8Array(await response.arrayBuffer())
+        const body =
+            maxBytes === undefined
+                ? new Uint8Array(await response.arrayBuffer())
+                : await readBoundedBody(response, fullKey, maxBytes)
         return {
             key: fullKey,
             body,
@@ -355,13 +414,17 @@ export function createS3Client(config: S3ClientConfig) {
         }
     }
 
-    const deleteObject = async (key: string): Promise<boolean> => {
+    const deleteObject = async (
+        key: string,
+        options: { readonly ifMatch?: string } = {}
+    ): Promise<boolean> => {
         const fullKey = objectKey(key)
         const url = objectUrl(fullKey)
+        const ifMatch = normalizeIfMatch(options.ifMatch)
         const response = await request({
             method: 'DELETE',
             url,
-            headers: {},
+            headers: ifMatch === null ? {} : { 'if-match': ifMatch },
             payloadHash: EMPTY_PAYLOAD_SHA256,
             key: fullKey,
         })
@@ -406,6 +469,48 @@ export function createS3Client(config: S3ClientConfig) {
         return {
             objects: xmlObjects(xml),
             nextToken: next === null || next === '' ? null : next,
+        }
+    }
+
+    /** One ListObjectsV2 page: bounded, delimiter-aware, with explicit continuation state. */
+    const listObjectsPage = async (
+        input: S3ListObjectsPageInput = {}
+    ): Promise<S3ListObjectsPage> => {
+        const basePrefix = normalizePrefix(input.prefix ?? '')
+        const fullPrefix =
+            prefix === ''
+                ? basePrefix
+                : basePrefix === ''
+                  ? `${prefix}/`
+                  : `${prefix}/${basePrefix}`
+        const delimiter = normalizeDelimiter(input.delimiter)
+        const maxKeys = clampMaxKeys(input.maxKeys)
+        const token = normalizeContinuationToken(input.continuationToken)
+        const url = new URL(bucketUrl)
+        url.searchParams.set('list-type', '2')
+        url.searchParams.set('prefix', fullPrefix)
+        if (delimiter !== null) url.searchParams.set('delimiter', delimiter)
+        if (token !== null) url.searchParams.set('continuation-token', token)
+        url.searchParams.set('max-keys', String(maxKeys))
+        const response = await request({
+            method: 'GET',
+            url,
+            headers: {},
+            payloadHash: EMPTY_PAYLOAD_SHA256,
+            key: `${bucket}/`,
+        })
+        if (!response.ok) {
+            throw await requestError('GET', `${bucket}/?list-type=2`, response)
+        }
+        const xml = boundedText(await response.text())
+        const isTruncated = xmlTag(xml, 'IsTruncated') === 'true'
+        const next = isTruncated ? xmlTag(xml, 'NextContinuationToken') : null
+        return {
+            objects: xmlObjects(xml, maxKeys),
+            commonPrefixes: xmlCommonPrefixes(xml, maxKeys),
+            nextContinuationToken:
+                next === null || next === '' ? null : next.slice(0, 2048),
+            isTruncated,
         }
     }
 
@@ -667,6 +772,7 @@ export function createS3Client(config: S3ClientConfig) {
         getObject,
         headObject,
         deleteObject,
+        listObjectsPage,
         listObjects,
         listAllObjects,
         checkHealth,
@@ -920,6 +1026,141 @@ function clampMaxObjects(value: number | undefined): number {
     return Math.min(value, MAX_LISTED_OBJECTS)
 }
 
+function clampMaxKeys(value: number | undefined): number {
+    if (value === undefined) return 100
+    if (
+        !Number.isSafeInteger(value) ||
+        value < 1 ||
+        value > MAX_LIST_PAGE_KEYS
+    ) {
+        throw new TypeError(
+            `S3 client: maxKeys must be an integer between 1 and ${String(MAX_LIST_PAGE_KEYS)}`
+        )
+    }
+    return value
+}
+
+function hasControlCharacter(value: string): boolean {
+    for (let index = 0; index < value.length; index += 1) {
+        const code = value.charCodeAt(index)
+        if (code <= 0x1f || code === 0x7f) return true
+    }
+    return false
+}
+
+function normalizeDelimiter(value: string | undefined): string | null {
+    if (value === undefined) return null
+    const delimiter = value.trim()
+    if (delimiter === '') return null
+    if (delimiter.length > 16 || hasControlCharacter(delimiter)) {
+        throw new TypeError(
+            'S3 client: delimiter must be a short control-free string'
+        )
+    }
+    return delimiter
+}
+
+function normalizeContinuationToken(
+    value: string | null | undefined
+): string | null {
+    if (value === null || value === undefined) return null
+    if (typeof value !== 'string') {
+        throw new TypeError('S3 client: continuation token must be a string')
+    }
+    const token = value.trim()
+    if (token === '') return null
+    if (token.length > 2048 || hasControlCharacter(token)) {
+        throw new TypeError('S3 client: continuation token is invalid')
+    }
+    return token
+}
+
+function normalizeIfMatch(value: string | undefined): string | null {
+    if (value === undefined) return null
+    const etag = value.trim()
+    if (etag === '') return null
+    if (etag.length > 256 || hasControlCharacter(etag)) {
+        throw new TypeError(
+            'S3 client: ifMatch must be a short control-free string'
+        )
+    }
+    return etag
+}
+
+function abortResponseBody(response: S3FetchResponse): void {
+    try {
+        const cancelled = response.body?.cancel?.()
+        if (cancelled !== undefined) {
+            void Promise.resolve(cancelled).catch(() => {
+                /* best-effort abort */
+            })
+        }
+    } catch {
+        /* best-effort abort */
+    }
+}
+
+async function readBoundedBody(
+    response: S3FetchResponse,
+    key: string,
+    maxBytes: number
+): Promise<Uint8Array> {
+    const reported = sizeHeader(response)
+    if (reported !== null && reported > maxBytes) {
+        abortResponseBody(response)
+        throw new S3ObjectTooLargeError(key, maxBytes, reported)
+    }
+    const body = response.body
+    if (body !== undefined && body !== null) {
+        let reader: S3FetchBodyReader | null
+        try {
+            reader = body.getReader()
+        } catch {
+            reader = null
+        }
+        if (reader !== null) {
+            const chunks: Uint8Array[] = []
+            let total = 0
+            try {
+                for (;;) {
+                    const step = await reader.read()
+                    if (step.done) break
+                    const chunk = step.value
+                    if (chunk === undefined || chunk.byteLength === 0) continue
+                    total += chunk.byteLength
+                    if (total > maxBytes) {
+                        try {
+                            await reader.cancel?.()
+                        } catch {
+                            /* best-effort abort */
+                        }
+                        throw new S3ObjectTooLargeError(key, maxBytes, total)
+                    }
+                    chunks.push(chunk)
+                }
+            } finally {
+                try {
+                    reader.releaseLock?.()
+                } catch {
+                    /* release is best effort */
+                }
+            }
+            const bytes = new Uint8Array(total)
+            let offset = 0
+            for (const chunk of chunks) {
+                bytes.set(chunk, offset)
+                offset += chunk.byteLength
+            }
+            return bytes
+        }
+    }
+    const bytes = new Uint8Array(await response.arrayBuffer())
+    if (bytes.byteLength > maxBytes) {
+        throw new S3ObjectTooLargeError(key, maxBytes, bytes.byteLength)
+    }
+    return bytes
+}
+
 function assertPresignExpiry(expiresSeconds: number): number {
     if (
         !Number.isSafeInteger(expiresSeconds) ||
@@ -951,9 +1192,9 @@ function xmlBlocks(xml: string, tag: string, limit: number): string[] {
     return blocks
 }
 
-function xmlObjects(xml: string): S3ListedObject[] {
+function xmlObjects(xml: string, limit = MAX_LIST_PAGE_KEYS): S3ListedObject[] {
     const objects: S3ListedObject[] = []
-    for (const body of xmlBlocks(xml, 'Contents', MAX_LIST_PAGE_KEYS)) {
+    for (const body of xmlBlocks(xml, 'Contents', limit)) {
         const key = xmlTag(body, 'Key')
         if (key === null || key === '') continue
         const rawSize = xmlTag(body, 'Size')
@@ -966,6 +1207,18 @@ function xmlObjects(xml: string): S3ListedObject[] {
         })
     }
     return objects
+}
+
+function xmlCommonPrefixes(xml: string, limit: number): string[] {
+    const prefixes: string[] = []
+    const seen = new Set<string>()
+    for (const body of xmlBlocks(xml, 'CommonPrefixes', limit)) {
+        const prefix = xmlTag(body, 'Prefix')
+        if (prefix === null || prefix === '' || seen.has(prefix)) continue
+        seen.add(prefix)
+        prefixes.push(prefix)
+    }
+    return prefixes
 }
 
 function parseBucketsXml(xml: string): S3BucketSummary[] {

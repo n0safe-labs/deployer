@@ -44,12 +44,11 @@ import type {
     GroupSettingAllowRow,
     GroupSettingRow,
 } from '@deployer/schema/global/project/group'
-import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
-
 import {
     DatabasePort,
     type DatabaseShape,
 } from '@deployer/shared/core/modules/database/storage'
+import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 
 import {
     ProjectConflict,
@@ -57,11 +56,23 @@ import {
     ResourceNotFound,
 } from '../../project/domain/project/project.errors'
 import {
+    checkAllowWrite,
+    checkAncestorEnforced,
+    checkSettingValueAllow,
+    lineageOfGroups,
+    validateGroupSettingsPatch,
+} from '../group-settings-validation/group-setting-allows'
+import {
+    GroupSettingAllowViolationError,
+    GroupSettingEnforcedError,
+} from '../group-settings-validation/group-setting.errors'
+import {
     isGroupSettableKey,
     validateGroupSettingRows,
+    validateGroupSettingValues,
 } from '../group-settings-validation/group-settings-validation'
-import { containsSettingValue } from '../setting-value/setting-value'
 import { validateGroupTree } from '../group-tree-validation/group-tree-validation'
+import { containsSettingValue } from '../setting-value/setting-value'
 
 const MAX_DEPTH = 8
 const SLUG = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/
@@ -854,40 +865,55 @@ class GroupStoreImpl {
             const { db } = yield* DatabasePort
             const row = yield* this.owned(ownerId, input.groupId)
             const rows = yield* this.rows(ownerId)
-            const byId = new Map(rows.map((entry) => [entry.id, entry]))
-            const ancestors: string[] = []
-            const seen = new Set<string>()
-            let cursor: string | null = row.parentId
-            while (cursor !== null && !seen.has(cursor)) {
-                seen.add(cursor)
-                ancestors.push(cursor)
-                cursor = byId.get(cursor)?.parentId ?? null
-            }
-            if (ancestors.length > 0) {
-                const enforced = yield* Effect.promise(() =>
-                    db
-                        .select()
-                        .from(groupSettings)
-                        .where(
-                            and(
-                                inArray(groupSettings.groupId, ancestors),
-                                eq(groupSettings.key, input.key),
-                                eq(groupSettings.enforced, true)
-                            )
-                        )
+            const lineage = lineageOfGroups(rows, input.groupId)
+            const lineageIds = lineage.map((entry) => entry.id)
+            const lineageSettings = yield* Effect.promise(() =>
+                db
+                    .select()
+                    .from(groupSettings)
+                    .where(inArray(groupSettings.groupId, lineageIds))
+            )
+            const lineageAllows = yield* Effect.promise(() =>
+                db
+                    .select()
+                    .from(groupSettingAllows)
+                    .where(inArray(groupSettingAllows.groupId, lineageIds))
+            )
+            const settingRows = lineageSettings.map((entry) => ({
+                groupId: entry.groupId,
+                key: entry.key,
+                value: entry.value,
+                enforced: entry.enforced,
+                envKind: entry.envKind,
+            }))
+            const enforced = checkAncestorEnforced({
+                lineage,
+                settings: settingRows,
+                groupId: input.groupId,
+                groupName: row.name,
+                key: input.key,
+                envKind: input.envKind,
+                proposedValue: input.value,
+            })
+            if (enforced !== null) {
+                return yield* Effect.fail(
+                    new GroupSettingEnforcedError({ enforced })
                 )
-                for (const setting of enforced) {
-                    if (
-                        setting.envKind !== null &&
-                        setting.envKind !== input.envKind
-                    )
-                        continue
-                    if (!keepsValue(setting.value, input.value)) {
-                        return yield* new GroupInvalid({
-                            reason: 'A group above enforces this setting, so here you can add to it but not remove what it sets.',
-                        })
-                    }
-                }
+            }
+            const violation = checkSettingValueAllow({
+                lineage,
+                allows: lineageAllows,
+                settings: settingRows,
+                groupId: input.groupId,
+                groupName: row.name,
+                key: input.key,
+                envKind: input.envKind,
+                value: input.value,
+            })
+            if (violation !== null) {
+                return yield* Effect.fail(
+                    new GroupSettingAllowViolationError({ violation })
+                )
             }
             const existing = yield* Effect.promise(() =>
                 db
@@ -965,11 +991,249 @@ class GroupStoreImpl {
                     entity: 'Setting',
                     id: settingId,
                 })
+            const setting = row.group_settings
+            const ownerGroup = row.groups
+            const rows = yield* this.rows(ownerId)
+            const lineage = lineageOfGroups(rows, setting.groupId)
+            const lineageIds = lineage.map((entry) => entry.id)
+            const lineageSettings = yield* Effect.promise(() =>
+                db
+                    .select()
+                    .from(groupSettings)
+                    .where(inArray(groupSettings.groupId, lineageIds))
+            )
+            const enforced = checkAncestorEnforced({
+                lineage,
+                settings: lineageSettings.map((entry) => ({
+                    groupId: entry.groupId,
+                    key: entry.key,
+                    value: entry.value,
+                    enforced: entry.enforced,
+                    envKind: entry.envKind,
+                })),
+                groupId: setting.groupId,
+                groupName: ownerGroup.name,
+                key: setting.key,
+                envKind: setting.envKind,
+                reset: true,
+            })
+            if (enforced !== null) {
+                return yield* Effect.fail(
+                    new GroupSettingEnforcedError({ enforced })
+                )
+            }
             yield* this.bumpTreeVersion(ownerId)
             yield* Effect.promise(() =>
                 db.delete(groupSettings).where(eq(groupSettings.id, settingId))
             )
             return { ok: true as const }
+        })
+    }
+
+    /**
+     * Apply every `set` and `unset` of one patch in a single transaction, re-validating the
+     * whole proposed change first so a refusal leaves the tree, rows and version untouched.
+     */
+    patchSettings(
+        ownerId: string,
+        input: {
+            readonly groupId: string
+            readonly set: Readonly<Record<string, unknown>>
+            readonly unset: readonly string[]
+            readonly enforced: boolean
+            readonly envKind: string | null
+        }
+    ) {
+        return Effect.gen({ self: this }, function* () {
+            const { db } = yield* DatabasePort
+            return yield* Effect.tryPromise({
+                try: async (signal) => {
+                    signal.throwIfAborted()
+                    const outcome = await db.transaction(async (tx) => {
+                        const groupRows = await tx
+                            .select()
+                            .from(groups)
+                            .where(
+                                and(
+                                    eq(groups.ownerId, ownerId),
+                                    eq(
+                                        groups.organizationId,
+                                        currentOrganizationId()
+                                    )
+                                )
+                            )
+                        const target = groupRows.find(
+                            (entry) => entry.id === input.groupId
+                        )
+                        if (target === undefined)
+                            return {
+                                kind: 'error' as const,
+                                error: new ResourceNotFound({
+                                    entity: 'Group',
+                                    id: input.groupId,
+                                }),
+                            }
+                        const lineage = lineageOfGroups(
+                            groupRows,
+                            input.groupId
+                        )
+                        const lineageIds = lineage.map((entry) => entry.id)
+                        const settingsResult =
+                            lineageIds.length === 0
+                                ? []
+                                : await tx
+                                      .select()
+                                      .from(groupSettings)
+                                      .where(
+                                          inArray(
+                                              groupSettings.groupId,
+                                              lineageIds
+                                          )
+                                      )
+                        const allowsResult =
+                            lineageIds.length === 0
+                                ? []
+                                : await tx
+                                      .select()
+                                      .from(groupSettingAllows)
+                                      .where(
+                                          inArray(
+                                              groupSettingAllows.groupId,
+                                              lineageIds
+                                          )
+                                      )
+                        const settingRows = settingsResult.map((entry) => ({
+                            id: entry.id,
+                            groupId: entry.groupId,
+                            key: entry.key,
+                            value: entry.value,
+                            enforced: entry.enforced,
+                            envKind: entry.envKind,
+                        }))
+                        const rowProblems = validateGroupSettingRows(
+                            Object.keys(input.set).map((key) => ({
+                                groupId: input.groupId,
+                                key,
+                                envKind: input.envKind,
+                            }))
+                        )
+                        if (rowProblems.length > 0) {
+                            return {
+                                kind: 'error' as const,
+                                error: new GroupInvalid({
+                                    reason:
+                                        rowProblems[0] ??
+                                        'Invalid group settings.',
+                                }),
+                            }
+                        }
+                        const valueProblems = validateGroupSettingValues(
+                            input.set
+                        )
+                        if (valueProblems.length > 0) {
+                            return {
+                                kind: 'error' as const,
+                                error: new GroupInvalid({
+                                    reason: valueProblems.slice(0, 3).join(' '),
+                                }),
+                            }
+                        }
+                        const rejection = validateGroupSettingsPatch({
+                            lineage,
+                            settings: settingRows,
+                            allows: allowsResult,
+                            groupId: input.groupId,
+                            groupName: target.name,
+                            envKind: input.envKind,
+                            set: input.set,
+                            unset: input.unset,
+                        })
+                        if (rejection !== null) {
+                            return {
+                                kind: 'error' as const,
+                                error:
+                                    rejection.kind === 'allow'
+                                        ? new GroupSettingAllowViolationError({
+                                              violation: rejection.violation,
+                                          })
+                                        : new GroupSettingEnforcedError({
+                                              enforced: rejection.enforced,
+                                          }),
+                            }
+                        }
+                        let touched = false
+                        for (const [key, value] of Object.entries(input.set)) {
+                            const existing = settingRows.find(
+                                (entry) =>
+                                    entry.groupId === input.groupId &&
+                                    entry.key === key &&
+                                    entry.envKind === input.envKind
+                            )
+                            if (existing === undefined) {
+                                await tx.insert(groupSettings).values({
+                                    groupId: input.groupId,
+                                    key,
+                                    value,
+                                    enforced: input.enforced,
+                                    envKind: input.envKind,
+                                })
+                            } else {
+                                await tx
+                                    .update(groupSettings)
+                                    .set({
+                                        value,
+                                        enforced: input.enforced,
+                                        updatedAt: new Date(),
+                                    })
+                                    .where(eq(groupSettings.id, existing.id))
+                            }
+                            touched = true
+                        }
+                        for (const key of input.unset) {
+                            const existing = settingRows.find(
+                                (entry) =>
+                                    entry.groupId === input.groupId &&
+                                    entry.key === key &&
+                                    entry.envKind === input.envKind
+                            )
+                            if (existing === undefined) continue
+                            await tx
+                                .delete(groupSettings)
+                                .where(eq(groupSettings.id, existing.id))
+                            touched = true
+                        }
+                        if (touched) {
+                            const root = groupRows.find(
+                                (entry) => entry.parentId === null
+                            )
+                            if (root !== undefined) {
+                                await tx
+                                    .update(groups)
+                                    .set({
+                                        version: sql`${groups.version} + 1`,
+                                        updatedAt: new Date(),
+                                    })
+                                    .where(eq(groups.id, root.id))
+                            }
+                        }
+                        return { kind: 'ok' as const }
+                    })
+                    return outcome
+                },
+                catch: (error) =>
+                    error instanceof GroupInvalid ||
+                    error instanceof ResourceNotFound ||
+                    error instanceof GroupSettingAllowViolationError ||
+                    error instanceof GroupSettingEnforcedError
+                        ? error
+                        : new GroupInvalid({ reason: String(error) }),
+            }).pipe(
+                Effect.flatMap((outcome) =>
+                    outcome.kind === 'error'
+                        ? Effect.fail(outcome.error)
+                        : Effect.succeed({ ok: true as const })
+                )
+            )
         })
     }
 
@@ -1284,6 +1548,84 @@ class GroupStoreImpl {
                     return yield* new GroupInvalid({
                         reason: 'A group above enforces a setting, so it cannot be removed or loosened here.',
                     })
+            }
+
+            for (const setting of input.settings) {
+                if (!ids.has(setting.groupId))
+                    return yield* new GroupInvalid({
+                        reason: 'A setting in the tree references a group that is not in the tree.',
+                    })
+            }
+            for (const allow of input.allows) {
+                if (!ids.has(allow.groupId))
+                    return yield* new GroupInvalid({
+                        reason: 'A narrowing in the tree references a group that is not in the tree.',
+                    })
+            }
+            const allowScopes = new Set<string>()
+            for (const allow of input.allows) {
+                const scope = `${allow.groupId}|${allow.key}|${allow.envKind ?? '*'}`
+                if (allowScopes.has(scope))
+                    return yield* new GroupInvalid({
+                        reason: `'${allow.key}' is narrowed twice for the same group and environment.`,
+                    })
+                allowScopes.add(scope)
+            }
+            const inputSettingRows = input.settings.map((setting) => ({
+                groupId: setting.groupId,
+                key: setting.key,
+                value: setting.value,
+                enforced: setting.enforced,
+                envKind: setting.envKind,
+            }))
+            const inputValueProblems = validateGroupSettingValues(
+                Object.fromEntries(
+                    input.settings.map((setting) => [
+                        setting.key,
+                        setting.value,
+                    ])
+                )
+            )
+            if (inputValueProblems.length > 0) {
+                return yield* new GroupInvalid({
+                    reason: inputValueProblems.slice(0, 3).join(' '),
+                })
+            }
+            for (const allow of input.allows) {
+                const violation = checkAllowWrite({
+                    groups: input.groups,
+                    allows: input.allows,
+                    settings: inputSettingRows,
+                    groupId: allow.groupId,
+                    groupName: next.get(allow.groupId)?.name ?? allow.groupId,
+                    key: allow.key,
+                    envKind: allow.envKind,
+                    allow: allow.allow,
+                })
+                if (violation !== null) {
+                    return yield* Effect.fail(
+                        new GroupSettingAllowViolationError({ violation })
+                    )
+                }
+            }
+            for (const setting of input.settings) {
+                const lineage = lineageOfGroups(input.groups, setting.groupId)
+                const violation = checkSettingValueAllow({
+                    lineage,
+                    allows: input.allows,
+                    settings: inputSettingRows,
+                    groupId: setting.groupId,
+                    groupName:
+                        next.get(setting.groupId)?.name ?? setting.groupId,
+                    key: setting.key,
+                    envKind: setting.envKind,
+                    value: setting.value,
+                })
+                if (violation !== null) {
+                    return yield* Effect.fail(
+                        new GroupSettingAllowViolationError({ violation })
+                    )
+                }
             }
 
             const serviceRows = yield* Effect.promise(() =>

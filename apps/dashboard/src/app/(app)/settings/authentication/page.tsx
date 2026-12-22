@@ -37,6 +37,7 @@ import {
 import { useSsoProviders } from '@/domains/identity-sso/hooks'
 
 import { MfaPolicyPanel } from './_components/mfa-policy-panel'
+import { OrganizationMfaPolicyPanel } from './_components/organization-mfa-policy-panel'
 import { PasswordPanel } from '@/domains/identity-security/components/password-panel'
 import { ScimGroupsPanel } from './_components/scim-groups-panel'
 import { SsoDomainsPanel } from './_components/sso-domains-panel'
@@ -338,6 +339,7 @@ export default function AuthenticationSettingsPage() {
             ) : (
                 <div className="grid gap-4 lg:grid-cols-2">
                     <MfaPolicyPanel />
+                    <OrganizationMfaPolicyPanel />
                     <Panel
                         title="Single sign-on"
                         description="OIDC discovery, explicit OAuth endpoints or SAML 2.0 metadata. One provider can own an email domain; a provider with no domains is the catch-all."

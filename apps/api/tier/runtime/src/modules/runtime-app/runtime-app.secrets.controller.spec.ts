@@ -115,6 +115,8 @@ function leaseFromInsert(
         workloadId: input.workloadId,
         secretRef: input.secretRef,
         secretKind: input.secretKind,
+        secretVersion: input.secretVersion ?? null,
+        bindingId: input.bindingId ?? null,
         action: input.action,
         status: input.status ?? 'active',
         issuedAt: input.issuedAt ?? NOW,

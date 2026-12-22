@@ -23,9 +23,17 @@ import { useSettingsSchema } from '@/domains/tree/schema/use-settings-schema'
 
 import {
     useGroupSettingExplanation,
+    useGroupSettingViolations,
     useGroupSettings,
     usePatchGroupSettings,
 } from './hooks'
+import { groupSettingsCopy } from './copy'
+import {
+    allowsAtLevel,
+    allowTextFor,
+    explainStepLine,
+    panelViolations,
+} from './model'
 
 function showValue(value: unknown): string {
     if (value === null || value === undefined) return '—'
@@ -154,6 +162,7 @@ export function GroupSettingsPanel({
     const [jsonSeed, setJsonSeed] = useState<Record<string, unknown>>({})
     const [explainKey, setExplainKey] = useState<string | null>(null)
     const explanation = useGroupSettingExplanation(groupId, explainKey, envKind)
+    const violationsQuery = useGroupSettingViolations(groupId, envKind)
 
     const view = query.data
     const effective = useMemo(
@@ -198,6 +207,7 @@ export function GroupSettingsPanel({
                 unset: [...new Set([...unset, ...nulls])],
                 enforced,
                 expectedEtag: view.etag,
+                envKind,
             })
             .then(() => {
                 setDraft({})
@@ -210,6 +220,9 @@ export function GroupSettingsPanel({
 
     const dirty = Object.keys(draft).length > 0
     const explanationData = explanation.data
+    const violationItems = panelViolations(view, violationsQuery.data?.items)
+    const explanationViolations = explanation.data?.violations ?? []
+    const explanationAllow = explanation.data?.allow ?? null
     const explainedSource =
         explanationData === undefined || explanationData.sourceGroupId === null
             ? 'not set'
@@ -280,18 +293,53 @@ export function GroupSettingsPanel({
                                                             ?.steps ?? []
                                                     ).map((step, index) => (
                                                         <li
-                                                            key={`${step.groupId}-${String(index)}`}
+                                                            key={`${step.groupId}-${String(step.action)}-${String(index)}`}
                                                         >
-                                                            <span className="font-mono text-xs">
-                                                                {step.name}
-                                                            </span>{' '}
-                                                            — {step.action}
-                                                            {'value' in step
-                                                                ? ` · ${showValue(step.value)}`
-                                                                : ''}
+                                                            <span className="text-xs">
+                                                                {explainStepLine(
+                                                                    step
+                                                                )}
+                                                            </span>
                                                         </li>
                                                     ))}
                                                 </ol>
+                                                {explanationAllow ===
+                                                null ? null : (
+                                                    <p className="text-muted-foreground text-xs">
+                                                        {groupSettingsCopy.explainEffectiveAllow(
+                                                            allowTextFor(
+                                                                explanationAllow
+                                                            )
+                                                        )}
+                                                    </p>
+                                                )}
+                                                {explanationViolations.length ===
+                                                0 ? null : (
+                                                    <div className="space-y-1">
+                                                        <p className="text-fault text-xs">
+                                                            {groupSettingsCopy.explainKeyViolations(
+                                                                explanationViolations.length
+                                                            )}
+                                                        </p>
+                                                        <ul className="space-y-1">
+                                                            {explanationViolations.map(
+                                                                (
+                                                                    violation,
+                                                                    index
+                                                                ) => (
+                                                                    <li
+                                                                        key={`${violation.code}-${String(index)}`}
+                                                                        className="text-fault text-xs"
+                                                                    >
+                                                                        {
+                                                                            violation.message
+                                                                        }
+                                                                    </li>
+                                                                )
+                                                            )}
+                                                        </ul>
+                                                    </div>
+                                                )}
                                             </>
                                         )}
                                     </PopoverContent>
@@ -310,6 +358,61 @@ export function GroupSettingsPanel({
             </Panel>
 
             <Panel
+                title={groupSettingsCopy.violationsTitle}
+                description={groupSettingsCopy.violationsDescription}
+                padded
+            >
+                {violationsQuery.isPending ? (
+                    <p className="text-muted-foreground text-sm">
+                        {groupSettingsCopy.violationsLoading}
+                    </p>
+                ) : violationsQuery.isError ? (
+                    <InlineAlert
+                        tone="danger"
+                        title={groupSettingsCopy.violationsError}
+                    >
+                        {violationsQuery.error instanceof Error
+                            ? violationsQuery.error.message
+                            : groupSettingsCopy.violationsError}
+                    </InlineAlert>
+                ) : violationItems.length === 0 ? (
+                    <p className="text-muted-foreground text-sm">
+                        {groupSettingsCopy.violationsEmpty}
+                    </p>
+                ) : (
+                    <div className="space-y-3">
+                        <ul className="divide-border divide-y">
+                            {violationItems.map((violation, index) => (
+                                <li
+                                    key={`${violation.code}-${violation.groupId}-${violation.key}-${String(index)}`}
+                                    className="space-y-1 py-2 text-sm"
+                                >
+                                    <p className="font-mono text-xs">
+                                        {groupSettingsCopy.violationLine(
+                                            violation.code,
+                                            violation.key
+                                        )}
+                                    </p>
+                                    <p>{violation.message}</p>
+                                    {violation.policyGroupName ===
+                                    null ? null : (
+                                        <p className="text-muted-foreground text-xs">
+                                            {groupSettingsCopy.violationPolicy(
+                                                violation.policyGroupName
+                                            )}
+                                        </p>
+                                    )}
+                                </li>
+                            ))}
+                        </ul>
+                        <p className="text-fault text-xs">
+                            {groupSettingsCopy.violationsNoDeploy}
+                        </p>
+                    </div>
+                )}
+            </Panel>
+
+            <Panel
                 title="Levels"
                 description="The group and every ancestor, root first."
                 padded
@@ -318,7 +421,7 @@ export function GroupSettingsPanel({
                     {view.levels.map((level) => (
                         <li
                             key={level.groupId}
-                            className="flex items-center gap-2"
+                            className="flex flex-wrap items-center gap-2"
                         >
                             <Badge>
                                 {level.depth === 0 ? 'project' : 'group'}
@@ -328,6 +431,14 @@ export function GroupSettingsPanel({
                                 {level.rows.length} value
                                 {level.rows.length === 1 ? '' : 's'}
                             </span>
+                            {allowsAtLevel(view, level.groupId).map((allow) => (
+                                <Badge key={allow.id}>
+                                    {groupSettingsCopy.allowBadge(
+                                        allow.key,
+                                        allowTextFor(allow.allow)
+                                    )}
+                                </Badge>
+                            ))}
                         </li>
                     ))}
                 </ul>

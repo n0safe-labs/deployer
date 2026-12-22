@@ -1,0 +1,44 @@
+{
+    "name": "unary-storage-free-space",
+    "category": "unary",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/storage/free-space",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "application/json"
+        },
+        "json": {
+            "serviceId": "svc_conformance",
+            "deploymentId": "dep_conformance",
+            "environment": "test",
+            "volumes": [
+                {
+                    "volumeName": "data",
+                    "mountPath": "/var/lib/app",
+                    "provider": "volume",
+                    "status": "ok",
+                    "totalBytes": 1073741824,
+                    "freeBytes": 536870912,
+                    "usedBytes": 536870912,
+                    "inodesTotal": 1000000,
+                    "inodesFree": 500000,
+                    "collectedAt": "2026-01-02T00:00:00.000Z",
+                    "staleAfterMs": 60000,
+                    "reason": null,
+                    "dependency": null,
+                    "manualPath": null,
+                    "warnings": []
+                }
+            ],
+            "generatedAt": "2026-01-02T00:00:00.000Z"
+        }
+    },
+    "requires": "fake-agent"
+}

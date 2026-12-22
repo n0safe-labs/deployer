@@ -20,6 +20,8 @@ import {
 } from '@deployer/runtime-app-contracts'
 
 import { runtimeAppPeerContract } from './peer'
+import { runtimeAppPlatformSecretBindingsContract } from './platform-secret-bindings'
+import { runtimeAppSecretGrantsContract } from './secret-grants'
 import { runtimeAppWorkloadCredentialsContract } from './workload-credentials'
 
 /**
@@ -35,6 +37,8 @@ import { runtimeAppWorkloadCredentialsContract } from './workload-credentials'
  */
 
 export * from './peer'
+export * from './platform-secret-bindings'
+export * from './secret-grants'
 export * from './workload-credentials'
 
 export { runtimeFeatureSchema, runtimeScopeSchema }
@@ -298,6 +302,8 @@ export const runtimeAppContract = oc.router({
     health: runtimeAppHealthContract,
     peer: runtimeAppPeerContract,
     workloadCredentials: runtimeAppWorkloadCredentialsContract,
+    secretGrants: runtimeAppSecretGrantsContract,
+    platformSecretBindings: runtimeAppPlatformSecretBindingsContract,
 })
 
 export type RuntimeAppPolicyContract = typeof runtimeAppPolicyContract

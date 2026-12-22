@@ -1,0 +1,36 @@
+{
+    "name": "unary-config-history",
+    "category": "unary",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/config/history?limit=1",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "application/json"
+        },
+        "json": {
+            "events": [
+                {
+                    "revision": "rev_conformance_0",
+                    "etag": "cfg_conformance_0",
+                    "updatedAt": "2025-12-31T00:00:00.000Z",
+                    "changedKeys": ["LOG_LEVEL"],
+                    "sequence": 1,
+                    "cursor": "wcur_config_0001",
+                    "lastModified": "2025-12-31T00:00:00.000Z"
+                }
+            ],
+            "nextCursor": "wcur_config_0001",
+            "hasMore": true,
+            "retentionFrom": "2026-01-01T00:00:00.000Z",
+            "generatedAt": "2026-01-02T00:00:00.000Z"
+        }
+    },
+    "requires": "fake-agent"
+}

@@ -19,6 +19,7 @@ import { BackgroundDatabasePort } from '../modules/database/storage'
 
 import {
     installAuthzSettings,
+    installMfaOrganizationPolicies,
     installMfaPolicy,
 } from './access-policy/access-policy'
 import { selectPermissionStore } from './permission-store-source'
@@ -96,6 +97,12 @@ export class RoleCatalogueRefresher extends Context.Service<
                     // carry one (an older remote endpoint) keeps the previous policy rather than clearing it.
                     if (catalogue.mfaPolicy !== undefined) {
                         installMfaPolicy(catalogue.mfaPolicy ?? null)
+                    }
+                    // Organisation overrides ride the same snapshot: absent (an older remote) keeps the previous map.
+                    if (catalogue.mfaOrganizationPolicies !== undefined) {
+                        installMfaOrganizationPolicies(
+                            catalogue.mfaOrganizationPolicies
+                        )
                     }
                 }),
                 Effect.catch((error) =>

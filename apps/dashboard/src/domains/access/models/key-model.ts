@@ -47,12 +47,53 @@ export type CreateKeyScope =
           readonly environmentId: string
       }
 
-/** What minting a key sends: the name, the role ceiling, the lifetime and the scope. */
+/** What minting a key sends: the name, the role ceiling, the lifetime, the scope and any IP allowlist. */
 export interface CreateKeyPayload {
     readonly name: string
     readonly role: string
     readonly expiresInDays: number
     readonly scope: CreateKeyScope
+    readonly ipAllowlist: string[]
+}
+
+/** The most entries the identity allowlist accepts; the server still validates each address. */
+export const MAX_KEY_ALLOWLIST_ENTRIES = 64
+
+/**
+ * Split an operator's allowlist text into entries: commas, whitespace and newlines separate values.
+ * Empty chunks and duplicate entries are dropped, and the server's 64-entry cap is applied here so
+ * a long paste does not fail as one opaque validation error. Canonicalization stays with identity.
+ */
+export function parseAllowlistInput(value: string): string[] {
+    const entries = value
+        .split(/[\s,]+/u)
+        .map((entry) => entry.trim())
+        .filter((entry) => entry.length > 0)
+    return [...new Set(entries)].slice(0, MAX_KEY_ALLOWLIST_ENTRIES)
+}
+
+/** The fields a rotate request sends; absent allowlist preserves the old key's list. */
+export interface RotateKeyPayload {
+    readonly expiresInDays?: number
+    readonly overlapHours?: number
+    readonly ipAllowlist?: string[]
+}
+
+/** Build a rotate body from the sheet's optional override text. */
+export function buildRotateKeyPayload(input: {
+    readonly allowlistInput: string
+    readonly expiresInDays?: number
+    readonly overlapHours?: number
+}): RotateKeyPayload {
+    return {
+        ...(input.expiresInDays === undefined
+            ? {}
+            : { expiresInDays: input.expiresInDays }),
+        ...(input.overlapHours === undefined
+            ? {}
+            : { overlapHours: input.overlapHours }),
+        ipAllowlist: parseAllowlistInput(input.allowlistInput),
+    }
 }
 
 /**
@@ -72,6 +113,8 @@ export function buildCreateKeyPayload(input: {
     readonly scopeType: KeyScopeType
     readonly projectId: string
     readonly environmentId: string
+    /** Parsed or raw allowlist entries; absent means no IP restriction. */
+    readonly ipAllowlist?: readonly string[] | undefined
 }): CreateKeyPayload {
     return {
         name: input.name.trim(),
@@ -87,6 +130,7 @@ export function buildCreateKeyPayload(input: {
                         projectId: input.projectId,
                         environmentId: input.environmentId,
                     },
+        ipAllowlist: [...(input.ipAllowlist ?? [])],
     }
 }
 

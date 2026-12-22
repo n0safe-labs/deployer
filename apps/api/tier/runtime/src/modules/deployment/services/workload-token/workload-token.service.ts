@@ -22,7 +22,9 @@ import {
 } from './workload-token.repository'
 import {
     buildWorkloadToken,
+    DEFAULT_WORKLOAD_TOKEN_SCOPES,
     isWorkloadTokenEnvironmentId,
+    type WorkloadTokenScope,
     WorkloadTokenIdentityError,
     WorkloadTokenMintError,
 } from './workload-token'
@@ -166,13 +168,17 @@ export class WorkloadTokenService implements WorkloadTokenServiceShape {
                     nowMs,
                     overlapMs: this.overlapMs,
                     createdBy: input.createdBy ?? null,
-                    mint: ({ generation, organizationId }) =>
+                    mint: (mintInput: {
+                        readonly generation: number
+                        readonly organizationId: string
+                        readonly scopes?: readonly WorkloadTokenScope[]
+                    }) =>
                         buildWorkloadToken(
                             secret,
                             {
                                 credentialId,
-                                generation,
-                                organizationId,
+                                generation: mintInput.generation,
+                                organizationId: mintInput.organizationId,
                                 projectId,
                                 environment,
                                 environmentId,
@@ -180,6 +186,9 @@ export class WorkloadTokenService implements WorkloadTokenServiceShape {
                                 workloadId,
                                 deploymentId: input.deploymentId,
                                 nodeId,
+                                scopes:
+                                    mintInput.scopes ??
+                                    DEFAULT_WORKLOAD_TOKEN_SCOPES,
                             },
                             Math.floor(nowMs / 1_000)
                         ),

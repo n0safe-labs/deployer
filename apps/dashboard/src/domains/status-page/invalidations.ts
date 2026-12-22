@@ -1,7 +1,7 @@
 import { defineInvalidations } from '@/lib/query/invalidation/invalidation'
 import { orpc } from '@/lib/orpc'
 
-import { statusPageEndpoints } from './endpoints'
+import { statusPageAdminEndpoints, statusPageEndpoints } from './endpoints'
 
 /**
  * Writes that move the operator status-page reads scope.
@@ -18,5 +18,17 @@ export const statusPageInvalidations = defineInvalidations(
         setCheck: () => [orpc.statusPage.key()],
         incidentCreate: () => [orpc.statusPage.key()],
         incidentUpdateCreate: () => [orpc.statusPage.key()],
+    }
+)
+
+/** Subscriber administration writes refresh the whole admin namespace. */
+export const statusPageAdminInvalidations = defineInvalidations(
+    statusPageAdminEndpoints,
+    {
+        subscriberVerify: () => [orpc.statusPageAdmin.key()],
+        subscriberRemove: () => [orpc.statusPageAdmin.key()],
+        subscriberResend: () => [orpc.statusPageAdmin.key()],
+        subscriberSuppress: () => [orpc.statusPageAdmin.key()],
+        subscriberUnsuppress: () => [orpc.statusPageAdmin.key()],
     }
 )

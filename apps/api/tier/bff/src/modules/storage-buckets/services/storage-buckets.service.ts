@@ -19,12 +19,14 @@ type StorageBucketProcedure =
     | 'usage'
     | 'measure'
     | 'measureAll'
+    | 'measureRuns'
     | 'health'
 type StorageBucketInput<K extends StorageBucketProcedure> = Parameters<
     StorageBucketClient[K]
 >[0]
 type CorsClient = StorageBucketClient['cors']
 type LifecycleClient = StorageBucketClient['lifecycle']
+type ObjectsClient = StorageBucketClient['objects']
 
 function storageBucketClient() {
     return Effect.gen(function* () {
@@ -154,10 +156,66 @@ class StorageBucketsServiceImpl {
         })
     }
 
+    measureRuns(input: StorageBucketInput<'measureRuns'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* storageBucketClient()
+            return yield* runtime.measureRuns(input)
+        })
+    }
+
     health(input: StorageBucketInput<'health'>) {
         return Effect.gen(function* () {
             const runtime = yield* storageBucketClient()
             return yield* runtime.health(input)
+        })
+    }
+
+    objectsList(input: Parameters<ObjectsClient['list']>[0]) {
+        return Effect.gen(function* () {
+            const runtime = yield* storageBucketClient()
+            return yield* runtime.objects.list(input)
+        })
+    }
+
+    objectsStat(input: Parameters<ObjectsClient['stat']>[0]) {
+        return Effect.gen(function* () {
+            const runtime = yield* storageBucketClient()
+            return yield* runtime.objects.stat(input)
+        })
+    }
+
+    objectsDownload(input: Parameters<ObjectsClient['download']>[0]) {
+        return Effect.gen(function* () {
+            const runtime = yield* storageBucketClient()
+            return yield* runtime.objects.download(input)
+        })
+    }
+
+    objectsUpload(input: Parameters<ObjectsClient['upload']>[0]) {
+        return Effect.gen(function* () {
+            const runtime = yield* storageBucketClient()
+            return yield* runtime.objects.upload(input)
+        })
+    }
+
+    objectsPresignGet(input: Parameters<ObjectsClient['presignGet']>[0]) {
+        return Effect.gen(function* () {
+            const runtime = yield* storageBucketClient()
+            return yield* runtime.objects.presignGet(input)
+        })
+    }
+
+    objectsPresignPut(input: Parameters<ObjectsClient['presignPut']>[0]) {
+        return Effect.gen(function* () {
+            const runtime = yield* storageBucketClient()
+            return yield* runtime.objects.presignPut(input)
+        })
+    }
+
+    objectsDelete(input: Parameters<ObjectsClient['delete']>[0]) {
+        return Effect.gen(function* () {
+            const runtime = yield* storageBucketClient()
+            return yield* runtime.objects.delete(input)
         })
     }
 }

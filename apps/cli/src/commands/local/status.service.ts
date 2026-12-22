@@ -11,11 +11,11 @@ import { OrchestratorClient } from '../../local/clients/orchestrator-client'
 import { DeploymentMode } from '../../runtime/config/deployment-mode'
 import { CLI_PROTOCOL_VERSION, CLI_VERSION } from '../../runtime/version'
 
-import type { CommandResult } from '../../runtime/output-errors/cli-output'
 import type {
     DeployerEnvironment,
     ImageSource,
 } from '../../runtime/config/config'
+import type { CommandResult } from '../../runtime/output-errors/cli-output'
 
 export type StatusReport = {
     readonly state: NodeState

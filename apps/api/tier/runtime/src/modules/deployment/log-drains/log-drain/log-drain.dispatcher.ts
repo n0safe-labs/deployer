@@ -42,6 +42,7 @@ export type LogDrainDispatcherShape = {
     readonly refresh: () => void
     readonly flushNow: () => Promise<LogDrainFlushResult>
     readonly sendTest: (drainId: string) => Promise<LogDrainTestResult>
+    readonly enabledDestinationCount?: () => Promise<number>
 }
 
 export type LogDrainDispatcherDeps = {
@@ -177,6 +178,16 @@ export class LogDrainDispatcher implements LogDrainDispatcherShape {
             capacity: this.maxQueueSize,
             dropped: this.batcher.dropped(),
         }
+    }
+
+    /**
+     * Fresh count of enabled destinations. Used by the app-log emit drain worker
+     * to return an honest zero (no outbound) when no drain is configured and to
+     * distinguish that from a missing/unavailable dispatcher.
+     */
+    async enabledDestinationCount(): Promise<number> {
+        const destinations = await this.store.list()
+        return destinations.filter((destination) => destination.enabled).length
     }
 
     /** Invalidate the enabled-drain cache after a create/update/delete. */

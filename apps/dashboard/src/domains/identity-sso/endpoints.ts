@@ -23,6 +23,12 @@ export const identitySsoEndpoints = {
     scimGroupsSetRole: orpc.identitySso.scimGroups.setRole,
     securityPolicyGet: orpc.identitySso.securityPolicy.get,
     securityPolicyUpdate: orpc.identitySso.securityPolicy.update,
+    securityPolicyGetOrganization:
+        orpc.identitySso.securityPolicy.getOrganization,
+    securityPolicyUpdateOrganization:
+        orpc.identitySso.securityPolicy.updateOrganization,
+    securityPolicyClearOrganization:
+        orpc.identitySso.securityPolicy.clearOrganization,
 } as const
 
 export type IdentitySsoEndpoints = typeof identitySsoEndpoints

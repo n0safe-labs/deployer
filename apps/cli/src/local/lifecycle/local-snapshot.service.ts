@@ -5,14 +5,14 @@ import { isAbsolute, join, resolve } from 'node:path'
 import { Context, Effect } from 'effect'
 
 import { CliError } from '../../runtime/output-errors/errors'
-
-import { BackupGate, type BackupRecord } from './backup-gate'
 import {
     CommandRunner,
     type CommandRunnerShape,
     type ProcessOutput,
 } from '../install/install-preflight'
 import { resolveBackupDir } from '../state/project-paths'
+
+import { BackupGate, type BackupRecord } from './backup-gate'
 
 import type { CommandResult } from '../../runtime/output-errors/cli-output'
 

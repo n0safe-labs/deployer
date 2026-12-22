@@ -7,11 +7,13 @@ import { apiServiceUrl } from '@deployer/env'
 import {
     WORKLOAD_ASSERTION_HEADER,
     accessLogResponseSchema,
+    accessLogSourcesResponseSchema,
     peerAssertionMintOutputSchema,
     peerAssertionVerifyOutputSchema,
     signWorkloadAssertion,
     type AccessLogQuery,
     type AccessLogResponse,
+    type AccessLogSourcesResponse,
     type PeerAssertionMintInput,
     type PeerAssertionMintOutput,
     type PeerAssertionVerifyInput,
@@ -89,6 +91,13 @@ export type RuntimePeerGatewayShape = {
         call: RuntimePeerCall,
         query: AccessLogQuery
     ) => Effect.Effect<AccessLogResponse, RuntimePeerGatewayError, NodeState>
+    readonly queryAccessLogSources?: (
+        call: RuntimePeerCall
+    ) => Effect.Effect<
+        AccessLogSourcesResponse,
+        RuntimePeerGatewayError,
+        NodeState
+    >
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -410,6 +419,7 @@ export class RuntimePeerGatewayImpl implements RuntimePeerGatewayShape {
         return this.requestJson(call, {
             path: '/app/v1/runtime/access-log',
             query: {
+                source: query.source,
                 window: query.window,
                 limit: query.limit,
                 ...(query.hostname === undefined
@@ -418,6 +428,18 @@ export class RuntimePeerGatewayImpl implements RuntimePeerGatewayShape {
                 ...(query.cursor === undefined ? {} : { cursor: query.cursor }),
             },
             parse: (value) => accessLogResponseSchema.safeParse(value),
+        })
+    }
+
+    queryAccessLogSources(
+        call: RuntimePeerCall
+    ): ReturnType<
+        NonNullable<RuntimePeerGatewayShape['queryAccessLogSources']>
+    > {
+        return this.requestJson(call, {
+            path: '/app/v1/runtime/access-log/sources',
+            method: 'GET',
+            parse: (value) => accessLogSourcesResponseSchema.safeParse(value),
         })
     }
 }

@@ -2,9 +2,12 @@ import { describe, expect, it } from 'vitest'
 
 import {
     allowedSet,
+    allowText,
     blocksDeploy,
     effectiveValue,
     ladderOf,
+    narrowingChoicesFor,
+    rangeAllowFor,
     violationsOf,
 } from './policy'
 import { specOf } from '../schema/default-schema'
@@ -576,5 +579,50 @@ describe('the ladder', () => {
             value: null,
             status: 'needs-choice',
         })
+    })
+})
+
+describe('narrowing editor model', () => {
+    it('offers only the choices the levels above allow and names the limiting group', () => {
+        let s = setAllow(fixture(), ROOT_ID, ROLLOUT, vals('rolling', 'canary'))
+        s = setAllow(s, 'pay', ROLLOUT, vals('canary'))
+        const choices = narrowingChoicesFor(s, 'pay', rollout, ctx)
+        expect(
+            choices.filter((choice) => choice.available).map((c) => c.value)
+        ).toEqual(['rolling', 'canary'])
+        const excluded = choices.find((choice) => choice.value === 'blue-green')
+        expect(excluded).toMatchObject({
+            available: false,
+            reason: expect.stringContaining('acme limits this to'),
+        })
+        expect(excluded?.reason).toContain('Rolling, Canary')
+
+        const child = narrowingChoicesFor(s, 'co', rollout, ctx)
+        expect(
+            child.filter((choice) => choice.available).map((c) => c.value)
+        ).toEqual(['canary'])
+        expect(
+            child.find((choice) => choice.value === 'rolling')
+        ).toMatchObject({
+            available: false,
+            reason: 'payments limits this to Canary.',
+        })
+    })
+
+    it('reports ancestor range bounds and the own allow', () => {
+        let s = setAllow(fixture(), ROOT_ID, MAX, {
+            kind: 'range',
+            min: 2,
+            max: 10,
+        })
+        s = setAllow(s, 'pay', MAX, { kind: 'range', min: 4 })
+        const info = rangeAllowFor(s, 'pay', MAX)
+        expect(info.parent).toEqual({ min: 2, max: 10 })
+        expect(info.own).toEqual({ min: 4 })
+        expect(info.limitedBy).toEqual([{ nodeId: ROOT_ID, groupName: 'acme' }])
+        expect(allowText({ kind: 'range', min: 2, max: 10 })).toBe('2 to 10')
+        expect(
+            allowText({ kind: 'values', values: ['rolling', 'canary'] })
+        ).toBe('rolling, canary')
     })
 })

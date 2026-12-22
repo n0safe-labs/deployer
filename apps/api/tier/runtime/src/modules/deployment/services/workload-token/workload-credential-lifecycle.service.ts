@@ -29,6 +29,7 @@ import {
 } from './workload-token.errors'
 import {
     buildWorkloadToken,
+    DEFAULT_WORKLOAD_TOKEN_SCOPES,
     isWorkloadTokenEnvironmentId,
     WorkloadTokenIdentityError,
     WorkloadTokenMintError,
@@ -211,7 +212,7 @@ export class WorkloadCredentialLifecycleService implements WorkloadCredentialLif
                     createdBy: input.actor ?? input.createdBy ?? null,
                     rotationReason: input.rotationReason ?? null,
                     auditRequestId: input.auditRequestId ?? null,
-                    mint: ({ generation, organizationId }) =>
+                    mint: ({ generation, organizationId, scopes }) =>
                         buildWorkloadToken(
                             secret,
                             {
@@ -226,6 +227,7 @@ export class WorkloadCredentialLifecycleService implements WorkloadCredentialLif
                                 deploymentId: input.deploymentId,
                                 nodeId: targetNodeIds[0] ?? '',
                                 nodeIds: targetNodeIds,
+                                scopes: scopes ?? DEFAULT_WORKLOAD_TOKEN_SCOPES,
                             },
                             Math.floor(nowMs / 1_000)
                         ),
@@ -334,7 +336,12 @@ export class WorkloadCredentialLifecycleService implements WorkloadCredentialLif
                     reason: input.reason ?? null,
                     auditRequestId: input.auditRequestId ?? null,
                     targetNodeIds,
-                    mint: ({ generation, organizationId, credential }) =>
+                    mint: ({
+                        generation,
+                        organizationId,
+                        credential,
+                        scopes,
+                    }) =>
                         buildWorkloadToken(
                             secret,
                             {
@@ -349,7 +356,7 @@ export class WorkloadCredentialLifecycleService implements WorkloadCredentialLif
                                 deploymentId: credential.deploymentId,
                                 nodeId: targetNodeIds[0] ?? credential.nodeId,
                                 nodeIds: targetNodeIds,
-                                scopes: credential.scopes,
+                                scopes: scopes ?? DEFAULT_WORKLOAD_TOKEN_SCOPES,
                             },
                             Math.floor(nowMs / 1_000)
                         ),
@@ -359,6 +366,7 @@ export class WorkloadCredentialLifecycleService implements WorkloadCredentialLif
             if (
                 error instanceof WorkloadCredentialStoreError ||
                 error instanceof WorkloadCredentialLifecycleNotFoundError ||
+                error instanceof WorkloadCredentialLifecycleConflictError ||
                 error instanceof WorkloadCredentialTargetError ||
                 error instanceof WorkloadCredentialSyncError
             ) {
@@ -679,7 +687,7 @@ export type CreateDeploymentWorkloadCredentialLifecycleServiceOptions = {
     /** Resolve deployment placement/selector node ids when no explicit target is passed. */
     readonly resolvePlacement?: (
         deploymentId: string
-    ) => Promise<readonly string[]>
+    ) => Promise<readonly string[] | null | undefined>
 }
 
 export function createDeploymentWorkloadCredentialLifecycleService(

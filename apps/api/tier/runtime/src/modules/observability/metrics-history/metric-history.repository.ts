@@ -1,6 +1,12 @@
-import { sql } from 'drizzle-orm'
+import { and, eq, isNull, lte, or, sql } from 'drizzle-orm'
 
 import type { ServiceMetricBucket } from '@deployer/schema/global/runtime/metric-sample'
+import {
+    runtimeMetricHistoryRuns,
+    runtimeMetricHistoryState,
+    type RuntimeMetricHistoryRunRow,
+    type RuntimeMetricHistoryRunStatus,
+} from '@deployer/schema/global/runtime/runtime-app-h05-collectors'
 import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/database/services/global-database.service'
 
 export type MetricHistoryQueryInput = {
@@ -13,6 +19,52 @@ export type MetricHistoryQueryInput = {
     readonly to: Date
     readonly stepSeconds: number
     readonly limit: number
+}
+
+export type MetricHistoryStateRecord = {
+    readonly id: string
+    readonly leaseOwner: string | null
+    readonly leaseExpiresAt: Date | null
+    readonly checkpoint: Record<string, unknown> | null
+    readonly lastStartedAt: Date | null
+    readonly lastFinishedAt: Date | null
+    readonly lastSuccessAt: Date | null
+    readonly lastError: string | null
+    readonly updatedAt: Date
+}
+
+export type MetricHistoryRunRecord = {
+    readonly id: string
+    readonly startedAt: Date
+    readonly finishedAt: Date | null
+    readonly status: RuntimeMetricHistoryRunStatus
+    readonly samples: number
+    readonly rollups: number
+    readonly prunedRaw: number
+    readonly prunedRollups: number
+    readonly error: string | null
+    readonly refusalReason: string | null
+    readonly dependency: string | null
+    readonly leaseOwner: string | null
+    readonly createdAt: Date
+}
+
+function mapRunRow(row: RuntimeMetricHistoryRunRow): MetricHistoryRunRecord {
+    return {
+        id: row.id,
+        startedAt: row.startedAt,
+        finishedAt: row.finishedAt,
+        status: row.status,
+        samples: row.samples,
+        rollups: row.rollups,
+        prunedRaw: row.prunedRaw,
+        prunedRollups: row.prunedRollups,
+        error: row.error,
+        refusalReason: row.refusalReason,
+        dependency: row.dependency,
+        leaseOwner: row.leaseOwner,
+        createdAt: row.createdAt,
+    }
 }
 
 function numberOrZero(value: unknown): number {
@@ -72,7 +124,9 @@ export class MetricHistoryRepository {
         readonly at: Date
         readonly since: Date
         readonly expiresAt: Date
+        readonly batchSize?: number
     }): Promise<number> {
+        const limit = Math.max(1, Math.trunc(input.batchSize ?? 1000))
         const result = await this.databaseService.db.execute(sql`
             INSERT INTO service_metric_samples (
                 organization_id,
@@ -106,6 +160,8 @@ export class MetricHistoryRepository {
             WHERE ms.service_id IS NOT NULL
               AND ms.observed_at >= ${input.since}::timestamptz
               AND ms.observed_at <= ${input.at}::timestamptz
+            ORDER BY ms.observed_at ASC, ms.id ASC
+            LIMIT ${limit}
             ON CONFLICT (series_key, observed_at) DO NOTHING
             RETURNING id
         `)
@@ -121,8 +177,18 @@ export class MetricHistoryRepository {
         readonly from: Date
         readonly bucketSeconds: number
         readonly expiresAt: Date
+        readonly batchSize?: number
     }): Promise<number> {
+        const limit = Math.max(1, Math.trunc(input.batchSize ?? 1000))
         const result = await this.databaseService.db.execute(sql`
+            WITH windowed_samples AS (
+                SELECT *
+                FROM service_metric_samples
+                WHERE observed_at >= ${input.from}::timestamptz
+                  AND observed_at <= ${input.at}::timestamptz
+                ORDER BY observed_at ASC, id ASC
+                LIMIT ${limit}
+            )
             INSERT INTO service_metric_rollups (
                 organization_id,
                 project_id,
@@ -165,9 +231,7 @@ export class MetricHistoryRepository {
                 sms.labels,
                 ${input.expiresAt}::timestamptz,
                 ${input.at}::timestamptz
-            FROM service_metric_samples AS sms
-            WHERE sms.observed_at >= ${input.from}::timestamptz
-              AND sms.observed_at <= ${input.at}::timestamptz
+            FROM windowed_samples AS sms
             GROUP BY
                 sms.organization_id,
                 sms.project_id,
@@ -208,21 +272,221 @@ export class MetricHistoryRepository {
         readonly at: Date
         readonly rawCutoff: Date
         readonly rollupCutoff: Date
+        readonly batchSize?: number
     }): Promise<{ readonly raw: number; readonly rollups: number }> {
+        const limit = Math.max(1, Math.trunc(input.batchSize ?? 1000))
         const raw = await this.databaseService.db.execute(sql`
+            WITH doomed AS (
+                SELECT id FROM service_metric_samples
+                WHERE observed_at < ${input.rawCutoff}::timestamptz
+                   OR expires_at < ${input.at}::timestamptz
+                ORDER BY id ASC
+                LIMIT ${limit}
+            )
             DELETE FROM service_metric_samples
-            WHERE observed_at < ${input.rawCutoff}::timestamptz
-               OR expires_at < ${input.at}::timestamptz
+            WHERE id IN (SELECT id FROM doomed)
+            RETURNING id
         `)
         const rollups = await this.databaseService.db.execute(sql`
+            WITH doomed AS (
+                SELECT id FROM service_metric_rollups
+                WHERE bucket_start < ${input.rollupCutoff}::timestamptz
+                   OR expires_at < ${input.at}::timestamptz
+                ORDER BY id ASC
+                LIMIT ${limit}
+            )
             DELETE FROM service_metric_rollups
-            WHERE bucket_start < ${input.rollupCutoff}::timestamptz
-               OR expires_at < ${input.at}::timestamptz
+            WHERE id IN (SELECT id FROM doomed)
+            RETURNING id
         `)
         return {
             raw: rowCountOf(raw),
             rollups: rowCountOf(rollups),
         }
+    }
+
+    async ensureState(): Promise<void> {
+        await this.databaseService.db
+            .insert(runtimeMetricHistoryState)
+            .values({ id: 'metric-history' })
+            .onConflictDoNothing()
+    }
+
+    async getState(): Promise<MetricHistoryStateRecord> {
+        await this.ensureState()
+        const rows = await this.databaseService.db
+            .select()
+            .from(runtimeMetricHistoryState)
+            .where(eq(runtimeMetricHistoryState.id, 'metric-history'))
+            .limit(1)
+        const row = rows[0]
+        if (row === undefined) {
+            return {
+                id: 'metric-history',
+                leaseOwner: null,
+                leaseExpiresAt: null,
+                checkpoint: null,
+                lastStartedAt: null,
+                lastFinishedAt: null,
+                lastSuccessAt: null,
+                lastError: null,
+                updatedAt: new Date(0),
+            }
+        }
+        return {
+            id: row.id,
+            leaseOwner: row.leaseOwner,
+            leaseExpiresAt: row.leaseExpiresAt,
+            checkpoint: row.checkpoint ?? null,
+            lastStartedAt: row.lastStartedAt,
+            lastFinishedAt: row.lastFinishedAt,
+            lastSuccessAt: row.lastSuccessAt,
+            lastError: row.lastError,
+            updatedAt: row.updatedAt,
+        }
+    }
+
+    /** Compare-and-set lease claim on the singleton state row. */
+    async claimLease(input: {
+        readonly owner: string
+        readonly now: Date
+        readonly leaseMs: number
+    }): Promise<boolean> {
+        await this.ensureState()
+        const expiresAt = new Date(input.now.getTime() + input.leaseMs)
+        const rows = await this.databaseService.db
+            .update(runtimeMetricHistoryState)
+            .set({
+                leaseOwner: input.owner,
+                leaseExpiresAt: expiresAt,
+                updatedAt: input.now,
+            })
+            .where(
+                and(
+                    eq(runtimeMetricHistoryState.id, 'metric-history'),
+                    or(
+                        isNull(runtimeMetricHistoryState.leaseOwner),
+                        isNull(runtimeMetricHistoryState.leaseExpiresAt),
+                        lte(runtimeMetricHistoryState.leaseExpiresAt, input.now)
+                    )
+                )
+            )
+            .returning({ id: runtimeMetricHistoryState.id })
+        return rows.length > 0
+    }
+
+    async releaseLease(input: {
+        readonly owner: string
+        readonly now: Date
+    }): Promise<boolean> {
+        const rows = await this.databaseService.db
+            .update(runtimeMetricHistoryState)
+            .set({
+                leaseOwner: null,
+                leaseExpiresAt: null,
+                updatedAt: input.now,
+            })
+            .where(
+                and(
+                    eq(runtimeMetricHistoryState.id, 'metric-history'),
+                    eq(runtimeMetricHistoryState.leaseOwner, input.owner)
+                )
+            )
+            .returning({ id: runtimeMetricHistoryState.id })
+        return rows.length > 0
+    }
+
+    /** Run-ledger begin marker: records last_started_at while this owner holds the lease. */
+    async beginRun(input: {
+        readonly owner: string
+        readonly startedAt: Date
+    }): Promise<boolean> {
+        const rows = await this.databaseService.db
+            .update(runtimeMetricHistoryState)
+            .set({
+                lastStartedAt: input.startedAt,
+                updatedAt: input.startedAt,
+            })
+            .where(
+                and(
+                    eq(runtimeMetricHistoryState.id, 'metric-history'),
+                    eq(runtimeMetricHistoryState.leaseOwner, input.owner)
+                )
+            )
+            .returning({ id: runtimeMetricHistoryState.id })
+        return rows.length > 0
+    }
+
+    async saveCheckpoint(input: {
+        readonly owner: string
+        readonly checkpoint: Record<string, unknown>
+        readonly now: Date
+    }): Promise<boolean> {
+        const rows = await this.databaseService.db
+            .update(runtimeMetricHistoryState)
+            .set({
+                checkpoint: input.checkpoint,
+                updatedAt: input.now,
+            })
+            .where(
+                and(
+                    eq(runtimeMetricHistoryState.id, 'metric-history'),
+                    eq(runtimeMetricHistoryState.leaseOwner, input.owner)
+                )
+            )
+            .returning({ id: runtimeMetricHistoryState.id })
+        return rows.length > 0
+    }
+
+    /** Run-ledger finish: inserts the honest outcome row and updates state timestamps/error. */
+    async finishRun(input: {
+        readonly owner: string
+        readonly startedAt: Date
+        readonly finishedAt: Date
+        readonly status: RuntimeMetricHistoryRunStatus
+        readonly samples: number
+        readonly rollups: number
+        readonly prunedRaw: number
+        readonly prunedRollups: number
+        readonly error?: string | null
+        readonly refusalReason?: string | null
+        readonly dependency?: string | null
+    }): Promise<MetricHistoryRunRecord> {
+        const rows = await this.databaseService.db
+            .insert(runtimeMetricHistoryRuns)
+            .values({
+                startedAt: input.startedAt,
+                finishedAt: input.finishedAt,
+                status: input.status,
+                samples: input.samples,
+                rollups: input.rollups,
+                prunedRaw: input.prunedRaw,
+                prunedRollups: input.prunedRollups,
+                error: input.error ?? null,
+                refusalReason: input.refusalReason ?? null,
+                dependency: input.dependency ?? null,
+                leaseOwner: input.owner,
+            })
+            .returning()
+        const run = rows[0]
+        if (run === undefined) {
+            throw new Error('metric history run insert returned no row')
+        }
+        const succeeded = input.status === 'succeeded'
+        const error = succeeded
+            ? null
+            : (input.error ?? input.refusalReason ?? input.status)
+        await this.databaseService.db
+            .update(runtimeMetricHistoryState)
+            .set({
+                lastFinishedAt: input.finishedAt,
+                ...(succeeded
+                    ? { lastSuccessAt: input.finishedAt, lastError: null }
+                    : { lastError: error }),
+                updatedAt: input.finishedAt,
+            })
+            .where(eq(runtimeMetricHistoryState.id, 'metric-history'))
+        return mapRunRow(run)
     }
 
     private scopeClause(input: MetricHistoryQueryInput) {

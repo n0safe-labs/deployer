@@ -42,6 +42,8 @@ export const apiKeySchema = z.object({
     permissions: z.array(z.string()),
     /** The project/environment label this credential was minted for. */
     scope: apiKeyScopeSchema,
+    /** Canonical CIDR allowlist (`H06`); empty means no IP restriction. */
+    ipAllowlist: z.array(z.string()),
     /** Rotation lineage. Both ends are kept so an operator can follow one replacement. */
     rotatedFromId: z.string().nullable(),
     rotatedToId: z.string().nullable(),

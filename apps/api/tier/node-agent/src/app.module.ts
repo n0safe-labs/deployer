@@ -11,6 +11,7 @@ import {
 } from '@deployer/shared/server'
 
 import { AgentLocalModule } from './local/agent-local.module'
+import { HardwareTelemetryModule } from './modules/hardware-telemetry/hardware-telemetry.module'
 import { MeshDomainModule } from './modules/mesh/mesh.module'
 import { NodeAgentObservabilityModule } from './observability/observability.module'
 import { NodeAgentTransportModule } from './transport/mesh-transport.module'
@@ -48,5 +49,6 @@ export class NodeAgentServiceModule extends createModuleContext({
         MeshDomainModule,
         NodeAgentTransportModule,
         RuntimeTransportModule,
+        HardwareTelemetryModule,
     ],
 }) {}

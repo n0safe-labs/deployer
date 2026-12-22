@@ -1,11 +1,14 @@
 import { oc } from '@orpc/contract'
 
 import { accessContract } from './modules/access/access'
+import { accessReviewExtensionContract } from './modules/access-review/access-review'
+import { bffAcmeHttp01Contract } from './modules/acme-http01/acme-http01'
 import { bffActivityContract } from './modules/activity'
 import { aiContract } from './modules/ai/ai'
 import { alertsContract } from './modules/alerts/alerts'
 import { maintenanceContract } from './modules/attention/attention'
 import { inboxContract } from './modules/attention/inbox'
+import { auditStreamContract } from './modules/audit-stream/audit-stream'
 import { authContract } from './modules/auth/auth'
 import { backupsContract } from './modules/backups/backups'
 import { billingContract } from './modules/billing/billing'
@@ -21,25 +24,30 @@ import { flagsContract } from './modules/config/flags'
 import { settingsContract } from './modules/config/settings'
 import { systemContract } from './modules/config/system'
 import { upgradeContract } from './modules/config/upgrade'
+import { bffConfigRepoContract } from './modules/config-repo/config-repo'
+import { connectorsContract } from './modules/connectors/connectors'
 import { containersContract } from './modules/containers/containers'
 import { dockerCleanupBffContract } from './modules/containers/docker-cleanup'
+import { bffStacksContract } from './modules/containers/stacks'
 import { databasesContract } from './modules/databases/databases'
 import { bffDeclarativeContract } from './modules/declarative/declarative'
 import { devSessionsBffContract } from './modules/dev-sessions'
 import { diagnosticsContract } from './modules/diagnostics'
 import { edgeContract } from './modules/edge/edge'
+import { bffIngressContract } from './modules/edge/ingress'
+import { networkContract } from './modules/edge/network'
 import { emailContract } from './modules/email/email'
 import { environmentsCloneContract } from './modules/environments-clone'
 import { environmentsDiffContract } from './modules/environments-diff'
 import { bffEnvironmentsMatrixContract } from './modules/environments-matrix'
 import { environmentsPauseContract } from './modules/environments-pause'
-import { boardContract } from './modules/releases/board'
+import { bffFailoverExecutionContract } from './modules/failover-execution/contract'
 import { fleetContract } from './modules/fleet/fleet'
+import { boardContract } from './modules/releases/board'
 import { groupAccessContract } from './modules/groups/group-access'
 import { groupsContract } from './modules/groups/groups'
 import { i18nContract } from './modules/i18n/i18n'
 import { identitySsoContract } from './modules/identity/identity-sso'
-import { bffIngressContract } from './modules/edge/ingress'
 import { integrationsContract } from './modules/integrations/integrations'
 import { kubernetesContract } from './modules/fleet/kubernetes'
 import { logDrainsContract } from './modules/logs/log-drains'
@@ -47,10 +55,12 @@ import { bffLogsContract } from './modules/logs/logs'
 import { bffMeshContract } from './modules/fleet/mesh'
 import { releasesContract } from './modules/releases/releases'
 import { bffRequestsContract } from './modules/requests/requests'
+import { bffRetentionContract } from './modules/retention/retention'
 import { runbooksContract } from './modules/runbooks/runbooks'
 import { runtimeAppContract } from './modules/runtime-app'
 import { runtimeAppGovernanceContract } from './modules/runtime-app/governance'
 import { savedViewsContract } from './modules/saved-views'
+import { bffScheduleExecutorsContract } from './modules/schedule-executors/schedule-executors'
 import { searchContract } from './modules/search'
 import { bffSecretRotationContract } from './modules/secret-rotation/secret-rotation'
 import { secretsProvidersContract } from './modules/secrets/secrets-providers'
@@ -63,7 +73,6 @@ import { storageContract } from './modules/storage/storage'
 import { bffTemplateContract } from './modules/template'
 import { uploadsContract } from './modules/uploads/uploads'
 import { bffMeteringContract } from './modules/usage/metering'
-import { networkContract } from './modules/edge/network'
 import { notificationsContract } from './modules/notifications/notifications'
 import { onboardingContract } from './modules/onboarding'
 import { onCallContract } from './modules/notifications/on-call'
@@ -78,8 +87,15 @@ import { provisioningContract } from './modules/fleet/provisioning'
 import { registriesContract } from './modules/fleet/registries'
 import { statusPageContract } from './modules/platform/status-page'
 import { usageContract } from './modules/usage/usage'
+import { inboundWebhooksContract } from './modules/webhooks/inbound-webhooks'
 import { webhooksContract } from './modules/webhooks/webhooks'
 import { workloadIdentityContract } from './modules/identity/workload-identity'
+import { monitorsContract } from './modules/monitors/monitors'
+import { tracesContract } from './modules/traces/traces'
+import { statusDomainsContract } from './modules/status-domains/status-domains'
+import { statusPageAdminContract } from './modules/status-page-admin/status-page-admin'
+import { bffNodeTelemetryContract } from './modules/node-telemetry/node-telemetry'
+import { bffRegistryMutationsContract } from './modules/registry-mutations/registry-mutations'
 
 /**
  * The API the new dashboard calls — served by `bff`.
@@ -184,6 +200,22 @@ type BffContractShape = {
     system: typeof systemContract
     runbooks: typeof runbooksContract
     secretRotation: typeof bffSecretRotationContract
+    configRepo: typeof bffConfigRepoContract
+    stacks: typeof bffStacksContract
+    traces: typeof tracesContract
+    connectors: typeof connectorsContract
+    monitors: typeof monitorsContract
+    retention: typeof bffRetentionContract
+    auditStream: typeof auditStreamContract
+    accessReviewExtension: typeof accessReviewExtensionContract
+    statusPageAdmin: typeof statusPageAdminContract
+    statusDomains: typeof statusDomainsContract
+    inboundWebhooks: typeof inboundWebhooksContract
+    failoverExecution: typeof bffFailoverExecutionContract
+    nodeTelemetry: typeof bffNodeTelemetryContract
+    scheduleExecutors: typeof bffScheduleExecutorsContract
+    registryMutations: typeof bffRegistryMutationsContract
+    acmeHttp01: typeof bffAcmeHttp01Contract
 }
 
 export const bffContract: BffContractShape = oc.router({
@@ -267,6 +299,22 @@ export const bffContract: BffContractShape = oc.router({
     system: systemContract,
     runbooks: runbooksContract,
     secretRotation: bffSecretRotationContract,
+    configRepo: bffConfigRepoContract,
+    stacks: bffStacksContract,
+    traces: tracesContract,
+    connectors: connectorsContract,
+    monitors: monitorsContract,
+    retention: bffRetentionContract,
+    auditStream: auditStreamContract,
+    accessReviewExtension: accessReviewExtensionContract,
+    statusPageAdmin: statusPageAdminContract,
+    statusDomains: statusDomainsContract,
+    inboundWebhooks: inboundWebhooksContract,
+    failoverExecution: bffFailoverExecutionContract,
+    nodeTelemetry: bffNodeTelemetryContract,
+    scheduleExecutors: bffScheduleExecutorsContract,
+    registryMutations: bffRegistryMutationsContract,
+    acmeHttp01: bffAcmeHttp01Contract,
 })
 
 export type BffContract = typeof bffContract
@@ -358,4 +406,20 @@ export * from './modules/config/config'
 export * from './modules/auth/auth'
 export * from './modules/config/system'
 export * from './modules/fleet/mesh'
+export * from './modules/config-repo/config-repo'
+export * from './modules/containers/stacks'
+export * from './modules/traces/traces'
+export * from './modules/connectors/connectors'
+export * from './modules/monitors/monitors'
+export * from './modules/retention/retention'
+export * from './modules/audit-stream/audit-stream'
+export * from './modules/access-review/access-review'
+export * from './modules/status-page-admin/status-page-admin'
+export * from './modules/status-domains/status-domains'
+export * from './modules/webhooks/inbound-webhooks'
+export * from './modules/failover-execution'
+export * from './modules/node-telemetry'
+export * from './modules/schedule-executors'
+export * from './modules/registry-mutations'
+export * from './modules/acme-http01'
 export * from './version'

@@ -29,9 +29,9 @@ export class RuntimeAppGovernanceConflictError extends domainError(
 }
 
 export const NODE_AGENT_ADMIN_SOCKET_DEPENDENCY =
-    'node-agent admin socket' as const
+    'node-admin-transport' as const
 export const NODE_AGENT_ADMIN_SOCKET_MANUAL_PATH =
-    'Mount NODE_AGENT_ADMIN_SOCKET into the runtime service (default: /var/run/deployer/node-agent-admin.sock) and retry; otherwise run the node-agent admin CLI on the node host.' as const
+    'Mount NODE_AGENT_ADMIN_SOCKETS (JSON map of nodeId to admin socket path) or NODE_AGENT_ADMIN_SOCKET (default: /var/run/deployer/node-agent-admin.sock) into the runtime service and retry; otherwise run the node-agent admin CLI on the node host.' as const
 
 export type RuntimeGovernanceErrorPayload = {
     readonly statusCode: number

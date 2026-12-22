@@ -12,6 +12,7 @@ import type {
 import { StorageFailure } from '@deployer/shared/core/modules/database/storage'
 
 import { ATTENTION_SOURCES } from '../../../attention/attention-sources'
+import { AttentionClientsPort } from '../../../attention/attention.clients.port'
 import { AttentionService } from '../../../attention/services/attention/attention.service'
 import { AttentionInboxService } from '../../../attention/services/attention-inbox/attention-inbox.service'
 
@@ -123,6 +124,115 @@ describe('InboxService.list', () => {
         const page = result as InboxAttentionList
         expect(page.notChecked).toEqual(['approvals', 'incidents'])
         expect(page.generatedAt).toBe('2026-12-08T12:00:00.000Z')
+    })
+})
+
+describe('InboxService approval mapping', () => {
+    const approval = {
+        id: 'req-1',
+        permission: 'role:assign',
+        requesterId: 'user-1',
+        requesterName: 'Requester',
+        via: null,
+        scope: { organizationId: 'org-1' },
+        actionHash: 'a'.repeat(64),
+        actionType: 'organization.role_binding.grant',
+        actionId: 'org-1:b-1',
+        resourceHash: 'r'.repeat(64),
+        reason: 'tenant access change',
+        requiredApprovals: 1,
+        status: 'pending' as const,
+        ttlSec: 3600,
+        expiresAt: new Date(Date.now() + 3_600_000),
+        consumedAt: null,
+        createdAt: new Date('2026-12-16T10:00:00.000Z'),
+        approvals: 0,
+    }
+
+    const makeApprovalService = (
+        overrides: { list?: unknown; decide?: unknown } = {}
+    ) => {
+        const clients = {
+            effectFor: () => ({
+                list:
+                    overrides.list ??
+                    (() => Effect.succeed({ data: [approval] })),
+                decide:
+                    overrides.decide ??
+                    (() =>
+                        Effect.succeed({
+                            ...approval,
+                            status: 'approved',
+                            approvals: 1,
+                        })),
+            }),
+        } as unknown as AttentionClientsPort['Service']
+        return provideTo(new InboxService.live(), (effect) =>
+            effect.pipe(Effect.provideService(AttentionClientsPort, clients))
+        ) as unknown as {
+            listApprovals: (userId: string) => Effect.Effect<{
+                items: Record<string, unknown>[]
+                notChecked: string[]
+            }>
+            decideApproval: (
+                id: string,
+                decision: 'approve' | 'deny',
+                reason: string | undefined
+            ) => Effect.Effect<Record<string, unknown>>
+        }
+    }
+
+    it('maps the bound action, status, consumption facts and decision-sheet link', async () => {
+        const service = makeApprovalService()
+        const list = await Effect.runPromise(service.listApprovals('user-1'))
+        expect(list.notChecked).toEqual([])
+        expect(list.items[0]).toMatchObject({
+            id: 'req-1',
+            permission: 'role:assign',
+            actionType: 'organization.role_binding.grant',
+            actionId: 'org-1:b-1',
+            resourceHash: 'r'.repeat(64),
+            status: 'pending',
+            expired: false,
+            consumedAt: null,
+            isOwn: true,
+            to: '/inbox?approval=req-1',
+        })
+    })
+
+    it('marks an expired pending approval and carries action fields through decide', async () => {
+        const expiredService = makeApprovalService({
+            list: () =>
+                Effect.succeed({
+                    data: [
+                        {
+                            ...approval,
+                            expiresAt: new Date(Date.now() - 1000),
+                        },
+                    ],
+                }),
+        })
+        const expired = await Effect.runPromise(
+            expiredService.listApprovals('other-user')
+        )
+        expect(expired.items[0]).toMatchObject({
+            expired: true,
+            isOwn: false,
+        })
+
+        const service = makeApprovalService()
+        const decided = await Effect.runPromise(
+            service.decideApproval('req-1', 'approve', 'looks good')
+        )
+        expect(decided).toMatchObject({
+            id: 'req-1',
+            status: 'approved',
+            actionType: 'organization.role_binding.grant',
+            actionId: 'org-1:b-1',
+            resourceHash: 'r'.repeat(64),
+            expired: false,
+            to: '/inbox?approval=req-1',
+        })
     })
 })
 

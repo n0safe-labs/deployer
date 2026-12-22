@@ -1,0 +1,23 @@
+{
+    "name": "error-network-port-allocate-invalid",
+    "category": "error",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/network/ports",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json"
+        },
+        "body": "{\"targetPort\":0}"
+    },
+    "expect": {
+        "status": 400,
+        "errorCode": "INVALID_ARGUMENT",
+        "json": {
+            "code": "INVALID_ARGUMENT",
+            "reason": "invalid_port_allocate_input"
+        }
+    },
+    "requires": "fake-agent"
+}

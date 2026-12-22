@@ -1,0 +1,28 @@
+{
+    "name": "unary-processes-policy-update",
+    "category": "unary",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/processes/policy",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json",
+            "idempotency-key": "idem-vector-process-policy-update"
+        },
+        "body": "{\"maxChildren\":6}"
+    },
+    "expect": {
+        "status": 200,
+        "json": {
+            "maxChildren": 6,
+            "revision": 2,
+            "runAsUid": 1000,
+            "privileged": false,
+            "readonlyRootfs": true,
+            "noNewPrivileges": true,
+            "seccompProfile": "RuntimeDefault"
+        }
+    },
+    "requires": "fake-agent"
+}

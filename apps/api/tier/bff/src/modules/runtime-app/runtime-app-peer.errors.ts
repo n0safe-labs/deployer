@@ -35,3 +35,21 @@ export class RuntimeAppPeerGrantInvalidError extends domainError(
         return this.reason
     }
 }
+
+export class RuntimeAppPeerKeyNotFoundError extends domainError(
+    'RuntimeAppPeerKeyNotFoundError',
+    'not_found'
+)<{ readonly grantId: string; readonly keyId: string }>() {
+    override publicMessage() {
+        return 'That peer key does not exist on this peer grant in this organization.'
+    }
+}
+
+export class RuntimeAppPeerKeyUnavailableError extends domainError(
+    'RuntimeAppPeerKeyUnavailableError',
+    'dependency_missing'
+)<{ readonly reason: string }>() {
+    override publicMessage() {
+        return `Peer key operation unavailable: ${this.reason}`
+    }
+}

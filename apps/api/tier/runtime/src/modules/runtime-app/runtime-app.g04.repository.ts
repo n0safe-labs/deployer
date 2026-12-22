@@ -1,5 +1,17 @@
 import { Context } from 'effect'
-import { and, asc, desc, eq, gt, isNull, lte, or, sql } from 'drizzle-orm'
+import {
+    and,
+    asc,
+    desc,
+    eq,
+    gt,
+    inArray,
+    isNotNull,
+    isNull,
+    lte,
+    or,
+    sql,
+} from 'drizzle-orm'
 import { randomUUID } from 'node:crypto'
 
 import type { WorkloadAssertionClaims } from '@deployer/runtime-app-contracts'
@@ -51,6 +63,11 @@ import {
     type RuntimeScheduleRecord,
     type RuntimeScheduleRunRecord,
 } from './runtime-app.g04.rules'
+import {
+    RUNTIME_APP_JOBS_RECOVER_LIMIT_DEFAULT,
+    clampJobBatchLimit,
+    computeJobBackoffMs,
+} from './runtime-app.jobs.rules'
 
 export { RUNTIME_G04_EVENTS_CHANNEL, RUNTIME_G04_JOBS_CHANNEL }
 
@@ -71,6 +88,11 @@ type PgListenClient = {
     release(): void
 }
 type PgListenPool = { connect(): Promise<PgListenClient> }
+
+export type RuntimeAppScheduleExternalRunPair = {
+    readonly schedule: RuntimeScheduleRecord
+    readonly run: RuntimeScheduleRunRecord
+}
 
 export type RuntimeAppG04RepositoryShape = {
     readonly ensureProcessPolicy: (
@@ -162,6 +184,22 @@ export type RuntimeAppG04RepositoryShape = {
         jobId: string,
         patch: Partial<RuntimeJobRecord>
     ) => Promise<RuntimeJobRecord | null>
+    readonly updateJobIfStatus?: (input: {
+        readonly jobId: string
+        readonly claims: WorkloadAssertionClaims | null
+        readonly allowedStatuses: readonly RuntimeJobRecord['status'][]
+        readonly patch: Partial<RuntimeJobRecord>
+        readonly expiresAtLte?: Date
+    }) => Promise<RuntimeJobRecord | null>
+    readonly cancelJobIfActive?: (input: {
+        readonly jobId: string
+        readonly claims: WorkloadAssertionClaims
+        readonly now: Date
+    }) => Promise<RuntimeJobRecord | null>
+    readonly expireJobIfDue?: (input: {
+        readonly jobId: string
+        readonly now: Date
+    }) => Promise<RuntimeJobRecord | null>
     readonly markOpenAttempts: (
         jobId: string,
         patch: {
@@ -192,9 +230,23 @@ export type RuntimeAppG04RepositoryShape = {
         readonly workerId: string
         readonly now: Date
         readonly error: string
+        readonly permanent?: boolean
+        readonly backoffBaseMs?: number
+        readonly backoffMaxMs?: number
+        readonly result?: unknown
     }) => Promise<RuntimeJobRecord | null>
-    readonly recoverExpiredLeases: (now: Date) => Promise<RuntimeJobRecord[]>
-    readonly expireJobs: (now: Date) => Promise<RuntimeJobRecord[]>
+    readonly recoverExpiredLeases: (
+        now: Date,
+        options?: {
+            readonly limit?: number
+            readonly backoffBaseMs?: number
+            readonly backoffMaxMs?: number
+        }
+    ) => Promise<RuntimeJobRecord[]>
+    readonly expireJobs: (
+        now: Date,
+        limit?: number
+    ) => Promise<RuntimeJobRecord[]>
     readonly listenJobChanges: (
         onChange: () => void
     ) => Promise<() => Promise<void>>
@@ -239,10 +291,36 @@ export type RuntimeAppG04RepositoryShape = {
         runId: string,
         patch: Partial<RuntimeScheduleRunRecord>
     ) => Promise<RuntimeScheduleRunRecord | null>
+    readonly updateScheduleRunForJob?: (
+        claims: WorkloadAssertionClaims,
+        input: {
+            readonly scheduleId: string
+            readonly runId: string
+            readonly jobId: string
+        },
+        patch: Partial<RuntimeScheduleRunRecord>
+    ) => Promise<RuntimeScheduleRunRecord | null>
+    readonly listExternalScheduleRuns?: (input: {
+        readonly limit: number
+    }) => Promise<RuntimeAppScheduleExternalRunPair[]>
     readonly activeScheduleRuns: (
         scheduleId: string
     ) => Promise<RuntimeScheduleRunRecord[]>
     readonly listDueSchedules: (now: Date) => Promise<RuntimeScheduleRecord[]>
+    readonly findScheduleRunBySlot?: (
+        scheduleId: string,
+        scheduledFor: Date
+    ) => Promise<RuntimeScheduleRunRecord | null>
+    readonly claimDueSchedules?: (input: {
+        readonly workerId: string
+        readonly now: Date
+        readonly leaseMs: number
+        readonly limit: number
+    }) => Promise<RuntimeScheduleRecord[]>
+    readonly releaseScheduleLease?: (
+        scheduleId: string,
+        workerId: string
+    ) => Promise<void>
     readonly insertEvent: (input: {
         readonly scope: RuntimeEventScope
         readonly eventId: string
@@ -472,6 +550,12 @@ function mapScheduleRow(row: RuntimeAppScheduleRow): RuntimeScheduleRecord {
         lastRunAt: row.lastRunAt,
         nextRunAt: row.nextRunAt,
         runCount: row.runCount,
+        dispatchLeaseOwner: row.dispatchLeaseOwner ?? null,
+        dispatchLeaseExpiresAt: row.dispatchLeaseExpiresAt ?? null,
+        externalClusterId: row.externalClusterId ?? '',
+        externalNamespace: row.externalNamespace ?? '',
+        externalDatacenter: row.externalDatacenter ?? '',
+        externalJobName: row.externalJobName ?? '',
         createdBy: row.createdBy,
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
@@ -497,9 +581,53 @@ function mapScheduleRunRow(
         startedAt: row.startedAt,
         finishedAt: row.finishedAt,
         error: row.error,
+        externalProvider: row.externalProvider ?? null,
+        externalClusterId: row.externalClusterId ?? '',
+        externalNamespace: row.externalNamespace ?? '',
+        externalName: row.externalName ?? null,
+        externalUid: row.externalUid ?? null,
+        externalStatus: row.externalStatus ?? null,
+        specHash: row.specHash ?? null,
+        refusalCode: row.refusalCode ?? null,
+        dependency: row.dependency ?? null,
+        manualPath: row.manualPath ?? null,
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
     }
+}
+
+function scheduleRunPatchValues(
+    patch: Partial<RuntimeScheduleRunRecord>
+): Record<string, unknown> {
+    const values: Record<string, unknown> = {
+        updatedAt: patch.updatedAt ?? new Date(),
+    }
+    if (patch.status !== undefined) values.status = patch.status
+    if (patch.jobId !== undefined) values.jobId = patch.jobId
+    if (patch.scheduledFor !== undefined)
+        values.scheduledFor = patch.scheduledFor
+    if (patch.startedAt !== undefined) values.startedAt = patch.startedAt
+    if (patch.finishedAt !== undefined) values.finishedAt = patch.finishedAt
+    if (patch.error !== undefined) values.error = patch.error
+    if (patch.actorId !== undefined) values.actorId = patch.actorId
+    if (patch.trigger !== undefined) values.trigger = patch.trigger
+    if (patch.actorType !== undefined) values.actorType = patch.actorType
+    if (patch.externalProvider !== undefined)
+        values.externalProvider = patch.externalProvider
+    if (patch.externalClusterId !== undefined)
+        values.externalClusterId = patch.externalClusterId
+    if (patch.externalNamespace !== undefined)
+        values.externalNamespace = patch.externalNamespace
+    if (patch.externalName !== undefined)
+        values.externalName = patch.externalName
+    if (patch.externalUid !== undefined) values.externalUid = patch.externalUid
+    if (patch.externalStatus !== undefined)
+        values.externalStatus = patch.externalStatus
+    if (patch.specHash !== undefined) values.specHash = patch.specHash
+    if (patch.refusalCode !== undefined) values.refusalCode = patch.refusalCode
+    if (patch.dependency !== undefined) values.dependency = patch.dependency
+    if (patch.manualPath !== undefined) values.manualPath = patch.manualPath
+    return values
 }
 
 function mapEventRow(row: RuntimeAppEventRow): RuntimeAppEventRecord {
@@ -1173,6 +1301,149 @@ export class RuntimeAppG04Repository extends Context.Service<
             return rows[0] === undefined ? null : mapJobRow(rows[0])
         }
 
+        private jobPatchValues(
+            patch: Partial<RuntimeJobRecord>
+        ): Record<string, unknown> {
+            const values: Record<string, unknown> = {
+                ...patch,
+                updatedAt: patch.updatedAt ?? new Date(),
+            }
+            delete values.id
+            delete values.organizationId
+            delete values.serviceId
+            delete values.deploymentId
+            delete values.workloadId
+            for (const key of Object.keys(values)) {
+                if (values[key] === undefined) delete values[key]
+            }
+            return values
+        }
+
+        async updateJobIfStatus(input: {
+            readonly jobId: string
+            readonly claims: WorkloadAssertionClaims | null
+            readonly allowedStatuses: readonly RuntimeJobRecord['status'][]
+            readonly patch: Partial<RuntimeJobRecord>
+            readonly expiresAtLte?: Date
+        }): Promise<RuntimeJobRecord | null> {
+            if (input.allowedStatuses.length === 0) return null
+            const filters = [
+                eq(runtimeJobs.id, input.jobId),
+                inArray(runtimeJobs.status, [...input.allowedStatuses]),
+            ]
+            if (input.claims !== null) {
+                filters.push(
+                    eq(runtimeJobs.organizationId, input.claims.organizationId),
+                    eq(runtimeJobs.serviceId, input.claims.serviceId),
+                    eq(runtimeJobs.deploymentId, input.claims.deploymentId),
+                    eq(runtimeJobs.workloadId, input.claims.sub)
+                )
+            }
+            if (input.expiresAtLte !== undefined) {
+                filters.push(lte(runtimeJobs.expiresAt, input.expiresAtLte))
+            }
+            const rows = await this.db
+                .update(runtimeJobs)
+                .set(this.jobPatchValues(input.patch) as never)
+                .where(and(...filters))
+                .returning()
+            return rows[0] === undefined ? null : mapJobRow(rows[0])
+        }
+
+        async cancelJobIfActive(input: {
+            readonly jobId: string
+            readonly claims: WorkloadAssertionClaims
+            readonly now: Date
+        }): Promise<RuntimeJobRecord | null> {
+            return this.db.transaction(async (tx) => {
+                const rows = await tx
+                    .update(runtimeJobs)
+                    .set({
+                        status: 'cancelled',
+                        cancelledAt: input.now,
+                        leaseOwner: null,
+                        leaseExpiresAt: null,
+                        updatedAt: input.now,
+                    })
+                    .where(
+                        and(
+                            eq(runtimeJobs.id, input.jobId),
+                            eq(
+                                runtimeJobs.organizationId,
+                                input.claims.organizationId
+                            ),
+                            eq(runtimeJobs.serviceId, input.claims.serviceId),
+                            eq(
+                                runtimeJobs.deploymentId,
+                                input.claims.deploymentId
+                            ),
+                            eq(runtimeJobs.workloadId, input.claims.sub),
+                            inArray(runtimeJobs.status, ['queued', 'leased'])
+                        )
+                    )
+                    .returning()
+                const row = rows[0]
+                if (row === undefined) return null
+                await tx
+                    .update(runtimeJobAttempts)
+                    .set({
+                        status: 'stale',
+                        finishedAt: input.now,
+                        error: 'cancelled',
+                    })
+                    .where(
+                        and(
+                            eq(runtimeJobAttempts.jobId, input.jobId),
+                            eq(runtimeJobAttempts.status, 'leased')
+                        )
+                    )
+                return mapJobRow(row)
+            })
+        }
+
+        async expireJobIfDue(input: {
+            readonly jobId: string
+            readonly now: Date
+        }): Promise<RuntimeJobRecord | null> {
+            return this.db.transaction(async (tx) => {
+                const rows = await tx
+                    .update(runtimeJobs)
+                    .set({
+                        status: 'failed',
+                        error: 'ttl_expired',
+                        leaseOwner: null,
+                        leaseExpiresAt: null,
+                        heartbeatAt: null,
+                        completedAt: input.now,
+                        updatedAt: input.now,
+                    })
+                    .where(
+                        and(
+                            eq(runtimeJobs.id, input.jobId),
+                            inArray(runtimeJobs.status, ['queued', 'leased']),
+                            lte(runtimeJobs.expiresAt, input.now)
+                        )
+                    )
+                    .returning()
+                const row = rows[0]
+                if (row === undefined) return null
+                await tx
+                    .update(runtimeJobAttempts)
+                    .set({
+                        status: 'expired',
+                        finishedAt: input.now,
+                        error: 'ttl_expired',
+                    })
+                    .where(
+                        and(
+                            eq(runtimeJobAttempts.jobId, input.jobId),
+                            eq(runtimeJobAttempts.status, 'leased')
+                        )
+                    )
+                return mapJobRow(row)
+            })
+        }
+
         async markOpenAttempts(
             jobId: string,
             patch: {
@@ -1276,7 +1547,8 @@ export class RuntimeAppG04Repository extends Context.Service<
                         )
                     )
                     .returning()
-                if (rows[0] === undefined) return null
+                const job = rows[0]
+                if (job === undefined) return null
                 await tx
                     .update(runtimeJobAttempts)
                     .set({ heartbeatAt: input.now, leaseExpiresAt })
@@ -1284,10 +1556,11 @@ export class RuntimeAppG04Repository extends Context.Service<
                         and(
                             eq(runtimeJobAttempts.jobId, input.jobId),
                             eq(runtimeJobAttempts.workerId, input.workerId),
+                            eq(runtimeJobAttempts.attemptNumber, job.attempts),
                             eq(runtimeJobAttempts.status, 'leased')
                         )
                     )
-                return mapJobRow(rows[0])
+                return mapJobRow(job)
             })
         }
 
@@ -1304,6 +1577,7 @@ export class RuntimeAppG04Repository extends Context.Service<
                         status: 'completed',
                         result: input.result,
                         completedAt: input.now,
+                        leaseOwner: null,
                         leaseExpiresAt: null,
                         updatedAt: input.now,
                     })
@@ -1311,11 +1585,13 @@ export class RuntimeAppG04Repository extends Context.Service<
                         and(
                             eq(runtimeJobs.id, input.jobId),
                             eq(runtimeJobs.status, 'leased'),
-                            eq(runtimeJobs.leaseOwner, input.workerId)
+                            eq(runtimeJobs.leaseOwner, input.workerId),
+                            gt(runtimeJobs.leaseExpiresAt, input.now)
                         )
                     )
                     .returning()
-                if (rows[0] === undefined) return null
+                const job = rows[0]
+                if (job === undefined) return null
                 await tx
                     .update(runtimeJobAttempts)
                     .set({
@@ -1327,10 +1603,11 @@ export class RuntimeAppG04Repository extends Context.Service<
                         and(
                             eq(runtimeJobAttempts.jobId, input.jobId),
                             eq(runtimeJobAttempts.workerId, input.workerId),
+                            eq(runtimeJobAttempts.attemptNumber, job.attempts),
                             eq(runtimeJobAttempts.status, 'leased')
                         )
                     )
-                return mapJobRow(rows[0])
+                return mapJobRow(job)
             })
         }
 
@@ -1339,6 +1616,10 @@ export class RuntimeAppG04Repository extends Context.Service<
             readonly workerId: string
             readonly now: Date
             readonly error: string
+            readonly permanent?: boolean
+            readonly backoffBaseMs?: number
+            readonly backoffMaxMs?: number
+            readonly result?: unknown
         }): Promise<RuntimeJobRecord | null> {
             return this.db.transaction(async (tx) => {
                 const currentRows = await tx
@@ -1348,14 +1629,27 @@ export class RuntimeAppG04Repository extends Context.Service<
                         and(
                             eq(runtimeJobs.id, input.jobId),
                             eq(runtimeJobs.status, 'leased'),
-                            eq(runtimeJobs.leaseOwner, input.workerId)
+                            eq(runtimeJobs.leaseOwner, input.workerId),
+                            gt(runtimeJobs.leaseExpiresAt, input.now)
                         )
                     )
                     .limit(1)
                     .for('update')
                 const current = currentRows[0]
                 if (current === undefined) return null
-                const retry = current.attempts < current.maxAttempts
+                const retry =
+                    input.permanent !== true &&
+                    current.attempts < current.maxAttempts
+                const runAt = retry
+                    ? new Date(
+                          input.now.getTime() +
+                              computeJobBackoffMs(
+                                  current.attempts,
+                                  input.backoffBaseMs,
+                                  input.backoffMaxMs
+                              )
+                      )
+                    : current.runAt
                 const rows = await tx
                     .update(runtimeJobs)
                     .set({
@@ -1363,31 +1657,58 @@ export class RuntimeAppG04Repository extends Context.Service<
                         error: input.error,
                         leaseOwner: null,
                         leaseExpiresAt: null,
-                        runAt: retry ? input.now : current.runAt,
+                        heartbeatAt: null,
+                        runAt,
+                        result: retry ? current.result : (input.result ?? null),
                         completedAt: retry ? null : input.now,
                         updatedAt: input.now,
                     })
-                    .where(eq(runtimeJobs.id, input.jobId))
+                    .where(
+                        and(
+                            eq(runtimeJobs.id, input.jobId),
+                            eq(runtimeJobs.status, 'leased'),
+                            eq(runtimeJobs.leaseOwner, input.workerId),
+                            gt(runtimeJobs.leaseExpiresAt, input.now)
+                        )
+                    )
                     .returning()
+                const job = rows[0]
+                if (job === undefined) return null
                 await tx
                     .update(runtimeJobAttempts)
                     .set({
                         status: 'failed',
                         finishedAt: input.now,
                         error: input.error,
+                        result: input.result ?? null,
                     })
                     .where(
                         and(
                             eq(runtimeJobAttempts.jobId, input.jobId),
                             eq(runtimeJobAttempts.workerId, input.workerId),
+                            eq(
+                                runtimeJobAttempts.attemptNumber,
+                                current.attempts
+                            ),
                             eq(runtimeJobAttempts.status, 'leased')
                         )
                     )
-                return rows[0] === undefined ? null : mapJobRow(rows[0])
+                return mapJobRow(job)
             })
         }
 
-        async recoverExpiredLeases(now: Date): Promise<RuntimeJobRecord[]> {
+        async recoverExpiredLeases(
+            now: Date,
+            options: {
+                readonly limit?: number
+                readonly backoffBaseMs?: number
+                readonly backoffMaxMs?: number
+            } = {}
+        ): Promise<RuntimeJobRecord[]> {
+            const limit = clampJobBatchLimit(
+                options.limit,
+                RUNTIME_APP_JOBS_RECOVER_LIMIT_DEFAULT
+            )
             return this.db.transaction(async (tx) => {
                 const expired = await tx
                     .select()
@@ -1398,16 +1719,21 @@ export class RuntimeAppG04Repository extends Context.Service<
                             lte(runtimeJobs.leaseExpiresAt, now)
                         )
                     )
-                    .limit(100)
+                    .orderBy(asc(runtimeJobs.leaseExpiresAt))
+                    .limit(limit)
                     .for('update', { skipLocked: true })
                 const recovered: RuntimeJobRecord[] = []
                 for (const job of expired) {
+                    const ttlExpired = job.expiresAt.getTime() <= now.getTime()
+                    const attemptError = ttlExpired
+                        ? 'ttl_expired'
+                        : 'lease_expired'
                     await tx
                         .update(runtimeJobAttempts)
                         .set({
                             status: 'expired',
                             finishedAt: now,
-                            error: 'lease_expired',
+                            error: attemptError,
                         })
                         .where(
                             and(
@@ -1415,15 +1741,26 @@ export class RuntimeAppG04Repository extends Context.Service<
                                 eq(runtimeJobAttempts.status, 'leased')
                             )
                         )
-                    const retry = job.attempts < job.maxAttempts
+                    const retry = !ttlExpired && job.attempts < job.maxAttempts
+                    const runAt = retry
+                        ? new Date(
+                              now.getTime() +
+                                  computeJobBackoffMs(
+                                      job.attempts,
+                                      options.backoffBaseMs,
+                                      options.backoffMaxMs
+                                  )
+                          )
+                        : job.runAt
                     const rows = await tx
                         .update(runtimeJobs)
                         .set({
                             status: retry ? 'queued' : 'failed',
                             leaseOwner: null,
                             leaseExpiresAt: null,
-                            runAt: retry ? now : job.runAt,
-                            error: 'lease_expired',
+                            heartbeatAt: null,
+                            runAt,
+                            error: ttlExpired ? 'ttl_expired' : 'lease_expired',
                             completedAt: retry ? null : now,
                             updatedAt: now,
                         })
@@ -1436,18 +1773,26 @@ export class RuntimeAppG04Repository extends Context.Service<
             })
         }
 
-        async expireJobs(now: Date): Promise<RuntimeJobRecord[]> {
+        async expireJobs(
+            now: Date,
+            limitInput?: number
+        ): Promise<RuntimeJobRecord[]> {
+            const limit = clampJobBatchLimit(
+                limitInput,
+                RUNTIME_APP_JOBS_RECOVER_LIMIT_DEFAULT
+            )
             return this.db.transaction(async (tx) => {
                 const active = await tx
                     .select()
                     .from(runtimeJobs)
                     .where(
                         and(
-                            sql`${runtimeJobs.status} IN ('queued', 'leased')`,
+                            inArray(runtimeJobs.status, ['queued', 'leased']),
                             lte(runtimeJobs.expiresAt, now)
                         )
                     )
-                    .limit(100)
+                    .orderBy(asc(runtimeJobs.expiresAt))
+                    .limit(limit)
                     .for('update', { skipLocked: true })
                 const expired: RuntimeJobRecord[] = []
                 for (const job of active) {
@@ -1471,6 +1816,7 @@ export class RuntimeAppG04Repository extends Context.Service<
                             error: 'ttl_expired',
                             leaseOwner: null,
                             leaseExpiresAt: null,
+                            heartbeatAt: null,
                             completedAt: now,
                             updatedAt: now,
                         })
@@ -1590,6 +1936,12 @@ export class RuntimeAppG04Repository extends Context.Service<
                     lastRunAt: row.lastRunAt,
                     nextRunAt: row.nextRunAt,
                     runCount: row.runCount,
+                    dispatchLeaseOwner: row.dispatchLeaseOwner ?? null,
+                    dispatchLeaseExpiresAt: row.dispatchLeaseExpiresAt ?? null,
+                    externalClusterId: row.externalClusterId ?? '',
+                    externalNamespace: row.externalNamespace ?? '',
+                    externalDatacenter: row.externalDatacenter ?? '',
+                    externalJobName: row.externalJobName ?? '',
                     createdBy: row.createdBy,
                     createdAt: row.createdAt,
                     updatedAt: row.updatedAt,
@@ -1605,17 +1957,45 @@ export class RuntimeAppG04Repository extends Context.Service<
             patch: Partial<RuntimeScheduleRecord>
         ): Promise<RuntimeScheduleRecord | null> {
             const values: Record<string, unknown> = {
-                ...patch,
                 updatedAt: patch.updatedAt ?? new Date(),
             }
-            delete values.id
-            delete values.organizationId
-            delete values.serviceId
-            delete values.deploymentId
-            delete values.workloadId
-            for (const key of Object.keys(values)) {
-                if (values[key] === undefined) delete values[key]
-            }
+            if (patch.name !== undefined) values.name = patch.name
+            if (patch.description !== undefined)
+                values.description = patch.description
+            if (patch.kind !== undefined) values.kind = patch.kind
+            if (patch.expression !== undefined)
+                values.expression = patch.expression
+            if (patch.timezone !== undefined) values.timezone = patch.timezone
+            if (patch.overlap !== undefined) values.overlap = patch.overlap
+            if (patch.command !== undefined) values.command = patch.command
+            if (patch.placement !== undefined)
+                values.placement = patch.placement
+            if (patch.enabled !== undefined) values.enabled = patch.enabled
+            if (patch.rowVersion !== undefined)
+                values.rowVersion = patch.rowVersion
+            if (patch.pausedAt !== undefined) values.pausedAt = patch.pausedAt
+            if (patch.pausedBy !== undefined) values.pausedBy = patch.pausedBy
+            if (patch.lastRunAt !== undefined)
+                values.lastRunAt = patch.lastRunAt
+            if (patch.nextRunAt !== undefined)
+                values.nextRunAt = patch.nextRunAt
+            if (patch.runCount !== undefined) values.runCount = patch.runCount
+            if (patch.dispatchLeaseOwner !== undefined)
+                values.dispatchLeaseOwner = patch.dispatchLeaseOwner
+            if (patch.dispatchLeaseExpiresAt !== undefined)
+                values.dispatchLeaseExpiresAt = patch.dispatchLeaseExpiresAt
+            if (patch.externalClusterId !== undefined)
+                values.externalClusterId = patch.externalClusterId
+            if (patch.externalNamespace !== undefined)
+                values.externalNamespace = patch.externalNamespace
+            if (patch.externalDatacenter !== undefined)
+                values.externalDatacenter = patch.externalDatacenter
+            if (patch.externalJobName !== undefined)
+                values.externalJobName = patch.externalJobName
+            if (patch.createdBy !== undefined)
+                values.createdBy = patch.createdBy
+            if (patch.createdAt !== undefined)
+                values.createdAt = patch.createdAt
             const filters = [eq(runtimeAppSchedules.id, scheduleId)]
             if (claims !== null) {
                 filters.push(
@@ -1745,6 +2125,16 @@ export class RuntimeAppG04Repository extends Context.Service<
                     startedAt: row.startedAt,
                     finishedAt: row.finishedAt,
                     error: row.error,
+                    externalProvider: row.externalProvider ?? null,
+                    externalClusterId: row.externalClusterId ?? '',
+                    externalNamespace: row.externalNamespace ?? '',
+                    externalName: row.externalName ?? null,
+                    externalUid: row.externalUid ?? null,
+                    externalStatus: row.externalStatus ?? null,
+                    specHash: row.specHash ?? null,
+                    refusalCode: row.refusalCode ?? null,
+                    dependency: row.dependency ?? null,
+                    manualPath: row.manualPath ?? null,
                     createdAt: row.createdAt,
                     updatedAt: row.updatedAt,
                 })
@@ -1756,24 +2146,189 @@ export class RuntimeAppG04Repository extends Context.Service<
             runId: string,
             patch: Partial<RuntimeScheduleRunRecord>
         ): Promise<RuntimeScheduleRunRecord | null> {
-            const values: Record<string, unknown> = {
-                ...patch,
-                updatedAt: patch.updatedAt ?? new Date(),
-            }
-            delete values.id
-            delete values.scheduleId
-            delete values.organizationId
-            delete values.serviceId
-            delete values.deploymentId
-            for (const key of Object.keys(values)) {
-                if (values[key] === undefined) delete values[key]
-            }
             const rows = await this.db
                 .update(runtimeAppScheduleRuns)
-                .set(values as never)
+                .set(scheduleRunPatchValues(patch) as never)
                 .where(eq(runtimeAppScheduleRuns.id, runId))
                 .returning()
             return rows[0] === undefined ? null : mapScheduleRunRow(rows[0])
+        }
+
+        async updateScheduleRunForJob(
+            claims: WorkloadAssertionClaims,
+            input: {
+                readonly scheduleId: string
+                readonly runId: string
+                readonly jobId: string
+            },
+            patch: Partial<RuntimeScheduleRunRecord>
+        ): Promise<RuntimeScheduleRunRecord | null> {
+            const rows = await this.db
+                .update(runtimeAppScheduleRuns)
+                .set(scheduleRunPatchValues(patch) as never)
+                .where(
+                    and(
+                        eq(runtimeAppScheduleRuns.id, input.runId),
+                        eq(runtimeAppScheduleRuns.scheduleId, input.scheduleId),
+                        eq(runtimeAppScheduleRuns.jobId, input.jobId),
+                        eq(
+                            runtimeAppScheduleRuns.organizationId,
+                            claims.organizationId
+                        ),
+                        eq(runtimeAppScheduleRuns.serviceId, claims.serviceId),
+                        eq(
+                            runtimeAppScheduleRuns.deploymentId,
+                            claims.deploymentId
+                        )
+                    )
+                )
+                .returning()
+            return rows[0] === undefined ? null : mapScheduleRunRow(rows[0])
+        }
+
+        async listExternalScheduleRuns(input: {
+            readonly limit: number
+        }): Promise<RuntimeAppScheduleExternalRunPair[]> {
+            const limit = Math.max(1, Math.min(1000, Math.trunc(input.limit)))
+            const rows = await this.db
+                .select({
+                    run: runtimeAppScheduleRuns,
+                    schedule: runtimeAppSchedules,
+                })
+                .from(runtimeAppScheduleRuns)
+                .innerJoin(
+                    runtimeAppSchedules,
+                    eq(
+                        runtimeAppScheduleRuns.scheduleId,
+                        runtimeAppSchedules.id
+                    )
+                )
+                .where(
+                    and(
+                        eq(runtimeAppScheduleRuns.status, 'enqueued'),
+                        isNotNull(runtimeAppScheduleRuns.externalProvider)
+                    )
+                )
+                .orderBy(
+                    asc(runtimeAppScheduleRuns.updatedAt),
+                    asc(runtimeAppScheduleRuns.id)
+                )
+                .limit(limit)
+            return rows.map((row) => ({
+                schedule: mapScheduleRow(row.schedule),
+                run: mapScheduleRunRow(row.run),
+            }))
+        }
+
+        async findScheduleRunBySlot(
+            scheduleId: string,
+            scheduledFor: Date
+        ): Promise<RuntimeScheduleRunRecord | null> {
+            const rows = await this.db
+                .select()
+                .from(runtimeAppScheduleRuns)
+                .where(
+                    and(
+                        eq(runtimeAppScheduleRuns.scheduleId, scheduleId),
+                        eq(runtimeAppScheduleRuns.scheduledFor, scheduledFor)
+                    )
+                )
+                .limit(1)
+            return rows[0] === undefined ? null : mapScheduleRunRow(rows[0])
+        }
+
+        async claimDueSchedules(input: {
+            readonly workerId: string
+            readonly now: Date
+            readonly leaseMs: number
+            readonly limit: number
+        }): Promise<RuntimeScheduleRecord[]> {
+            const limit = Math.max(1, Math.min(1000, Math.trunc(input.limit)))
+            const leaseExpiresAt = new Date(
+                input.now.getTime() + Math.max(1, Math.trunc(input.leaseMs))
+            )
+            return this.db.transaction(async (tx) => {
+                const candidates = await tx
+                    .select()
+                    .from(runtimeAppSchedules)
+                    .where(
+                        and(
+                            eq(runtimeAppSchedules.enabled, true),
+                            or(
+                                isNull(runtimeAppSchedules.nextRunAt),
+                                lte(runtimeAppSchedules.nextRunAt, input.now)
+                            ),
+                            or(
+                                isNull(
+                                    runtimeAppSchedules.dispatchLeaseExpiresAt
+                                ),
+                                lte(
+                                    runtimeAppSchedules.dispatchLeaseExpiresAt,
+                                    input.now
+                                )
+                            )
+                        )
+                    )
+                    .orderBy(
+                        asc(runtimeAppSchedules.nextRunAt),
+                        asc(runtimeAppSchedules.id)
+                    )
+                    .limit(limit)
+                    .for('update', { skipLocked: true })
+                const claimed: RuntimeScheduleRecord[] = []
+                for (const candidate of candidates) {
+                    const rows = await tx
+                        .update(runtimeAppSchedules)
+                        .set({
+                            dispatchLeaseOwner: input.workerId,
+                            dispatchLeaseExpiresAt: leaseExpiresAt,
+                            rowVersion: candidate.rowVersion + 1,
+                            updatedAt: input.now,
+                        })
+                        .where(
+                            and(
+                                eq(runtimeAppSchedules.id, candidate.id),
+                                eq(
+                                    runtimeAppSchedules.rowVersion,
+                                    candidate.rowVersion
+                                ),
+                                eq(runtimeAppSchedules.enabled, true),
+                                or(
+                                    isNull(
+                                        runtimeAppSchedules.dispatchLeaseExpiresAt
+                                    ),
+                                    lte(
+                                        runtimeAppSchedules.dispatchLeaseExpiresAt,
+                                        input.now
+                                    )
+                                )
+                            )
+                        )
+                        .returning()
+                    if (rows[0] !== undefined) {
+                        claimed.push(mapScheduleRow(rows[0]))
+                    }
+                }
+                return claimed
+            })
+        }
+
+        async releaseScheduleLease(
+            scheduleId: string,
+            workerId: string
+        ): Promise<void> {
+            await this.db
+                .update(runtimeAppSchedules)
+                .set({
+                    dispatchLeaseOwner: null,
+                    dispatchLeaseExpiresAt: null,
+                })
+                .where(
+                    and(
+                        eq(runtimeAppSchedules.id, scheduleId),
+                        eq(runtimeAppSchedules.dispatchLeaseOwner, workerId)
+                    )
+                )
         }
 
         async activeScheduleRuns(
@@ -1799,7 +2354,10 @@ export class RuntimeAppG04Repository extends Context.Service<
                 .where(
                     and(
                         eq(runtimeAppSchedules.enabled, true),
-                        lte(runtimeAppSchedules.nextRunAt, now)
+                        or(
+                            isNull(runtimeAppSchedules.nextRunAt),
+                            lte(runtimeAppSchedules.nextRunAt, now)
+                        )
                     )
                 )
                 .orderBy(asc(runtimeAppSchedules.nextRunAt))

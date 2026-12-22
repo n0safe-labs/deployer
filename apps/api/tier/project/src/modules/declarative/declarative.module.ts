@@ -1,5 +1,6 @@
 import { createModuleContext, effectHostProvider } from '@deployer/nest-effect'
 import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project-core.module'
 
 import { ConfigRepoModule } from '@/modules/config-repo/config-repo.module'
@@ -9,8 +10,6 @@ import { ManifestService } from '@/modules/manifest/services/manifest.service'
 import { ReleasePolicyService } from '@/modules/manifest/services/release-policy.service'
 import { ProjectDomainModule } from '@/modules/project/project.module'
 import { ServiceDomainModule } from '@/modules/service/service.module'
-
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { DeclarativeController } from './controllers/declarative.controller'
 import { DeclarativePlanRepository } from './repositories/declarative-plan.repository'

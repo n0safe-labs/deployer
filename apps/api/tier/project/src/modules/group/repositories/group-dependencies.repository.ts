@@ -8,10 +8,9 @@ import {
 } from '@deployer/schema/global/project/deployment'
 import { groups } from '@deployer/schema/global/project/group'
 import { groupDependencies } from '@deployer/schema/global/project/group-dependencies'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { attempt } from '@/modules/project/project-effects'
-
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import type {
     GroupDependencyEdge,

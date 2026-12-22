@@ -184,9 +184,9 @@ export const scheduleRunLogsContract = runLogsOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+// Paths below are already absolute (`/schedules`, `/schedules/:id`); a prefix here would
+// produce `/schedules/schedules/...` in the OpenAPI walk.
 export const scheduleContract = oc
-    // Paths below are already absolute (`/schedules`, `/schedules/:id`); a prefix here would
-    // produce `/schedules/schedules/...` in the OpenAPI walk.
     .meta(openapi({ tags: ['Schedules'] }))
     .router({
         list: scheduleListContract,

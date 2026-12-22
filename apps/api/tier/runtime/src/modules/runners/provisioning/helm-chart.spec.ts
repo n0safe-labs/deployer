@@ -33,7 +33,12 @@ describe('deployer-runtime Helm chart (static template checks)', () => {
         expect(values).toContain(
             'socketPath: /run/deployer-runtime/runtime.sock'
         )
-        expect(values).toContain('/run/deployer-runtime/token')
+        expect(values).toContain('tokenPath: /run/deployer-runtime-token/token')
+        const runtimeBlock = values.slice(
+            values.indexOf('runtime:'),
+            values.indexOf('deployment:')
+        )
+        expect(runtimeBlock).toContain('enabled: false')
         expect(values).toContain('volumeName: deployer-node-runtime')
         expect(values).toContain('uid: 1001')
         expect(values).toContain('gid: 1001')
@@ -55,7 +60,10 @@ describe('deployer-runtime Helm chart (static template checks)', () => {
         const config = read('templates/configmap.yaml')
         expect(config).toContain('kind: ConfigMap')
         expect(config).toContain('NODE_AGENT_RUNTIME_ENABLED')
+        expect(config).toContain('.Values.runtime.enabled')
         expect(config).toContain('NODE_AGENT_RUNTIME_SOCKET')
+        expect(config).toContain('NODE_AGENT_RUNTIME_TOKEN_PATH')
+        expect(config).toContain('.Values.runtime.tokenPath')
         expect(config).toContain('KUBERNETES_RUNTIME_DOOR_HOST_PATH')
         expect(config).toContain('NODE_AGENT_SOCKET_UID')
         expect(config).toContain('NODE_AGENT_SOCKET_GID')

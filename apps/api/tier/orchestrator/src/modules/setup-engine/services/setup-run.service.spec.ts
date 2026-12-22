@@ -53,7 +53,7 @@ function makeRepository(initial: SetupRunRow | null = null) {
             return Effect.succeed(run)
         },
         update: (runId: string, patch: SetupRunPatch) => {
-            if (run !== null && run.runId === runId) {
+            if (run?.runId === runId) {
                 run = { ...run, ...patch }
             }
             return Effect.succeed<SetupRunRow | null>(run)

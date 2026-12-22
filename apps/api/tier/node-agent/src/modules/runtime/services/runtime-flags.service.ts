@@ -1,6 +1,10 @@
 import { Context, Effect } from 'effect'
 
 import {
+    evaluateConditionalNotModified,
+    etagMatchesIfNoneMatch,
+    ifModifiedSinceMatches,
+    parseHttpDate,
     runtimeFlagEvaluationSchema,
     runtimeFlagSnapshotSchema,
     runtimeFlagWatchEventSchema,
@@ -45,6 +49,18 @@ export function normalizeFlagSubject(
     }
     return subject
 }
+
+/** Pure conditional-GET evaluation for flag heads (weak/list/* ETag + HTTP-date). */
+export function flagsConditionalNotModified(input: {
+    readonly etag: string
+    readonly lastModified: Date | string
+    readonly ifNoneMatch?: string | null
+    readonly ifModifiedSince?: string | null
+}): boolean {
+    return evaluateConditionalNotModified(input)
+}
+
+export { etagMatchesIfNoneMatch, ifModifiedSinceMatches, parseHttpDate }
 
 function normalizeSubjectEffect(
     raw: string | undefined | null

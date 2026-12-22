@@ -402,6 +402,18 @@ export const inboxApprovalSchema = z.object({
     /** What the request is about (`serviceId`, `environment`…), as the requester stated it. */
     scope: z.record(z.string(), z.unknown()),
     actionHash: z.string(),
+    /** Concrete high-risk action binding; absent/null for legacy permission-only requests. */
+    actionType: z.string().nullable().optional(),
+    actionId: z.string().nullable().optional(),
+    resourceHash: z.string().nullable().optional(),
+    /** Lifecycle status and derived expiry/consumption facts for status display. */
+    status: z
+        .enum(['pending', 'approved', 'denied', 'expired', 'consumed'])
+        .optional(),
+    expired: z.boolean().optional(),
+    consumedAt: z.string().nullable().optional(),
+    /** Dashboard link that opens this request's decision sheet. */
+    to: z.string().optional(),
     approvals: z.number().int(),
     requiredApprovals: z.number().int(),
     createdAt: z.string(),
@@ -430,6 +442,13 @@ export const inboxApprovalListContract = inboxApprovalOps
 export const inboxApprovalDecisionSchema = z.object({
     id: z.string(),
     status: z.enum(['pending', 'approved', 'denied', 'expired', 'consumed']),
+    actionType: z.string().nullable().optional(),
+    actionId: z.string().nullable().optional(),
+    resourceHash: z.string().nullable().optional(),
+    expired: z.boolean().optional(),
+    expiresAt: z.string().optional(),
+    consumedAt: z.string().nullable().optional(),
+    to: z.string().optional(),
     approvals: z.number().int(),
     requiredApprovals: z.number().int(),
 })

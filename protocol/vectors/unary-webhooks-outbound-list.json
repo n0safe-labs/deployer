@@ -1,0 +1,40 @@
+{
+    "name": "unary-webhooks-outbound-list",
+    "category": "unary",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/webhooks/outbound",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "json": {
+            "serviceId": "svc_conformance",
+            "deploymentId": "dep_conformance",
+            "environment": "test",
+            "subscriptions": [
+                {
+                    "id": "00000000-0000-4000-8000-000000000941",
+                    "name": "conformance-outbound",
+                    "url": "https://hooks.example.com/deployer",
+                    "enabled": true,
+                    "eventFilters": [
+                        "*"
+                    ],
+                    "timeoutMs": 10000,
+                    "maxAttempts": 5,
+                    "backoffBaseMs": 1000,
+                    "backoffMaxMs": 60000,
+                    "secretRotatedAt": null,
+                    "createdAt": "2026-01-02T00:00:00.000Z",
+                    "updatedAt": "2026-01-02T00:00:00.000Z"
+                }
+            ],
+            "generatedAt": "2026-01-02T00:00:00.000Z"
+        }
+    },
+    "requires": "fake-agent"
+}

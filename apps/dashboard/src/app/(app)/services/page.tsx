@@ -61,6 +61,7 @@ import type { ServiceNode, TreeState } from '@/domains/tree/core/types'
 import { useTree } from '@/domains/tree/core/store'
 import { AppLink } from '@/lib/nav/app-link'
 import { serviceTypeLabel } from '@/domains/services/format'
+import { SERVICES_DRAFT_COPY } from '@/domains/services/copy'
 import { param } from '@/lib/url-state/search-params/search-params'
 import { useUrlState } from '@/lib/url-state/use-search-param'
 import { Databases, Releases, ServicesServiceId } from '@/routes'
@@ -169,6 +170,7 @@ function toEntry(
         type: row.type,
         providerId: row.providerId,
         active: row.active,
+        state: row.state ?? 'active',
         port: row.port,
         updatedAt: row.updatedAt,
         latestRelease: row.latestRelease,
@@ -453,12 +455,19 @@ export default function ServicesPage() {
             primary: true,
             sortable: true,
             cell: (entry) => (
-                <AppLink
-                    href={ServicesServiceId({ serviceId: entry.id })}
-                    className="hover:underline"
-                >
-                    {entry.name}
-                </AppLink>
+                <span className="inline-flex items-center gap-2">
+                    <AppLink
+                        href={ServicesServiceId({ serviceId: entry.id })}
+                        className="hover:underline"
+                    >
+                        {entry.name}
+                    </AppLink>
+                    {entry.state === 'draft' ? (
+                        <span className="border-border rounded border px-1.5 py-0.5 text-xs">
+                            {SERVICES_DRAFT_COPY.badge}
+                        </span>
+                    ) : null}
+                </span>
             ),
         },
         ...(state.group

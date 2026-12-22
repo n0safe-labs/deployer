@@ -49,6 +49,10 @@ import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/d
 import { DeploymentRepository } from '../deployment/repositories/deployment.repository'
 import type { StoredRuntimeLogPolicy } from '../observability/logs.parse'
 import {
+    RuntimeAppWatchRepositoryLive,
+    type RuntimeAppWatchPersistence,
+} from './runtime-app.h05-watch.repository'
+import {
     mergeMetricCatalogEntries,
     type PreparedRuntimeUsageSample,
     type RuntimeLogEmitRecord,
@@ -157,7 +161,7 @@ export type RuntimeMetricSeriesData = {
     readonly retentionFrom: Date | null
 }
 
-export type RuntimeAppRepositoryShape = {
+export type RuntimeAppRepositoryShape = RuntimeAppWatchPersistence & {
     readonly deployment: (
         claims: WorkloadAssertionClaims
     ) => Promise<RuntimeDeploymentRecord | null>
@@ -291,9 +295,80 @@ export class RuntimeAppRepository extends Context.Service<
     RuntimeAppRepositoryShape
 >()('runtime/RuntimeAppRepository') {
     static readonly live = class RuntimeAppRepositoryImpl implements RuntimeAppRepositoryShape {
+        private readonly watchPersistence: RuntimeAppWatchRepositoryLive
+
         constructor(
             private readonly databaseService: GlobalDatabaseServiceShape
-        ) {}
+        ) {
+            this.watchPersistence = new RuntimeAppWatchRepositoryLive(
+                databaseService
+            )
+        }
+
+        watchHead(scopeKey: string) {
+            return this.watchPersistence.watchHead(scopeKey)
+        }
+
+        latestWatchEvent(scopeKey: string) {
+            return this.watchPersistence.latestWatchEvent(scopeKey)
+        }
+
+        latestWatchEventAfter(scopeKey: string, afterSequence: number) {
+            return this.watchPersistence.latestWatchEventAfter(
+                scopeKey,
+                afterSequence
+            )
+        }
+
+        listWatchEventsAfter(
+            scopeKey: string,
+            afterSequence: number,
+            limit: number
+        ) {
+            return this.watchPersistence.listWatchEventsAfter(
+                scopeKey,
+                afterSequence,
+                limit
+            )
+        }
+
+        oldestWatchEventSequence(scopeKey: string) {
+            return this.watchPersistence.oldestWatchEventSequence(scopeKey)
+        }
+
+        commitWatchSnapshot(
+            input: Parameters<
+                RuntimeAppWatchPersistence['commitWatchSnapshot']
+            >[0]
+        ) {
+            return this.watchPersistence.commitWatchSnapshot(input)
+        }
+
+        createWatchCursor(
+            input: Parameters<
+                RuntimeAppWatchPersistence['createWatchCursor']
+            >[0]
+        ) {
+            return this.watchPersistence.createWatchCursor(input)
+        }
+
+        getWatchCursor(id: string) {
+            return this.watchPersistence.getWatchCursor(id)
+        }
+
+        pruneWatch(
+            now: Date,
+            options: Parameters<RuntimeAppWatchPersistence['pruneWatch']>[1]
+        ) {
+            return this.watchPersistence.pruneWatch(now, options)
+        }
+
+        prune(
+            now: Date,
+            options?: Parameters<RuntimeAppWatchPersistence['prune']>[1]
+        ) {
+            return this.watchPersistence.prune(now, options)
+        }
 
         async deployment(
             claims: WorkloadAssertionClaims

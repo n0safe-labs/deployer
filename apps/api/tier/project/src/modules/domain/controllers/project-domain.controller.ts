@@ -4,9 +4,9 @@ import { Implement } from '@orpc/nest'
 import { accessRequired, procedure } from '@deployer/nest-effect'
 import { domainContract } from '@deployer/project-contracts'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
+import { actorFromContext } from '@deployer/shared/core/utils/actor.utils'
 
 import { ProjectDomain } from '@project/core/access/project.resources'
-import { actorFromContext } from '@deployer/shared/core/utils/actor.utils'
 
 import { DomainProjectService } from '../services/domain-project/domain-project.service'
 

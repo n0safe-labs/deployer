@@ -211,8 +211,7 @@ class ServiceBuildServiceImpl {
             // Emptying every member means "no path restriction", which the owner
             // stores as a null object — not `{ include: [] }`, which matches nothing.
             const pathConditions =
-                mergedPaths !== null &&
-                mergedPaths.include.length === 0 &&
+                mergedPaths?.include.length === 0 &&
                 mergedPaths.exclude.length === 0 &&
                 !mergedPaths.requireAll
                     ? null

@@ -1,0 +1,80 @@
+{
+    "name": "unary-usage-runtime-policy",
+    "category": "unary",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/usage",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "x-deployer-test-case": "runtime-policy"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "application/json"
+        },
+        "json": {
+            "range": "24h",
+            "bucketSeconds": 60,
+            "series": [
+                {
+                    "bucketStart": "2026-01-01T00:00:00.000Z",
+                    "requests": 3,
+                    "mutations": 1,
+                    "streamOpens": 1,
+                    "rateLimitRefusals": 0,
+                    "bytesIn": 100,
+                    "bytesOut": 200,
+                    "sampleCount": 1
+                },
+                {
+                    "bucketStart": "2026-01-01T00:01:00.000Z",
+                    "requests": 2,
+                    "mutations": 0,
+                    "streamOpens": 0,
+                    "rateLimitRefusals": 1,
+                    "bytesIn": 50,
+                    "bytesOut": 75,
+                    "sampleCount": 1
+                }
+            ],
+            "totals": {
+                "requests": 5,
+                "mutations": 1,
+                "streamOpens": 1,
+                "rateLimitRefusals": 1,
+                "bytesIn": 150,
+                "bytesOut": 275,
+                "sampleCount": 2
+            },
+            "sampleCount": 2,
+            "quota": {
+                "source": "runtime_policy",
+                "requestWindowMs": 60000,
+                "requestMax": 10,
+                "mutationWindowMs": 60000,
+                "mutationMax": 5,
+                "maxConcurrency": 3,
+                "maxStreams": 1,
+                "policyId": "policy_conformance_1",
+                "scopeKind": "workload",
+                "scopeRef": "wl_conformance",
+                "revision": 2,
+                "fetchedAt": "2026-01-01T00:00:00.000Z",
+                "leaseRetryAfterMs": 500,
+                "used": {
+                    "requests": 5,
+                    "mutations": 1
+                },
+                "remaining": {
+                    "requests": 5,
+                    "mutations": 4
+                }
+            },
+            "generatedAt": "2026-01-02T00:00:00.000Z"
+        }
+    },
+    "requires": "fake-agent"
+}

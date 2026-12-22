@@ -5,14 +5,13 @@ import { normalizeReleasePolicy } from '@deployer/project-contracts'
 import { services } from '@deployer/schema/global/project/deployment'
 import { serviceReleasePolicies } from '@deployer/schema/global/project/release-policy'
 import { serviceSettings } from '@deployer/schema/global/project/service-settings'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import {
     ProjectConflict,
     ProjectInvalid,
 } from '@/modules/project/domain/project/project.errors'
 import { attempt, type AttemptFailure } from '@/modules/project/project-effects'
-
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { releasePolicyMirror } from '../domain/release-policy-mirror'
 

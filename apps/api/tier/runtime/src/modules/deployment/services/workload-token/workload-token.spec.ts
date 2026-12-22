@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import {
     buildWorkloadToken,
     DEFAULT_WORKLOAD_TOKEN_SCOPES,
+    deriveDeployedWorkloadTokenScopes,
     hashWorkloadToken,
     mintWorkloadToken,
     normalizeWorkloadTokenScopes,
@@ -24,12 +25,49 @@ import {
 const SECRET = 'test-platform-secret'
 const NOW = 1_700_000_000
 const ENVIRONMENT_ID = '00000000-0000-4000-8000-000000000003'
-const ALL_SCOPES = [
+const CATALOGUE_SCOPES = [...WORKLOAD_TOKEN_SCOPES]
+const EXPECTED_SHIPPED_SCOPES = [
     'identity',
     'discovery',
     'config.read',
     'flags.read',
     'logs.read',
+    'logs.write',
+    'metrics.read',
+    'metrics.write',
+    'usage.read',
+    'health.read',
+    'health.report',
+    'storage.read',
+    'storage.write',
+    'database.read',
+    'database.write',
+    'secrets.metadata',
+    'secrets.read',
+    'secrets.rotate',
+    'processes.read',
+    'processes.write',
+    'processes.exec',
+    'jobs.read',
+    'jobs.write',
+    'schedules.read',
+    'schedules.manage',
+    'events.read',
+    'events.publish',
+    'auth.peer',
+    'auth.verify',
+    'access_log.read',
+    'gateway.exchange',
+    'gateway.read',
+    'gateway.revoke',
+    'network.read',
+    'network.manage',
+    'webhooks.read',
+    'webhooks.manage',
+    'cdn.read',
+    'cdn.write',
+    'sidecars.read',
+    'sidecars.manage',
 ]
 
 const claims = {
@@ -83,7 +121,7 @@ describe('mintWorkloadToken', () => {
             workload: 'service-1:production',
             deployment: 'deployment-1',
             node: 'node-a',
-            scopes: ALL_SCOPES,
+            scopes: EXPECTED_SHIPPED_SCOPES,
             iat: NOW,
             exp: NOW + 604800,
         })
@@ -94,18 +132,34 @@ describe('mintWorkloadToken', () => {
         expect(WORKLOAD_TOKEN_VERSION).toBe(1)
         expect(WORKLOAD_TOKEN_ALGORITHM).toBe('HS256')
         expect(WORKLOAD_TOKEN_TYPE).toBe('DEPLOYER-WORKLOAD')
-        expect(WORKLOAD_TOKEN_SCOPES).toEqual(ALL_SCOPES)
-        expect(WORKLOAD_TOKEN_SCOPE_CATALOGUE).toEqual(ALL_SCOPES)
-        expect(DEFAULT_WORKLOAD_TOKEN_SCOPES).toEqual(ALL_SCOPES)
+        expect(WORKLOAD_TOKEN_SCOPES).toHaveLength(42)
+        expect(WORKLOAD_TOKEN_SCOPES).toContain('secrets.write')
+        expect(WORKLOAD_TOKEN_SCOPE_CATALOGUE).toEqual(CATALOGUE_SCOPES)
+        expect(DEFAULT_WORKLOAD_TOKEN_SCOPES).toEqual(EXPECTED_SHIPPED_SCOPES)
+        expect(DEFAULT_WORKLOAD_TOKEN_SCOPES).not.toContain('secrets.write')
+        expect(DEFAULT_WORKLOAD_TOKEN_SCOPES).toEqual(
+            expect.arrayContaining([
+                'logs.write',
+                'processes.read',
+                'storage.read',
+                'database.read',
+                'secrets.read',
+                'jobs.write',
+                'schedules.manage',
+                'events.publish',
+                'auth.peer',
+                'access_log.read',
+            ])
+        )
         expect(WORKLOAD_TOKEN_TTL_SECONDS).toBe(604800)
         expect(WORKLOAD_TOKEN_ROTATION_OVERLAP_SECONDS).toBe(72 * 60 * 60)
     })
 
-    it('carries identity, discovery, config.read, flags.read and logs.read scopes in order', () => {
+    it('carries shipped procedure scopes in catalogue order by default', () => {
         const token = mintWorkloadToken(SECRET, claims, NOW)
         const payload = decodePart(tokenPart(token.split('.'), 1))
 
-        expect(payload.scopes).toEqual(ALL_SCOPES)
+        expect(payload.scopes).toEqual(EXPECTED_SHIPPED_SCOPES)
         expect(Object.keys(payload).indexOf('environmentId')).toBe(
             Object.keys(payload).indexOf('environment') + 1
         )
@@ -126,18 +180,136 @@ describe('mintWorkloadToken', () => {
         ).toThrow(WorkloadTokenIdentityError)
     })
 
-    it('allows explicitly requested catalogue scopes and rejects unknown ones', () => {
-        expect(normalizeWorkloadTokenScopes(ALL_SCOPES)).toEqual(ALL_SCOPES)
-        expect(normalizeWorkloadTokenScopes(['identity'])).toEqual(['identity'])
-        expect(() => normalizeWorkloadTokenScopes(['logs.write'])).toThrow(
+    it('accepts every catalogue scope explicitly and rejects unknown ones', () => {
+        expect(normalizeWorkloadTokenScopes(CATALOGUE_SCOPES)).toEqual(
+            CATALOGUE_SCOPES
+        )
+        expect(normalizeWorkloadTokenScopes(['secrets.write'])).toEqual([
+            'secrets.write',
+        ])
+        expect(normalizeWorkloadTokenScopes(['logs.write'])).toEqual([
+            'logs.write',
+        ])
+        expect(() => normalizeWorkloadTokenScopes(['logs.delete'])).toThrow(
+            WorkloadTokenInvalidScopeError
+        )
+        expect(() => normalizeWorkloadTokenScopes(['bogus.scope'])).toThrow(
             WorkloadTokenInvalidScopeError
         )
         const built = buildWorkloadToken(
             SECRET,
-            { ...claims, scopes: ['identity'] },
+            { ...claims, scopes: ['identity', 'secrets.write'] },
             NOW
         )
-        expect(built.claims.scopes).toEqual(['identity'])
+        expect(built.claims.scopes).toEqual(['identity', 'secrets.write'])
+        expect(() =>
+            buildWorkloadToken(
+                SECRET,
+                { ...claims, scopes: ['logs.delete'] },
+                NOW
+            )
+        ).toThrow(WorkloadTokenInvalidScopeError)
+    })
+
+    it('derives deployed scopes from the policy feature/scope intersection', () => {
+        expect(deriveDeployedWorkloadTokenScopes()).toEqual(
+            EXPECTED_SHIPPED_SCOPES
+        )
+        expect(deriveDeployedWorkloadTokenScopes(null)).toEqual(
+            EXPECTED_SHIPPED_SCOPES
+        )
+        expect(
+            deriveDeployedWorkloadTokenScopes({
+                allowedScopes: CATALOGUE_SCOPES,
+                allowedFeatures: ['identity', 'logs', 'storage'],
+            })
+        ).toEqual([
+            'identity',
+            'logs.read',
+            'logs.write',
+            'storage.read',
+            'storage.write',
+        ])
+        expect(
+            deriveDeployedWorkloadTokenScopes({
+                allowedScopes: ['identity', 'logs.read', 'bogus.scope'],
+                allowedFeatures: ['logs'],
+            })
+        ).toEqual(['logs.read'])
+        expect(
+            deriveDeployedWorkloadTokenScopes({
+                allowedScopes: ['identity', 'secrets.write'],
+                allowedFeatures: ['identity'],
+            })
+        ).toEqual(['identity'])
+        expect(
+            deriveDeployedWorkloadTokenScopes({
+                allowedScopes: [],
+                allowedFeatures: CATALOGUE_SCOPES,
+            })
+        ).toEqual([])
+        expect(
+            deriveDeployedWorkloadTokenScopes({
+                allowedScopes: CATALOGUE_SCOPES,
+                allowedFeatures: [],
+            })
+        ).toEqual([])
+        expect(deriveDeployedWorkloadTokenScopes({})).toEqual([])
+    })
+
+    it('grants secrets.write only when both the scope and secrets feature are allowed', () => {
+        expect(DEFAULT_WORKLOAD_TOKEN_SCOPES).not.toContain('secrets.write')
+        expect(mintWorkloadToken(SECRET, claims, NOW)).not.toContain(
+            'secrets.write'
+        )
+
+        expect(
+            deriveDeployedWorkloadTokenScopes({
+                allowedScopes: CATALOGUE_SCOPES,
+                allowedFeatures: ['secrets'],
+            })
+        ).toContain('secrets.write')
+        expect(
+            deriveDeployedWorkloadTokenScopes({
+                allowedScopes: ['secrets.write'],
+                allowedFeatures: ['secrets'],
+            })
+        ).toEqual(['secrets.write'])
+        expect(
+            deriveDeployedWorkloadTokenScopes({
+                allowedScopes: ['secrets.write', 'secrets.read'],
+                allowedFeatures: ['secrets'],
+            })
+        ).toEqual(['secrets.read', 'secrets.write'])
+        expect(
+            deriveDeployedWorkloadTokenScopes({
+                allowedScopes: CATALOGUE_SCOPES,
+                allowedFeatures: ['logs'],
+            })
+        ).not.toContain('secrets.write')
+        expect(
+            deriveDeployedWorkloadTokenScopes({
+                allowedScopes: ['secrets.write', 'logs.read'],
+                allowedFeatures: ['logs'],
+            })
+        ).toEqual(['logs.read'])
+        expect(
+            deriveDeployedWorkloadTokenScopes({
+                allowedScopes: ['secrets.write'],
+                allowedFeatures: [],
+            })
+        ).toEqual([])
+        expect(
+            deriveDeployedWorkloadTokenScopes({
+                allowedScopes: ['secrets.write'],
+            })
+        ).toEqual([])
+        expect(
+            deriveDeployedWorkloadTokenScopes({
+                allowedScopes: ['secrets.read', 'secrets.write'],
+                allowedFeatures: ['secrets'],
+            })
+        ).toEqual(['secrets.read', 'secrets.write'])
     })
 
     it('signs header.payload with HMAC-SHA256 over the raw secret bytes', () => {

@@ -21,6 +21,7 @@ const TTL_SECONDS = 7 * 24 * 60 * 60
 const SECRET = 'current-platform-secret'
 const PREVIOUS_SECRET = 'previous-platform-secret'
 const ENVIRONMENT_ID = '00000000-0000-4000-8000-000000000003'
+const PLATFORM_NODE_ID = '00000000-0000-4000-8000-0000000000b1'
 
 const sha256 = (value: string): string =>
     createHash('sha256').update(value).digest('hex')
@@ -128,6 +129,7 @@ async function seed(options?: {
     generation?: number
     previous?: readonly { generation: number; value: string }[]
     nodeId?: string
+    platformNodeId?: string
     credentials?: readonly ReturnType<typeof credentialFor>[]
     sync?: boolean
 }) {
@@ -140,6 +142,9 @@ async function seed(options?: {
                     platformSecret: options?.secret ?? SECRET,
                     platformSecretGeneration: options?.generation ?? 1,
                     platformSecretPrevious: [...(options?.previous ?? [])],
+                    ...(options?.platformNodeId === undefined
+                        ? {}
+                        : { nodeId: options.platformNodeId }),
                 })
                 .pipe(
                     Effect.provideService(AgentStore, store),
@@ -212,7 +217,39 @@ describe('WorkloadTokenVerifier', () => {
             node: 'node-a',
             scopes: ['identity', 'discovery'],
             expiresAt: (NOW_SECONDS + TTL_SECONDS) * 1_000,
+            gen: 1,
+            exp: NOW_SECONDS + TTL_SECONDS,
+            jti: 'credential-1',
+            aud: 'deployer-runtime',
+            nodes: ['node-a'],
         })
+    })
+
+    it('accepts the configured platform nodeId alias for the local node', async () => {
+        const token = mintToken({ claims: { node: PLATFORM_NODE_ID } })
+        const fixture = await seed({
+            platformNodeId: PLATFORM_NODE_ID,
+            credentials: [credentialFor(token, { nodeId: PLATFORM_NODE_ID })],
+        })
+
+        await expect(verify(token, fixture)).resolves.toMatchObject({
+            node: PLATFORM_NODE_ID,
+            gen: 1,
+            exp: NOW_SECONDS + TTL_SECONDS,
+            jti: 'credential-1',
+            aud: 'deployer-runtime',
+            nodes: [PLATFORM_NODE_ID],
+        })
+    })
+
+    it('rejects a foreign node credential even when a platform nodeId alias is configured', async () => {
+        const token = mintToken({ claims: { node: 'node-other' } })
+        const fixture = await seed({
+            platformNodeId: PLATFORM_NODE_ID,
+            credentials: [credentialFor(token, { nodeId: 'node-other' })],
+        })
+        const error = await verifyFailure(token, fixture)
+        expect(error.code).toBe('WORKLOAD_TOKEN_WRONG_NODE')
     })
 
     it('accepts tokens signed with the current and previous platform secret generations', async () => {

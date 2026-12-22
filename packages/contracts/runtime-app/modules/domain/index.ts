@@ -10,12 +10,29 @@ import {
 } from '@deployer/orpc-utils'
 
 import { runtimeDomainAppAccessLogContract } from '../access-log'
+import { runtimeDomainAppAccessLogSourcesContract } from '../access-log/domain'
 import {
+    domainAppCdnPurgeCreateContract,
+    domainAppCdnPurgeGetContract,
+    domainAppCdnPurgeListContract,
+} from '../cdn'
+import {
+    domainAppMetricsCollectorsListContract,
+    domainAppMetricsCollectorsRunContract,
+} from '../collectors/domain'
+import {
+    domainAppConfigHistoryContract,
+    domainAppConfigWatchPollContract,
     runtimeConfigSnapshotSchema,
     runtimeConfigWatchEventSchema,
     runtimeConfigWatchQuerySchema,
 } from '../config'
 import {
+    domainAppDatabaseConnectionDeliveryContract,
+    domainAppDatabaseCredentialLeaseContract,
+    domainAppDatabaseCredentialRedeemContract,
+    domainAppDatabaseCredentialRevokeContract,
+    domainAppDatabasesCredentialsListContract,
     runtimeDatabaseBranchCreateInputSchema,
     runtimeDatabaseBranchDeleteParamsSchema,
     runtimeDatabaseBranchDeleteSchema,
@@ -35,6 +52,9 @@ import {
     runtimeLifecycleStreamQuerySchema,
 } from '../events'
 import {
+    domainAppFlagsEvaluateBatchContract,
+    domainAppFlagsHistoryContract,
+    domainAppFlagsWatchPollContract,
     runtimeFlagEvaluateInputSchema,
     runtimeFlagEvaluationSchema,
     runtimeFlagSnapshotSchema,
@@ -70,6 +90,23 @@ import {
     runtimeMetricsSeriesSchema,
 } from '../metrics'
 import {
+    domainAppMetricsEmitContract,
+    domainAppMetricsScrapeConfigDeleteContract,
+    domainAppMetricsScrapeConfigGetContract,
+    domainAppMetricsScrapeConfigSetContract,
+    domainAppMetricsStreamContract,
+} from '../metrics/domain'
+import {
+    domainAppNetworkHostnameAddContract,
+    domainAppNetworkHostnameRemoveContract,
+    domainAppNetworkHostnameVerifyContract,
+    domainAppNetworkPortAllocateContract,
+    domainAppNetworkPortExposeContract,
+    domainAppNetworkPortReleaseContract,
+    domainAppNetworkPortsListContract,
+    domainAppNetworkUrlsListContract,
+} from '../network'
+import {
     runtimePeerDomainAssertionContract,
     runtimePeerDomainVerifyContract,
 } from '../peer'
@@ -80,7 +117,10 @@ import {
     runtimeProcessIdParamsSchema,
     runtimeProcessLogLineSchema,
     runtimeProcessLogsQuerySchema,
+    runtimeProcessPolicySchema,
+    runtimeProcessPolicyUpdateInputSchema,
     runtimeProcessSchema,
+    runtimeProcessSignalSchema,
     runtimeProcessTaskIdParamsSchema,
     runtimeProcessTaskInputSchema,
     runtimeProcessTaskSchema,
@@ -99,6 +139,9 @@ import {
     runtimeScheduleUpdateInputSchema,
 } from '../schedules'
 import {
+    domainAppSecretBindContract,
+    domainAppSecretRevokeContract,
+    domainAppSecretWriteContract,
     runtimeSecretReadInputSchema,
     runtimeSecretReadSchema,
     runtimeSecretRotateInputSchema,
@@ -107,12 +150,52 @@ import {
     runtimeSecretsListSchema,
 } from '../secrets'
 import {
+    domainAppSecretBindingResolveContract,
+    domainAppSecretBindingsListContract,
+    domainAppStepUpIssueContract,
+} from '../platform-secret-bindings'
+import {
+    domainAppSidecarsCreateContract,
+    domainAppSidecarsGetContract,
+    domainAppSidecarsListContract,
+    domainAppSidecarsLogsContract,
+    domainAppSidecarsRemoveContract,
+    domainAppSidecarsStartContract,
+    domainAppSidecarsStopContract,
+} from '../sidecars'
+import {
+    domainAppStorageFreeSpaceContract,
     runtimeStorageCredentialRedeemInputSchema,
     runtimeStorageCredentialRedeemSchema,
     runtimeStoragePresignInputSchema,
     runtimeStoragePresignSchema,
     runtimeStorageVolumesSchema,
 } from '../storage'
+import {
+    domainAppWebhooksInboundCreateContract,
+    domainAppWebhooksInboundDeliveriesContract,
+    domainAppWebhooksInboundDeleteContract,
+    domainAppWebhooksInboundListContract,
+    domainAppWebhooksInboundRotateSecretContract,
+    domainAppWebhooksOutboundCreateContract,
+    domainAppWebhooksOutboundDeliveriesContract,
+    domainAppWebhooksOutboundDeleteContract,
+    domainAppWebhooksOutboundListContract,
+} from '../webhooks'
+import {
+    domainAppVolumeBackupCreateContract,
+    domainAppVolumeBackupDeleteContract,
+    domainAppVolumeBackupDrillContract,
+    domainAppVolumeBackupGetContract,
+    domainAppVolumeBackupRestoreContract,
+    domainAppVolumeBackupsListContract,
+} from '../volume-backups'
+import {
+    domainAppVolumeSnapshotBackupContract,
+    domainAppVolumeSnapshotDeleteContract,
+    domainAppVolumeSnapshotRestoreContract,
+    domainAppVolumeSnapshotsListContract,
+} from '../volume-snapshots'
 import {
     runtimeDeploymentSchema,
     runtimeErrorContracts,
@@ -656,6 +739,46 @@ export const domainAppProcessRestartContract = new RouteBuilder({
     .errors((e) => [...runtimeErrorContracts(e)])
     .build()
 
+export const runtimeDomainAppProcessPolicyGetContract = standard
+    .zod(runtimeProcessPolicySchema, 'domainAppProcessPolicy')
+    .read()
+    .path('/app/v1/runtime/processes/policy')
+    .input(z.object({}))
+    .output(runtimeProcessPolicySchema)
+    .errors((e) => [...runtimeErrorContracts(e)])
+    .build()
+
+export const runtimeDomainAppProcessPolicyUpdateContract = new RouteBuilder({
+    method: 'POST',
+    path: '/app/v1/runtime/processes/policy',
+})
+    .input((b) => b.body(runtimeProcessPolicyUpdateInputSchema))
+    .output(runtimeProcessPolicySchema)
+    .errors((e) => [...runtimeErrorContracts(e)])
+    .build()
+
+export const runtimeDomainAppProcessStartContract = new RouteBuilder({
+    method: 'POST',
+    path: '/app/v1/runtime/processes/{processId}/start',
+    use: new ZodPluginTransformer(),
+})
+    .input((b) => b.params(runtimeProcessIdParamsSchema))
+    .output(runtimeProcessSchema)
+    .errors((e) => [...runtimeErrorContracts(e)])
+    .build()
+
+export const runtimeDomainAppProcessSignalContract = new RouteBuilder({
+    method: 'POST',
+    path: '/app/v1/runtime/processes/{processId}/signal',
+    use: new ZodPluginTransformer(),
+})
+    .input((b) =>
+        b.params(runtimeProcessIdParamsSchema).body(runtimeProcessSignalSchema)
+    )
+    .output(runtimeProcessSchema)
+    .errors((e) => [...runtimeErrorContracts(e)])
+    .build()
+
 export const domainAppProcessLogsContract = standard
     .zod(runtimeProcessLogLineSchema, 'domainAppProcessLogLine')
     .list()
@@ -881,14 +1004,144 @@ export const domainAppEventsLifecycleContract = standard
     .errors((e) => [...runtimeErrorContracts(e)])
     .build()
 
-export const runtimeDomainAppContract = oc.router({
+export const runtimeDomainAppContract: {
+    context: typeof domainAppContextContract
+    deployment: typeof runtimeDomainAppDeploymentContract
+    config: typeof runtimeDomainAppConfigContract
+    configWatch: typeof runtimeDomainAppConfigWatchContract
+    configHistory: typeof domainAppConfigHistoryContract
+    configWatchPoll: typeof domainAppConfigWatchPollContract
+    flags: typeof runtimeDomainAppFlagsContract
+    flagsWatch: typeof runtimeDomainAppFlagsWatchContract
+    flagEvaluate: typeof runtimeDomainAppFlagEvaluateContract
+    flagsHistory: typeof domainAppFlagsHistoryContract
+    flagsWatchPoll: typeof domainAppFlagsWatchPollContract
+    flagsEvaluateBatch: typeof domainAppFlagsEvaluateBatchContract
+    policy: typeof runtimeDomainAppPolicyContract
+    logsEmit: typeof domainAppLogsEmitContract
+    logsHistory: typeof domainAppLogsHistoryContract
+    logsHistoryStream: typeof domainAppLogsHistoryStreamContract
+    metricsCatalog: typeof domainAppMetricsCatalogContract
+    metricsSeries: typeof domainAppMetricsSeriesContract
+    metricsScrape: typeof domainAppMetricsScrapeContract
+    metricsEmit: typeof domainAppMetricsEmitContract
+    metricsStream: typeof domainAppMetricsStreamContract
+    metricsScrapeConfigGet: typeof domainAppMetricsScrapeConfigGetContract
+    metricsScrapeConfigSet: typeof domainAppMetricsScrapeConfigSetContract
+    metricsScrapeConfigDelete: typeof domainAppMetricsScrapeConfigDeleteContract
+    metricsCollectorsList: typeof domainAppMetricsCollectorsListContract
+    metricsCollectorsRun: typeof domainAppMetricsCollectorsRunContract
+    usageRecord: typeof domainAppUsageRecordContract
+    usageGet: typeof domainAppUsageGetContract
+    storageVolumes: typeof domainAppStorageVolumesContract
+    storagePresignGet: typeof domainAppStoragePresignGetContract
+    storagePresignPut: typeof domainAppStoragePresignPutContract
+    storageCredentialRedeem: typeof domainAppStorageCredentialRedeemContract
+    storageFreeSpace: typeof domainAppStorageFreeSpaceContract
+    volumeBackupsList: typeof domainAppVolumeBackupsListContract
+    volumeBackupGet: typeof domainAppVolumeBackupGetContract
+    volumeBackupCreate: typeof domainAppVolumeBackupCreateContract
+    volumeBackupRestore: typeof domainAppVolumeBackupRestoreContract
+    volumeBackupDrill: typeof domainAppVolumeBackupDrillContract
+    volumeBackupDelete: typeof domainAppVolumeBackupDeleteContract
+    databases: typeof domainAppDatabasesListContract
+    databaseConnectionHelper: typeof domainAppDatabaseConnectionHelperContract
+    databaseRotateCredentials: typeof domainAppDatabaseRotateContract
+    databasesCredentialsList: typeof domainAppDatabasesCredentialsListContract
+    databaseCredentialLease: typeof domainAppDatabaseCredentialLeaseContract
+    databaseCredentialRedeem: typeof domainAppDatabaseCredentialRedeemContract
+    databaseCredentialRevoke: typeof domainAppDatabaseCredentialRevokeContract
+    databaseConnectionDelivery: typeof domainAppDatabaseConnectionDeliveryContract
+    databaseBranchesList: typeof domainAppDatabaseBranchesListContract
+    databaseBranchCreate: typeof domainAppDatabaseBranchCreateContract
+    databaseBranchDelete: typeof domainAppDatabaseBranchDeleteContract
+    secrets: typeof domainAppSecretsListContract
+    secretRead: typeof domainAppSecretReadContract
+    secretRotate: typeof domainAppSecretRotateContract
+    secretWrite: typeof domainAppSecretWriteContract
+    secretBind: typeof domainAppSecretBindContract
+    secretRevoke: typeof domainAppSecretRevokeContract
+    secretBindingsList: typeof domainAppSecretBindingsListContract
+    secretBindingResolve: typeof domainAppSecretBindingResolveContract
+    stepUpIssue: typeof domainAppStepUpIssueContract
+    volumeSnapshotsList: typeof domainAppVolumeSnapshotsListContract
+    volumeSnapshotBackup: typeof domainAppVolumeSnapshotBackupContract
+    volumeSnapshotRestore: typeof domainAppVolumeSnapshotRestoreContract
+    volumeSnapshotDelete: typeof domainAppVolumeSnapshotDeleteContract
+    processesList: typeof domainAppProcessesListContract
+    processesPolicyGet: typeof runtimeDomainAppProcessPolicyGetContract
+    processesPolicyUpdate: typeof runtimeDomainAppProcessPolicyUpdateContract
+    processesGet: typeof domainAppProcessGetContract
+    processesCreate: typeof domainAppProcessCreateContract
+    processesStop: typeof domainAppProcessStopContract
+    processesRestart: typeof domainAppProcessRestartContract
+    processesStart: typeof runtimeDomainAppProcessStartContract
+    processesSignal: typeof runtimeDomainAppProcessSignalContract
+    processesLogs: typeof domainAppProcessLogsContract
+    processesExec: typeof domainAppProcessExecContract
+    processesTaskRun: typeof domainAppProcessTaskRunContract
+    processesTaskGet: typeof domainAppProcessTaskGetContract
+    jobsList: typeof domainAppJobsListContract
+    jobsGet: typeof domainAppJobGetContract
+    jobsCreate: typeof domainAppJobCreateContract
+    jobsAwait: typeof domainAppJobAwaitContract
+    jobsCancel: typeof domainAppJobCancelContract
+    schedulesList: typeof domainAppSchedulesListContract
+    schedulesGet: typeof domainAppScheduleGetContract
+    schedulesCreate: typeof domainAppScheduleCreateContract
+    schedulesUpdate: typeof domainAppScheduleUpdateContract
+    schedulesDelete: typeof domainAppScheduleDeleteContract
+    schedulesPause: typeof domainAppSchedulePauseContract
+    schedulesResume: typeof domainAppScheduleResumeContract
+    schedulesRunNow: typeof domainAppScheduleRunNowContract
+    schedulesRuns: typeof domainAppScheduleRunsContract
+    schedulesRunGet: typeof domainAppScheduleRunGetContract
+    eventsPublish: typeof domainAppEventsPublishContract
+    eventsLifecycle: typeof domainAppEventsLifecycleContract
+    peerAssertion: typeof runtimePeerDomainAssertionContract
+    peerVerify: typeof runtimePeerDomainVerifyContract
+    accessLog: typeof runtimeDomainAppAccessLogContract
+    accessLogSources: typeof runtimeDomainAppAccessLogSourcesContract
+    networkUrlsList: typeof domainAppNetworkUrlsListContract
+    networkHostnameAdd: typeof domainAppNetworkHostnameAddContract
+    networkHostnameVerify: typeof domainAppNetworkHostnameVerifyContract
+    networkHostnameRemove: typeof domainAppNetworkHostnameRemoveContract
+    networkPortsList: typeof domainAppNetworkPortsListContract
+    networkPortAllocate: typeof domainAppNetworkPortAllocateContract
+    networkPortExpose: typeof domainAppNetworkPortExposeContract
+    networkPortRelease: typeof domainAppNetworkPortReleaseContract
+    webhooksInboundList: typeof domainAppWebhooksInboundListContract
+    webhooksInboundCreate: typeof domainAppWebhooksInboundCreateContract
+    webhooksInboundRotateSecret: typeof domainAppWebhooksInboundRotateSecretContract
+    webhooksInboundDelete: typeof domainAppWebhooksInboundDeleteContract
+    webhooksInboundDeliveries: typeof domainAppWebhooksInboundDeliveriesContract
+    webhooksOutboundList: typeof domainAppWebhooksOutboundListContract
+    webhooksOutboundCreate: typeof domainAppWebhooksOutboundCreateContract
+    webhooksOutboundDelete: typeof domainAppWebhooksOutboundDeleteContract
+    webhooksOutboundDeliveries: typeof domainAppWebhooksOutboundDeliveriesContract
+    cdnPurgeCreate: typeof domainAppCdnPurgeCreateContract
+    cdnPurgeList: typeof domainAppCdnPurgeListContract
+    cdnPurgeGet: typeof domainAppCdnPurgeGetContract
+    sidecarsList: typeof domainAppSidecarsListContract
+    sidecarsCreate: typeof domainAppSidecarsCreateContract
+    sidecarsGet: typeof domainAppSidecarsGetContract
+    sidecarsStart: typeof domainAppSidecarsStartContract
+    sidecarsStop: typeof domainAppSidecarsStopContract
+    sidecarsLogs: typeof domainAppSidecarsLogsContract
+    sidecarsRemove: typeof domainAppSidecarsRemoveContract
+} = oc.router({
     context: domainAppContextContract,
     deployment: runtimeDomainAppDeploymentContract,
     config: runtimeDomainAppConfigContract,
     configWatch: runtimeDomainAppConfigWatchContract,
+    configHistory: domainAppConfigHistoryContract,
+    configWatchPoll: domainAppConfigWatchPollContract,
     flags: runtimeDomainAppFlagsContract,
     flagsWatch: runtimeDomainAppFlagsWatchContract,
     flagEvaluate: runtimeDomainAppFlagEvaluateContract,
+    flagsHistory: domainAppFlagsHistoryContract,
+    flagsWatchPoll: domainAppFlagsWatchPollContract,
+    flagsEvaluateBatch: domainAppFlagsEvaluateBatchContract,
     policy: runtimeDomainAppPolicyContract,
     logsEmit: domainAppLogsEmitContract,
     logsHistory: domainAppLogsHistoryContract,
@@ -896,26 +1149,59 @@ export const runtimeDomainAppContract = oc.router({
     metricsCatalog: domainAppMetricsCatalogContract,
     metricsSeries: domainAppMetricsSeriesContract,
     metricsScrape: domainAppMetricsScrapeContract,
+    metricsEmit: domainAppMetricsEmitContract,
+    metricsStream: domainAppMetricsStreamContract,
+    metricsScrapeConfigGet: domainAppMetricsScrapeConfigGetContract,
+    metricsScrapeConfigSet: domainAppMetricsScrapeConfigSetContract,
+    metricsScrapeConfigDelete: domainAppMetricsScrapeConfigDeleteContract,
+    metricsCollectorsList: domainAppMetricsCollectorsListContract,
+    metricsCollectorsRun: domainAppMetricsCollectorsRunContract,
     usageRecord: domainAppUsageRecordContract,
     usageGet: domainAppUsageGetContract,
     storageVolumes: domainAppStorageVolumesContract,
     storagePresignGet: domainAppStoragePresignGetContract,
     storagePresignPut: domainAppStoragePresignPutContract,
     storageCredentialRedeem: domainAppStorageCredentialRedeemContract,
+    storageFreeSpace: domainAppStorageFreeSpaceContract,
+    volumeBackupsList: domainAppVolumeBackupsListContract,
+    volumeBackupGet: domainAppVolumeBackupGetContract,
+    volumeBackupCreate: domainAppVolumeBackupCreateContract,
+    volumeBackupRestore: domainAppVolumeBackupRestoreContract,
+    volumeBackupDrill: domainAppVolumeBackupDrillContract,
+    volumeBackupDelete: domainAppVolumeBackupDeleteContract,
     databases: domainAppDatabasesListContract,
     databaseConnectionHelper: domainAppDatabaseConnectionHelperContract,
     databaseRotateCredentials: domainAppDatabaseRotateContract,
+    databasesCredentialsList: domainAppDatabasesCredentialsListContract,
+    databaseCredentialLease: domainAppDatabaseCredentialLeaseContract,
+    databaseCredentialRedeem: domainAppDatabaseCredentialRedeemContract,
+    databaseCredentialRevoke: domainAppDatabaseCredentialRevokeContract,
+    databaseConnectionDelivery: domainAppDatabaseConnectionDeliveryContract,
     databaseBranchesList: domainAppDatabaseBranchesListContract,
     databaseBranchCreate: domainAppDatabaseBranchCreateContract,
     databaseBranchDelete: domainAppDatabaseBranchDeleteContract,
     secrets: domainAppSecretsListContract,
     secretRead: domainAppSecretReadContract,
     secretRotate: domainAppSecretRotateContract,
+    secretWrite: domainAppSecretWriteContract,
+    secretBind: domainAppSecretBindContract,
+    secretRevoke: domainAppSecretRevokeContract,
+    secretBindingsList: domainAppSecretBindingsListContract,
+    secretBindingResolve: domainAppSecretBindingResolveContract,
+    stepUpIssue: domainAppStepUpIssueContract,
+    volumeSnapshotsList: domainAppVolumeSnapshotsListContract,
+    volumeSnapshotBackup: domainAppVolumeSnapshotBackupContract,
+    volumeSnapshotRestore: domainAppVolumeSnapshotRestoreContract,
+    volumeSnapshotDelete: domainAppVolumeSnapshotDeleteContract,
     processesList: domainAppProcessesListContract,
+    processesPolicyGet: runtimeDomainAppProcessPolicyGetContract,
+    processesPolicyUpdate: runtimeDomainAppProcessPolicyUpdateContract,
     processesGet: domainAppProcessGetContract,
     processesCreate: domainAppProcessCreateContract,
     processesStop: domainAppProcessStopContract,
     processesRestart: domainAppProcessRestartContract,
+    processesStart: runtimeDomainAppProcessStartContract,
+    processesSignal: runtimeDomainAppProcessSignalContract,
     processesLogs: domainAppProcessLogsContract,
     processesExec: domainAppProcessExecContract,
     processesTaskRun: domainAppProcessTaskRunContract,
@@ -940,6 +1226,34 @@ export const runtimeDomainAppContract = oc.router({
     peerAssertion: runtimePeerDomainAssertionContract,
     peerVerify: runtimePeerDomainVerifyContract,
     accessLog: runtimeDomainAppAccessLogContract,
+    accessLogSources: runtimeDomainAppAccessLogSourcesContract,
+    networkUrlsList: domainAppNetworkUrlsListContract,
+    networkHostnameAdd: domainAppNetworkHostnameAddContract,
+    networkHostnameVerify: domainAppNetworkHostnameVerifyContract,
+    networkHostnameRemove: domainAppNetworkHostnameRemoveContract,
+    networkPortsList: domainAppNetworkPortsListContract,
+    networkPortAllocate: domainAppNetworkPortAllocateContract,
+    networkPortExpose: domainAppNetworkPortExposeContract,
+    networkPortRelease: domainAppNetworkPortReleaseContract,
+    webhooksInboundList: domainAppWebhooksInboundListContract,
+    webhooksInboundCreate: domainAppWebhooksInboundCreateContract,
+    webhooksInboundRotateSecret: domainAppWebhooksInboundRotateSecretContract,
+    webhooksInboundDelete: domainAppWebhooksInboundDeleteContract,
+    webhooksInboundDeliveries: domainAppWebhooksInboundDeliveriesContract,
+    webhooksOutboundList: domainAppWebhooksOutboundListContract,
+    webhooksOutboundCreate: domainAppWebhooksOutboundCreateContract,
+    webhooksOutboundDelete: domainAppWebhooksOutboundDeleteContract,
+    webhooksOutboundDeliveries: domainAppWebhooksOutboundDeliveriesContract,
+    cdnPurgeCreate: domainAppCdnPurgeCreateContract,
+    cdnPurgeList: domainAppCdnPurgeListContract,
+    cdnPurgeGet: domainAppCdnPurgeGetContract,
+    sidecarsList: domainAppSidecarsListContract,
+    sidecarsCreate: domainAppSidecarsCreateContract,
+    sidecarsGet: domainAppSidecarsGetContract,
+    sidecarsStart: domainAppSidecarsStartContract,
+    sidecarsStop: domainAppSidecarsStopContract,
+    sidecarsLogs: domainAppSidecarsLogsContract,
+    sidecarsRemove: domainAppSidecarsRemoveContract,
 })
 
 export type RuntimeDomainAppContract = typeof runtimeDomainAppContract

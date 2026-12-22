@@ -4,12 +4,12 @@ import {
     ProjectScope,
 } from '@deployer/nest-effect'
 import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
-
-import { ProjectScopeLive } from '@project/core/access/scope-resolvers'
 import {
     DatabasePort,
     type DatabaseShape,
 } from '@deployer/shared/core/modules/database/storage'
+
+import { ProjectScopeLive } from '@project/core/access/scope-resolvers'
 
 import { ComposeReviewController } from './controllers/compose-review.controller'
 import { ServiceComposeReviewRepository } from './repositories/service-compose-review.repository'

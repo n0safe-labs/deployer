@@ -1,6 +1,17 @@
 import { randomUUID } from 'node:crypto'
 
-import { and, desc, eq, ilike, sql, type SQL } from 'drizzle-orm'
+import {
+    and,
+    desc,
+    eq,
+    gt,
+    ilike,
+    isNull,
+    lte,
+    or,
+    sql,
+    type SQL,
+} from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import {
@@ -11,6 +22,13 @@ import {
     type StorageBucketBackend,
     type StorageBucketStatus,
 } from '@deployer/schema/global/platform/index'
+import {
+    storageBucketMeasureRuns as measureRunsTable,
+    storageBucketMeasureState as measureStateTable,
+    type StorageBucketMeasureFailure as StoredMeasureFailure,
+    type StorageBucketMeasureRunStatus,
+    type StorageBucketMeasureTrigger,
+} from '@deployer/schema/global/platform/storage-bucket-measure'
 import { services } from '@deployer/schema/global/project/deployment'
 
 import { RuntimeDb } from '../../../../core/database/runtime-db'
@@ -43,6 +61,7 @@ export type StorageBucketRecord = {
     readonly sizeBytes: number
     readonly objectCount: number
     readonly lastMeasuredAt: Date | null
+    readonly lastMeasureTruncated: boolean
     readonly lastError: string | null
     readonly createdAt: Date
     readonly updatedAt: Date
@@ -58,6 +77,7 @@ export type StorageBucketUsageSampleRecord = {
     readonly measuredAt: Date
     readonly sizeBytes: number
     readonly objectCount: number
+    readonly truncated: boolean
 }
 
 export type StorageBucketListFilter = {
@@ -96,6 +116,48 @@ export type StorageBucketUpdate = {
     readonly lastError?: string | null
 }
 
+export type StorageBucketMeasurementCandidate = StorageBucketCredentialRecord
+
+export type StorageBucketMeasureFailureRecord = {
+    readonly bucketId: string
+    readonly reason: string
+}
+
+export type StorageBucketMeasureRunRecord = {
+    readonly id: string
+    readonly trigger: StorageBucketMeasureTrigger
+    readonly status: StorageBucketMeasureRunStatus
+    readonly measured: number
+    readonly failed: StorageBucketMeasureFailureRecord[]
+    readonly truncated: boolean
+    readonly error: string | null
+    readonly actorId: string | null
+    readonly startedAt: Date
+    readonly finishedAt: Date | null
+}
+
+export type StorageBucketMeasureLeaseRecord = {
+    readonly owner: string | null
+    readonly expiresAt: Date | null
+}
+
+export type ClaimMeasureLeaseResult =
+    | { readonly acquired: true; readonly expiresAt: Date }
+    | {
+          readonly acquired: false
+          readonly owner: string | null
+          readonly expiresAt: Date | null
+      }
+
+/** Deterministic sweep order: unmeasured first, then oldest measurement. */
+export function measurementCandidateOrder(): SQL[] {
+    return [
+        sql`${storageBuckets.lastMeasuredAt} ASC NULLS FIRST`,
+        sql`${storageBuckets.createdAt} ASC`,
+        sql`${storageBuckets.id} ASC`,
+    ]
+}
+
 export type StorageBucketRepositoryShape = StorageBucketRepositoryImpl
 
 function wrap<A, E, R>(
@@ -132,6 +194,7 @@ const SAFE_COLUMNS = {
     sizeBytes: storageBuckets.sizeBytes,
     objectCount: storageBuckets.objectCount,
     lastMeasuredAt: storageBuckets.lastMeasuredAt,
+    lastMeasureTruncated: storageBuckets.lastMeasureTruncated,
     lastError: storageBuckets.lastError,
     createdAt: storageBuckets.createdAt,
     updatedAt: storageBuckets.updatedAt,
@@ -157,6 +220,7 @@ type SafeRow = {
     readonly sizeBytes: number
     readonly objectCount: number
     readonly lastMeasuredAt: Date | null
+    readonly lastMeasureTruncated: boolean
     readonly lastError: string | null
     readonly createdAt: Date
     readonly updatedAt: Date
@@ -183,6 +247,7 @@ export function toStorageBucketRecord(row: SafeRow): StorageBucketRecord {
         sizeBytes: row.sizeBytes,
         objectCount: row.objectCount,
         lastMeasuredAt: row.lastMeasuredAt ?? null,
+        lastMeasureTruncated: row.lastMeasureTruncated ?? false,
         lastError: row.lastError ?? null,
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
@@ -431,6 +496,7 @@ export class StorageBucketRepositoryImpl {
             readonly sizeBytes: number
             readonly objectCount: number
             readonly measuredAt: Date
+            readonly truncated: boolean
         }
     ) {
         return wrap(
@@ -445,6 +511,7 @@ export class StorageBucketRepositoryImpl {
                                 sizeBytes: usage.sizeBytes,
                                 objectCount: usage.objectCount,
                                 lastMeasuredAt: usage.measuredAt,
+                                lastMeasureTruncated: usage.truncated,
                                 updatedAt: new Date(),
                             })
                             .where(eq(storageBuckets.id, id))
@@ -456,6 +523,7 @@ export class StorageBucketRepositoryImpl {
                             measuredAt: usage.measuredAt,
                             sizeBytes: usage.sizeBytes,
                             objectCount: usage.objectCount,
+                            truncated: usage.truncated,
                         })
                         return updated
                     })
@@ -483,6 +551,7 @@ export class StorageBucketRepositoryImpl {
                             measuredAt: storageBucketUsageSamples.measuredAt,
                             sizeBytes: storageBucketUsageSamples.sizeBytes,
                             objectCount: storageBucketUsageSamples.objectCount,
+                            truncated: storageBucketUsageSamples.truncated,
                         })
                         .from(storageBucketUsageSamples)
                         .where(eq(storageBucketUsageSamples.bucketId, bucketId))
@@ -492,6 +561,7 @@ export class StorageBucketRepositoryImpl {
                         measuredAt: row.measuredAt,
                         sizeBytes: row.sizeBytes,
                         objectCount: row.objectCount,
+                        truncated: row.truncated,
                     }))
                 })
             })
@@ -511,7 +581,7 @@ export class StorageBucketRepositoryImpl {
                         .where(
                             sql`${storageBuckets.status} in ('ready', 'degraded')`
                         )
-                        .orderBy(desc(storageBuckets.updatedAt))
+                        .orderBy(...measurementCandidateOrder())
                         .limit(limit)
                     return rows.map((row) => ({
                         ...toStorageBucketRecord({
@@ -541,6 +611,270 @@ export class StorageBucketRepositoryImpl {
                 })
             })
         )
+    }
+
+    // ── Measure-all run ledger and singleton lease ──────────────────────────
+
+    /**
+     * Atomically claim the singleton sweep lease. One conditional upsert: a
+     * missing state row or an expired/unowned lease is replaced, while a live
+     * lease returns the current holder instead of taking it over.
+     */
+    claimMeasureLease(owner: string, now: Date, leaseMs: number) {
+        return wrap(
+            'Failed to claim the storage measurement lease',
+            Effect.gen(function* () {
+                const database = yield* RuntimeDb
+                const expiresAt = new Date(now.getTime() + leaseMs)
+                return yield* database.use(async (db) => {
+                    const [claimed] = await db
+                        .insert(measureStateTable)
+                        .values({
+                            id: 'global',
+                            leaseOwner: owner,
+                            leaseExpiresAt: expiresAt,
+                            updatedAt: now,
+                        })
+                        .onConflictDoUpdate({
+                            target: measureStateTable.id,
+                            set: {
+                                leaseOwner: owner,
+                                leaseExpiresAt: expiresAt,
+                                updatedAt: now,
+                            },
+                            where: or(
+                                isNull(measureStateTable.leaseOwner),
+                                lte(measureStateTable.leaseExpiresAt, now)
+                            ),
+                        })
+                        .returning({
+                            leaseOwner: measureStateTable.leaseOwner,
+                        })
+                    if (claimed !== undefined) {
+                        return {
+                            acquired: true as const,
+                            expiresAt,
+                        }
+                    }
+                    const [current] = await db
+                        .select({
+                            leaseOwner: measureStateTable.leaseOwner,
+                            leaseExpiresAt: measureStateTable.leaseExpiresAt,
+                        })
+                        .from(measureStateTable)
+                        .where(eq(measureStateTable.id, 'global'))
+                        .limit(1)
+                    return {
+                        acquired: false as const,
+                        owner: current?.leaseOwner ?? null,
+                        expiresAt: current?.leaseExpiresAt ?? null,
+                    }
+                })
+            })
+        )
+    }
+
+    /**
+     * Extend a still-live lease only when this owner still holds it. Returns the
+     * new expiry, or null when ownership was lost/expired (the sweep must abort).
+     */
+    renewMeasureLease(owner: string, now: Date, leaseMs: number) {
+        return wrap(
+            'Failed to renew the storage measurement lease',
+            Effect.gen(function* () {
+                const database = yield* RuntimeDb
+                const expiresAt = new Date(now.getTime() + leaseMs)
+                return yield* database.use(async (db) => {
+                    const [row] = await db
+                        .update(measureStateTable)
+                        .set({ leaseExpiresAt: expiresAt, updatedAt: now })
+                        .where(
+                            and(
+                                eq(measureStateTable.id, 'global'),
+                                eq(measureStateTable.leaseOwner, owner),
+                                gt(measureStateTable.leaseExpiresAt, now)
+                            )
+                        )
+                        .returning({
+                            leaseExpiresAt: measureStateTable.leaseExpiresAt,
+                        })
+                    return row?.leaseExpiresAt ?? null
+                })
+            })
+        )
+    }
+
+    /** Release only the lease this owner holds; a stale holder cannot clear a new lease. */
+    releaseMeasureLease(owner: string, now = new Date()) {
+        return wrap(
+            'Failed to release the storage measurement lease',
+            Effect.gen(function* () {
+                const database = yield* RuntimeDb
+                return yield* database.use(async (db) => {
+                    const rows = await db
+                        .update(measureStateTable)
+                        .set({
+                            leaseOwner: null,
+                            leaseExpiresAt: null,
+                            updatedAt: now,
+                        })
+                        .where(
+                            and(
+                                eq(measureStateTable.id, 'global'),
+                                eq(measureStateTable.leaseOwner, owner)
+                            )
+                        )
+                        .returning({ id: measureStateTable.id })
+                    return rows.length > 0
+                })
+            })
+        )
+    }
+
+    getMeasureState() {
+        return wrap(
+            'Failed to read the storage measurement lease state',
+            Effect.gen(function* () {
+                const database = yield* RuntimeDb
+                return yield* database.use(async (db) => {
+                    const [row] = await db
+                        .select({
+                            leaseOwner: measureStateTable.leaseOwner,
+                            leaseExpiresAt: measureStateTable.leaseExpiresAt,
+                        })
+                        .from(measureStateTable)
+                        .where(eq(measureStateTable.id, 'global'))
+                        .limit(1)
+                    return {
+                        owner: row?.leaseOwner ?? null,
+                        expiresAt: row?.leaseExpiresAt ?? null,
+                    }
+                })
+            })
+        )
+    }
+
+    createMeasureRun(input: {
+        readonly trigger: StorageBucketMeasureTrigger
+        readonly actorId: string | null
+        readonly startedAt: Date
+    }) {
+        return wrap(
+            'Failed to create the storage measurement run',
+            Effect.gen(function* () {
+                const database = yield* RuntimeDb
+                const row = yield* database.use(async (db) => {
+                    const [created] = await db
+                        .insert(measureRunsTable)
+                        .values({
+                            id: randomUUID(),
+                            trigger: input.trigger,
+                            status: 'running',
+                            measured: 0,
+                            failed: [],
+                            truncated: false,
+                            error: null,
+                            actorId: input.actorId,
+                            startedAt: input.startedAt,
+                            finishedAt: null,
+                        })
+                        .returning()
+                    if (created === undefined) {
+                        throw new Error('measure run insert returned no row')
+                    }
+                    return toMeasureRunRecord(created)
+                })
+                return row
+            })
+        )
+    }
+
+    finishMeasureRun(
+        id: string,
+        input: {
+            readonly status: Exclude<StorageBucketMeasureRunStatus, 'running'>
+            readonly measured: number
+            readonly failed: readonly StorageBucketMeasureFailureRecord[]
+            readonly truncated: boolean
+            readonly error: string | null
+            readonly finishedAt: Date
+        }
+    ) {
+        return wrap(
+            'Failed to finish the storage measurement run',
+            Effect.gen(function* () {
+                const database = yield* RuntimeDb
+                const row = yield* database.use(async (db) => {
+                    const [updated] = await db
+                        .update(measureRunsTable)
+                        .set({
+                            status: input.status,
+                            measured: input.measured,
+                            failed: [...input.failed],
+                            truncated: input.truncated,
+                            error: input.error,
+                            finishedAt: input.finishedAt,
+                        })
+                        .where(eq(measureRunsTable.id, id))
+                        .returning()
+                    return updated ?? null
+                })
+                if (row === null) {
+                    return yield* Effect.fail(
+                        new RuntimeNotFound({
+                            reason: `Storage measurement run "${id}" was not found`,
+                        })
+                    )
+                }
+                return toMeasureRunRecord(row)
+            })
+        )
+    }
+
+    listMeasureRuns(limit: number) {
+        return wrap(
+            'Failed to list storage measurement runs',
+            Effect.gen(function* () {
+                const database = yield* RuntimeDb
+                const rows = yield* database.use(async (db) =>
+                    db
+                        .select()
+                        .from(measureRunsTable)
+                        .orderBy(desc(measureRunsTable.startedAt))
+                        .limit(limit)
+                )
+                return rows.map(toMeasureRunRecord)
+            })
+        )
+    }
+}
+
+function toMeasureRunRecord(row: {
+    readonly id: string
+    readonly trigger: StorageBucketMeasureTrigger
+    readonly status: StorageBucketMeasureRunStatus
+    readonly measured: number
+    readonly failed: readonly StoredMeasureFailure[]
+    readonly truncated: boolean
+    readonly error: string | null
+    readonly actorId: string | null
+    readonly startedAt: Date
+    readonly finishedAt: Date | null
+}): StorageBucketMeasureRunRecord {
+    return {
+        id: row.id,
+        trigger: row.trigger,
+        status: row.status,
+        measured: row.measured,
+        failed: (row.failed ?? []).map((failure) => ({
+            bucketId: failure.bucketId,
+            reason: failure.reason,
+        })),
+        truncated: row.truncated,
+        error: row.error,
+        actorId: row.actorId,
+        startedAt: row.startedAt,
+        finishedAt: row.finishedAt,
     }
 }
 

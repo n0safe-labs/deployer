@@ -254,6 +254,7 @@ describe('resolveRuntimeOptions', () => {
             socketPath: '/tmp/option.sock',
             socketConfigured: true,
             token: 'option-token',
+            environmentToken: 'env-token',
             tokenFile: DEFAULT_TOKEN_FILE,
             timeoutMs: 500,
             protocolDeclared: '1',
@@ -279,6 +280,7 @@ describe('resolveRuntimeOptions', () => {
         expect(resolved.socketPath).toBe(DEFAULT_SOCKET_PATH)
         expect(resolved.socketConfigured).toBe(false)
         expect(resolved.token).toBeUndefined()
+        expect(resolved.environmentToken).toBeUndefined()
         expect(resolved.tokenFile).toBe(DEFAULT_TOKEN_FILE)
         expect(resolved.timeoutMs).toBe(DEFAULT_TIMEOUT_MS)
         expect(resolved.protocolVersion).toBe(RUNTIME_PROTOCOL_VERSION)
@@ -306,6 +308,18 @@ describe('resolveRuntimeOptions', () => {
         expect(resolved.platform).toBeUndefined()
         expect(resolved.socketConfigured).toBe(false)
         expect(resolved.token).toBeUndefined()
+        expect(resolved.environmentToken).toBeUndefined()
+    })
+
+    it('keeps DEPLOYER_RUNTIME_TOKEN as a separate fallback behind the token file', () => {
+        const resolved = resolveRuntimeOptions(
+            {},
+            { DEPLOYER_RUNTIME_TOKEN: 'env-token' }
+        )
+
+        expect(resolved.token).toBeUndefined()
+        expect(resolved.environmentToken).toBe('env-token')
+        expect(resolved.tokenFile).toBe(DEFAULT_TOKEN_FILE)
     })
 
     it('keeps a non-1 protocol declared for the client to reject', () => {

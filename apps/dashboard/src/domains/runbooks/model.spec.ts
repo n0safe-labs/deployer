@@ -153,6 +153,7 @@ describe('status words and tones', () => {
     })
 
     it('maps trigger and action kinds', () => {
+        expect(TRIGGER_KINDS).toContain('webhook')
         for (const kind of TRIGGER_KINDS) {
             expect(triggerLabel(kind)).toBe(copy.trigger[kind])
         }
@@ -526,6 +527,46 @@ describe('editor form serialization and validation', () => {
                 },
             ],
         })
+    })
+
+    it('serializes and validates webhook trigger config', () => {
+        const form = {
+            ...emptyRunbookForm(),
+            name: 'Webhook recovery',
+            triggerKind: 'webhook' as const,
+            dedupeKey: 'deploy:*',
+            approvalTtlSeconds: '1200',
+        }
+        expect(formErrors(form)).toEqual([])
+        expect(formToCreateInput(form)).toMatchObject({
+            triggerKind: 'webhook',
+            triggerConfig: { dedupeKey: 'deploy:*', approvalTtlSeconds: 1200 },
+        })
+        expect(
+            formErrors({
+                ...form,
+                dedupeKey: 'x'.repeat(201),
+                approvalTtlSeconds: '0',
+            })
+        ).toEqual(
+            expect.arrayContaining([
+                copy.editor.errors.dedupeKey,
+                copy.editor.errors.approvalTtlSeconds,
+            ])
+        )
+        const read = runbookToForm(
+            runbook({
+                triggerKind: 'webhook',
+                triggerConfig: {
+                    dedupeKey: 'deploy:*',
+                    approvalTtlSeconds: 60,
+                },
+            })
+        )
+        expect(read.triggerKind).toBe('webhook')
+        expect(read.dedupeKey).toBe('deploy:*')
+        expect(read.approvalTtlSeconds).toBe('60')
+        expect(copy.editor.triggerSummary.webhook).toContain('Webhook')
     })
 
     it('validates fields, action JSON and the row version', () => {

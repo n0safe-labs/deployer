@@ -105,7 +105,78 @@ function fakeClients() {
         ),
         accept: vi.fn(() => Effect.succeed({ organizationId: 'org-1' })),
         decline: vi.fn(() => Effect.succeed({ declined: true })),
+        serviceAccountsList: vi.fn(() =>
+            Effect.succeed({ data: [serviceAccountRow] })
+        ),
+        serviceAccountGet: vi.fn(() => Effect.succeed(serviceAccountRow)),
+        serviceAccountCreate: vi.fn(() => Effect.succeed(serviceAccountRow)),
+        serviceAccountRevoke: vi.fn(() => Effect.succeed({ revoked: true })),
+        serviceAccountMintToken: vi.fn(() =>
+            Effect.succeed({
+                token: 'dsa_raw-token-value',
+                tokenId: 'tok-1',
+                tokenPrefix: 'dsa_raw-toke',
+                tokenMetadata: serviceAccountTokenRow,
+            })
+        ),
+        serviceAccountRotateToken: vi.fn(() =>
+            Effect.succeed({
+                token: 'dsa_rotated-token',
+                tokenId: 'tok-2',
+                tokenPrefix: 'dsa_rotated-',
+                tokenMetadata: {
+                    ...serviceAccountTokenRow,
+                    id: 'tok-2',
+                    rotatedFromId: 'tok-1',
+                },
+                rotated: {
+                    ...serviceAccountTokenRow,
+                    rotatedToId: 'tok-2',
+                },
+            })
+        ),
+        serviceAccountRevokeToken: vi.fn(() =>
+            Effect.succeed({ revoked: true })
+        ),
     }
+}
+
+const serviceAccountTokenRow = {
+    id: 'tok-1',
+    serviceAccountId: 'sa-1',
+    name: 'ci',
+    tokenPrefix: 'dsa_raw-toke',
+    role: 'viewer',
+    expiresAt,
+    revokedAt: null,
+    rotatedFromId: null,
+    rotatedToId: null,
+    lastUsedAt: null,
+    createdAt: invitedAt,
+}
+
+const serviceAccountRow = {
+    id: 'sa-1',
+    organizationId: 'org-1',
+    name: 'deploy-bot',
+    description: 'CI deploy identity',
+    role: 'viewer',
+    status: 'active' as const,
+    createdBy: 'u-1',
+    expiresAt,
+    revokedAt: null,
+    createdAt: invitedAt,
+    updatedAt: joinedAt,
+    tokens: [serviceAccountTokenRow],
+    memberships: [
+        {
+            id: 'mem-1',
+            scopeType: 'project' as const,
+            scopeId: 'p-1',
+            role: 'member',
+            createdAt: invitedAt,
+        },
+    ],
 }
 
 type Fakes = ReturnType<typeof fakeClients>
@@ -134,6 +205,15 @@ function makeService(overrides: Partial<Fakes> = {}, platformRole = 'user') {
                 preview: fakes.preview,
                 accept: fakes.accept,
                 decline: fakes.decline,
+            },
+            serviceAccounts: {
+                list: fakes.serviceAccountsList,
+                get: fakes.serviceAccountGet,
+                create: fakes.serviceAccountCreate,
+                revoke: fakes.serviceAccountRevoke,
+                mintToken: fakes.serviceAccountMintToken,
+                rotateToken: fakes.serviceAccountRotateToken,
+                revokeToken: fakes.serviceAccountRevokeToken,
             },
         },
     }
@@ -429,5 +509,165 @@ describe('OrganizationsService invitations', () => {
             roleLabel: 'Member',
             status: 'pending',
         })
+    })
+})
+
+describe('OrganizationsService service accounts', () => {
+    it('lists mapped service accounts with tokens and memberships, without secrets', async () => {
+        const { service, serviceAccountsList } = makeService()
+
+        const answer = await Effect.runPromise(service.serviceAccounts('org-1'))
+
+        expect(serviceAccountsList).toHaveBeenCalledWith({
+            params: { organizationId: 'org-1' },
+        })
+        expect(answer.total).toBe(1)
+        expect(answer.items[0]).toMatchObject({
+            id: 'sa-1',
+            organizationId: 'org-1',
+            name: 'deploy-bot',
+            role: 'viewer',
+            roleLabel: 'Viewer',
+            status: 'active',
+            createdAt: invitedAt.toISOString(),
+            updatedAt: joinedAt.toISOString(),
+            tokens: [
+                {
+                    id: 'tok-1',
+                    tokenPrefix: 'dsa_raw-toke',
+                    roleLabel: 'Viewer',
+                    expiresAt: expiresAt.toISOString(),
+                    revokedAt: null,
+                    rotatedFromId: null,
+                    rotatedToId: null,
+                    lastUsedAt: null,
+                },
+            ],
+            memberships: [
+                {
+                    id: 'mem-1',
+                    scopeType: 'project',
+                    scopeId: 'p-1',
+                    role: 'member',
+                    roleLabel: 'Member',
+                },
+            ],
+        })
+        const serialized = JSON.stringify(answer)
+        expect(serialized).not.toContain('dsa_raw-token-value')
+        expect(serialized).not.toContain('tokenHash')
+    })
+
+    it('forwards get and create and maps the account', async () => {
+        const { service, serviceAccountGet, serviceAccountCreate } =
+            makeService()
+
+        await expect(
+            Effect.runPromise(service.serviceAccountGet('org-1', 'sa-1'))
+        ).resolves.toMatchObject({ id: 'sa-1', roleLabel: 'Viewer' })
+        expect(serviceAccountGet).toHaveBeenCalledWith({
+            params: { organizationId: 'org-1', accountId: 'sa-1' },
+        })
+
+        const created = await Effect.runPromise(
+            service.serviceAccountCreate('org-1', {
+                name: 'deploy-bot',
+                description: 'CI deploy identity',
+                role: 'viewer',
+                expiresInDays: 30,
+                memberships: [
+                    { scopeType: 'project', scopeId: 'p-1', role: 'member' },
+                ],
+            })
+        )
+        expect(serviceAccountCreate).toHaveBeenCalledWith({
+            params: { organizationId: 'org-1' },
+            body: {
+                name: 'deploy-bot',
+                role: 'viewer',
+                description: 'CI deploy identity',
+                expiresInDays: 30,
+                memberships: [
+                    { scopeType: 'project', scopeId: 'p-1', role: 'member' },
+                ],
+            },
+        })
+        expect(created.id).toBe('sa-1')
+    })
+
+    it('forwards token mint/rotate/revoke and account revoke', async () => {
+        const {
+            service,
+            serviceAccountMintToken,
+            serviceAccountRotateToken,
+            serviceAccountRevokeToken,
+            serviceAccountRevoke,
+        } = makeService()
+
+        const minted = await Effect.runPromise(
+            service.serviceAccountMintToken('org-1', 'sa-1', {
+                name: 'ci',
+                expiresInDays: 7,
+            })
+        )
+        expect(serviceAccountMintToken).toHaveBeenCalledWith({
+            params: { organizationId: 'org-1', accountId: 'sa-1' },
+            body: { name: 'ci', expiresInDays: 7 },
+        })
+        expect(minted.token).toBe('dsa_raw-token-value')
+        expect(minted.tokenMetadata.tokenPrefix).toBe('dsa_raw-toke')
+        expect(JSON.stringify(minted.tokenMetadata)).not.toContain(
+            'dsa_raw-token-value'
+        )
+
+        const rotated = await Effect.runPromise(
+            service.serviceAccountRotateToken('org-1', 'sa-1', 'tok-1', {
+                overlapHours: 12,
+                expiresInDays: 30,
+            })
+        )
+        expect(serviceAccountRotateToken).toHaveBeenCalledWith({
+            params: {
+                organizationId: 'org-1',
+                accountId: 'sa-1',
+                tokenId: 'tok-1',
+            },
+            body: { overlapHours: 12, expiresInDays: 30 },
+        })
+        expect(rotated.token).toBe('dsa_rotated-token')
+        expect(rotated.rotated.rotatedToId).toBe('tok-2')
+        expect(rotated.tokenMetadata.rotatedFromId).toBe('tok-1')
+
+        await expect(
+            Effect.runPromise(
+                service.serviceAccountRevokeToken('org-1', 'sa-1', 'tok-1')
+            )
+        ).resolves.toEqual({ revoked: true })
+        expect(serviceAccountRevokeToken).toHaveBeenCalledWith({
+            params: {
+                organizationId: 'org-1',
+                accountId: 'sa-1',
+                tokenId: 'tok-1',
+            },
+        })
+
+        await expect(
+            Effect.runPromise(service.serviceAccountRevoke('org-1', 'sa-1'))
+        ).resolves.toEqual({ revoked: true })
+        expect(serviceAccountRevoke).toHaveBeenCalledWith({
+            params: { organizationId: 'org-1', accountId: 'sa-1' },
+        })
+    })
+
+    it('propagates identity typed refusals without turning them into empty reads', async () => {
+        const { service } = makeService({
+            serviceAccountsList: vi.fn(() =>
+                Effect.fail(new Error('service_account_forbidden'))
+            ) as unknown as Fakes['serviceAccountsList'],
+        })
+
+        await expect(
+            Effect.runPromise(service.serviceAccounts('org-1'))
+        ).rejects.toThrow('service_account_forbidden')
     })
 })

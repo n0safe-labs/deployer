@@ -1,0 +1,23 @@
+{
+    "name": "error-webhooks-inbound-create-invalid",
+    "category": "error",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/webhooks/inbound",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json"
+        },
+        "body": "{\"name\":\"\"}"
+    },
+    "expect": {
+        "status": 400,
+        "errorCode": "INVALID_ARGUMENT",
+        "json": {
+            "code": "INVALID_ARGUMENT",
+            "reason": "invalid_webhook_endpoint_input"
+        }
+    },
+    "requires": "fake-agent"
+}

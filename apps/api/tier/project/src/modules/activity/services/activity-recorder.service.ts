@@ -1,11 +1,11 @@
 import { Context, Effect } from 'effect'
 
+import type { ProjectActivityRecordInput } from '@deployer/project-contracts/modules/activity/index'
+
 import { ResourceNotFound } from '@/modules/project/domain/project/project.errors'
 
 import { ActivityInvalid } from '../domain/activity.errors'
 import { ActivityStore } from '../repositories/activity.repository'
-
-import type { ProjectActivityRecordInput } from '@deployer/project-contracts/modules/activity/index'
 
 /**
  * The one writer door for the project activity feed (D05).

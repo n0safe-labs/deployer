@@ -75,6 +75,7 @@ import { useProjectTopology } from '@/domains/topology/core/store'
 import { MoveSheet } from '@/domains/tree/components/move-sheet'
 import { ServicePlacementPanel } from '@/domains/tree/components/service-placement-panel'
 import { DraftNotice } from '@/domains/tree/components/setup/draft-notice'
+import { SERVICES_DRAFT_COPY } from '@/domains/services/copy'
 import {
     instancesOf,
     visibleEnvironments,
@@ -511,6 +512,7 @@ export default function ServicePage() {
     }
 
     const { service } = data
+    const isDraft = service.state === 'draft'
     const unread = (name: ProjectServiceView['notChecked'][number]) =>
         data.notChecked.includes(name)
     const requiredDependents =
@@ -743,11 +745,13 @@ export default function ServicePage() {
                     <>
                         <Button
                             variant="primary"
-                            disabled={composeBlocked}
+                            disabled={composeBlocked || isDraft}
                             title={
-                                composeBlocked
-                                    ? 'Review the compose change before deploying'
-                                    : undefined
+                                isDraft
+                                    ? SERVICES_DRAFT_COPY.publishBeforeDeploy
+                                    : composeBlocked
+                                      ? 'Review the compose change before deploying'
+                                      : undefined
                             }
                             onClick={() => {
                                 setDeploying(true)
@@ -758,7 +762,7 @@ export default function ServicePage() {
                         <Button
                             variant="secondary"
                             loading={redeployPending}
-                            disabled={redeployEnvironmentMissing}
+                            disabled={redeployEnvironmentMissing || isDraft}
                             title={
                                 redeployEnvironmentMissing
                                     ? environments.isPending

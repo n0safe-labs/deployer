@@ -1,0 +1,40 @@
+{
+    "name": "unary-webhooks-inbound-list",
+    "category": "unary",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/webhooks/inbound",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "json": {
+            "serviceId": "svc_conformance",
+            "deploymentId": "dep_conformance",
+            "environment": "test",
+            "endpoints": [
+                {
+                    "id": "00000000-0000-4000-8000-000000000931",
+                    "name": "conformance-inbound",
+                    "enabled": true,
+                    "eventFilters": [
+                        "*"
+                    ],
+                    "maxBodyBytes": 65536,
+                    "rateLimitPerMinute": 60,
+                    "forwardTimeoutMs": 10000,
+                    "publicPath": "/app-webhooks/inbound/whpub_conformance_inbound",
+                    "publicBaseUrlConfigured": false,
+                    "signingSecretRotatedAt": null,
+                    "createdAt": "2026-01-02T00:00:00.000Z",
+                    "updatedAt": "2026-01-02T00:00:00.000Z"
+                }
+            ],
+            "generatedAt": "2026-01-02T00:00:00.000Z"
+        }
+    },
+    "requires": "fake-agent"
+}

@@ -39,6 +39,13 @@ export type ServiceAuthContext = {
     cookie?: string
     authorization?: string
     apiKey?: string
+    /** `x-service-account-token`, when the caller presented a service-account bearer through the BFF. */
+    serviceAccountToken?: string
+    /**
+     * Trusted proxy headers captured at the BFF edge (only names configured in `API_KEY_TRUSTED_PROXY_HEADERS`),
+     * forwarded so peers enforce the same API-key IP allowlist as the BFF.
+     */
+    trustedProxyHeaders?: Readonly<Record<string, string>>
 }
 
 const storage = new AsyncLocalStorage<ServiceAuthContext>()
@@ -100,6 +107,16 @@ export function serviceAuthHeaders(audience?: string): Record<string, string> {
     // change deployable before the services' session middleware learns the claim.
     if (auth.cookie) headers.cookie = auth.cookie
     if (auth.authorization) headers.authorization = auth.authorization
+    if (auth.serviceAccountToken) {
+        headers['x-service-account-token'] = auth.serviceAccountToken
+    }
+    // The peer derives the caller's client IP from the same trusted proxy header it would have seen at the BFF edge;
+    // without this an allowlisted API key would fail closed on every fan-out leg.
+    if (auth.trustedProxyHeaders !== undefined) {
+        for (const [name, value] of Object.entries(auth.trustedProxyHeaders)) {
+            if (value !== '') headers[name] = value
+        }
+    }
     // The services' key plugin reads `x-api-key`; forwarding the caller's own keeps a key usable through the BFF.
     // A BACKGROUND FIBER (the metric sampler, the alert evaluator) has no ALS store at all: only that case may
     // fall back to the operator-provisioned key. An anonymous REQUEST still has a store (even an empty one), so a

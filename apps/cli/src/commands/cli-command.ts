@@ -1,7 +1,7 @@
 import z from 'zod/v4'
 
-import { invalidOption } from '../runtime/output-errors/commander-errors'
 import { EffectCommandRunner, Option } from '../runtime/command/effect-command'
+import { invalidOption } from '../runtime/output-errors/commander-errors'
 
 /** Global flags are declared once and inherited by every command. */
 export const globalOptions = z.object({

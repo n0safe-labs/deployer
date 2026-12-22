@@ -161,3 +161,97 @@ describe('NomadApiClient', () => {
         )
     })
 })
+
+describe('NomadApiClient collectors endpoints', () => {
+    const config = {
+        address: 'http://nomad:4646',
+        token: 'token',
+        namespace: 'deployer',
+        datacenter: 'dc1',
+        routeBaseUrl: null,
+    }
+
+    it('lists jobs, reads allocation logs with offset/task/stream and bounded text', async () => {
+        const urls: string[] = []
+        const fetchImpl = vi.fn((input: string) => {
+            urls.push(input)
+            if (input.includes('/logs')) {
+                return Promise.resolve(
+                    new Response('2026-12-15T12:00:00Z hello\n', {
+                        status: 200,
+                    })
+                )
+            }
+            return Promise.resolve(
+                json([
+                    {
+                        ID: 'web',
+                        Name: 'web',
+                        Meta: { 'deployer.service_id': 'svc' },
+                    },
+                ])
+            )
+        })
+        const client = new NomadApiClient({ ...config, fetchImpl })
+        const jobs = await run(client.listJobs())
+        expect(jobs).toHaveLength(1)
+        expect(urls[0]).toBe('http://nomad:4646/v1/jobs?namespace=deployer')
+
+        const logs = await run(
+            client.getAllocationLogs('alloc-1', {
+                task: 'app',
+                logType: 'stderr',
+                offset: 42,
+                plain: true,
+            })
+        )
+        expect(logs).toContain('hello')
+        expect(urls[1]).toBe(
+            'http://nomad:4646/v1/client/allocation/alloc-1/logs?task=app&log_type=stderr&offset=42&plain=true&namespace=deployer'
+        )
+    })
+
+    it('reads allocation stats and /v1/metrics and fails typed on bad responses', async () => {
+        const fetchImpl = vi.fn((input: string) => {
+            if (input.includes('/stats')) {
+                return Promise.resolve(
+                    json({
+                        ResourceUsage: {
+                            Timestamp: 1765800000000000000,
+                            CpuStats: { Percent: 12.5 },
+                            MemoryStats: { RSS: 1048576 },
+                        },
+                    })
+                )
+            }
+            return Promise.resolve(json({ Counters: [] }))
+        })
+        const client = new NomadApiClient({ ...config, fetchImpl })
+        await expect(
+            run(client.getAllocationStats('alloc-1'))
+        ).resolves.toMatchObject({
+            ResourceUsage: { CpuStats: { Percent: 12.5 } },
+        })
+        await expect(run(client.getMetrics())).resolves.toMatchObject({
+            Counters: [],
+        })
+        const failing = new NomadApiClient({
+            ...config,
+            fetchImpl: vi.fn(() =>
+                Promise.resolve(json({ message: 'denied' }, 403))
+            ),
+        })
+        await expect(
+            run(failing.getAllocationStats('alloc-1'))
+        ).rejects.toThrow(/HTTP 403.*denied/)
+        const oversized = new NomadApiClient({
+            ...config,
+            fetchImpl: vi.fn(() =>
+                Promise.resolve(new Response('x'.repeat(64), { status: 200 }))
+            ),
+        })
+        await expect(
+            run(oversized.getAllocationLogs('alloc-1', { maxBytes: 8 }))
+        ).rejects.toThrow(/exceeded 8 bytes/)
+    })
+})

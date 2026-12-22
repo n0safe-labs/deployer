@@ -177,11 +177,7 @@ class SetupSnapshotServiceImpl {
         // fallback, so a snapshot taken before any event still has the steps a
         // previous attempt recorded.
         const current = this.orchestration.currentSnapshot()
-        if (
-            current !== null &&
-            current.type === 'snapshot' &&
-            current.steps.length > 0
-        ) {
+        if (current?.type === 'snapshot' && current.steps.length > 0) {
             return current.steps.map((step) => ({
                 id: step.id,
                 title: step.title,

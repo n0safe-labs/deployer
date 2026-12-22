@@ -413,6 +413,24 @@ export const mfaPolicyUpdateBody = z
     })
     .strict()
 
+export type MfaPolicyUpdateInput = z.input<typeof mfaPolicyUpdateBody>
+
+/** One organization's policy view: the platform floor, the organization override and the effective merge. */
+export const organizationMfaPolicyViewSchema = z.object({
+    organizationId: z.string().min(1),
+    platform: mfaPolicySchema.nullable(),
+    organization: mfaPolicySchema.nullable(),
+    effective: mfaPolicySchema,
+})
+
+export type OrganizationMfaPolicyView = z.output<
+    typeof organizationMfaPolicyViewSchema
+>
+
+export const organizationMfaPolicyParamsSchema = z.object({
+    organizationId: z.string().min(1).max(128),
+})
+
 export const authEmailOutboxSchema = z.object({
     id: z.uuid(),
     kind: z.string(),
@@ -622,6 +640,40 @@ export const bffMfaPolicyUpdateContract = mfaPolicyOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+const organizationMfaPolicyOps = standard.zod(
+    organizationMfaPolicyViewSchema,
+    'organizationMfaPolicy'
+)
+
+export const bffOrganizationMfaPolicyGetContract = organizationMfaPolicyOps
+    .read()
+    .path('/identity-sso/security/organizations/{organizationId}/mfa-policy')
+    .input((b) => b.params(organizationMfaPolicyParamsSchema))
+    .output(organizationMfaPolicyViewSchema)
+    .tags('Security')
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const bffOrganizationMfaPolicyUpdateContract = organizationMfaPolicyOps
+    .create()
+    .path('/identity-sso/security/organizations/{organizationId}/mfa-policy')
+    .input((b) =>
+        b.params(organizationMfaPolicyParamsSchema).body(mfaPolicyUpdateBody)
+    )
+    .output(organizationMfaPolicyViewSchema)
+    .tags('Security')
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const bffOrganizationMfaPolicyClearContract = organizationMfaPolicyOps
+    .delete()
+    .path('/identity-sso/security/organizations/{organizationId}/mfa-policy')
+    .input((b) => b.params(organizationMfaPolicyParamsSchema))
+    .output(organizationMfaPolicyViewSchema)
+    .tags('Security')
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const identitySsoContract = oc.router({
     providers: {
         list: bffSsoProviderListContract,
@@ -651,6 +703,9 @@ export const identitySsoContract = oc.router({
     securityPolicy: {
         get: bffMfaPolicyGetContract,
         update: bffMfaPolicyUpdateContract,
+        getOrganization: bffOrganizationMfaPolicyGetContract,
+        updateOrganization: bffOrganizationMfaPolicyUpdateContract,
+        clearOrganization: bffOrganizationMfaPolicyClearContract,
     },
 })
 

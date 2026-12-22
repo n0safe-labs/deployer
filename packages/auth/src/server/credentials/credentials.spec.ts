@@ -283,7 +283,42 @@ describe('apiTokenVerifier', () => {
                 owner: { id: 'u-1', role: 'admin' },
                 now,
             })
-        ).toBe('token requires a source address')
+        ).toMatchObject({ code: 'client_ip_unavailable' })
+    })
+
+    it('returns typed IP refusal codes for missing, mismatched and IPv6 sources', () => {
+        expect(
+            tokenRefusal({
+                constraints: {
+                    kind: 'pat',
+                    ipAllowlist: ['2001:db8::/32'],
+                },
+                owner: { id: 'u-1', role: 'admin' },
+                ip: '10.0.0.1',
+                now,
+            })
+        ).toMatchObject({ code: 'ip_not_allowed' })
+        expect(
+            tokenRefusal({
+                constraints: {
+                    kind: 'pat',
+                    ipAllowlist: ['2001:db8::/32'],
+                },
+                owner: { id: 'u-1', role: 'admin' },
+                ip: '2001:db8::5',
+                now,
+            })
+        ).toBeNull()
+        expect(
+            tokenRefusal({
+                constraints: {
+                    kind: 'pat',
+                    ipAllowlist: [],
+                },
+                owner: { id: 'u-1', role: 'admin' },
+                now,
+            })
+        ).toBeNull()
     })
 })
 

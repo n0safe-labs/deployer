@@ -257,7 +257,7 @@ class TunnelSocketServiceImpl implements TunnelSocketShape {
         let handler: RPCHandler<TunnelCallContext> | null = null
         const closeResources = Effect.gen(function* () {
             yield* Effect.sync(() => {
-                if (socket !== null && socket.readyState === WebSocket.OPEN) {
+                if (socket?.readyState === WebSocket.OPEN) {
                     socket.close(1000, 'client_closed')
                 }
             })

@@ -22,7 +22,16 @@ export {
     type ScopeKind,
     type SystemRole,
 } from './definition'
-export { can, conditionFailure, decide } from './evaluate'
+export { can, conditionFailure, conditionRefusal, decide } from './evaluate'
+export {
+    conditionFromStoredGrant,
+    conditionSummary,
+    conditionViolation,
+    evaluateCondition,
+    parseStoredGrantCondition,
+    type StoredConditionColumns,
+    type StoredGrantCondition,
+} from './conditions'
 export {
     catalogIssues,
     catalogSnapshot,
@@ -67,12 +76,16 @@ export {
     GROUP_ROLE_ORDER,
     GROUP_ROLE_RANK,
     canAssignGroupRole,
+    groupGrantPermissions,
     groupRoleToProjectRole,
     highestGroupRole,
     isGroupRole,
     resolveGroupEffectiveAccess,
+    resolveGroupGrantChain,
     type EffectiveGroupAccess,
     type GroupChainNode,
+    type GroupGrantChainNode,
+    type GroupGrantChainResolution,
     type GroupGrantEntry,
     type GroupGrantRecord,
     type GroupRole,
@@ -120,9 +133,17 @@ export {
     type Actor,
     type CapabilitySet,
     type Condition,
+    type ConditionRefusal,
+    type ConditionVerdict,
     type Decision,
+    type EnvironmentKind,
     type Facts,
+    type GrantCondition,
+    type GrantConditionKind,
+    type PermissionViolation,
+    type PermissionViolationCode,
     type Scope,
+    type TypedGrantConditionKind,
 } from './types'
 export {
     STEP_UP_WINDOW_SECONDS,

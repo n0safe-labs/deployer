@@ -6,13 +6,13 @@ import type { OrchestratorLifecycleResult } from '@deployer/orchestrator-contrac
 
 import { forEachStream } from '../../../client/streams'
 import { OrchestratorClient } from '../../../local/clients/orchestrator-client'
-import { CliOutput } from '../../../runtime/output-errors/cli-output'
 import { Command, Option } from '../../../runtime/command/effect-command'
+import { CliOutput } from '../../../runtime/output-errors/cli-output'
 import { CommandUsageError } from '../../../runtime/output-errors/errors'
 import { CliCommand, globalOptions } from '../../cli-command'
 
-import type { CommandResult } from '../../../runtime/output-errors/cli-output'
 import type { CommandError } from '../../../runtime/command/effect-command'
+import type { CommandResult } from '../../../runtime/output-errors/cli-output'
 
 const logsInput = z.object({
     args: z.array(z.string()).length(1),

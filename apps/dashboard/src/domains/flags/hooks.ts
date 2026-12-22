@@ -9,7 +9,14 @@ import {
 import type {
     FeatureFlag,
     FeatureFlagCreate,
+    FeatureFlagDelegation,
+    FeatureFlagDelegationCreate,
     FeatureFlagListQuery,
+    FeatureFlagSchedule,
+    FeatureFlagScheduleApprove,
+    FeatureFlagScheduleCancel,
+    FeatureFlagScheduleCreate,
+    FeatureFlagScheduleReject,
     FeatureFlagUpdate,
 } from '@deployer/bff-contracts/modules/flags'
 
@@ -141,4 +148,173 @@ export function useToggleFeatureFlag() {
  */
 export function useEvaluateFeatureFlag() {
     return useMutation(flagsEndpoints.evaluate.mutationOptions({}))
+}
+
+/** Scheduled changes for one flag, newest scheduling order from the server. */
+export function useFeatureFlagSchedules(flagId: string | null) {
+    return useQuery({
+        ...flagsEndpoints.schedules.queryOptions({
+            input: { params: { id: flagId ?? '' } },
+        }),
+        enabled: flagId !== null,
+        placeholderData: keepPreviousData,
+    })
+}
+
+export function useScheduleFeatureFlag() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        flagsEndpoints,
+        flagsInvalidations,
+        queryClient
+    )
+    return useMutationToast<
+        FeatureFlagSchedule,
+        Error,
+        { readonly flagId: string; readonly body: FeatureFlagScheduleCreate }
+    >({
+        label: 'Schedule feature flag change',
+        success: (scheduled) => `Scheduled change ${scheduled.id}`,
+        mutationFn: (input) =>
+            flagsEndpoints.schedule.call({
+                params: { id: input.flagId },
+                body: input.body,
+            }),
+        onSuccess: enhanced.schedule.withInvalidationOnSuccess(),
+    })
+}
+
+export function useApproveScheduledFlag() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        flagsEndpoints,
+        flagsInvalidations,
+        queryClient
+    )
+    return useMutationToast<
+        FeatureFlagSchedule,
+        Error,
+        {
+            readonly scheduleId: string
+            readonly body?: FeatureFlagScheduleApprove
+        }
+    >({
+        label: 'Approve scheduled change',
+        success: (scheduled) => `Approved ${scheduled.id}`,
+        mutationFn: (input) =>
+            flagsEndpoints.approve.call({
+                params: { scheduleId: input.scheduleId },
+                body: input.body ?? {},
+            }),
+        onSuccess: enhanced.approve.withInvalidationOnSuccess(),
+    })
+}
+
+export function useRejectScheduledFlag() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        flagsEndpoints,
+        flagsInvalidations,
+        queryClient
+    )
+    return useMutationToast<
+        FeatureFlagSchedule,
+        Error,
+        {
+            readonly scheduleId: string
+            readonly body: FeatureFlagScheduleReject
+        }
+    >({
+        label: 'Reject scheduled change',
+        success: (scheduled) => `Rejected ${scheduled.id}`,
+        mutationFn: (input) =>
+            flagsEndpoints.reject.call({
+                params: { scheduleId: input.scheduleId },
+                body: input.body,
+            }),
+        onSuccess: enhanced.reject.withInvalidationOnSuccess(),
+    })
+}
+
+export function useCancelScheduledFlag() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        flagsEndpoints,
+        flagsInvalidations,
+        queryClient
+    )
+    return useMutationToast<
+        FeatureFlagSchedule,
+        Error,
+        {
+            readonly scheduleId: string
+            readonly body?: FeatureFlagScheduleCancel
+        }
+    >({
+        label: 'Cancel scheduled change',
+        success: (scheduled) => `Cancelled ${scheduled.id}`,
+        mutationFn: (input) =>
+            flagsEndpoints.cancel.call({
+                params: { scheduleId: input.scheduleId },
+                body: input.body ?? {},
+            }),
+        onSuccess: enhanced.cancel.withInvalidationOnSuccess(),
+    })
+}
+
+/** Due scheduled changes the current actor can act on (admin or delegate). */
+export function useDueFeatureFlagSchedules(flagId?: string) {
+    return useQuery({
+        ...flagsEndpoints.listDue.queryOptions({
+            input: {
+                params: { id: '' },
+                query: flagId === undefined ? {} : { flagId },
+            },
+        }),
+        placeholderData: keepPreviousData,
+    })
+}
+
+/** Delegations visible to the current actor. */
+export function useFeatureFlagDelegations() {
+    return useQuery({
+        ...flagsEndpoints.listDelegations.queryOptions({ input: {} }),
+        placeholderData: keepPreviousData,
+    })
+}
+
+export function useCreateFlagDelegation() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        flagsEndpoints,
+        flagsInvalidations,
+        queryClient
+    )
+    return useMutationToast<
+        FeatureFlagDelegation,
+        Error,
+        FeatureFlagDelegationCreate
+    >({
+        label: 'Create approval delegation',
+        success: (delegation) =>
+            `Delegated approvals to ${delegation.delegateId}`,
+        mutationFn: (body) => flagsEndpoints.createDelegation.call(body),
+        onSuccess: enhanced.createDelegation.withInvalidationOnSuccess(),
+    })
+}
+
+export function useRevokeFlagDelegation() {
+    const queryClient = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        flagsEndpoints,
+        flagsInvalidations,
+        queryClient
+    )
+    return useMutationToast<FeatureFlagDelegation, Error, string>({
+        label: 'Revoke approval delegation',
+        success: (delegation) => `Revoked ${delegation.id}`,
+        mutationFn: (id) =>
+            flagsEndpoints.revokeDelegation.call({ params: { id } }),
+        onSuccess: enhanced.revokeDelegation.withInvalidationOnSuccess(),
+    })
 }

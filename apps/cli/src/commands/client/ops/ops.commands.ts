@@ -13,8 +13,8 @@ import {
 import { CliCommand, globalOptions } from '../../cli-command'
 
 import type { CredentialStore } from '../../../client/credential-store'
-import type { CommandResult } from '../../../runtime/output-errors/cli-output'
 import type { CommandError } from '../../../runtime/command/effect-command'
+import type { CommandResult } from '../../../runtime/output-errors/cli-output'
 
 const noArgs = z.object({
     args: z.array(z.string()).max(0),

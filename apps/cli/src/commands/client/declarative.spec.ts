@@ -14,6 +14,8 @@ import {
     CredentialStore,
     type CredentialStoreShape,
 } from '../../client/credential-store'
+import { CliError, CommandUsageError } from '../../runtime/output-errors/errors'
+
 import {
     DeclarativeHistoryCommand,
     DeclarativePlanCommand,
@@ -23,7 +25,6 @@ import {
     type DeclarativeCommandServiceShape,
     type DeclarativeHistoryOptions,
 } from './declarative/declarative.service'
-import { CliError, CommandUsageError } from '../../runtime/output-errors/errors'
 
 const emptyStore = {} as CredentialStoreShape
 

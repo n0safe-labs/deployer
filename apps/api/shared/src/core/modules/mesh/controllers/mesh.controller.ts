@@ -2,7 +2,7 @@ import * as crypto from 'node:crypto'
 
 import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
-import { Effect } from 'effect'
+import { Effect, Stream } from 'effect'
 import { Client } from 'pg'
 
 import { meshContract } from '@deployer/fleet-contracts'
@@ -95,11 +95,15 @@ export class MeshController {
             .use(accessRequired(Mesh.can('read')))
             .effect(function* ({ input }) {
                 const service = yield* CoreEventSyncService
-                return service.streamSync({
-                    id: input.params.id,
-                    replay: input.query.replay,
-                    replayLimit: input.query.replayLimit,
-                })
+                // The contract's output is a non-failing stream: a mid-stream failure is a defect,
+                // not a rejected procedure (the SSE has already started).
+                return service
+                    .streamSync({
+                        id: input.params.id,
+                        replay: input.query.replay,
+                        replayLimit: input.query.replayLimit,
+                    })
+                    .pipe(Stream.orDie)
             })
     }
 

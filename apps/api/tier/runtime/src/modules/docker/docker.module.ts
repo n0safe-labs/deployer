@@ -23,6 +23,7 @@ import { DockerImagesModule } from './domains/images/docker-images.module'
 import { DockerNetworkOpsService } from './domains/networks/docker-networks-ops.service'
 import { DockerRuntimeModule } from './domains/runtime/docker-runtime.module'
 import { DockerSwarmDataModule } from './domains/swarm/docker-swarm-data.module'
+import { DockerStacksModule } from './domains/stacks/docker-stacks.module'
 import { DockerRepositoriesModule } from './repositories/docker-repositories.module'
 
 export class DockerDomainModule extends createModuleContext(
@@ -40,6 +41,7 @@ export class DockerDomainModule extends createModuleContext(
             DockerCatalogModule,
             DockerEntityModule,
             DockerSwarmDataModule,
+            DockerStacksModule,
         ],
         controllers: [
             DockerController,
@@ -72,6 +74,7 @@ export class DockerDomainModule extends createModuleContext(
             DockerCatalogModule,
             DockerEntityModule,
             DockerSwarmDataModule,
+            DockerStacksModule,
             ContainerTenancy,
             DockerNetworkOpsService,
         ],

@@ -9,13 +9,12 @@ import type {
 import { BffClient } from '../../../client/bff-client'
 import { forEachStream } from '../../../client/streams'
 import { CliError } from '../../../runtime/output-errors/errors'
-
 import { formatLogLine, renderLogs } from '../log-format'
 
 import type { CredentialStore } from '../../../client/credential-store'
+import type { CommandError } from '../../../runtime/command/effect-command'
 import type { CliOutputShape } from '../../../runtime/output-errors/cli-output'
 import type { CommandResult } from '../../../runtime/output-errors/cli-output'
-import type { CommandError } from '../../../runtime/command/effect-command'
 
 export type ProjectListOptions = {
     readonly limit: number

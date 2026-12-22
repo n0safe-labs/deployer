@@ -18,10 +18,11 @@ import {
     listAppInstancesContract,
     registerAppInstanceContract,
     revokeAppInstanceContract,
+    rotateAppInstanceContract,
 } from '@deployer/fleet-contracts'
 import { accessPublic, accessRequired, procedure } from '@deployer/nest-effect'
 import { standardErrorOptions } from '@deployer/orpc-utils'
-import { rateLimit } from '@deployer/rate-limit'
+import { rateLimit, readHeader } from '@deployer/rate-limit'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 import { AuthCoreService } from '@deployer/shared/core/modules/auth/services/auth-core.service'
 import {
@@ -93,30 +94,61 @@ export class PlatformController {
                         instanceId: minted.instanceId,
                         appToken: minted.appToken,
                         heartbeatIntervalMs: Math.floor(STALE_AFTER_MS / 3),
+                        expiresAt: minted.expiresAt,
                     },
                 }
             })
     }
     @Implement(heartbeatAppInstanceContract)
     heartbeat() {
-        // `requireAppInstance` resolves the token and narrows the context:
-        // after it, `context.appInstance` is guaranteed present — never
-        // null-checked in the handler.
+        // `requireAppInstance` resolves the token, claims and expiry and narrows
+        // the context: after it, `context.appInstance` is guaranteed present.
         return procedure(heartbeatAppInstanceContract)
-            .use(requireAppInstance())
+            .use(requireAppInstance({ allowStale: true }))
             .use(
                 accessPublic(
                     'an app instance authenticates with its X-App-Instance-Token, never a user session'
                 )
             )
-            .effect(function* () {
-                // The clock is read inside the Effect, so a spec that substitutes time sees it.
-                const now = yield* Effect.clockWith((clock) =>
-                    Effect.succeed(clock.currentTimeMillisUnsafe())
+            .effect(function* ({ context, errors }) {
+                const rawToken = readHeader(
+                    context.request,
+                    'x-app-instance-token'
+                )
+                if (rawToken === null || rawToken.length === 0) {
+                    return yield* Effect.fail(
+                        errors.UNAUTHORIZED(
+                            standardErrorOptions(
+                                'unauthorized',
+                                'Missing X-App-Instance-Token header'
+                            )
+                        )
+                    )
+                }
+                const appInstances = yield* AppInstanceService
+                // Persist the heartbeat FIRST: this bumps lastSeenAt and reactivates a stale
+                // instance. A null means the token was revoked/expired/deleted in the race.
+                const lastSeenAt = yield* appInstances.heartbeat(rawToken)
+                if (lastSeenAt === null) {
+                    return yield* Effect.fail(
+                        errors.UNAUTHORIZED(
+                            standardErrorOptions(
+                                'unauthorized',
+                                'Invalid X-App-Instance-Token'
+                            )
+                        )
+                    )
+                }
+                const expiresAt = context.appInstance.expiresAt
+                const renewUntil = new Date(
+                    Math.min(
+                        lastSeenAt.getTime() + STALE_AFTER_MS,
+                        expiresAt.getTime()
+                    )
                 )
                 return {
                     status: 201,
-                    body: { renewUntil: new Date(now + STALE_AFTER_MS) },
+                    body: { renewUntil, expiresAt },
                 }
             })
     }
@@ -138,6 +170,10 @@ export class PlatformController {
                         status: row.status,
                         lastSeenAt: row.lastSeenAt,
                         createdAt: row.createdAt,
+                        expiresAt: row.expiresAt,
+                        revokedAt: row.revokedAt,
+                        tokenGeneration: row.tokenGeneration,
+                        claims: row.claims,
                     })),
                 }
             })
@@ -153,6 +189,36 @@ export class PlatformController {
                 // Delete verbs envelope the input: body + default params.
                 return {
                     revoked: yield* appInstances.revoke(input.body.instanceId),
+                }
+            })
+    }
+
+    @Implement(rotateAppInstanceContract)
+    rotate() {
+        return procedure(rotateAppInstanceContract)
+            .use(requireAuth())
+            .use(accessRequired(Settings.can('manage')))
+            .effect(function* ({ input, errors }) {
+                const appInstances = yield* AppInstanceService
+                const rotated = yield* appInstances.rotate(input.instanceId)
+                if (rotated === null) {
+                    return yield* Effect.fail(
+                        errors.NOT_FOUND(
+                            standardErrorOptions(
+                                'not_found',
+                                'App instance not found'
+                            )
+                        )
+                    )
+                }
+                return {
+                    status: 201 as const,
+                    body: {
+                        instanceId: rotated.instanceId,
+                        appToken: rotated.appToken,
+                        expiresAt: rotated.expiresAt,
+                        tokenGeneration: rotated.tokenGeneration,
+                    },
                 }
             })
     }

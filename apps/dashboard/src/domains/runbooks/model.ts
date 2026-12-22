@@ -75,6 +75,7 @@ export const TRIGGER_KINDS: readonly RunbookTriggerKind[] = [
     'alert',
     'incident',
     'schedule',
+    'webhook',
 ]
 
 export const ACTION_KINDS: readonly RunbookActionKind[] = [
@@ -639,7 +640,8 @@ export function triggerConfigOf(
                 timezone: form.scheduleTimezone.trim() || 'UTC',
             }
         case 'alert':
-        case 'incident': {
+        case 'incident':
+        case 'webhook': {
             const dedupeKey = form.dedupeKey.trim()
             const ttl = parseOptionalPositiveInt(form.approvalTtlSeconds)
             return {
@@ -687,13 +689,17 @@ export function formErrors(form: RunbookEditorForm): string[] {
         errors.push(copy.editor.errors.scheduleTimezone)
     }
     if (
-        (form.triggerKind === 'alert' || form.triggerKind === 'incident') &&
+        (form.triggerKind === 'alert' ||
+            form.triggerKind === 'incident' ||
+            form.triggerKind === 'webhook') &&
         form.dedupeKey.trim().length > 200
     ) {
         errors.push(copy.editor.errors.dedupeKey)
     }
     if (
-        (form.triggerKind === 'alert' || form.triggerKind === 'incident') &&
+        (form.triggerKind === 'alert' ||
+            form.triggerKind === 'incident' ||
+            form.triggerKind === 'webhook') &&
         parseOptionalPositiveInt(form.approvalTtlSeconds) === 'invalid'
     ) {
         errors.push(copy.editor.errors.approvalTtlSeconds)

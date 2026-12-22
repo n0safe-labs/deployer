@@ -22,7 +22,8 @@ export const DEFAULT_TMPFS_MODE = 0o1777
 export const DEFAULT_SOCKET_MODE = 0o660
 export const DEFAULT_TOKEN_MODE = 0o400
 export const DEFAULT_RUNTIME_DIR = '/run/deployer-runtime'
-export const DEFAULT_RUNTIME_TOKEN_PATH = `${DEFAULT_RUNTIME_DIR}/token`
+export const DEFAULT_RUNTIME_TOKEN_DIR = '/run/deployer-runtime-token'
+export const DEFAULT_RUNTIME_TOKEN_PATH = `${DEFAULT_RUNTIME_TOKEN_DIR}/token`
 
 export type WorkloadTmpfsSpec = {
     readonly target: string

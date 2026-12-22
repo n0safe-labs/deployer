@@ -1,9 +1,11 @@
-import { createModuleContext } from '@deployer/nest-effect'
+import { createModuleContext, serviceLifecycle } from '@deployer/nest-effect'
 import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
 import {
     GlobalDatabaseService,
     type GlobalDatabaseServiceShape,
 } from '@deployer/shared/core/modules/database/services/global-database.service'
+
+import { WorkloadCredentialRenewalScheduler } from '../deployment/services/workload-token/workload-credential-renewal.scheduler'
 
 import { RuntimeAppGovernanceController } from './runtime-app-governance.controller'
 import { NodeAgentGovernancePort } from './runtime-app-governance.node-gateway'
@@ -38,6 +40,11 @@ export class RuntimeAppGovernanceModule extends createModuleContext({
             provide: NodeAgentGovernancePort,
             useFactory: () => new NodeAgentGovernancePort.live(),
         },
+        {
+            provide: WorkloadCredentialRenewalScheduler,
+            useClass: WorkloadCredentialRenewalScheduler.live,
+        },
+        serviceLifecycle(WorkloadCredentialRenewalScheduler),
     ],
     exports: [RuntimeAppGovernanceService, NodeAgentGovernancePort],
 }) {}

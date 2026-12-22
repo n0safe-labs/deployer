@@ -1,24 +1,23 @@
 import { Effect } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { DeploymentTemplate } from '@deployer/contracts-entities'
-
 import { HttpRequest } from '@n0safe-labs/effect-core'
 
-import { ResourceNotFound } from '@/modules/project/domain/project/project.errors'
-import { ServiceStore } from '@/modules/service/repositories/service.repository'
-
+import type { DeploymentTemplate } from '@deployer/contracts-entities'
+import type { TemplateVerificationRecord } from '@deployer/project-contracts/modules/template/index'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ProjectAccessRepository } from '@deployer/shared/core/modules/project/repositories/project-access.repository'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 import { ServiceClient } from '@deployer/shared/server'
+
+import { ResourceNotFound } from '@/modules/project/domain/project/project.errors'
+import { ServiceStore } from '@/modules/service/repositories/service.repository'
 
 import { TemplateStore } from '../repositories/template.repository'
 
 import { TemplateServiceImpl } from './template/template.service'
 
 import type { TemplateStoreShape } from '../repositories/template.repository'
-import type { TemplateVerificationRecord } from '@deployer/project-contracts/modules/template/index'
 
 const now = new Date('2026-12-08T00:00:00.000Z')
 const appId = '11111111-1111-4111-8111-111111111111'

@@ -24,6 +24,7 @@ export const runbookTriggerKindSchema = z.enum([
     'alert',
     'incident',
     'schedule',
+    'webhook',
 ])
 
 export const runbookActionKindSchema = z.enum([
@@ -348,7 +349,7 @@ export const runbookTriggerContract = runbookRunOps
 
 export const runbookSystemDispatchBodySchema = z
     .object({
-        trigger: z.enum(['alert', 'incident']),
+        trigger: z.enum(['alert', 'incident', 'webhook']),
         dedupeKey: z.string().min(1).max(200),
         reason: z.string().min(1).max(2_000),
         eventType: z.string().min(1).max(200).optional(),
@@ -393,9 +394,13 @@ export const runbookSystemTriggerContract = runbookRunOps
     .input((b) =>
         b.params(z.object({ id: z.uuid() })).body(
             z.object({
-                trigger: z.enum(['alert', 'incident']),
+                trigger: z.enum(['alert', 'incident', 'webhook']),
                 reason: z.string().min(1).max(2_000),
                 dedupeKey: z.string().min(1).max(200).optional(),
+                /** Optional tenant assertion: a runbook from another org is refused. */
+                organizationId: z.string().min(1).max(64).optional(),
+                /** Optional dry-run override for the signed system trigger. */
+                dryRun: z.boolean().optional(),
             })
         )
     )
@@ -469,23 +474,21 @@ export const runbookCancelContract = runbookRunOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-export const runbookContract = oc
-    // Paths below are absolute (`/runbooks…`); a prefix here would double them.
-    .meta(openapi({ tags: ['Runbooks'] }))
-    .router({
-        list: runbookListContract,
-        get: runbookGetContract,
-        create: runbookCreateContract,
-        update: runbookUpdateContract,
-        delete: runbookDeleteContract,
-        listActions: runbookListActionsContract,
-        replaceActions: runbookReplaceActionsContract,
-        trigger: runbookTriggerContract,
-        systemTrigger: runbookSystemTriggerContract,
-        dispatchSystem: runbookSystemDispatchContract,
-        approve: runbookApproveContract,
-        reject: runbookRejectContract,
-        listRuns: runbookListRunsContract,
-        getRun: runbookGetRunContract,
-        cancel: runbookCancelContract,
-    })
+// Paths below are absolute (`/runbooks…`); a prefix here would double them.
+export const runbookContract = oc.meta(openapi({ tags: ['Runbooks'] })).router({
+    list: runbookListContract,
+    get: runbookGetContract,
+    create: runbookCreateContract,
+    update: runbookUpdateContract,
+    delete: runbookDeleteContract,
+    listActions: runbookListActionsContract,
+    replaceActions: runbookReplaceActionsContract,
+    trigger: runbookTriggerContract,
+    systemTrigger: runbookSystemTriggerContract,
+    dispatchSystem: runbookSystemDispatchContract,
+    approve: runbookApproveContract,
+    reject: runbookRejectContract,
+    listRuns: runbookListRunsContract,
+    getRun: runbookGetRunContract,
+    cancel: runbookCancelContract,
+})

@@ -1,0 +1,67 @@
+{
+    "name": "sse-metrics-stream",
+    "category": "sse",
+    "request": {
+        "method": "GET",
+        "path": "/api/v1/metrics/stream?metric=container.cpu&tail=2",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "accept": "text/event-stream"
+        }
+    },
+    "expect": {
+        "status": 200,
+        "headers": {
+            "content-type": "text/event-stream"
+        },
+        "sse": {
+            "frames": [
+                {
+                    "event": "message",
+                    "data": {
+                        "type": "sample",
+                        "sample": {
+                            "id": "ms_1",
+                            "metric": "container.cpu",
+                            "kind": "gauge",
+                            "value": 0.25,
+                            "labels": {
+                                "container": "web"
+                            },
+                            "at": "2026-01-01T00:00:01.000Z"
+                        }
+                    }
+                },
+                {
+                    "event": "message",
+                    "data": {
+                        "type": "sample",
+                        "sample": {
+                            "id": "ms_2",
+                            "metric": "container.cpu",
+                            "kind": "gauge",
+                            "value": 0.5,
+                            "labels": {
+                                "container": "web"
+                            },
+                            "at": "2026-01-01T00:00:02.000Z"
+                        }
+                    }
+                },
+                {
+                    "event": "message",
+                    "data": {
+                        "type": "end",
+                        "reason": "completed",
+                        "at": "2026-01-02T00:00:00.000Z"
+                    }
+                },
+                {
+                    "event": "close"
+                }
+            ]
+        }
+    },
+    "requires": "fake-agent"
+}

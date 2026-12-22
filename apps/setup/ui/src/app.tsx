@@ -407,11 +407,7 @@ function SetupApplication({ loaded }: { loaded: LoadedRuntimeConfig }) {
         // A failed pre-gate run is cancelled before a new draft is submitted;
         // if the gate already opened, discard the local timeline only and let
         // the engine decide whether a new revision is accepted.
-        if (
-            snapshot !== null &&
-            snapshot.status === 'failed' &&
-            !snapshot.gate.open
-        ) {
+        if (snapshot?.status === 'failed' && !snapshot.gate.open) {
             setCancelling(true)
             try {
                 const next = await session.channel.cancel({

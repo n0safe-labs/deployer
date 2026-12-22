@@ -73,8 +73,7 @@ const convergeDoor = (
             )
         }
         if (
-            existing !== null &&
-            existing.labels[DOOR_HASH_LABEL] === plan.hash &&
+            existing?.labels[DOOR_HASH_LABEL] === plan.hash &&
             isIntact(existing, plan)
         ) {
             if (!existing.running) yield* engine.startContainer(existing.id)

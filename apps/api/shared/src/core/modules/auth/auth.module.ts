@@ -2,12 +2,21 @@ import { eq } from 'drizzle-orm'
 import { Effect } from 'effect'
 
 import { apiKeyCredential, permissionsOfStatement } from '@deployer/auth/authz'
+import {
+    normalizeIpAllowlist,
+    trustedProxyHeadersFromEnv,
+} from '@deployer/auth/server'
 import { AccessPolicy, createGlobalModule } from '@deployer/nest-effect'
 import {
     NodeConfigRepository,
     type NodeConfigRepositoryShape,
 } from '@deployer/node-state'
-import { apikey, passkey } from '@deployer/schema/global/identity/index'
+import {
+    apikey,
+    passkey,
+    serviceAccounts,
+    serviceAccountTokens,
+} from '@deployer/schema/global/identity/index'
 
 import { createBetterAuth } from '../../../config/auth/auth'
 import { loadSsoProviders } from '../../../config/auth/sso'
@@ -124,6 +133,7 @@ export class AuthModule extends createGlobalModule(
                                       .select({
                                           metadata: apikey.metadata,
                                           permissions: apikey.permissions,
+                                          ipAllowlist: apikey.ipAllowlist,
                                       })
                                       .from(apikey)
                                       .where(eq(apikey.id, keyId))
@@ -143,6 +153,11 @@ export class AuthModule extends createGlobalModule(
                                 }
                             }
 
+                            const allowlist =
+                                keyRow === undefined
+                                    ? null
+                                    : normalizeIpAllowlist(keyRow.ipAllowlist)
+
                             return {
                                 ...(keyRow === undefined
                                     ? {}
@@ -154,12 +169,80 @@ export class AuthModule extends createGlobalModule(
                                                       parse(keyRow.permissions)
                                                   ),
                                           }),
+                                          // A corrupt persisted allowlist fails closed: keep a non-empty
+                                          // sentinel that cannot match any address.
+                                          ipAllowlist:
+                                              allowlist?.ok === true
+                                                  ? allowlist.value
+                                                  : ['invalid'],
                                       }),
                                 mfa: {
                                     totp: twoFactorEnabled,
                                     passkey: enrolledPasskey !== undefined,
                                 },
                             }
+                        },
+                        {
+                            trustedProxyHeaders: trustedProxyHeadersFromEnv(),
+                            // Service-account bearer tokens (`H06`): identity owns the rows, so the shared runtime
+                            // reads the token/account pair through the host's database port and verifies it with
+                            // the same pure evaluator identity uses.
+                            resolveServiceAccountToken: async (tokenHash) => {
+                                const rows = await database
+                                    .select({
+                                        tokenId: serviceAccountTokens.id,
+                                        tokenRole: serviceAccountTokens.role,
+                                        tokenExpiresAt:
+                                            serviceAccountTokens.expiresAt,
+                                        tokenRevokedAt:
+                                            serviceAccountTokens.revokedAt,
+                                        accountId: serviceAccounts.id,
+                                        accountOrganizationId:
+                                            serviceAccounts.organizationId,
+                                        accountStatus: serviceAccounts.status,
+                                        accountExpiresAt:
+                                            serviceAccounts.expiresAt,
+                                    })
+                                    .from(serviceAccountTokens)
+                                    .innerJoin(
+                                        serviceAccounts,
+                                        eq(
+                                            serviceAccounts.id,
+                                            serviceAccountTokens.serviceAccountId
+                                        )
+                                    )
+                                    .where(
+                                        eq(
+                                            serviceAccountTokens.tokenHash,
+                                            tokenHash
+                                        )
+                                    )
+                                    .limit(1)
+                                const row = rows[0]
+                                if (row === undefined) return null
+                                return {
+                                    tokenId: row.tokenId,
+                                    accountId: row.accountId,
+                                    organizationId: row.accountOrganizationId,
+                                    role: row.tokenRole,
+                                    expiresAt: row.tokenExpiresAt,
+                                    revokedAt: row.tokenRevokedAt,
+                                    accountExpiresAt: row.accountExpiresAt,
+                                    accountStatus: row.accountStatus,
+                                }
+                            },
+                            markServiceAccountTokenUsed: async (tokenId) => {
+                                try {
+                                    await database
+                                        .update(serviceAccountTokens)
+                                        .set({ lastUsedAt: new Date() })
+                                        .where(
+                                            eq(serviceAccountTokens.id, tokenId)
+                                        )
+                                } catch {
+                                    // Best-effort usage timestamp: a failed write must never fail authentication.
+                                }
+                            },
                         }
                     ),
                 inject: [AuthCoreService, GLOBAL_DATABASE_CONNECTION],

@@ -22,6 +22,9 @@ export type RuntimeEffectivePolicy = {
     readonly allowedFeatures: readonly string[]
     readonly deniedProcedures: readonly string[]
     readonly allowedScopes: readonly string[]
+    readonly scopeKind?: string
+    readonly scopeRef?: string | null
+    readonly revision?: number
 }
 
 export type RuntimePolicyServiceOptions = {
@@ -95,6 +98,28 @@ export class RuntimePolicyServiceLive implements UnixPolicyShape {
                 ? { mode: 'shadow' as const }
                 : { mode: 'enforce' as const }),
         }
+    }
+
+    /**
+     * Read-only effective-policy introspection for `meta.whoami`. Returns the
+     * configured/loaded policy or null when unavailable; never fabricates a
+     * policy and leaves `authorize`'s fail-closed behavior untouched.
+     */
+    describeEffectivePolicy(
+        input?: UnixPolicyInput
+    ): Effect.Effect<RuntimeEffectivePolicy | null> {
+        return Effect.gen({ self: this }, function* () {
+            if (this.effectivePolicy !== undefined) {
+                return this.effectivePolicy
+            }
+            if (this.loadEffectivePolicy === undefined || input === undefined) {
+                return null
+            }
+            return yield* this.loadEffectivePolicy(input).pipe(
+                Effect.map((policy) => policy ?? null),
+                Effect.catch(() => Effect.succeed(null))
+            )
+        })
     }
 
     authorize(input: UnixPolicyInput): Effect.Effect<UnixPolicyDecision> {
@@ -184,10 +209,16 @@ export class RuntimePolicyServiceLive implements UnixPolicyShape {
     }
 }
 
+export type RuntimePolicyServiceShape = UnixPolicyShape & {
+    readonly describeEffectivePolicy: (
+        input?: UnixPolicyInput
+    ) => Effect.Effect<RuntimeEffectivePolicy | null>
+}
+
 /** The runtime app door's policy tag; `live` is the implementation class above. */
 export class RuntimePolicyService extends Context.Service<
     RuntimePolicyService,
-    UnixPolicyShape
+    RuntimePolicyServiceShape
 >()('node-agent/RuntimePolicyService') {
     static readonly live = RuntimePolicyServiceLive
 }

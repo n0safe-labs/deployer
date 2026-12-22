@@ -35,6 +35,8 @@ import {
     templateRegistryManifestSchema,
     templateRegistrySignatureSchema,
 } from '@deployer/project-contracts/modules/template/index'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { canonicalJson } from '@deployer/shared-utils/canonical-json'
 
 import {
     ProjectConflict,
@@ -42,16 +44,12 @@ import {
     ResourceNotFound,
 } from '@/modules/project/domain/project/project.errors'
 
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-import { canonicalJson } from '@deployer/shared-utils/canonical-json'
-
 import { TemplateStore } from '../../repositories/template.repository'
 import {
     TemplateDependencyUnavailable,
     TemplateRegistryUntrusted,
     TemplateSignatureInvalid,
 } from '../../template.errors'
-
 import { TEMPLATE_CATALOGUE_VERSIONS } from '../template-catalogue/template-catalogue'
 import { validateTemplate } from '../template-rules/template-rules'
 import { TEMPLATE_REGISTRY_TRUST_POLICY } from '../template-version-manifests'

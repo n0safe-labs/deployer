@@ -11,6 +11,10 @@ import type { RuntimeLogLine } from '@deployer/runtime-app-contracts'
 import { DockerEngineError } from '../../../network/doors/docker-engine/docker-engine'
 import { RuntimeLogCursorInvalid } from '../services/runtime-log-cursor'
 import {
+    RuntimeUsageQuotaPolicyUnavailableError,
+    RuntimeUsageService,
+} from '../services/runtime-usage.service'
+import {
     RuntimeService,
     type RuntimeServiceShape,
 } from '../services/runtime.service'
@@ -298,6 +302,91 @@ describe('RuntimeController', () => {
         ).rejects.toMatchObject({
             code: 'PERMISSION_DENIED',
             data: { statusCode: 403 },
+        })
+    })
+
+    it('passes workload and request context to whoami', async () => {
+        let received: unknown
+        const runtime = fakeRuntime({
+            whoami: (workload, input) => {
+                received = { workload, input }
+                return Effect.succeed({
+                    workloadId: workload.workloadId,
+                    serviceId: workload.serviceId,
+                    deploymentId: workload.deploymentId,
+                    projectId: workload.projectId,
+                    environment: workload.environment,
+                    node: workload.node,
+                    scopes: [...workload.scopes],
+                    protocolVersion: 1,
+                })
+            },
+        })
+        const controller = new RuntimeController()
+
+        await expect(
+            callProcedure(controller.whoami(), {}, contextFor(runtime))
+        ).resolves.toMatchObject({
+            workloadId: PRINCIPAL.workloadId,
+            protocolVersion: 1,
+        })
+        expect(received).toMatchObject({
+            workload: { workloadId: PRINCIPAL.workloadId },
+            input: {
+                call: {
+                    workload: { workloadId: PRINCIPAL.workloadId },
+                    requestId: 'req-1',
+                },
+                policy: {
+                    workload: { workloadId: PRINCIPAL.workloadId },
+                    method: 'GET',
+                    pathname: '/api/v1/meta/whoami',
+                    procedure: '/v1/meta/whoami',
+                    mutation: false,
+                    requestId: 'req-1',
+                },
+            },
+        })
+    })
+
+    it('maps quota policy failures to 503 UNAVAILABLE quota_policy_unavailable', async () => {
+        const runtime = fakeRuntime({
+            info: () =>
+                Effect.succeed({
+                    protocolVersion: 1,
+                    minProtocolVersion: 1,
+                    maxProtocolVersion: 1,
+                    features: ['identity', 'usage'],
+                }),
+        })
+        const baseContext = contextFor(runtime, {
+            scopes: [...PRINCIPAL.scopes, 'usage.read'],
+        })
+        const context = {
+            ...baseContext,
+            'effect/context': Context.make(RuntimeService, runtime).pipe(
+                Context.add(RuntimeUsageService, {
+                    get: () =>
+                        Effect.fail(
+                            new RuntimeUsageQuotaPolicyUnavailableError()
+                        ),
+                } as never)
+            ),
+        }
+        const controller = new RuntimeController()
+
+        await expect(
+            callProcedure(
+                controller.usageGet(),
+                { query: { range: '24h' } },
+                context
+            )
+        ).rejects.toMatchObject({
+            code: 'UNAVAILABLE',
+            data: {
+                statusCode: 503,
+                reason: 'quota_policy_unavailable',
+            },
         })
     })
 })

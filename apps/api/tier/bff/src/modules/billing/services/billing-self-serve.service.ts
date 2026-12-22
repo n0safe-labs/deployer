@@ -305,8 +305,7 @@ class BillingSelfServeServiceImpl {
                     })
                 }
                 if (
-                    currentSubscription !== null &&
-                    currentSubscription.provider === 'stripe' &&
+                    currentSubscription?.provider === 'stripe' &&
                     currentSubscription.providerSubscriptionId !== null
                 ) {
                     // The provider applies the change (with its own

@@ -1,6 +1,6 @@
-import { PROTOCOL_VERSION } from '@deployer/configurator-protocol'
-
 import { nonEmptyString } from '@n0safe-labs/type-guards'
+
+import { PROTOCOL_VERSION } from '@deployer/configurator-protocol'
 
 import packageManifest from '../../package.json'
 

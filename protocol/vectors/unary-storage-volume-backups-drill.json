@@ -1,0 +1,35 @@
+{
+    "name": "unary-storage-volume-backups-drill",
+    "category": "unary",
+    "request": {
+        "method": "POST",
+        "path": "/api/v1/storage/volume-backups/00000000-0000-4000-8000-0000000000f1/drill",
+        "headers": {
+            "authorization": "Bearer tok_app_full",
+            "x-deployer-runtime-version": "1",
+            "content-type": "application/json"
+        },
+        "body": "{}"
+    },
+    "expect": {
+        "status": 200,
+        "json": {
+            "backupId": "00000000-0000-4000-8000-0000000000f1",
+            "status": "succeeded",
+            "checksumVerified": true,
+            "manifestValid": true,
+            "restoredFileCount": 3,
+            "message": "Volume backup 00000000-0000-4000-8000-0000000000f1 drill succeeded",
+            "run": {
+                "id": "00000000-0000-4000-8000-0000000000f4",
+                "backupId": "00000000-0000-4000-8000-0000000000f1",
+                "kind": "drill",
+                "status": "succeeded",
+                "error": null,
+                "startedAt": "2026-01-02T00:00:00.000Z",
+                "finishedAt": "2026-01-02T00:00:00.000Z"
+            }
+        }
+    },
+    "requires": "fake-agent"
+}

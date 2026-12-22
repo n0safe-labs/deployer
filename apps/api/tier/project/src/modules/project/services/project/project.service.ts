@@ -17,22 +17,26 @@ import {
     type ProjectPlanId,
 } from '@deployer/contracts-entities'
 import { mergeFilters } from '@deployer/orpc-utils'
+import type {
+    ProjectTransferPreview,
+    ProjectTransferRefusalCode,
+} from '@deployer/project-contracts/modules/project/collaborators/transfer.schema'
 import type { ProjectListInput } from '@deployer/project-contracts/modules/project/list'
 import type { ProjectStreamQueryInput } from '@deployer/project-contracts/modules/project/stream'
 import { ApprovalGuard } from '@deployer/shared/core/modules/approval/approval.guard'
+import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { resolvePreviewPolicy } from '@deployer/shared/core/modules/deployment/preview-policy'
 import { maskTarget } from '@deployer/shared/core/modules/notifications/channels-service/channels-service'
-
-import { ActivityRecorder } from '@/modules/activity/services/activity-recorder.service'
-import { recordConfigRevision } from '@/modules/config-history/record'
-
-import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-import type { CoreEventSync } from '@project/core/ports/core-event-sync.port'
-import { RuntimeConfigurationAccessor } from '@project/core/ports/runtime-configuration-accessor.port'
 import {
     type Actor,
     isPlatformAdmin,
 } from '@deployer/shared/core/utils/actor.utils'
+
+import { ActivityRecorder } from '@/modules/activity/services/activity-recorder.service'
+import { recordConfigRevision } from '@/modules/config-history/record'
+
+import type { CoreEventSync } from '@project/core/ports/core-event-sync.port'
+import { RuntimeConfigurationAccessor } from '@project/core/ports/runtime-configuration-accessor.port'
 import { ProjectEventService } from '@project/modules/project/services/project-event.service'
 
 import { readManifestLockFromMetadata } from '../../domain/managed'
@@ -64,7 +68,6 @@ import {
     ProjectStore,
     type ProjectStoreShape,
 } from '../../repositories/project.repository'
-
 import {
     describeEnvironmentConfigIssues,
     environmentRulesIssues,
@@ -88,10 +91,6 @@ import type {
     TemplateCreateInput,
     TemplateUpdateInput,
 } from '../../repositories/project.repository.types'
-import type {
-    ProjectTransferPreview,
-    ProjectTransferRefusalCode,
-} from '@deployer/project-contracts/modules/project/collaborators/transfer.schema'
 
 // ---------------------------------------------------------------------------
 // Typed settings stored in project.settings JSONB

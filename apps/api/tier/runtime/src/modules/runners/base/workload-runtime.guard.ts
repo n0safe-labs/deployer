@@ -7,7 +7,10 @@ import {
     NODE_AGENT_RUNTIME_VOLUME,
 } from '../node-agent-runtime.consts'
 import { resolveRuntimeSocketOwnership } from './runtime-socket-ownership'
-import { failedPrecondition } from './workload-hardening'
+import {
+    DEFAULT_RUNTIME_TOKEN_DIR,
+    failedPrecondition,
+} from './workload-hardening'
 
 import type { EnvService } from '@deployer/shared/config/env/env.module'
 
@@ -15,9 +18,10 @@ import type { EnvService } from '@deployer/shared/config/env/env.module'
  * Dedicated directory for the per-deployment runtime token files. Kept apart
  * from `/run/deployer-runtime` (the node-agent socket volume) so Docker,
  * Swarm, Compose, Kubernetes and Nomad can mount both without a target
- * collision, while the SDK reads the env-pointed `DEPLOYER_RUNTIME_TOKEN_FILE`.
+ * collision, while the SDK reads the env-pointed `DEPLOYER_RUNTIME_TOKEN_FILE`
+ * (or its default `/run/deployer-runtime-token/token`).
  */
-export const WORKLOAD_TOKEN_MOUNT_DIR = '/run/deployer-runtime-token'
+export const WORKLOAD_TOKEN_MOUNT_DIR = DEFAULT_RUNTIME_TOKEN_DIR
 
 export type WorkloadMountLike = {
     readonly type: string

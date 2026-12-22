@@ -17,8 +17,8 @@ import { DeployConfigCommandService } from './deploy-config.service'
 
 import type { BffClient } from '../../../client/bff-client'
 import type { CredentialStore } from '../../../client/credential-store'
-import type { CommandResult } from '../../../runtime/output-errors/cli-output'
 import type { CommandError } from '../../../runtime/command/effect-command'
+import type { CommandResult } from '../../../runtime/output-errors/cli-output'
 
 type DeployConfigRequirements =
     DeployConfigCommandService | BffClient | CredentialStore

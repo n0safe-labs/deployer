@@ -783,4 +783,72 @@ export class ServicesController {
                 return yield* service.live(input)
             })
     }
+
+    // ── H07: server-persisted service drafts ────────────────────────────────
+
+    @Implement(contract.drafts.list)
+    listDrafts() {
+        return procedure(contract.drafts.list)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const projects = yield* ProjectReadsPort
+                return yield* projects.effect.service.drafts.list({
+                    query: input.query,
+                })
+            })
+    }
+
+    @Implement(contract.drafts.update)
+    updateDraft() {
+        return procedure(contract.drafts.update)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const projects = yield* ProjectReadsPort
+                return yield* projects.effect.service.drafts.update({
+                    params: input.params,
+                    body: input.body,
+                })
+            })
+    }
+
+    @Implement(contract.drafts.publish)
+    publishDraft() {
+        return procedure(contract.drafts.publish)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const projects = yield* ProjectReadsPort
+                return yield* projects.effect.service.drafts.publish({
+                    params: input.params,
+                    body: input.body,
+                })
+            })
+    }
+
+    @Implement(contract.drafts.discard)
+    discardDraft() {
+        return procedure(contract.drafts.discard)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const projects = yield* ProjectReadsPort
+                return yield* projects.effect.service.drafts.discard({
+                    params: input.params,
+                    query: input.query,
+                })
+            })
+    }
+
+    @Implement(contract.drafts.adoptLegacy)
+    adoptLegacyDraft() {
+        return procedure(contract.drafts.adoptLegacy)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const projects = yield* ProjectReadsPort
+                return yield* projects.effect.service.drafts.adoptLegacy(input)
+            })
+    }
 }

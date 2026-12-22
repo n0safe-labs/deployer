@@ -32,7 +32,7 @@ describe('DeploymentRuntimeBindingService', () => {
             socketUid: 1000,
             socketGid: 2000,
             socketMode: 0o660,
-            tokenPath: '/run/deployer-runtime/token',
+            tokenPath: '/run/deployer-runtime-token/token',
             tokenMode: 0o400,
         }
         const first = await Effect.runPromise(
@@ -45,7 +45,7 @@ describe('DeploymentRuntimeBindingService', () => {
             uid: 1000,
             gid: 2000,
             socketMode: 432,
-            tokenPath: '/run/deployer-runtime/token',
+            tokenPath: '/run/deployer-runtime-token/token',
             tokenMode: 256,
             status: 'bound',
             revision: 1,
@@ -107,7 +107,7 @@ describe('DeploymentRuntimeBindingService', () => {
             uid: 1001,
             gid: 1001,
             socketMode: 0o660,
-            tokenPath: '/run/deployer-runtime/token',
+            tokenPath: '/run/deployer-runtime-token/token',
             tokenMode: 0o400,
         })
         expect(
@@ -118,7 +118,7 @@ describe('DeploymentRuntimeBindingService', () => {
                 socketUid: 1000,
                 socketGid: 2000,
                 socketMode: 0o660,
-                tokenPath: '/run/deployer-runtime/token-custom',
+                tokenPath: '/run/deployer-runtime-token/token-custom',
                 tokenMode: 0o400,
             })
         ).toMatchObject({
@@ -126,7 +126,7 @@ describe('DeploymentRuntimeBindingService', () => {
             volumeName: 'custom-runtime',
             uid: 1000,
             gid: 2000,
-            tokenPath: '/run/deployer-runtime/token-custom',
+            tokenPath: '/run/deployer-runtime-token/token-custom',
         })
     })
 })

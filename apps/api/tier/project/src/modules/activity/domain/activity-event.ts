@@ -1,7 +1,8 @@
 import { randomUUID } from 'crypto'
 
-import { contractBuilder } from '@deployer/events'
 import * as z from 'zod/v4'
+
+import { contractBuilder } from '@deployer/events'
 
 /**
  * The `project.activity.recorded` domain event (D05).

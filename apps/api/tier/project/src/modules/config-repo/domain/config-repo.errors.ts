@@ -66,6 +66,19 @@ export class ConfigRevisionMissing extends domainError(
     }
 }
 
+/** A config-repo connection id is unknown in the active tenant. */
+export class ConfigRepoConnectionNotFound extends domainError(
+    'ConfigRepoConnectionNotFound',
+    'not_found'
+)<{ readonly connectionId: string }>() {
+    override publicData() {
+        return { connectionId: this.connectionId }
+    }
+    override publicMessage() {
+        return `Config repository connection "${this.connectionId}" does not exist in this organization`
+    }
+}
+
 export type ConfigRepoFailure =
     | ConfigRepoInvalid
     | ConfigRepoConflict
@@ -73,3 +86,4 @@ export type ConfigRepoFailure =
     | ConfigRepoUnavailable
     | ConfigRevisionNotFound
     | ConfigRevisionMissing
+    | ConfigRepoConnectionNotFound
