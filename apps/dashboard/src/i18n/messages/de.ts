@@ -25,6 +25,9 @@ export const de: Record<MessageKey, string> = {
     'nav.databases': 'Datenbanken',
     'nav.databases.description':
         'Verwaltete Postgres-, MySQL-, MariaDB-, MongoDB- und Redis-Instanzen',
+    'nav.dr': 'Notfallwiederherstellung',
+    'nav.dr.description':
+        'Multi-Region-Failover-Ausführung und Game-Day-Übungen',
     'nav.connectors': 'Konnektoren',
     'nav.connectors.description':
         'Externe PostgreSQL-, MySQL- und SQLite-Datenbanken mit schreibgeschützter Abfragekonsole',

@@ -440,4 +440,290 @@ export const copy = {
             `Certificate v${String(version)} issued for ${host}`,
         issueFailed: 'Certificate was not issued',
     },
+    acmeHttp01: {
+        title: 'ACME HTTP-01 orders',
+        caption: 'ACME HTTP-01 orders',
+        description:
+            'Persisted HTTP-01 orders from the fleet solver: status, checkpoint, challenge, refusal guidance and the attempts ledger.',
+        count: (count: number): string =>
+            `${String(count)} ${count === 1 ? 'order' : 'orders'}`,
+        startButton: 'Start order',
+        emptyTitle: 'No ACME HTTP-01 orders',
+        emptyHint:
+            'Start an HTTP-01 order for a domain, or resume one after its challenge handler is available.',
+        cannotManage:
+            'Starting, resuming, retrying or cancelling an order needs the edge:manage capability.',
+        deniedReadTitle: 'Not available to your role',
+        deniedReadMessage:
+            'Your role cannot read ACME HTTP-01 orders. Ask someone who administers the platform if you need it.',
+        ownerNotSet: 'No owner recorded',
+        columns: {
+            hostname: 'Hostname',
+            status: 'Status',
+            checkpoint: 'Checkpoint',
+            timing: 'Expiry and backoff',
+            attempts: 'Attempts',
+        },
+        actions: {
+            view: 'View details',
+            resume: 'Resume order',
+            retry: 'Retry order',
+            cancel: 'Cancel order',
+        },
+        rowActionsLabel: (hostname: string): string =>
+            `Actions for ${hostname}`,
+        checkpointLabel: 'Checkpoint',
+        ownerKinds: {
+            status_page_custom_domain: 'Status page custom domain',
+            custom_certificate: 'Custom certificate',
+        },
+        checkpoints: {
+            created: 'Order created',
+            account_ready: 'Account ready',
+            order_created: 'CA order created',
+            authorization_fetched: 'Authorizations fetched',
+            challenge_ready: 'Challenge ready',
+            challenge_responded: 'Challenge responded',
+            authorized: 'Authorized',
+            finalized: 'Finalized',
+            certificate_downloaded: 'Certificate downloaded',
+            completed: 'Completed',
+        },
+        timing: {
+            expires: 'Expires',
+            backoff: 'Backoff',
+            nextPoll: 'Next poll',
+            lastPolled: 'Last polled',
+            attemptCount: 'Attempts',
+            retries: 'Retries',
+            rateLimitRetries: 'Rate-limit retries',
+            notReported: 'Not reported',
+        },
+        backoff: {
+            noneWord: 'No backoff reported',
+            noneDetail:
+                'No CA Retry-After or backoff window is persisted for this order.',
+            waitingWord: 'Waiting for CA backoff',
+            waitingDetail: (remaining: string): string =>
+                `Retry window closes in ${remaining}. Respect the CA Retry-After before retrying.`,
+            readyWord: 'Backoff passed',
+            readyDetail: 'The persisted retry window has passed.',
+            unreadableWord: 'Backoff unreadable',
+            unreadableDetail:
+                'The persisted retry window is not a valid timestamp. Check the order attempts before retrying.',
+        },
+        challenge: {
+            title: 'Active challenge',
+            states: {
+                pending: 'Challenge not ready',
+                ready: 'Serving challenge',
+                responded: 'Awaiting validation',
+                validated: 'Challenge validated',
+                expired: 'Challenge expired',
+                revoked: 'Challenge revoked',
+                consumed: 'Challenge consumed',
+            },
+            details: {
+                pending: 'The order has not reached the challenge step yet.',
+                ready: 'Serve the key authorization at the challenge path until the CA validates it.',
+                responded:
+                    'The challenge response was sent; the CA is validating it against the active token.',
+                validated:
+                    'The CA accepted the HTTP-01 challenge and authorization; no token needs serving.',
+                expired:
+                    'The order or challenge token expired before validation finished. Retry to start a fresh CA order.',
+                revoked:
+                    'The challenge token was revoked when the order stopped. Check the refusal guidance and retry or start a new order.',
+                consumed:
+                    'The certificate was issued and the challenge token was consumed.',
+            },
+            tokenLabel: 'Token',
+            tokenNotReported:
+                'Not reported by the order API. The persisted challenge token stays in the fleet store.',
+            pathLabel: 'Challenge path',
+            pathNotReported:
+                'Not available until the API reports the active challenge token.',
+            expiryLabel: 'Expiry',
+            expirySourceChallenge: 'Challenge expiry',
+            expirySourceOrder: 'Order expiry (challenge expiry not reported)',
+            expirySourceNone: 'No expiry reported',
+            expiryWord: (duration: string): string => `Expires in ${duration}`,
+            expiredWord: 'Expired',
+            expiryUnreadable: 'Expiry unreadable',
+            readyAt: 'Challenge ready at',
+            respondedAt: 'Challenge responded at',
+            safeNote:
+                'Tokens and key authorizations are public challenge material. Never paste a private key here.',
+        },
+        refusal: {
+            codeLabel: 'Code',
+            dependencyLabel: 'Dependency',
+            detailLabel: 'Detail',
+            manualPathLabel: 'Manual path',
+            noManualPath: 'No manual path reported. Follow the guidance above.',
+        },
+        certificate: {
+            title: 'Certificate',
+            subject: 'Subject',
+            issuer: 'Issuer',
+            serial: 'Serial',
+            fingerprint: 'Fingerprint',
+            validFrom: 'Valid from',
+            validUntil: 'Valid until',
+            sans: 'Subject alternative names',
+            notIssued: 'No certificate has been issued for this order.',
+        },
+        catalog: {
+            title: 'Attempts ledger',
+            caption: 'Persisted attempts for this ACME HTTP-01 order',
+            description:
+                'Transitions, polls, retries and refusals recorded by the solver. Metadata values are never shown.',
+            summary: (
+                count: number,
+                refusals: number,
+                rateLimited: number
+            ): string =>
+                `${String(count)} recorded · ${String(refusals)} refusals · ${String(rateLimited)} rate limited`,
+            emptyTitle: 'No attempts recorded',
+            emptyHint:
+                'The solver records transitions, polls, refusals and retries here.',
+            deniedTitle: 'Not available to your role',
+            deniedMessage:
+                'Your role cannot read attempts for this order. Ask someone who administers the platform if you need it.',
+            columns: {
+                number: '#',
+                kind: 'Kind',
+                step: 'Step',
+                orderStatus: 'Order status',
+                refusal: 'Refusal',
+                detail: 'Detail',
+                occurredAt: 'Occurred at',
+                actor: 'Actor',
+            },
+            kind: {
+                attempt: 'Attempt',
+                transition: 'Transition',
+                refusal: 'Refusal',
+                retry: 'Retry',
+                rate_limited: 'Rate limited',
+                poll: 'Poll',
+                cancel: 'Cancel',
+            },
+            refusalDependency: (dependency: string): string =>
+                `Dependency: ${dependency}`,
+            manualPath: (path: string): string => `Manual path: ${path}`,
+        },
+        start: {
+            title: 'Start ACME HTTP-01 order',
+            description:
+                'Creates a persisted HTTP-01 order. Wildcards need DNS-01; HTTP-01 works for bare and subdomain names on port 80.',
+            submit: 'Start order',
+            fields: {
+                domains: {
+                    label: 'Domains',
+                    hint: 'One hostname per line or comma separated. Wildcards need DNS-01.',
+                },
+                hostname: {
+                    label: 'Primary hostname',
+                    hint: 'Optional. Defaults to the first domain.',
+                },
+                ownerKind: {
+                    label: 'Owner kind',
+                    hint: 'Optional owner this order belongs to.',
+                },
+                ownerId: {
+                    label: 'Owner id',
+                    hint: 'Optional id of the owning status page domain or custom certificate.',
+                },
+                contactEmail: {
+                    label: 'ACME contact email',
+                    hint: 'Optional contact email used when registering a new ACME account.',
+                },
+                directoryUrl: {
+                    label: 'ACME directory URL',
+                    hint: 'Optional https:// directory URL; defaults to the configured CA.',
+                },
+            },
+            placeholders: {
+                domains: 'status.example.com\nwww.example.com',
+                hostname: 'status.example.com',
+                ownerKind: 'No owner kind',
+                ownerId: 'domain-1',
+                contactEmail: 'ops@example.com',
+                directoryUrl: 'https://acme.example.com/directory',
+            },
+        },
+        cancel: {
+            title: (hostname: string): string => `Cancel order for ${hostname}`,
+            description:
+                'Cancelling stops this order, revokes its challenge tokens and cannot be undone. Start a new or retried order when ready.',
+            submit: 'Cancel order',
+            reasonLabel: 'Reason',
+            reasonHint: 'Optional. Recorded with the cancelled order.',
+            reasonPlaceholder: 'Why the order is being cancelled',
+        },
+        detail: {
+            title: 'HTTP-01 order',
+            description:
+                'Status, checkpoint, timing, active challenge, refusal guidance, certificate summary and attempts ledger.',
+            close: 'Close',
+            orderId: 'Order id',
+            hostname: 'Hostname',
+            domains: 'Domains',
+            owner: 'Owner',
+            account: 'Account',
+            status: 'Status',
+            checkpoint: 'Checkpoint',
+            startedAt: 'Started',
+            updatedAt: 'Updated',
+            completedAt: 'Completed',
+            loadErrorWhat: 'this ACME HTTP-01 order',
+            attemptsLoadErrorWhat: 'attempts for this order',
+            deniedTitle: 'Not available to your role',
+            deniedMessage:
+                'Your role cannot read this ACME HTTP-01 order. Ask someone who administers the platform if you need it.',
+            staleTitle: 'This order may be out of date',
+            staleMessage:
+                'The last refresh failed, so you are seeing the order as it was last read.',
+            resume: 'Resume order',
+            retry: 'Retry order',
+            cancel: 'Cancel order',
+            actionFailedTitle: 'Order action failed',
+        },
+        validation: {
+            idempotencyRequired: 'An idempotency key is required.',
+            idempotencyTooLong:
+                'Use 200 characters or fewer for the idempotency key.',
+            domainsRequired: 'Enter at least one domain.',
+            domainsTooMany: 'Use 100 domains or fewer.',
+            wildcardUnsupported: (domain: string): string =>
+                `Wildcard ${domain} needs DNS-01, which HTTP-01 cannot satisfy. Use DNS-01 issuance or install a certificate manually.`,
+            domainInvalid: (domain: string): string =>
+                `Enter a bare DNS hostname for ${domain}, such as api.example.com.`,
+            hostnameWildcard:
+                'The primary hostname cannot be a wildcard. Remove the *. prefix or leave it empty.',
+            hostnameInvalid:
+                'Enter a bare DNS hostname such as api.example.com, or leave it empty.',
+            ownerIdTooLong: 'Use 200 characters or fewer for the owner id.',
+            emailInvalid: 'Enter a valid ACME contact email address.',
+            directoryUrlInvalid: 'Enter an https:// ACME directory URL.',
+            ownerKindInvalid:
+                'Choose a supported owner kind such as status page custom domain or custom certificate.',
+            reasonTooLong: 'Use 500 characters or fewer.',
+        },
+        toasts: {
+            startLabel: 'Start ACME HTTP-01 order',
+            startSuccess: (hostname: string): string =>
+                `HTTP-01 order started for ${hostname}`,
+            resumeLabel: 'Resume ACME HTTP-01 order',
+            resumeSuccess: (hostname: string): string =>
+                `HTTP-01 order resumed for ${hostname}`,
+            retryLabel: 'Retry ACME HTTP-01 order',
+            retrySuccess: (hostname: string): string =>
+                `HTTP-01 order retried for ${hostname}`,
+            cancelLabel: 'Cancel ACME HTTP-01 order',
+            cancelSuccess: (hostname: string): string =>
+                `HTTP-01 order cancelled for ${hostname}`,
+        },
+    },
 } as const

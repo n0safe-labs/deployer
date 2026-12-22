@@ -35,7 +35,12 @@ import {
     scopeIdLabel,
     buildRotateKeyPayload,
 } from '@/domains/access/models/key-model'
+import { ListWindowFooter } from '@/domains/access/components/list-window-footer'
 import { KEY_COPY } from '@/domains/access/models/key-copy'
+import {
+    LIST_WINDOW_SIZE,
+    listWindow,
+} from '@/domains/access/models/list-window'
 import { ActorLabel } from '@/domains/access-extras/actor-label'
 import {
     daysUntil,
@@ -203,6 +208,7 @@ export default function ApiKeysPage() {
     const [renaming, setRenaming] = useState<AccessApiKey | null>(null)
     const [rotating, setRotating] = useState<AccessApiKey | null>(null)
     const [secretRotated, setSecretRotated] = useState(false)
+    const [limit, setLimit] = useState(LIST_WINDOW_SIZE)
 
     const revoke = useRevokeKey(() => {
         setTarget(null)
@@ -210,6 +216,7 @@ export default function ApiKeysPage() {
 
     const now = new Date()
     const items = data?.items ?? []
+    const view = listWindow(items, limit)
     const soon = expiringSoon(items, now).filter(
         (key) => key.rotatedToId === null
     )
@@ -264,7 +271,7 @@ export default function ApiKeysPage() {
             ) : null}
             <DataTable
                 caption="Your API keys"
-                rows={items}
+                rows={view.rows}
                 getRowId={(row) => row.id}
                 minWidth={880}
                 columns={[
@@ -416,6 +423,17 @@ export default function ApiKeysPage() {
                     },
                 ]}
                 rowActionsLabel={(row) => `Actions for the key ${row.name}`}
+                footer={
+                    view.total > LIST_WINDOW_SIZE ? (
+                        <ListWindowFooter
+                            view={view}
+                            noun="key"
+                            onShowMore={() => {
+                                setLimit(view.nextLimit)
+                            }}
+                        />
+                    ) : undefined
+                }
             />
 
             {creating ? (

@@ -22,6 +22,13 @@ export const certificatesEndpoints = {
     checkCertificateReachability: orpc.network.checkCertificateReachability,
     issueCertificate: orpc.network.issueCertificate,
     certificateAttempts: orpc.network.certificateAttempts,
+    acmeHttp01Start: orpc.acmeHttp01.start,
+    acmeHttp01Resume: orpc.acmeHttp01.resume,
+    acmeHttp01Status: orpc.acmeHttp01.status,
+    acmeHttp01List: orpc.acmeHttp01.list,
+    acmeHttp01Cancel: orpc.acmeHttp01.cancel,
+    acmeHttp01Retry: orpc.acmeHttp01.retry,
+    acmeHttp01Attempts: orpc.acmeHttp01.attempts,
 } as const
 
 export type CertificatesEndpoints = typeof certificatesEndpoints

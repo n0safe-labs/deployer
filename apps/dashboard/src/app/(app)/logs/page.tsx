@@ -17,7 +17,12 @@ import {
     type LogLine,
 } from '@deployer/ui/dashboard'
 
-import { useLogExplorer, useLogProjects } from '@/domains/logs/hooks'
+import { LOG_TAIL_COPY } from '@/domains/logs/copy'
+import {
+    useLogExplorer,
+    useLogProjects,
+    useLogTail,
+} from '@/domains/logs/hooks'
 import {
     LOG_RANGES,
     LOG_RANGE_VALUES,
@@ -29,11 +34,17 @@ import {
     logRetentionLabel,
     type LogRange,
 } from '@/domains/logs/model'
+import {
+    appendLogTailLines,
+    logTailLineView,
+    type LogTailCursor,
+} from '@/domains/logs/models/live-tail'
 import { AppLink } from '@/lib/nav/app-link'
 import { param } from '@/lib/url-state/search-params/search-params'
 import { useUrlState } from '@/lib/url-state/use-search-param'
 import { Audit, ServicesServiceIdLogs, SettingsLogDrains } from '@/routes'
 
+import { LiveTailControls } from './_components/live-tail-controls'
 import { SavedLogViews } from './_components/saved-views'
 
 const LEVELS = ['all', 'info', 'warn', 'error'] as const
@@ -90,22 +101,29 @@ export default function LogsPage() {
 
     // Page 0 is the newest window and every later page is older, so reversing the
     // page order gives the viewer one oldest-first scrollback.
-    const lines = useMemo(
-        () =>
-            [...pages]
-                .reverse()
-                .flatMap((page) => page.lines)
-                .map<LogLine>((line) => ({
-                    id: line.id,
-                    at: logClock(line.occurredAt),
-                    level: line.level,
-                    text: logLineText(line),
-                })),
-        [pages]
-    )
     const rawLines = useMemo(
         () => [...pages].reverse().flatMap((page) => page.lines),
         [pages]
+    )
+    const scrollbackCursor = useMemo<LogTailCursor | null>(() => {
+        const newestLine = rawLines.at(-1)
+        return newestLine === undefined
+            ? null
+            : { occurredAt: newestLine.occurredAt, id: newestLine.id }
+    }, [rawLines])
+    const tailReady = query.data !== undefined && !query.isPlaceholderData
+    const tail = useLogTail(
+        {
+            projectId: state.project,
+            serviceIds: state.service === '' ? [] : [state.service],
+            environment: state.environment,
+            deploymentId: state.deployment,
+            levels: state.level === 'all' ? [] : [state.level],
+            streams: state.stream === 'all' ? [] : [state.stream],
+            search: state.q,
+            range: state.range,
+        },
+        { enabled: tailReady, initialCursor: scrollbackCursor }
     )
 
     const projectOptions = [
@@ -147,8 +165,29 @@ export default function LogsPage() {
             : []),
     ]
 
-    const serviceName = new Map(
-        services.map((service) => [service.id, service.name])
+    const serviceName = useMemo(
+        () => new Map(services.map((service) => [service.id, service.name])),
+        [services]
+    )
+    const liveLines = useMemo(
+        () => tail.lines.map((line) => logTailLineView(line, serviceName)),
+        [serviceName, tail.lines]
+    )
+    // The live tail appends after the loaded persisted scrollback; both share the
+    // viewer's bounded window and de-duplicate by persisted line id.
+    const allLines = useMemo(
+        () => appendLogTailLines(rawLines, liveLines, LOADED_LINE_CAP),
+        [liveLines, rawLines]
+    )
+    const lines = useMemo(
+        () =>
+            allLines.map<LogLine>((line) => ({
+                id: line.id,
+                at: logClock(line.occurredAt),
+                level: line.level,
+                text: logLineText(line),
+            })),
+        [allLines]
     )
     const deploymentOptions = [
         { value: '', label: 'All deployments' },
@@ -171,7 +210,7 @@ export default function LogsPage() {
         storeRead: newest !== undefined && !unavailable.includes('logs'),
         hasServices: services.length > 0,
     })
-    const atCap = rawLines.length >= LOADED_LINE_CAP
+    const atCap = allLines.length >= LOADED_LINE_CAP
     const filtering =
         state.project !== '' ||
         state.service !== '' ||
@@ -228,11 +267,11 @@ export default function LogsPage() {
                             variant="secondary"
                             iconStart={<Download aria-hidden />}
                             title="Download the loaded lines"
-                            disabled={rawLines.length === 0}
+                            disabled={allLines.length === 0}
                             onClick={() => {
                                 download(
                                     `logs-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.txt`,
-                                    logLinesToText(rawLines)
+                                    logLinesToText(allLines)
                                 )
                             }}
                         >
@@ -271,8 +310,8 @@ export default function LogsPage() {
                 title="Filters"
                 meta={
                     <span className="text-muted-foreground text-xs">
-                        {logRangeLabel(state.range)} · {rawLines.length} line
-                        {rawLines.length === 1 ? '' : 's'} loaded
+                        {logRangeLabel(state.range)} · {allLines.length} line
+                        {allLines.length === 1 ? '' : 's'} loaded
                     </span>
                 }
                 padded
@@ -433,6 +472,20 @@ export default function LogsPage() {
                             ? ' The viewer keeps the newest 5,000 loaded lines; older lines are not loaded.'
                             : ''}
                     </p>
+                    <div className="border-border space-y-2 border-b px-4 py-3">
+                        <p className="text-muted-foreground text-xs">
+                            {LOG_TAIL_COPY.description}
+                        </p>
+                        <LiveTailControls
+                            follow={tail.follow}
+                            onFollowChange={tail.setFollow}
+                            status={tail.status}
+                            retrying={tail.retrying}
+                            ended={tail.ended}
+                            error={tail.error}
+                            onReconnect={tail.reconnect}
+                        />
+                    </div>
                     <LogViewer
                         label="Cross-service logs"
                         lines={lines}

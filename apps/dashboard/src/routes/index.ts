@@ -25,6 +25,7 @@ import * as BuildsRoute from '@/app/(app)/builds/route.info'
 import * as ConnectorsRoute from '@/app/(app)/connectors/route.info'
 import * as DatabasesRoute from '@/app/(app)/databases/route.info'
 import * as DatabasesDatabaseIdRoute from '@/app/(app)/databases/[databaseId]/route.info'
+import * as DrRoute from '@/app/(app)/dr/route.info'
 import * as EdgeRoute from '@/app/(app)/edge/route.info'
 import * as FleetRoute from '@/app/(app)/fleet/route.info'
 import * as FleetActivityRoute from '@/app/(app)/fleet/activity/route.info'
@@ -320,6 +321,14 @@ export const DatabasesDatabaseId = makeRoute(
         page: DatabasesDatabaseIdRoute.page,
         layout: DatabasesDatabaseIdRoute.layout,
     }
+)
+export const Dr = makeRoute(
+    '/dr',
+    {
+        ...defaultInfo,
+        ...DrRoute.Route,
+    },
+    { page: DrRoute.page, layout: DrRoute.layout }
 )
 export const Edge = makeRoute(
     '/edge',

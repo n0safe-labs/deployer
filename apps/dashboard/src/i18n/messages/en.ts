@@ -29,6 +29,8 @@ export const en = {
     'nav.databases': 'Databases',
     'nav.databases.description':
         'Managed Postgres, MySQL, MariaDB, MongoDB and Redis',
+    'nav.dr': 'Disaster recovery',
+    'nav.dr.description': 'Multi-region failover execution and game-day drills',
     'nav.connectors': 'Connectors',
     'nav.connectors.description':
         'External PostgreSQL, MySQL and SQLite databases with a read-only query console',

@@ -1,11 +1,9 @@
 'use client'
 
 import { LayoutTemplate } from 'lucide-react'
+import { useEffect } from 'react'
 
-import type {
-    TemplateBrowseCatalogueInput,
-    TemplateMarketplaceCard,
-} from '@deployer/bff-contracts'
+import type { TemplateMarketplaceCard } from '@deployer/bff-contracts'
 import {
     Badge,
     Button,
@@ -23,6 +21,11 @@ import {
     StatusMark,
 } from '@deployer/ui/dashboard'
 
+import {
+    clampTemplatePage,
+    isTemplateBrowsePageOutOfRange,
+    templateBrowseInput,
+} from '@/domains/templates/catalogue/query'
 import { useTemplateBrowseCatalogue } from '@/domains/templates/hooks'
 import {
     createsLines,
@@ -102,29 +105,23 @@ export default function TemplatesPage() {
     const pushTemplate = usePush(TemplatesTemplateId)
     const { state, set, reset } = useUrlState(LIST)
 
-    const input: TemplateBrowseCatalogueInput = {
-        ...(state.q.trim() === '' ? {} : { q: state.q.trim() }),
-        ...(state.category === 'all' ? {} : { category: state.category }),
-        ...(state.kind === 'all' ? {} : { kind: state.kind }),
-        ...(state.provider === 'all'
-            ? {}
-            : {
-                  provider: state.provider as NonNullable<
-                      TemplateBrowseCatalogueInput['provider']
-                  >,
-              }),
-        ...(state.runtime === 'all' ? {} : { runtime: state.runtime }),
-        ...(state.verifiedOnly === 'verified' ? { verifiedOnly: true } : {}),
-        sort: state.sort,
-        page: state.page,
-        pageSize: 12,
-    }
-    const catalogue = useTemplateBrowseCatalogue(input)
+    const catalogue = useTemplateBrowseCatalogue(templateBrowseInput(state))
     const data = catalogue.data
     const items = data?.items ?? []
     const facets = data?.facets
     const total = data?.total ?? 0
-    const totalPages = data?.totalPages ?? 1
+    const totalPages = Math.max(1, data?.totalPages ?? 1)
+    const displayPage = clampTemplatePage(state.page, totalPages)
+    const outOfRange =
+        isTemplateBrowsePageOutOfRange(state.page, total, totalPages) ||
+        (data !== undefined && total > 0 && items.length === 0)
+
+    useEffect(() => {
+        if (data !== undefined && state.page !== displayPage) {
+            set({ page: displayPage })
+        }
+    }, [data, state.page, displayPage, set])
+
     const filtered =
         state.q !== '' ||
         state.category !== 'all' ||
@@ -230,7 +227,7 @@ export default function TemplatesPage() {
                 ) : null}
             </Cluster>
 
-            {catalogue.isPending ? (
+            {catalogue.isPending || outOfRange ? (
                 <Grid cols={3}>
                     {Array.from({ length: 6 }, (_, index) => (
                         <SkeletonCard key={index} lines={3} />
@@ -386,22 +383,22 @@ export default function TemplatesPage() {
                     <Cluster gap={2}>
                         <Button
                             variant="secondary"
-                            disabled={state.page <= 1}
+                            disabled={displayPage <= 1}
                             onClick={() => {
-                                set({ page: state.page - 1 })
+                                set({ page: displayPage - 1 })
                             }}
                         >
                             Previous
                         </Button>
                         <span className="text-muted-foreground text-sm">
-                            Page {state.page} of {totalPages} · {total}{' '}
+                            Page {displayPage} of {totalPages} · {total}{' '}
                             templates
                         </span>
                         <Button
                             variant="secondary"
-                            disabled={state.page >= totalPages}
+                            disabled={displayPage >= totalPages}
                             onClick={() => {
-                                set({ page: state.page + 1 })
+                                set({ page: displayPage + 1 })
                             }}
                         >
                             Next

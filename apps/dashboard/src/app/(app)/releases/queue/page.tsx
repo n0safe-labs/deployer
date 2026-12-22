@@ -98,9 +98,8 @@ const DEAD_LETTERS = {
     reason: param.oneOf(DEAD_LETTER_REASON_VALUES, 'any'),
     type: param.oneOf(DEAD_LETTER_TYPE_VALUES, 'any'),
     offset: param.int(0, { min: 0 }),
+    limit: param.int(100, { min: 1, max: 100 }),
 }
-
-const DEAD_LETTER_LIMIT = 100
 
 export default function ReleaseQueuePage() {
     const { state, set } = useUrlState(DEAD_LETTERS, {
@@ -111,7 +110,7 @@ export default function ReleaseQueuePage() {
         ...(state.reason === 'any' ? {} : { reason: state.reason }),
         ...(state.type === 'any' ? {} : { type: state.type }),
         offset: state.offset,
-        limit: DEAD_LETTER_LIMIT,
+        limit: state.limit,
     })
     const [replayTarget, setReplayTarget] =
         useState<ReleaseQueueDeadLetter | null>(null)
@@ -537,7 +536,7 @@ export default function ReleaseQueuePage() {
                                         deadLetterUnread ? undefined : (
                                             <Pagination
                                                 offset={state.offset}
-                                                limit={DEAD_LETTER_LIMIT}
+                                                limit={state.limit}
                                                 total={deadLetterData.total}
                                                 count={
                                                     deadLetterData.items.length
@@ -547,6 +546,9 @@ export default function ReleaseQueuePage() {
                                                 }
                                                 onOffsetChange={(offset) => {
                                                     set({ offset })
+                                                }}
+                                                onLimitChange={(limit) => {
+                                                    set({ limit, offset: 0 })
                                                 }}
                                             />
                                         )

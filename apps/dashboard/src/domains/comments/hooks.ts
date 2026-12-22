@@ -2,6 +2,7 @@
 
 import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
 
+import { sendOrQueueMutation } from '@/domains/offline/network/queue'
 import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
 import { useQuery } from '@/lib/query/tanstack'
 import { useMutationToast } from '@/lib/query/use-mutation-toast'
@@ -87,8 +88,8 @@ export function useCreateComment(onPosted?: () => void) {
     return useMutationToast({
         label: 'Post comment',
         success: 'Comment posted',
-        mutationFn: (input: CreateCommentInput) =>
-            commentsEndpoints.create.call({
+        mutationFn: (input: CreateCommentInput) => {
+            const payload = {
                 ...(input.projectId === undefined || input.projectId === null
                     ? {}
                     : { projectId: input.projectId }),
@@ -99,7 +100,11 @@ export function useCreateComment(onPosted?: () => void) {
                 input.mentionUserIds.length === 0
                     ? {}
                     : { mentionUserIds: input.mentionUserIds }),
-            }),
+            }
+            return sendOrQueueMutation('comment.create', payload, () =>
+                commentsEndpoints.create.call(payload)
+            )
+        },
         onSuccess: enhanced.create.withInvalidationOnSuccess(() => {
             onPosted?.()
         }),
