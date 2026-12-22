@@ -17,3 +17,9 @@ export function siteUrl(): URL {
         return new URL(FALLBACK)
     }
 }
+
+/** The docs portal origin, or undefined when docs links should stay hidden. */
+export function docsUrl(): string | undefined {
+    const raw = process.env.NEXT_PUBLIC_DOC_URL?.trim()
+    return raw === undefined || raw === '' ? undefined : raw
+}

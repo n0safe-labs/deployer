@@ -17,7 +17,6 @@ import {
 import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 
 import { BackupDestinationNotConfigured } from '../../../core/backup/backup-destination/backup-destination.errors'
-import { DatabaseBackupDestinationNotConfigured } from '../backup/backup-destination.error'
 import {
     BackupDestination,
     BackupDestinationError,
@@ -29,6 +28,7 @@ import {
     RuntimeNotFound,
 } from '../../../core/runtime.errors'
 import { provideTo } from '../../runners/testing'
+import { DatabaseBackupDestinationNotConfigured } from '../backup/backup-destination.error'
 import { ManagedDatabaseStore } from '../repositories/managed-database.repository'
 
 import { DatabaseBackupService } from './database-backup.service'
@@ -219,7 +219,8 @@ function makeStore(input: {
                 storageKey: null,
                 checksum: null,
                 destination:
-                    (startedInput.destination as 'local' | 's3') ?? 'local',
+                    (startedInput.destination as 'local' | 's3' | undefined) ??
+                    'local',
                 remote: notConfiguredRemote(),
                 secondary: notConfiguredRemote(),
                 encryption: 'aes-256-gcm',
@@ -340,7 +341,7 @@ function makeService(input: {
                     BackupDestination,
                     input.destination.shape as never
                 )
-            ) as never
+            )
         }
         return provided
     })
@@ -356,6 +357,7 @@ async function failureOf<A>(
 describe('database backup schedule controls', () => {
     const roots: string[] = []
     afterEach(async () => {
+        // eslint-disable-next-line turbo/no-undeclared-env-vars -- test overrides runtime backup directory
         delete process.env.DATABASE_BACKUP_DIR
         await Promise.all(
             roots
@@ -385,10 +387,7 @@ describe('database backup schedule controls', () => {
         expect(store.createSchedule).toHaveBeenCalledWith(
             expect.objectContaining({ destination: 'local', enabled: true })
         )
-        const event = store.insertScheduleEvent.mock.calls[0]?.[0] as Record<
-            string,
-            unknown
-        >
+        const event = store.insertScheduleEvent.mock.calls[0]?.[0]
         expect(event).toMatchObject({
             kind: 'created',
             actor: 'user-1',
@@ -464,10 +463,8 @@ describe('database backup schedule controls', () => {
         expect(updated.retentionCount).toBe(14)
         expect(updated.destination).toBe('s3')
         expect(updated.nextRunAt).toBeInstanceOf(Date)
-        const event = store.insertScheduleEvent.mock.calls[0]?.[0] as Record<
-            string,
-            unknown
-        >
+        const event = store.insertScheduleEvent.mock.calls[0]?.[0]
+        if (event === undefined) throw new Error('expected schedule event')
         expect(event).toMatchObject({
             kind: 'updated',
             actor: 'user-2',
@@ -540,8 +537,8 @@ describe('database backup schedule controls', () => {
         expect(paused.pausedAt).toBeInstanceOf(Date)
         expect(paused.pausedBy).toBe('user-2')
         expect(paused.nextRunAt).toBeNull()
-        const pauseEvent = store.insertScheduleEvent.mock
-            .calls[0]?.[0] as Record<string, unknown>
+        const pauseEvent = store.insertScheduleEvent.mock.calls[0]?.[0]
+        if (pauseEvent === undefined) throw new Error('expected pause event')
         expect(pauseEvent).toMatchObject({ kind: 'paused', actor: 'user-2' })
         expect(String(pauseEvent.summary)).toContain('maintenance window')
 
@@ -559,8 +556,7 @@ describe('database backup schedule controls', () => {
         expect(resumed.pausedAt).toBeNull()
         expect(resumed.pausedBy).toBeNull()
         expect(resumed.nextRunAt).toBeInstanceOf(Date)
-        const resumeEvent = store.insertScheduleEvent.mock
-            .calls[1]?.[0] as Record<string, unknown>
+        const resumeEvent = store.insertScheduleEvent.mock.calls[1]?.[0]
         expect(resumeEvent).toMatchObject({ kind: 'resumed', actor: 'user-3' })
 
         const doubleResume = await failureOf(
@@ -579,8 +575,7 @@ describe('database backup schedule controls', () => {
             service.deleteSchedule(SCHEDULE_ID, 'user-2')
         )
         expect(deleted).toEqual({ deleted: true, id: SCHEDULE_ID })
-        const deleteEvent = store.insertScheduleEvent.mock
-            .calls[1]?.[0] as Record<string, unknown>
+        const deleteEvent = store.insertScheduleEvent.mock.calls[1]?.[0]
         expect(deleteEvent).toMatchObject({ kind: 'deleted', actor: 'user-2' })
         // The delete event is recorded BEFORE the row disappears.
         expect(
@@ -620,6 +615,7 @@ describe('database backup schedule controls', () => {
     it('runs local backups without yielding BackupDestination', async () => {
         const root = await mkdtemp(join(tmpdir(), 'deployer-backup-'))
         roots.push(root)
+        // eslint-disable-next-line turbo/no-undeclared-env-vars -- test overrides runtime backup directory
         process.env.DATABASE_BACKUP_DIR = root
         const { store, finished } = makeStore({})
         const { service } = makeService({ store })
@@ -646,6 +642,7 @@ describe('database backup schedule controls', () => {
     it('runs s3 backups and records verified/unverified/failed/not-configured copy states honestly', async () => {
         const root = await mkdtemp(join(tmpdir(), 'deployer-backup-'))
         roots.push(root)
+        // eslint-disable-next-line turbo/no-undeclared-env-vars -- test overrides runtime backup directory
         process.env.DATABASE_BACKUP_DIR = root
         const cases: readonly {
             readonly name: string
@@ -780,6 +777,7 @@ describe('database backup schedule controls', () => {
     it('attempts best-effort remote delete when retention prunes an artifact with an offsite copy', async () => {
         const root = await mkdtemp(join(tmpdir(), 'deployer-backup-'))
         roots.push(root)
+        // eslint-disable-next-line turbo/no-undeclared-env-vars -- test overrides runtime backup directory
         process.env.DATABASE_BACKUP_DIR = root
         const oldArtifact: DatabaseBackupExecutionDetail = {
             id: '44444444-4444-4444-8444-444444444444',
@@ -848,6 +846,7 @@ describe('database backup schedule controls', () => {
     })
 
     it('refuses a backup with typed backup_destination_not_configured when DATABASE_BACKUP_DIR is unset', async () => {
+        // eslint-disable-next-line turbo/no-undeclared-env-vars -- test overrides runtime backup directory
         delete process.env.DATABASE_BACKUP_DIR
         const { store } = makeStore({})
         const { service } = makeService({ store })
@@ -870,6 +869,7 @@ describe('database backup schedule controls', () => {
     })
 
     it('reports the local destination status honestly without a writable-layer fallback', async () => {
+        // eslint-disable-next-line turbo/no-undeclared-env-vars -- test overrides runtime backup directory
         delete process.env.DATABASE_BACKUP_DIR
         const { store } = makeStore({})
         const { service } = makeService({
@@ -886,7 +886,7 @@ describe('database backup schedule controls', () => {
             envVar: 'DATABASE_BACKUP_DIR',
             path: null,
         })
-        expect(status.local?.reason).toContain('DATABASE_BACKUP_DIR')
-        expect(status.local?.reason).not.toContain('storage/backups')
+        expect(status.local.reason).toContain('DATABASE_BACKUP_DIR')
+        expect(status.local.reason).not.toContain('storage/backups')
     })
 })

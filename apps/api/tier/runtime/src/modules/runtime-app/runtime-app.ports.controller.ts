@@ -3,13 +3,13 @@ import { Implement } from '@orpc/nest'
 import { Effect } from 'effect'
 
 import { accessDelegated, procedure } from '@deployer/nest-effect'
+import type { RuntimeScope } from '@deployer/runtime-app-contracts'
 import {
     domainAppNetworkPortAllocateContract,
     domainAppNetworkPortExposeContract,
     domainAppNetworkPortReleaseContract,
     domainAppNetworkPortsListContract,
 } from '@deployer/runtime-app-contracts/modules/network/index'
-import type { RuntimeScope } from '@deployer/runtime-app-contracts'
 
 import {
     G03_DELEGATED_REASON,
@@ -116,13 +116,12 @@ export class RuntimeAppPortsController {
                 )
                 const service = yield* RuntimeAppPortsService
                 const builders = errors as unknown as G03ErrorBuilders
-                const params = paramsOf(
-                    input as never as { params?: { publicationId?: string } },
-                    { publicationId: '' }
-                )
+                const params = paramsOf(input, {
+                    publicationId: '',
+                })
                 const body = bodyOf(input)
                 return yield* service
-                    .exposePort(claims, params.publicationId ?? '', body)
+                    .exposePort(claims, params.publicationId, body)
                     .pipe(
                         Effect.mapError((error) =>
                             mapRuntimeAppG03Error(error, claims, builders)
@@ -143,12 +142,11 @@ export class RuntimeAppPortsController {
                 )
                 const service = yield* RuntimeAppPortsService
                 const builders = errors as unknown as G03ErrorBuilders
-                const params = paramsOf(
-                    input as never as { params?: { publicationId?: string } },
-                    { publicationId: '' }
-                )
+                const params = paramsOf(input, {
+                    publicationId: '',
+                })
                 return yield* service
-                    .releasePort(claims, params.publicationId ?? '')
+                    .releasePort(claims, params.publicationId)
                     .pipe(
                         Effect.mapError((error) =>
                             mapRuntimeAppG03Error(error, claims, builders)

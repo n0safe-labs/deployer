@@ -13,9 +13,9 @@ import {
 
 import { RunbookController } from './controllers/runbook.controller'
 import { RunbooksModule } from './runbooks.module'
+import { RunbookService } from './services/runbook/runbook.service'
 import { RunbookExecutor } from './services/runbook-executor/runbook-executor.service'
 import { RunbookScheduler } from './services/runbook-scheduler/runbook-scheduler.service'
-import { RunbookService } from './services/runbook/runbook.service'
 
 /**
  * The module is imported by Worker B's `AutomationModule`; this spec fails if

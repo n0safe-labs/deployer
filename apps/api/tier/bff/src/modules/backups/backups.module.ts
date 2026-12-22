@@ -3,10 +3,18 @@ import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { ServiceClientRegistry } from '@/clients/service-registry'
 
+import { PlatformAuditModule } from '../platform-audit/platform-audit.module'
+import { PlatformAuditRepository } from '../platform-audit/repositories/platform-audit.repository'
+import { PlatformAuditService } from '../platform-audit/services/platform-audit.service'
+
+import { BackupDestinationRepository } from './backup-destinations.port'
 import { BackupsClientsPort } from './backups.clients.port'
+import { BackupDestinationsController } from './controllers/backup-destinations.controller'
 import { BackupsController } from './controllers/backups.controller'
+import { BackupDestinationRepositoryImpl } from './repositories/backup-destination.repository'
 import { BackupRunRepository } from './repositories/backup-run.repository'
 import { BackupScheduleRepository } from './repositories/backup-schedule.repository'
+import { BackupDestinationsService } from './services/backup-destinations/backup-destinations.service'
 import { BackupScheduleService } from './services/backup-schedule/backup-schedule.service'
 import { BackupsService } from './services/backups/backups.service'
 import { PlatformBackupScheduler } from './services/platform-backup-scheduler/platform-backup-scheduler.service'
@@ -30,12 +38,17 @@ import { PlatformBackupScheduler } from './services/platform-backup-scheduler/pl
  */
 export class BackupsModule extends createModuleContext(
     {
-        controllers: [BackupsController],
+        imports: [PlatformAuditModule],
+        controllers: [BackupsController, BackupDestinationsController],
         providers: [
             {
                 provide: BackupsClientsPort,
                 useFactory: () =>
                     new ServiceClientRegistry({ timeoutMs: 120_000 }),
+            },
+            {
+                provide: BackupDestinationRepository,
+                useClass: BackupDestinationRepositoryImpl,
             },
             {
                 provide: BackupScheduleRepository,
@@ -50,6 +63,10 @@ export class BackupsModule extends createModuleContext(
                 useClass: BackupScheduleService.live,
             },
             {
+                provide: BackupDestinationsService,
+                useClass: BackupDestinationsService.live,
+            },
+            {
                 provide: PlatformBackupScheduler,
                 useClass: PlatformBackupScheduler.live,
             },
@@ -58,5 +75,10 @@ export class BackupsModule extends createModuleContext(
         ],
     },
     BackupsService,
+    BackupDestinationsService,
+    BackupScheduleRepository,
+    BackupDestinationRepository,
+    PlatformAuditRepository,
+    PlatformAuditService,
     DatabasePort
 ) {}

@@ -1,5 +1,8 @@
 import { randomUUID } from 'node:crypto'
 
+import type { z } from 'zod/v4'
+
+import { parseCron, parseInterval, nextRunAt } from '@deployer/capabilities'
 import {
     RUNTIME_EVENT_LIFECYCLE_TAIL_DEFAULT,
     RUNTIME_PROCESS_EXEC_DEFAULT_MAX_OUTPUT_BYTES,
@@ -23,8 +26,6 @@ import {
     type RuntimeProcess,
     type WorkloadAssertionClaims,
 } from '@deployer/runtime-app-contracts'
-import type { z } from 'zod/v4'
-import { parseCron, parseInterval, nextRunAt } from '@deployer/capabilities'
 
 import { canonicalJson, sha256Hex } from './runtime-app.model'
 
@@ -243,7 +244,7 @@ export type RuntimeJobRecord = {
     readonly leaseOwner: string | null
     readonly leaseExpiresAt: Date | null
     readonly heartbeatAt: Date | null
-    readonly result: unknown | null
+    readonly result: unknown
     readonly error: string | null
     readonly cancelledAt: Date | null
     readonly completedAt: Date | null
@@ -264,7 +265,7 @@ export type RuntimeJobAttemptRecord = {
     readonly heartbeatAt: Date | null
     readonly leaseExpiresAt: Date
     readonly finishedAt: Date | null
-    readonly result: unknown | null
+    readonly result: unknown
     readonly error: string | null
     readonly createdAt: Date
 }
@@ -399,10 +400,16 @@ export type RuntimeAppG04AuditEvent = {
 }
 
 export type RuntimeAppG04ConfigShape = {
+    /**
+     * @deprecated Legacy env toggle kept for sidecar hardening compatibility.
+     * Runtime-app process gates use the real capability ports instead.
+     */
     readonly cosignEnforceAvailable: boolean
+    /** @deprecated Legacy env toggle kept for sidecar hardening compatibility. */
     readonly egressDefaultDenyAvailable: boolean
     readonly imagePolicyAvailable: boolean
-    readonly approvalWorkflowAvailable: boolean
+    /** @deprecated Dead toggle; approval workflow availability is enforced by the real approval port. */
+    readonly approvalWorkflowAvailable?: boolean
     readonly workloadNetworkPrefix: string
     readonly eventRetentionHours: number
     readonly now?: () => Date
@@ -412,7 +419,6 @@ export const DEFAULT_G04_CONFIG: RuntimeAppG04ConfigShape = {
     cosignEnforceAvailable: false,
     egressDefaultDenyAvailable: false,
     imagePolicyAvailable: true,
-    approvalWorkflowAvailable: false,
     workloadNetworkPrefix: 'deployer-svc-',
     eventRetentionHours: RUNTIME_APP_EVENT_RETENTION_HOURS,
 }
@@ -427,8 +433,6 @@ export function resolveG04Config(
             env.RUNTIME_APP_EGRESS_DEFAULT_DENY_AVAILABLE === 'true',
         imagePolicyAvailable:
             env.RUNTIME_APP_IMAGE_POLICY_AVAILABLE !== 'false',
-        approvalWorkflowAvailable:
-            env.RUNTIME_APP_APPROVAL_WORKFLOW_AVAILABLE === 'true',
         workloadNetworkPrefix:
             env.RUNTIME_APP_WORKLOAD_NETWORK_PREFIX ?? 'deployer-svc-',
         eventRetentionHours:
@@ -667,7 +671,7 @@ export function buildHardenedProcessSpec(
 
 export function toRuntimeProcess(row: RuntimeAppProcessRecord): RuntimeProcess {
     return {
-        id: row.id!,
+        id: row.id,
         serviceId: row.serviceId,
         deploymentId: row.deploymentId,
         environment: row.environment,

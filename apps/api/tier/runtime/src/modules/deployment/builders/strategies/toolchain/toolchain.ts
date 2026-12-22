@@ -5,6 +5,7 @@ import path from 'node:path'
 import { Effect } from 'effect'
 
 import { fromAbortable } from '@n0safe-labs/effect-core'
+
 import { buildLogSecretGuard } from '@deployer/shared/core/modules/secrets/scan'
 
 import { redactSecrets } from '../../build-output/build-output.log'

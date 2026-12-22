@@ -4,9 +4,14 @@ import { DockerEngine } from '@deployer/docker'
 import { EffectHost } from '@deployer/nest-effect'
 import { RuntimeConfigurationAccessorService } from '@deployer/shared/core/modules/configuration/services/runtime-configuration-accessor/runtime-configuration-accessor.service'
 import { OperatorWebhookNotifier } from '@deployer/shared/core/modules/notifications/operator-webhook/operator-webhook.notifier'
+import { attempt } from '@deployer/shared/core/utils/effects'
 import { SwarmCluster } from '@deployer/swarm'
 
-import { attempt } from '@deployer/shared/core/utils/effects'
+import { DeploymentRefused } from '../../../../core/runtime.errors'
+import {
+    isServiceDraft,
+    SERVICE_DRAFT_REASON,
+} from '../../../deployment/rules/service-draft.guard'
 import {
     resolveBuildInputs,
     resolveDeploymentRequest,
@@ -26,7 +31,6 @@ import {
     type ServiceScheduleRun,
 } from '../../repositories/service-schedule.repository'
 import { ScheduleDeploymentPort } from '../../schedule.ports'
-
 import {
     buildScheduleContainerPlan,
     type SchedulePlanResult,
@@ -127,6 +131,16 @@ export class ServiceScheduleRunner extends Context.Service<
             let environmentName = 'unknown'
             return Effect.gen(function* () {
                 const schedules = yield* ServiceScheduleRepository
+                const serviceState = yield* schedules
+                    .findServiceDeployState(schedule.serviceId)
+                    .pipe(Effect.catch(() => Effect.succeed(null)))
+                if (isServiceDraft(serviceState)) {
+                    return {
+                        ok: false as const,
+                        reason: SERVICE_DRAFT_REASON,
+                        environment: environmentName,
+                    }
+                }
                 const deployments = yield* ScheduleDeploymentPort
                 const accessor = yield* RuntimeConfigurationAccessorService
                 const docker = yield* DockerEngine
@@ -275,9 +289,11 @@ export class ServiceScheduleRunner extends Context.Service<
                     Effect.succeed({
                         ok: false as const,
                         reason:
-                            error instanceof Error
-                                ? error.message
-                                : String(error),
+                            error instanceof DeploymentRefused
+                                ? error.reason
+                                : error instanceof Error
+                                  ? error.message
+                                  : String(error),
                         environment: environmentName,
                     })
                 )

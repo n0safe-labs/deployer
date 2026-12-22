@@ -46,42 +46,41 @@ describe('process hardening gate matrix', () => {
     })
 
     it('refuses root uid/gid, privileged, added capabilities, missing ALL drop, writable rootfs, no-new-privileges off and non-default seccomp', () => {
-        const cases: Array<[Partial<ProcessHardeningPolicy>, string, string]> =
+        const cases: [Partial<ProcessHardeningPolicy>, string, string][] = [
+            [{ runAsUid: 0 }, 'run_as_root_forbidden', 'runAsUid'],
+            [{ runAsGid: 0 }, 'run_as_root_forbidden', 'runAsGid'],
+            [{ privileged: true }, 'privileged_forbidden', 'privileged'],
             [
-                [{ runAsUid: 0 }, 'run_as_root_forbidden', 'runAsUid'],
-                [{ runAsGid: 0 }, 'run_as_root_forbidden', 'runAsGid'],
-                [{ privileged: true }, 'privileged_forbidden', 'privileged'],
-                [
-                    { capabilitiesAdd: ['NET_RAW'] },
-                    'capabilities_add_forbidden',
-                    'capabilitiesAdd',
-                ],
-                [
-                    { capabilitiesDrop: ['NET_RAW'] },
-                    'capabilities_drop_required',
-                    'capabilitiesDrop',
-                ],
-                [
-                    { readonlyRootfs: false },
-                    'readonly_rootfs_required',
-                    'readonlyRootfs',
-                ],
-                [
-                    { noNewPrivileges: false },
-                    'no_new_privileges_required',
-                    'noNewPrivileges',
-                ],
-                [
-                    { seccompProfile: 'unconfined' },
-                    'seccomp_profile_unsupported',
-                    'seccompProfile',
-                ],
-                [
-                    { seccompProfile: 'RuntimeDefault2' },
-                    'seccomp_profile_unsupported',
-                    'seccompProfile',
-                ],
-            ]
+                { capabilitiesAdd: ['NET_RAW'] },
+                'capabilities_add_forbidden',
+                'capabilitiesAdd',
+            ],
+            [
+                { capabilitiesDrop: ['NET_RAW'] },
+                'capabilities_drop_required',
+                'capabilitiesDrop',
+            ],
+            [
+                { readonlyRootfs: false },
+                'readonly_rootfs_required',
+                'readonlyRootfs',
+            ],
+            [
+                { noNewPrivileges: false },
+                'no_new_privileges_required',
+                'noNewPrivileges',
+            ],
+            [
+                { seccompProfile: 'unconfined' },
+                'seccomp_profile_unsupported',
+                'seccompProfile',
+            ],
+            [
+                { seccompProfile: 'RuntimeDefault2' },
+                'seccomp_profile_unsupported',
+                'seccompProfile',
+            ],
+        ]
         for (const [overrides, reason, field] of cases) {
             const error = refusal(safePolicy(overrides))
             expect(error, reason).toBeInstanceOf(RuntimeAppG03PreconditionError)
@@ -143,7 +142,7 @@ describe('process hardening gate matrix', () => {
         expect(safe.HostConfig.Privileged).toBe(false)
 
         const { seccompProfile: _omitSeccomp, ...safeWithoutSeccomp } = safe
-        const variants: Array<[unknown, string]> = [
+        const variants: [unknown, string][] = [
             [safeWithoutSeccomp, 'seccomp_profile_unsupported'],
             [
                 { ...safe, seccompProfile: 'unconfined' },
@@ -326,8 +325,9 @@ describe('engine inspect hardening verification', () => {
             'securityOpt',
             'networkMode',
         ] as const) {
-            const inspect: Record<string, unknown> = { ...baseInspect }
-            delete inspect[field]
+            const inspect: Record<string, unknown> = Object.fromEntries(
+                Object.entries(baseInspect).filter(([key]) => key !== field)
+            )
             const result = verifyProcessInspectHardening({
                 inspect,
                 expectedNetwork: 'deployer-svc-svc',
@@ -342,9 +342,9 @@ describe('engine inspect hardening verification', () => {
 
     it('rejects inspect missing or with a non-RuntimeDefault seccomp profile', () => {
         const { seccompProfile: _omit, ...withoutSeccomp } = baseInspect
-        const cases: Array<
-            Parameters<typeof verifyProcessInspectHardening>[0]['inspect']
-        > = [
+        const cases: Parameters<
+            typeof verifyProcessInspectHardening
+        >[0]['inspect'][] = [
             withoutSeccomp,
             { ...baseInspect, seccompProfile: 'unconfined' },
             { ...baseInspect, seccompProfile: 'unknown' },
@@ -363,7 +363,7 @@ describe('engine inspect hardening verification', () => {
     })
 
     it('reports mismatch when the engine did not honor hardening', () => {
-        const mismatches: Array<[Record<string, unknown>, string]> = [
+        const mismatches: [Record<string, unknown>, string][] = [
             [{ privileged: true }, 'privileged'],
             [{ readonlyRootfs: false }, 'readonlyRootfs'],
             [{ capDrop: ['NET_RAW'] }, 'capDrop'],
@@ -421,7 +421,7 @@ describe('process policy update weakening checks', () => {
     })
 
     it('refuses each weakening field with typed details', () => {
-        const cases: Array<[Record<string, unknown>, string, string]> = [
+        const cases: [Record<string, unknown>, string, string][] = [
             [
                 { runAsUid: 0 },
                 'hardening_policy_weakening_forbidden',

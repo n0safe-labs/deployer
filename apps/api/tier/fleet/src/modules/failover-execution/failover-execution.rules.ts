@@ -162,6 +162,97 @@ function refusalOf(
 }
 
 /**
+ * Health gate for the live traffic switch adapter.
+ *
+ * Reuses the same fact contract as preflight: when a health source is missing
+ * or unhealthy it returns the typed refusal (code + dependency + manual
+ * runbook) instead of letting the adapter redirect traffic blindly. In the
+ * source region only the liveness source's presence is required — a dead
+ * source is the reason to fail over, not a reason to refuse.
+ */
+export function switchHealthRefusal(
+    facts: FailoverFacts,
+    fromRegion: string,
+    toRegion: string,
+    maxReplicationLagSeconds?: number
+): FailoverRefusal | null {
+    const target = facts.targetRegion
+    if (!target.available) {
+        return refusalOf(
+            'target_region_facts_unavailable',
+            target.dependency,
+            target.reason
+        )
+    }
+    if (!target.value.available) {
+        return refusalOf(
+            'target_region_unavailable',
+            `region:${toRegion}`,
+            target.value.detail ??
+                `Target region '${toRegion}' has no available nodes.`
+        )
+    }
+    if (!target.value.ready) {
+        return refusalOf(
+            'target_region_not_ready',
+            `region:${toRegion}`,
+            target.value.detail ?? `Target region '${toRegion}' is not ready.`
+        )
+    }
+    const source = facts.sourcePrimary
+    if (!source.available) {
+        return refusalOf(
+            'source_primary_facts_unavailable',
+            source.dependency,
+            source.reason
+        )
+    }
+    const quorum = facts.quorum
+    if (!quorum.available) {
+        return refusalOf(
+            'quorum_facts_unavailable',
+            quorum.dependency,
+            quorum.reason
+        )
+    }
+    if (!quorum.value.healthy) {
+        return refusalOf(
+            'quorum_unhealthy',
+            'swarm-quorum',
+            quorum.value.detail ??
+                `Swarm manager quorum/control plane for '${fromRegion}' is not healthy.`
+        )
+    }
+    const replication = facts.replication
+    if (!replication.available) {
+        return refusalOf(
+            'replication_facts_unavailable',
+            replication.dependency,
+            replication.reason
+        )
+    }
+    if (!replication.value.dependentResourcesReady) {
+        return refusalOf(
+            'dependent_resources_not_ready',
+            'dependent-resources',
+            replication.value.detail ??
+                'Dependent resources in the target region are not ready.'
+        )
+    }
+    if (
+        maxReplicationLagSeconds !== undefined &&
+        replication.value.lagSeconds > maxReplicationLagSeconds
+    ) {
+        return refusalOf(
+            'replication_lag_exceeded',
+            'replication-lag',
+            `Replication lag ${String(replication.value.lagSeconds)}s exceeds the plan limit ${String(maxReplicationLagSeconds)}s.`
+        )
+    }
+    return null
+}
+
+/**
  * Evaluate the live/drill preflight from the injected fact sources.
  *
  * A missing source or capability becomes a `blocked` step with a typed refusal

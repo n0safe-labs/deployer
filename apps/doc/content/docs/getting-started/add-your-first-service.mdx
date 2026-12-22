@@ -10,12 +10,11 @@ Adding a service has two short steps up front and one longer one afterwards. You
 
 Open Add service from the group the service belongs to. The form opens pre-filled from that group, and shows where each default comes from: the domain from the nearest group that sets one, the builder and runner defaults, the tier and owner, and the environments you can choose from.
 
-<DocCallout tone="warning" title="Planned">
-    A group will carry a blueprint that says what a new service created there
-    starts with: stack, builder, runner, tier and owner. The form will open
-    pre-filled from the blueprint and from every setting the group inherits from
-    the groups above it. Today the form opens from the project you are in, and
-    settings are not inherited between groups.
+<DocCallout tone="info" title="Available">
+    A group stores a blueprint that says what a new service created there starts
+    with: stack, builder, runner, tier and owner, returned by the tree API.
+    Settings inherited from the groups above are resolved with provenance;
+    add-service prefill from the blueprint is not wired on every screen yet.
 </DocCallout>
 
 ## Step 1: choose what kind

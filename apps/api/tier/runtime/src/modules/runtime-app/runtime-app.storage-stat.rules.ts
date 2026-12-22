@@ -46,8 +46,8 @@ export function buildFreeSpaceWarnings(input: {
             thresholdBytes: input.warnFreeBytes ?? null,
             thresholdPercent: input.warnFreePercent ?? null,
             message: critical
-                ? `Volume has critical free space (${input.freeBytes} bytes free${freePercent === null ? '' : `, ${freePercent.toFixed(1)}%`})`
-                : `Volume has low free space (${input.freeBytes} bytes free${freePercent === null ? '' : `, ${freePercent.toFixed(1)}%`})`,
+                ? `Volume has critical free space (${String(input.freeBytes)} bytes free${freePercent === null ? '' : `, ${freePercent.toFixed(1)}%`})`
+                : `Volume has low free space (${String(input.freeBytes)} bytes free${freePercent === null ? '' : `, ${freePercent.toFixed(1)}%`})`,
         })
     }
     if (
@@ -61,7 +61,7 @@ export function buildFreeSpaceWarnings(input: {
                 code: 'inodes_low',
                 thresholdBytes: null,
                 thresholdPercent: 5,
-                message: `Volume has low free inodes (${input.inodesFree} of ${input.inodesTotal} free, ${inodesPercent.toFixed(1)}%)`,
+                message: `Volume has low free inodes (${String(input.inodesFree)} of ${String(input.inodesTotal)} free, ${inodesPercent.toFixed(1)}%)`,
             })
         }
     }

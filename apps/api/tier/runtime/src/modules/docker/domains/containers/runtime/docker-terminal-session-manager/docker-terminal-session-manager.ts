@@ -29,17 +29,6 @@ import {
     RuntimeInvalid,
     RuntimeNotFound,
 } from '../../../../../../core/runtime.errors'
-
-import {
-    boundTerminalHistoryData,
-    redactTerminalSecrets,
-} from '../terminal-history/terminal-redaction'
-
-import type {
-    PersistedTerminalEvent,
-    PersistedTerminalSession,
-} from '../terminal-history/terminal-history.repository'
-
 import { execInContainer } from '../container-exec'
 import {
     TERMINAL_SESSION_IDLE_TIMEOUT_MS,
@@ -56,6 +45,15 @@ import {
     type TerminalSession,
     type TerminalSessionEvent,
 } from '../container-runtime-helpers/container-runtime-helpers'
+import {
+    boundTerminalHistoryData,
+    redactTerminalSecrets,
+} from '../terminal-history/terminal-redaction'
+
+import type {
+    PersistedTerminalEvent,
+    PersistedTerminalSession,
+} from '../terminal-history/terminal-history.repository'
 
 /** Promise-facing persistence port injected into the manager (live or test). */
 export type TerminalHistoryPersistencePort = {
@@ -72,6 +70,12 @@ export type TerminalHistoryPersistencePort = {
 type ResizableTerminalStream = {
     resize?: (size: { cols: number; rows: number }) => void
     setWindow?: (rows: number, cols: number) => void
+}
+
+function asResizableTerminalStream(
+    stream: unknown
+): ResizableTerminalStream | null {
+    return typeof stream === 'object' && stream !== null ? stream : null
 }
 
 type TerminalSessionManagerOptions = {
@@ -356,59 +360,64 @@ export class TerminalSessionManager {
     }
 
     /** Resize the PTY when the retained exec stream supports it; otherwise refuse typed. */
-    async resizeContainerTerminalSession(
+    resizeContainerTerminalSession(
         input: DockerContainerTerminalResizeBodyInput
-    ) {
-        if (
-            !Number.isInteger(input.cols) ||
-            input.cols < DOCKER_CONTAINER_TERMINAL_RESIZE_MIN_COLS ||
-            input.cols > DOCKER_CONTAINER_TERMINAL_RESIZE_MAX_COLS
-        ) {
-            throw new RuntimeInvalid({
-                reason: `Invalid terminal width '${String(input.cols)}': cols must be an integer in ${String(DOCKER_CONTAINER_TERMINAL_RESIZE_MIN_COLS)}..${String(DOCKER_CONTAINER_TERMINAL_RESIZE_MAX_COLS)}.`,
-            })
-        }
-        if (
-            !Number.isInteger(input.rows) ||
-            input.rows < DOCKER_CONTAINER_TERMINAL_RESIZE_MIN_ROWS ||
-            input.rows > DOCKER_CONTAINER_TERMINAL_RESIZE_MAX_ROWS
-        ) {
-            throw new RuntimeInvalid({
-                reason: `Invalid terminal height '${String(input.rows)}': rows must be an integer in ${String(DOCKER_CONTAINER_TERMINAL_RESIZE_MIN_ROWS)}..${String(DOCKER_CONTAINER_TERMINAL_RESIZE_MAX_ROWS)}.`,
-            })
-        }
-        const session = this.getTerminalSessionOrThrow(input.sessionId)
-        if (session.closed) {
-            throw new RuntimeNotFound({
-                reason: `Terminal session '${input.sessionId}' is closed`,
-            })
-        }
-        const stream = session.stream as
-            (typeof session.stream & ResizableTerminalStream) | null
-        const canResize =
-            stream !== null &&
-            (typeof stream.resize === 'function' ||
-                typeof stream.setWindow === 'function')
-        if (!canResize) {
-            throw new RuntimeInvalid({
-                reason: `Terminal resize is unavailable: missing capability docker-exec-resize (Docker exec transport exposes no resize/setWindow handle without a packages/docker change). Session '${input.sessionId}' was not resized. Manual path: run 'stty rows ${String(input.rows)} cols ${String(input.cols)}' inside the shell.`,
-            })
-        }
-        try {
-            if (typeof stream.resize === 'function') {
-                stream.resize({ cols: input.cols, rows: input.rows })
-            } else {
-                stream.setWindow?.(input.rows, input.cols)
+    ): Promise<{ readonly ok: true; readonly timestamp: string }> {
+        return Promise.resolve().then(() => {
+            if (
+                !Number.isInteger(input.cols) ||
+                input.cols < DOCKER_CONTAINER_TERMINAL_RESIZE_MIN_COLS ||
+                input.cols > DOCKER_CONTAINER_TERMINAL_RESIZE_MAX_COLS
+            ) {
+                throw new RuntimeInvalid({
+                    reason: `Invalid terminal width '${String(input.cols)}': cols must be an integer in ${String(DOCKER_CONTAINER_TERMINAL_RESIZE_MIN_COLS)}..${String(DOCKER_CONTAINER_TERMINAL_RESIZE_MAX_COLS)}.`,
+                })
             }
-        } catch (error) {
-            throw new RuntimeInvalid({
-                reason: `Terminal resize failed for session '${input.sessionId}': ${formatError(error)}`,
-            })
-        }
-        return {
-            ok: true as const,
-            timestamp: new Date().toISOString(),
-        }
+            if (
+                !Number.isInteger(input.rows) ||
+                input.rows < DOCKER_CONTAINER_TERMINAL_RESIZE_MIN_ROWS ||
+                input.rows > DOCKER_CONTAINER_TERMINAL_RESIZE_MAX_ROWS
+            ) {
+                throw new RuntimeInvalid({
+                    reason: `Invalid terminal height '${String(input.rows)}': rows must be an integer in ${String(DOCKER_CONTAINER_TERMINAL_RESIZE_MIN_ROWS)}..${String(DOCKER_CONTAINER_TERMINAL_RESIZE_MAX_ROWS)}.`,
+                })
+            }
+            const session = this.getTerminalSessionOrThrow(input.sessionId)
+            if (session.closed) {
+                throw new RuntimeNotFound({
+                    reason: `Terminal session '${input.sessionId}' is closed`,
+                })
+            }
+            const stream = asResizableTerminalStream(session.stream)
+            if (stream === null) {
+                throw new RuntimeInvalid({
+                    reason: `Terminal resize is unavailable: missing capability docker-exec-resize (Docker exec transport exposes no resize/setWindow handle without a packages/docker change). Session '${input.sessionId}' was not resized. Manual path: run 'stty rows ${String(input.rows)} cols ${String(input.cols)}' inside the shell.`,
+                })
+            }
+            if (
+                typeof stream.resize !== 'function' &&
+                typeof stream.setWindow !== 'function'
+            ) {
+                throw new RuntimeInvalid({
+                    reason: `Terminal resize is unavailable: missing capability docker-exec-resize (Docker exec transport exposes no resize/setWindow handle without a packages/docker change). Session '${input.sessionId}' was not resized. Manual path: run 'stty rows ${String(input.rows)} cols ${String(input.cols)}' inside the shell.`,
+                })
+            }
+            try {
+                if (typeof stream.resize === 'function') {
+                    stream.resize({ cols: input.cols, rows: input.rows })
+                } else {
+                    stream.setWindow?.(input.rows, input.cols)
+                }
+            } catch (error) {
+                throw new RuntimeInvalid({
+                    reason: `Terminal resize failed for session '${input.sessionId}': ${formatError(error)}`,
+                })
+            }
+            return {
+                ok: true as const,
+                timestamp: new Date().toISOString(),
+            }
+        })
     }
 
     async sendContainerTerminalInput(

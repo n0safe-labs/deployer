@@ -912,7 +912,7 @@ export function safeBranchError(reason: unknown): string {
         .replace(/(password|secret|token|key)\s*=\s*[^\s;]+/gi, '$1=<redacted>')
         .replace(
             /--(?:password|username)\s+\S+/gi,
-            (match) => `${match.split(/\s/)[0]} <redacted>`
+            (match) => `${match.split(/\s/)[0] ?? match} <redacted>`
         )
     return redacted.slice(0, MAX_ERROR_LENGTH)
 }

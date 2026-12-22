@@ -1,9 +1,12 @@
-import { Effect } from 'effect'
+import { Effect, Stream } from 'effect'
+import { Observable } from 'rxjs'
 import { describe, expect, it, vi } from 'vitest'
 
 import {
     logsExplorerQuerySchema,
     type LogsExplorerQuery,
+    type LogsStreamEvent,
+    type LogsStreamQuery,
 } from '@deployer/bff-contracts/modules/logs'
 
 import {
@@ -20,10 +23,104 @@ import type { ScreenReadServiceShape } from '../../../shared/screen-read/service
 
 const VISIBLE = '11111111-1111-4111-8111-111111111111'
 const OTHER = '22222222-2222-4222-8222-222222222222'
+const SECOND = '33333333-3333-4333-8333-333333333333'
 
 const SERVICES = [{ id: VISIBLE, name: 'api', projectId: 'p-1' }]
 
 type TestService = { id: string; name: string; projectId: string }
+
+function observableOf<T>(values: readonly T[]) {
+    return new Observable<T>((subscriber) => {
+        for (const value of values) subscriber.next(value)
+        subscriber.complete()
+    })
+}
+
+const STREAM_LINE = {
+    id: 'line-1',
+    containerId: 'c-1',
+    containerName: 'api-1',
+    nodeId: 'node-b',
+    serviceId: VISIBLE,
+    deploymentId: null,
+    projectId: null,
+    environment: 'production',
+    occurredAt: '2026-12-09T10:00:00.000Z',
+    stream: 'stdout' as const,
+    level: 'info' as const,
+    message: 'hello',
+}
+
+function streamWorld(
+    stream: ReturnType<typeof vi.fn>,
+    options: {
+        readonly services?: readonly TestService[]
+        readonly projectServices?: readonly TestService[]
+        readonly findService?: ReturnType<typeof vi.fn>
+    } = {}
+) {
+    const services = options.services ?? SERVICES
+    const projectServices = options.projectServices ?? services
+    const findService = options.findService ?? vi.fn(() => Effect.succeed(null))
+    const clients = {
+        effectFor: vi.fn(() => ({
+            explore: vi.fn(() => Effect.succeed({})),
+            stream,
+            listNodes: vi.fn(() => Effect.succeed([])),
+        })),
+    } as unknown as never
+    const listServices = vi.fn(() =>
+        Effect.succeed({
+            data: services,
+            meta: { limit: 200, hasMore: false },
+        })
+    )
+    const listProjectServices = vi.fn(() =>
+        Effect.succeed({
+            data: projectServices,
+            meta: { limit: 200, hasMore: false },
+        })
+    )
+    const reads = {
+        listServices,
+        listProjectServices,
+        listDeployments: vi.fn(() =>
+            Effect.succeed({ data: [], meta: { limit: 100, hasMore: false } })
+        ),
+        findService,
+    } as unknown as ScreenReadServiceShape
+    const run = async (query: Partial<LogsStreamQuery> = {}) => {
+        const full: LogsStreamQuery = {
+            follow: true,
+            limit: 300,
+            ...query,
+        }
+        const effect = new LogsService.live()
+            .stream(full)
+            .pipe(
+                Effect.provideService(LogsClientsPort, clients),
+                Effect.provideService(ScreenReadService, reads),
+                Effect.provideService(ProjectReadsPort, {} as never),
+                Effect.provideService(RuntimeReadsPort, {} as never)
+            )
+        const outcome = await Effect.runPromise(Effect.result(effect))
+        if (outcome._tag === 'Failure') {
+            return { ok: false as const, error: outcome.failure }
+        }
+        const events = await Effect.runPromise(
+            Stream.runCollect(outcome.success)
+        )
+        return { ok: true as const, events: [...events] }
+    }
+    return {
+        run,
+        clients,
+        stream,
+        listServices,
+        listProjectServices,
+        findService,
+    }
+}
 
 function runWithReads(
     explore: ReturnType<typeof vi.fn>,
@@ -371,5 +468,129 @@ describe('the log explorer screen read', () => {
                 search: 'x'.repeat(513),
             }).success
         ).toBe(false)
+    })
+})
+
+describe('the log stream visibility and delegation', () => {
+    it('sends the visible-service intersection and forwards stream filters', async () => {
+        const events: LogsStreamEvent[] = [
+            { type: 'line', line: STREAM_LINE },
+            { type: 'end', emitted: 1, reason: 'caught-up' },
+        ]
+        const stream = vi.fn((_input: unknown) =>
+            Effect.succeed(observableOf(events))
+        )
+        const world = streamWorld(stream, {
+            services: [
+                { id: VISIBLE, name: 'api', projectId: 'p-1' },
+                { id: SECOND, name: 'worker', projectId: 'p-1' },
+            ],
+        })
+
+        const result = await world.run({
+            serviceIds: [VISIBLE],
+            environment: 'production',
+            levels: ['info'],
+            streams: ['stdout'],
+            search: 'timeout',
+            after: new Date('2026-12-09T09:59:59.000Z'),
+            afterId: OTHER,
+            follow: false,
+        })
+
+        expect(result.ok).toBe(true)
+        if (!result.ok) return
+        expect(stream).toHaveBeenCalledTimes(1)
+        expect(stream.mock.calls[0]?.[0]).toMatchObject({
+            query: {
+                serviceIds: [VISIBLE],
+                environment: 'production',
+                levels: ['info'],
+                streams: ['stdout'],
+                search: 'timeout',
+                after: new Date('2026-12-09T09:59:59.000Z'),
+                afterId: OTHER,
+                follow: false,
+                limit: 300,
+            },
+        })
+        expect(result.events).toEqual(events)
+    })
+
+    it('excludes a hidden service id from a mixed request before calling the runtime', async () => {
+        const stream = vi.fn((_input: unknown) =>
+            Effect.succeed(observableOf<LogsStreamEvent>([]))
+        )
+        const world = streamWorld(stream)
+
+        const result = await world.run({
+            serviceIds: [VISIBLE, OTHER],
+            follow: true,
+        })
+
+        expect(result.ok).toBe(true)
+        expect(stream).toHaveBeenCalledTimes(1)
+        expect(stream.mock.calls[0]?.[0]).toMatchObject({
+            query: { serviceIds: [VISIBLE] },
+        })
+        expect(world.findService).toHaveBeenCalledWith(OTHER)
+    })
+
+    it('refuses a request for only hidden services without calling the runtime', async () => {
+        const stream = vi.fn(() =>
+            Effect.succeed(observableOf<LogsStreamEvent>([]))
+        )
+        const world = streamWorld(stream, {
+            findService: vi.fn(() => Effect.fail(new Error('forbidden'))),
+        })
+
+        const result = await world.run({ serviceIds: [OTHER] })
+
+        expect(result.ok).toBe(false)
+        if (result.ok) return
+        expect(result.error).toMatchObject({ code: 'FORBIDDEN' })
+        expect(stream).not.toHaveBeenCalled()
+    })
+
+    it('refuses a cross-tenant project request and never forwards the service', async () => {
+        const projectId = '44444444-4444-4444-8444-444444444444'
+        const stream = vi.fn(() =>
+            Effect.succeed(observableOf<LogsStreamEvent>([]))
+        )
+        const world = streamWorld(stream, {
+            services: [],
+            projectServices: [],
+            findService: vi.fn(() =>
+                Effect.succeed({
+                    id: OTHER,
+                    name: 'foreign',
+                    projectId: 'p-other',
+                })
+            ),
+        })
+
+        const result = await world.run({ projectId, serviceIds: [OTHER] })
+
+        expect(result.ok).toBe(false)
+        if (result.ok) return
+        expect(result.error).toMatchObject({ code: 'FORBIDDEN' })
+        expect(world.listProjectServices).toHaveBeenCalledWith(projectId)
+        expect(stream).not.toHaveBeenCalled()
+    })
+
+    it('ends an empty visible tail without calling the runtime', async () => {
+        const stream = vi.fn(() =>
+            Effect.succeed(observableOf<LogsStreamEvent>([]))
+        )
+        const world = streamWorld(stream, { services: [] })
+
+        const result = await world.run()
+
+        expect(result.ok).toBe(true)
+        if (!result.ok) return
+        expect(stream).not.toHaveBeenCalled()
+        expect(result.events).toEqual([
+            { type: 'end', emitted: 0, reason: 'caught-up' },
+        ])
     })
 })

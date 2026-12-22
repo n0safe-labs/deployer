@@ -361,7 +361,7 @@ export type RunbookWebhookTriggerValidation =
 export function validateWebhookTrigger(
     config: RunbookTriggerConfig
 ): RunbookWebhookTriggerValidation {
-    const raw = config.dedupeKey
+    const raw: unknown = config.dedupeKey
     if (raw === undefined || raw === null) {
         return { ok: true, dedupeKey: null }
     }

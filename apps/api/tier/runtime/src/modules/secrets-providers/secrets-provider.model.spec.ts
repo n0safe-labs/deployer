@@ -1,6 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 
-import { configureSchemaCodecs } from '@deployer/schema/codecs/codec-registry'
 import {
     infisicalExternalSecretReference,
     infisicalSecretsProviderConfigSchema,
@@ -12,6 +11,7 @@ import {
     vaultExternalSecretReference,
     vaultSecretsProviderConfigSchema,
 } from '@deployer/runtime-contracts/modules/secrets-providers'
+import { configureSchemaCodecs } from '@deployer/schema/codecs/codec-registry'
 
 import {
     mergeSecretsProviderUpdate,

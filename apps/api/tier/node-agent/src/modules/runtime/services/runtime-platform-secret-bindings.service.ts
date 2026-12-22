@@ -133,7 +133,8 @@ export class RuntimePlatformSecretBindingsServiceImpl implements RuntimePlatform
             }
             const gateway = yield* RuntimeDomainGateway
             const scope =
-                parsed.data.action === 'secret.bind'
+                parsed.data.action === 'secret.bind' ||
+                parsed.data.action === 'secret.write'
                     ? 'secrets.write'
                     : 'secrets.read'
             return yield* gateway.requestDomainJson(call, 'runtime', {

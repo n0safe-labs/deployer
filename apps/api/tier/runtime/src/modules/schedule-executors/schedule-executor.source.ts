@@ -4,6 +4,10 @@ import { RuntimeConfigurationAccessorService } from '@deployer/shared/core/modul
 import { attempt } from '@deployer/shared/core/utils/effects'
 
 import {
+    isServiceDraft,
+    SERVICE_DRAFT_REASON,
+} from '../deployment/rules/service-draft.guard'
+import {
     resolveBuildInputs,
     resolveDeploymentRequest,
     type ResolvedDeploymentSettings,
@@ -21,6 +25,7 @@ import {
     type ScheduleExecutorDependencyMissing,
     type ScheduleExecutorRefused,
 } from './schedule-executor.errors'
+
 import type {
     ExecutorSchedule,
     ResolvedExternalWorkload,
@@ -54,6 +59,14 @@ export class ScheduleExecutorSource extends Context.Service<
         ): ReturnType<ScheduleExecutorSourceShape['resolve']> {
             return Effect.gen(function* () {
                 const schedules = yield* ServiceScheduleRepository
+                const serviceState = yield* schedules
+                    .findServiceDeployState(schedule.serviceId)
+                    .pipe(Effect.catch(() => Effect.succeed(null)))
+                if (isServiceDraft(serviceState)) {
+                    return yield* Effect.fail(
+                        executorRefused('service_draft', SERVICE_DRAFT_REASON)
+                    )
+                }
                 const deployments = yield* ScheduleDeploymentPort
                 const accessor = yield* RuntimeConfigurationAccessorService
                 const env = yield* RunnerEnvPort
@@ -229,8 +242,7 @@ export class ScheduleExecutorSource extends Context.Service<
                 }
             }) as Effect.Effect<
                 ResolvedExternalWorkload,
-                ScheduleExecutorRefused | ScheduleExecutorDependencyMissing,
-                never
+                ScheduleExecutorRefused | ScheduleExecutorDependencyMissing
             >
         }
     }

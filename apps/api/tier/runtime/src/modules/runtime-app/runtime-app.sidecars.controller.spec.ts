@@ -30,28 +30,29 @@ import {
     RuntimeAppPortLeasesService,
     type RuntimeAppPortLeasesServiceShape,
 } from './runtime-app.port-leases.service'
-import type { RuntimePortLeaseRecord } from './runtime-app.g04.rules'
+import { RuntimeAppPortsController } from './runtime-app.ports.controller'
 import {
     RuntimeAppPortExposurePort,
     type RuntimeAppPortExposurePortShape,
 } from './runtime-app.ports.exposure'
-import { RuntimeAppPortsController } from './runtime-app.ports.controller'
 import {
     RuntimeAppPortsRepository,
     type RuntimeAppPortsRepositoryShape,
 } from './runtime-app.ports.repository'
 import { RuntimeAppPortsService } from './runtime-app.ports.service'
-import type {
-    RuntimePortPublicationPatch,
-    RuntimePortPublicationRecord,
-} from './runtime-app.ports.rules'
-import { RuntimeAppSidecarEnvResolver } from './runtime-app.sidecars.env'
 import { RuntimeAppSidecarsController } from './runtime-app.sidecars.controller'
+import { RuntimeAppSidecarEnvResolver } from './runtime-app.sidecars.env'
 import {
     RuntimeAppSidecarsRepository,
     type RuntimeAppSidecarsRepositoryShape,
 } from './runtime-app.sidecars.repository'
 import { RuntimeAppSidecarsService } from './runtime-app.sidecars.service'
+
+import type { RuntimePortLeaseRecord } from './runtime-app.g04.rules'
+import type {
+    RuntimePortPublicationPatch,
+    RuntimePortPublicationRecord,
+} from './runtime-app.ports.rules'
 import type {
     RuntimeAppSidecarPatch,
     RuntimeAppSidecarRecord,
@@ -109,7 +110,7 @@ function requestWithToken(
 function makeSidecarMemoryRepo() {
     const state = {
         rows: [] as RuntimeAppSidecarRecord[],
-        audits: [] as Array<{ action: string; outcome: string }>,
+        audits: [] as { action: string; outcome: string }[],
     }
     const inScope = (row: RuntimeAppSidecarRecord, c: typeof claims) =>
         row.organizationId === c.organizationId &&
@@ -118,63 +119,68 @@ function makeSidecarMemoryRepo() {
         row.workloadId === c.sub
     const repo: RuntimeAppSidecarsRepositoryShape & { state: typeof state } = {
         state,
-        async listSidecars(c) {
-            return state.rows.filter((row) => inScope(row, c))
+        listSidecars(c) {
+            return Promise.resolve(state.rows.filter((row) => inScope(row, c)))
         },
-        async findSidecar(c, id) {
-            return (
+        findSidecar(c, id) {
+            return Promise.resolve(
                 state.rows.find((row) => inScope(row, c) && row.id === id) ??
-                null
+                    null
             )
         },
-        async findSidecarByName(c, name) {
-            return (
+        findSidecarByName(c, name) {
+            return Promise.resolve(
                 state.rows.find(
                     (row) => inScope(row, c) && row.name === name
                 ) ?? null
             )
         },
-        async countActiveSidecars(c) {
-            return state.rows.filter(
-                (row) =>
-                    inScope(row, c) &&
-                    (row.status === 'starting' || row.status === 'running')
-            ).length
+        countActiveSidecars(c) {
+            return Promise.resolve(
+                state.rows.filter(
+                    (row) =>
+                        inScope(row, c) &&
+                        (row.status === 'starting' || row.status === 'running')
+                ).length
+            )
         },
-        async countCreatesSince() {
-            return 0
+        countCreatesSince() {
+            return Promise.resolve(0)
         },
-        async insertSidecar(row) {
+        insertSidecar(row) {
             state.rows.push(row)
-            return row
+            return Promise.resolve(row)
         },
-        async updateSidecar(c, id, patch: RuntimeAppSidecarPatch) {
+        updateSidecar(c, id, patch: RuntimeAppSidecarPatch) {
             const index = state.rows.findIndex(
                 (row) => inScope(row, c) && row.id === id
             )
-            if (index < 0) return null
+            if (index < 0) return Promise.resolve(null)
+            const current = state.rows[index]
+            if (current === undefined) return Promise.resolve(null)
             const next = {
-                ...state.rows[index]!,
+                ...current,
                 ...patch,
                 updatedAt: patch.updatedAt ?? NOW,
             } as RuntimeAppSidecarRecord
             state.rows[index] = next
-            return next
+            return Promise.resolve(next)
         },
-        async findParentProcess() {
-            return null
+        findParentProcess() {
+            return Promise.resolve(null)
         },
-        async getWorkloadPolicy() {
-            return { base: null, hardening: null }
+        getWorkloadPolicy() {
+            return Promise.resolve({ base: null, hardening: null })
         },
-        async listExpiredSidecars() {
-            return []
+        listExpiredSidecars() {
+            return Promise.resolve([])
         },
-        async recordAudit(event) {
+        recordAudit(event) {
             state.audits.push({
                 action: event.action,
                 outcome: event.outcome,
             })
+            return Promise.resolve()
         },
     }
     return repo
@@ -197,15 +203,17 @@ function makeSidecarContext(
     }
     const resolver = {
         resolve: vi.fn(
-            async (
+            (
                 _c: unknown,
-                refs: readonly { name: string; secretRef: string }[]
-            ) => ({
-                ok: true as const,
-                env: Object.fromEntries(
-                    refs.map((ref) => [ref.name, `value-${ref.secretRef}`])
-                ),
-            })
+                refs: readonly { name: string; secretRef: string }[],
+                _proofs?: Readonly<Record<string, string>>
+            ) =>
+                Effect.succeed({
+                    ok: true as const,
+                    env: Object.fromEntries(
+                        refs.map((ref) => [ref.name, `value-${ref.secretRef}`])
+                    ),
+                })
         ),
     }
     const service = new RuntimeAppSidecarsService.live({
@@ -230,13 +238,13 @@ function makeSidecarContext(
             )
         ),
     }
-    return { context, repo, engine }
+    return { context, repo, engine, resolver }
 }
 
 function makePortsMemoryRepo() {
     const state = {
         rows: [] as RuntimePortPublicationRecord[],
-        audits: [] as Array<{ action: string; outcome: string }>,
+        audits: [] as { action: string; outcome: string }[],
         used: new Set<number>(),
     }
     const inScope = (row: RuntimePortPublicationRecord, c: typeof claims) =>
@@ -246,68 +254,75 @@ function makePortsMemoryRepo() {
         row.workloadId === c.sub
     const repo: RuntimeAppPortsRepositoryShape & { state: typeof state } = {
         state,
-        async listPublications(c) {
-            return state.rows.filter((row) => inScope(row, c))
+        listPublications(c) {
+            return Promise.resolve(state.rows.filter((row) => inScope(row, c)))
         },
-        async findPublication(c, id) {
-            return (
+        findPublication(c, id) {
+            return Promise.resolve(
                 state.rows.find((row) => inScope(row, c) && row.id === id) ??
-                null
+                    null
             )
         },
-        async findPublicationByIdempotency(c, key) {
-            return (
+        findPublicationByIdempotency(c, key) {
+            return Promise.resolve(
                 state.rows.find(
                     (row) => inScope(row, c) && row.idempotencyKey === key
                 ) ?? null
             )
         },
-        async insertPublication(row) {
+        insertPublication(row) {
             state.rows.push(row)
-            return row
+            return Promise.resolve(row)
         },
-        async updatePublication(c, id, patch: RuntimePortPublicationPatch) {
+        updatePublication(c, id, patch: RuntimePortPublicationPatch) {
             const index = state.rows.findIndex(
                 (row) => inScope(row, c) && row.id === id
             )
-            if (index < 0) return null
+            if (index < 0) return Promise.resolve(null)
+            const current = state.rows[index]
+            if (current === undefined) return Promise.resolve(null)
             const next = {
-                ...state.rows[index]!,
+                ...current,
                 ...patch,
                 updatedAt: patch.updatedAt ?? NOW,
             } as RuntimePortPublicationRecord
             state.rows[index] = next
-            return next
+            return Promise.resolve(next)
         },
-        async countActivePublications(c) {
-            return state.rows.filter(
-                (row) =>
-                    inScope(row, c) &&
-                    ['allocated', 'exposed', 'refused'].includes(row.status)
-            ).length
-        },
-        async countPublicationsSince() {
-            return 0
-        },
-        async findUsedPorts(input) {
-            return [...state.used].filter(
-                (port) => port >= input.rangeStart && port <= input.rangeEnd
+        countActivePublications(c) {
+            return Promise.resolve(
+                state.rows.filter(
+                    (row) =>
+                        inScope(row, c) &&
+                        ['allocated', 'exposed', 'refused'].includes(row.status)
+                ).length
             )
         },
-        async listExpiredPublications() {
-            return []
+        countPublicationsSince() {
+            return Promise.resolve(0)
         },
-        async findOwnedSidecarRef() {
-            return null
+        findUsedPorts(input) {
+            return Promise.resolve(
+                [...state.used].filter(
+                    (port) => port >= input.rangeStart && port <= input.rangeEnd
+                )
+            )
         },
-        async findOwnedProcessRef() {
-            return null
+        listExpiredPublications() {
+            return Promise.resolve([])
         },
-        async recordAudit(event) {
+        findOwnedSidecarRef() {
+            return Promise.resolve(null)
+        },
+        findOwnedProcessRef() {
+            return Promise.resolve(null)
+        },
+        recordAudit(event) {
             state.audits.push({
                 action: event.action,
                 outcome: event.outcome,
             })
+            return Promise.resolve()
         },
     }
     return repo
@@ -383,16 +398,16 @@ function makePortsContext(
         },
     }
     const exposure: RuntimeAppPortExposurePortShape = {
-        async expose(input) {
-            return {
+        expose(input) {
+            return Promise.resolve({
                 ok: true,
                 provider: 'test-ingress',
                 routeId: randomUUID(),
-                routeName: `route-${input.publication.publicPort}`,
-            }
+                routeName: `route-${String(input.publication.publicPort)}`,
+            })
         },
-        async revoke() {
-            return { ok: true }
+        revoke() {
+            return Promise.resolve({ ok: true })
         },
     }
     const service = new RuntimeAppPortsService.live({
@@ -494,6 +509,82 @@ describe('sidecar and port controllers', () => {
         expect(removed).toEqual({ removed: true })
     })
 
+    it('accepts sidecar envRefProofs on create and start body without leaking them', async () => {
+        const h = makeSidecarContext()
+        const createProof = 'v1.create-step-up-proof'
+        const created = await callProcedure<{
+            id: string
+            status: string
+            spec: { envRefs?: unknown[] }
+        }>(
+            sidecarsController.sidecarsCreate(),
+            {
+                name: 'secret-cache',
+                image: G04_TEST_IMAGE,
+                command: ['node', 'sidecar.js'],
+                envRefs: [
+                    {
+                        name: 'DATABASE_URL',
+                        secretRef: 'platform-secret:DATABASE_URL',
+                    },
+                ],
+                envRefProofs: { DATABASE_URL: createProof },
+            },
+            h.context
+        )
+        expect(created.status).toBe('running')
+        expect(created.spec.envRefs).toEqual([
+            {
+                name: 'DATABASE_URL',
+                secretRef: 'platform-secret:DATABASE_URL',
+            },
+        ])
+        expect(h.resolver.resolve).toHaveBeenLastCalledWith(
+            expect.anything(),
+            [
+                {
+                    name: 'DATABASE_URL',
+                    secretRef: 'platform-secret:DATABASE_URL',
+                },
+            ],
+            { DATABASE_URL: createProof }
+        )
+        const createdJson = JSON.stringify(created)
+        expect(createdJson).not.toContain(createProof)
+        expect(createdJson).not.toContain('value-platform-secret')
+        await callProcedure(
+            sidecarsController.sidecarsStop(),
+            { params: { sidecarId: created.id } },
+            h.context
+        )
+        const startProof = 'v1.start-step-up-proof'
+        const started = await callProcedure<{ status: string }>(
+            sidecarsController.sidecarsStart(),
+            {
+                params: { sidecarId: created.id },
+                body: { envRefProofs: { DATABASE_URL: startProof } },
+            },
+            h.context
+        )
+        expect(started.status).toBe('running')
+        expect(h.resolver.resolve).toHaveBeenLastCalledWith(
+            expect.anything(),
+            [
+                {
+                    name: 'DATABASE_URL',
+                    secretRef: 'platform-secret:DATABASE_URL',
+                },
+            ],
+            { DATABASE_URL: startProof }
+        )
+        const startedJson = JSON.stringify(started)
+        expect(startedJson).not.toContain(startProof)
+        expect(startedJson).not.toContain('value-platform-secret')
+        expect(JSON.stringify(h.repo.state.rows[0]!.spec)).not.toContain(
+            startProof
+        )
+    })
+
     it('enforces sidecar scopes and maps foreign/missing sidecar to 404', async () => {
         const readOnly = makeSidecarContext({ scopes: ['sidecars.read'] })
         const denied = await callProcedure(
@@ -504,7 +595,7 @@ describe('sidecar and port controllers', () => {
                 command: ['node', 'sidecar.js'],
             },
             readOnly.context
-        ).catch((error) => error)
+        ).catch((error: unknown) => error)
         expect(denied).toMatchObject({
             code: 'PERMISSION_DENIED',
             data: { statusCode: 403, details: { reason: 'scope_missing' } },
@@ -529,7 +620,7 @@ describe('sidecar and port controllers', () => {
             sidecarsController.sidecarsGet(),
             { params: { sidecarId: created.id } },
             foreignOwner.context
-        ).catch((error) => error)
+        ).catch((error: unknown) => error)
         expect(foreign).toMatchObject({
             code: 'NOT_FOUND',
             data: { statusCode: 404, reason: 'sidecar_not_found' },
@@ -539,7 +630,7 @@ describe('sidecar and port controllers', () => {
             sidecarsController.sidecarsGet(),
             { params: { sidecarId: '77777777-7777-4777-8777-777777777777' } },
             owner.context
-        ).catch((error) => error)
+        ).catch((error: unknown) => error)
         expect(missing).toMatchObject({
             code: 'NOT_FOUND',
             data: { statusCode: 404, reason: 'sidecar_not_found' },
@@ -603,7 +694,7 @@ describe('sidecar and port controllers', () => {
             portsController.networkPortAllocate(),
             { targetPort: 8080 },
             readOnly.context
-        ).catch((error) => error)
+        ).catch((error: unknown) => error)
         expect(denied).toMatchObject({
             code: 'PERMISSION_DENIED',
             data: { statusCode: 403, details: { reason: 'scope_missing' } },
@@ -623,7 +714,7 @@ describe('sidecar and port controllers', () => {
             portsController.networkPortAllocate(),
             { targetPort: 9090 },
             owner.context
-        ).catch((error) => error)
+        ).catch((error: unknown) => error)
         expect(conflict).toMatchObject({
             code: 'CONFLICT',
             data: { statusCode: 409, reason: 'idempotency_conflict' },
@@ -637,7 +728,7 @@ describe('sidecar and port controllers', () => {
             portsController.networkPortExpose(),
             { params: { publicationId: first.id }, body: {} },
             foreign.context
-        ).catch((error) => error)
+        ).catch((error: unknown) => error)
         expect(deniedForeign).toMatchObject({
             code: 'NOT_FOUND',
             data: { statusCode: 404, reason: 'port_publication_not_found' },

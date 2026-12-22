@@ -12,16 +12,11 @@ import {
     RuntimeInvalid,
     RuntimeNotFound,
 } from '../../core/runtime.errors'
-import type {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../core/database/runtime-db'
 import { BucketCredentialIssuerPort } from '../deployment/storage/buckets/bucket-credential-issuer.port'
-import type { BucketS3Transport } from '../deployment/storage/buckets/bucket-s3-transport.port'
 import { ObjectStorageConfigPort } from '../deployment/storage/buckets/object-storage-config.port'
 import { ObjectStorageUnavailable } from '../deployment/storage/buckets/object-storage-unavailable.error'
 import { StorageBucketService } from '../deployment/storage/buckets/storage-bucket.service'
-import type { StorageBucketRepository } from '../deployment/storage/buckets/storage-bucket.repository'
+
 import {
     RuntimeAppG03ForbiddenError,
     RuntimeAppG03InvalidArgumentError,
@@ -54,6 +49,13 @@ import {
     type ResolvedStorageBinding,
     type WorkloadStorageSource,
 } from './runtime-app.g03.rules'
+
+import type {
+    RuntimeDatabasePort,
+    RuntimeDb,
+} from '../../core/database/runtime-db'
+import type { BucketS3Transport } from '../deployment/storage/buckets/bucket-s3-transport.port'
+import type { StorageBucketRepository } from '../deployment/storage/buckets/storage-bucket.repository'
 
 export type RuntimeAppStorageServiceOptions = {
     readonly now?: () => Date
@@ -205,7 +207,6 @@ export class RuntimeAppStorageService extends Context.Service<
             claims: WorkloadAssertionClaims
         ): ReturnType<RuntimeAppStorageServiceShape['volumes']> {
             return Effect.gen({ self: this }, function* () {
-                const repository = yield* RuntimeAppG03Repository
                 const source = yield* this.loadSource(claims)
                 const now = this.now()
                 const binding = resolveWorkloadStorageBinding(source, claims)
@@ -327,6 +328,7 @@ export class RuntimeAppStorageService extends Context.Service<
                     contentType !== undefined &&
                     (contentType.length === 0 ||
                         contentType.length > 255 ||
+                        // eslint-disable-next-line no-control-regex -- reject control characters in content types
                         /[\u0000-\u001f\u007f]/.test(contentType))
                 ) {
                     return yield* failRefusal(
@@ -356,7 +358,7 @@ export class RuntimeAppStorageService extends Context.Service<
                     sourceResult.success,
                     claims
                 )
-                if (binding === null || binding.storageType !== 's3') {
+                if (binding?.storageType !== 's3') {
                     return yield* failRefusal(
                         new RuntimeAppG03PreconditionError(
                             'storage_binding_missing',
@@ -598,7 +600,7 @@ export class RuntimeAppStorageService extends Context.Service<
                     sourceResult.success,
                     claims
                 )
-                if (binding === null || binding.storageType !== 's3') {
+                if (binding?.storageType !== 's3') {
                     return yield* failRefusal(
                         new RuntimeAppG03PreconditionError(
                             'storage_binding_missing',
@@ -704,14 +706,11 @@ export class RuntimeAppStorageService extends Context.Service<
 
                 const revokeCredential = (
                     accessKeyForRevoke: string
-                ): Effect.Effect<
-                    {
-                        readonly ok: boolean
-                        readonly unsupported: boolean
-                        readonly reason: string
-                    },
-                    never
-                > =>
+                ): Effect.Effect<{
+                    readonly ok: boolean
+                    readonly unsupported: boolean
+                    readonly reason: string
+                }> =>
                     Effect.tryPromise({
                         try: async (signal) => {
                             signal.throwIfAborted()
@@ -727,13 +726,12 @@ export class RuntimeAppStorageService extends Context.Service<
                     }).pipe(
                         Effect.map((result) =>
                             typeof result === 'object' &&
-                            result !== null &&
                             'ok' in result &&
                             'unsupported' in result &&
                             'reason' in result
                                 ? {
-                                      ok: result.ok === true,
-                                      unsupported: result.unsupported === true,
+                                      ok: result.ok,
+                                      unsupported: result.unsupported,
                                       reason:
                                           typeof result.reason === 'string'
                                               ? result.reason
@@ -902,7 +900,7 @@ export class RuntimeAppStorageService extends Context.Service<
 
 function mapPresignFailure(
     cause: unknown,
-    configReason: string | null
+    _configReason: string | null
 ): RuntimeAppG03ServiceError {
     if (cause instanceof ObjectStorageUnavailable) {
         return new RuntimeAppG03UnavailableError(
@@ -910,7 +908,7 @@ function mapPresignFailure(
             'Object storage is not configured',
             {
                 dependency: 'object_storage',
-                detail: sanitizeProviderReason(cause.reason ?? configReason),
+                detail: sanitizeProviderReason(cause.reason),
             }
         )
     }

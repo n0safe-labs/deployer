@@ -97,8 +97,8 @@ import {
 } from '@deployer/shared/core/modules/notifications/index'
 import type { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 import type { TraefikConfigRefresherShape } from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher/traefik-config-refresher.service'
-
 import { attempt } from '@deployer/shared/core/utils/effects'
+
 import {
     DeploymentRefused,
     RuntimeConflict,
@@ -114,15 +114,11 @@ import {
 import { DEFAULT_UPLOADS_DIR } from '../../../providers/code/upload/services/upload-bundle-registry.service'
 import { deploymentTimeout } from '../../deployment-timeout.error'
 import {
-    buildDeploymentTimeline,
-    compareDeploymentTimelines as compareDeploymentTimelinesPure,
-} from '../deployment-timeline/deployment-timeline'
-import { buildRedeploySourcePlan } from '../deployment-redeploy/deployment-redeploy'
-import {
     clampLogText,
     formatLogLine,
     MAX_LOG_DOWNLOAD_BYTES,
 } from '../../log-limits'
+import { resolveProjectConcurrencyLimit } from '../../queue/deployment-queue-concurrency/deployment-queue-concurrency'
 import {
     DEPLOYMENT_RETRY_POLICIES,
     deploymentRetryPolicyFor,
@@ -130,9 +126,7 @@ import {
     resolveDeployTimeoutMs,
     resolveReleaseConcurrency,
 } from '../../queue/deployment-queue-policy/deployment-queue-policy'
-import { resolveProjectConcurrencyLimit } from '../../queue/deployment-queue-concurrency/deployment-queue-concurrency'
 import { evaluateDeploymentAttemptPolicy } from '../../triggers/release-policy/release-policy.gate'
-
 import {
     approvalLedgerState,
     recordApprovalVote,
@@ -156,6 +150,17 @@ import {
 } from '../deployment-cascade/deployment-cascade.policy'
 import { evaluateFreezePolicy } from '../deployment-freeze/deployment-freeze.policy'
 import {
+    buildDeploymentPassport,
+    verifyDeploymentManifest,
+    type DeploymentManifestVerification,
+} from '../deployment-manifest/deployment-manifest'
+import {
+    DeploymentManifestForeign,
+    DeploymentManifestMissing,
+    DeploymentManifestTampered,
+} from '../deployment-manifest/deployment-manifest.errors'
+import { buildRedeploySourcePlan } from '../deployment-redeploy/deployment-redeploy'
+import {
     evaluateDeploymentReleaseGuard,
     releaseGuardMetadata,
     type DeploymentReleaseGuard,
@@ -170,15 +175,9 @@ import {
     resolveDeploymentRequest,
 } from '../deployment-request-resolution/deployment-request-resolution'
 import {
-    buildDeploymentPassport,
-    verifyDeploymentManifest,
-    type DeploymentManifestVerification,
-} from '../deployment-manifest/deployment-manifest'
-import {
-    DeploymentManifestForeign,
-    DeploymentManifestMissing,
-    DeploymentManifestTampered,
-} from '../deployment-manifest/deployment-manifest.errors'
+    buildDeploymentTimeline,
+    compareDeploymentTimelines as compareDeploymentTimelinesPure,
+} from '../deployment-timeline/deployment-timeline'
 import {
     evaluateDeploymentTriggerPolicy,
     type DeploymentOrigin,
@@ -218,6 +217,10 @@ import {
 } from '../preview-run/preview-run.plan'
 import { PreviewTeardownService } from '../preview-teardown/preview-teardown.service'
 import { decidePromotion } from '../promotion-decision/promotion-decision'
+import {
+    deleteDeploymentRuntimeDoor,
+    resolveDeploymentRuntimeDoorTarget,
+} from '../runtime-door-provisioning/deployment-runtime-door.lifecycle'
 import { resolveSecretEnvironment } from '../secret-environment/secret-environment'
 import { resolveSecretReferencesInEnvironment } from '../secret-environment/secret-reference-resolution'
 import {
@@ -228,13 +231,13 @@ import { applySettingsToSavedService } from '../settings-to-service-config/setti
 
 import type { CodeProviderRegistryShape } from '../../../providers/code/shared/code-provider-registry.service'
 import type { UploadBundleRegistryShape } from '../../../providers/code/upload/services/upload-bundle-registry.service'
-import type { DeploymentRepositoryPort } from '../../ports/deployment.ports'
-import type { DeploymentExecutionWorkflowShape } from '../deployment-execution-workflow/deployment-execution-workflow.service'
 import type { DeploymentEventService } from '../../events/deployment-event.service'
+import type { DeploymentRepositoryPort } from '../../ports/deployment.ports'
 import type { DeploymentQueueLifecycleShape } from '../../queue/deployment-queue-lifecycle/deployment-queue-lifecycle.service'
 import type { DeploymentRunRepositoryShape } from '../../repositories/deployment-run.repository'
 import type { StoragePolicyResolverRegistryShape } from '../../storage/policy/storage-policy-resolver-registry.service'
 import type { StorageProviderRegistryShape } from '../../storage/storage-provider-registry.service'
+import type { DeploymentExecutionWorkflowShape } from '../deployment-execution-workflow/deployment-execution-workflow.service'
 
 const CANCELLABLE_STATUSES = [
     'pending',
@@ -2447,8 +2450,8 @@ export class DeploymentServiceImpl {
                 project = null
             }
         }
-        if (project === null || project === undefined) return false
-        let role: ProjectRole | null = null
+        if (project === null) return false
+        let role: ProjectRole | null
         if (this.isPlatformOperator(input.actorPlatformRole)) {
             role = 'owner'
         } else if (project.ownerId === input.userId) {
@@ -4052,10 +4055,10 @@ export class DeploymentServiceImpl {
                     // policy enforces dependency access; projects without one keep
                     // their pre-F05 preview runs.
                     if (previewPolicy.source === 'group') {
-                        const dependencyProvides: Array<{
+                        const dependencyProvides: {
                             serviceId: string | null
                             provides: Record<string, unknown> | null
-                        }> = []
+                        }[] = []
                         for (const dependency of plan.dependencies) {
                             if (!dependency.serviceId) continue
                             const settings =
@@ -6111,6 +6114,33 @@ export class DeploymentServiceImpl {
                     return yield* teardown.teardownResources(id)
                 })
             )
+            const runtimeDoorTarget = resolveDeploymentRuntimeDoorTarget({
+                releaseManifest: isRecord(deployment.releaseManifest)
+                    ? deployment.releaseManifest
+                    : null,
+            })
+            if (runtimeDoorTarget !== null) {
+                const projectId =
+                    await this.deploymentRepository.getServiceProjectId(
+                        deployment.serviceId
+                    )
+                await this.host.runUnwrapped(
+                    deleteDeploymentRuntimeDoor({
+                        target: runtimeDoorTarget,
+                        organizationId:
+                            (
+                                deployment as {
+                                    organizationId?: string | null
+                                }
+                            ).organizationId ?? null,
+                        projectId,
+                        serviceId: deployment.serviceId,
+                        deploymentId: id,
+                        environment: deployment.environment,
+                        actorId: requesterId,
+                    })
+                )
+            }
             await this.deploymentRepository.delete(id)
         })
     }

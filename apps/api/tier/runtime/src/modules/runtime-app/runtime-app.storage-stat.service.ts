@@ -18,6 +18,7 @@ import {
     type ResolvedStorageBinding,
     type WorkloadStorageSource,
 } from './runtime-app.g03.rules'
+import { VolumeFreeSpaceStatPort } from './runtime-app.storage-stat.port'
 import {
     STORAGE_STAT_DEPENDENCY,
     STORAGE_STAT_MANUAL_PATH,
@@ -29,7 +30,6 @@ import {
     buildFreeSpaceWarnings,
     finiteNonNegativeInt,
 } from './runtime-app.storage-stat.rules'
-import { VolumeFreeSpaceStatPort } from './runtime-app.storage-stat.port'
 
 export type RuntimeAppStorageStatServiceOptions = {
     readonly now?: () => Date
@@ -307,9 +307,8 @@ export class RuntimeAppStorageStatService extends Context.Service<
             query: RuntimeStorageFreeSpaceQueryInput
         ): ReturnType<RuntimeAppStorageStatServiceShape['freeSpace']> {
             return Effect.gen({ self: this }, function* () {
-                const parsed = runtimeStorageFreeSpaceQuerySchema.safeParse(
-                    query ?? {}
-                )
+                const parsed =
+                    runtimeStorageFreeSpaceQuerySchema.safeParse(query)
                 if (!parsed.success) {
                     return yield* Effect.fail(
                         statError(

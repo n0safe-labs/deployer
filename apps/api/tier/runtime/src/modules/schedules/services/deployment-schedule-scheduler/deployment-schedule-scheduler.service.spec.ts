@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-unnecessary-type-arguments -- CI/local Bun linter disagreement on Effect type defaults. */
 import { Effect, Queue } from 'effect'
 import { TestClock } from 'effect/testing'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -12,9 +11,9 @@ import {
     type DueDeploymentSchedule,
 } from '../../repositories/deployment-schedule.repository'
 import { ScheduleDeploymentDispatchPort } from '../../schedule.ports'
+import { ServiceScheduleWakeup } from '../service-schedule-wakeup.service'
 
 import { DeploymentScheduleScheduler } from './deployment-schedule-scheduler.service'
-import { ServiceScheduleWakeup } from '../service-schedule-wakeup.service'
 
 const START = Date.UTC(2026, 0, 5, 10, 0, 0)
 const LEASE = 'runtime/deployment-schedules'
@@ -256,6 +255,23 @@ describe('DeploymentScheduleScheduler', () => {
             expect.objectContaining({
                 outcome: 'skipped',
                 reason: 'no_environment',
+            }),
+        ])
+        expect(next?.toISOString()).toBe('2026-01-06T03:00:00.000Z')
+    })
+
+    it('records a draft service candidate as skipped and never dispatches', async () => {
+        const h = harness()
+        h.setCurrent(candidate({ serviceState: 'draft' }))
+
+        const next = await runCycle(h)
+
+        expect(h.dispatched).toEqual([])
+        expect(h.records).toEqual([
+            expect.objectContaining({
+                outcome: 'skipped',
+                reason: 'service_draft',
+                slot: '2026-01-05T03:00:00.000Z',
             }),
         ])
         expect(next?.toISOString()).toBe('2026-01-06T03:00:00.000Z')

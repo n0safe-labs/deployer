@@ -24,6 +24,19 @@
       },
       "type": "object"
     },
+    "envRefProofs": {
+      "additionalProperties": {
+        "maxLength": 4096,
+        "minLength": 1,
+        "type": "string"
+      },
+      "propertyNames": {
+        "maxLength": 256,
+        "minLength": 1,
+        "type": "string"
+      },
+      "type": "object"
+    },
     "envRefs": {
       "items": {
         "additionalProperties": false,

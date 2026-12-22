@@ -19,11 +19,11 @@ A database starts as one stateful copy with the recreate strategy: two versions 
 
 During a canary, the traffic split follows the canary steps you set, for example 10 percent, then 50, then 100. The shop.com example in [Routes and traffic splits](/docs/traffic/routes-and-traffic-splits) shows a storefront sending 10 percent to a new checkout.
 
-<DocCallout tone="warning" title="Planned: metric-gated canary">
-    Today a canary moves through its steps as you set them. Deployer will let a
-    canary compare the new version against the component's objectives and
-    metrics at each step, then continue, wait for a person when the result is
-    inconclusive, or roll back by itself when it fails.
+<DocCallout tone="warning" title="Not available: metric-gated canary">
+    A canary moves through its steps as you set them, and the ramp can be
+    promoted or aborted while it runs. Comparing the new version against the
+    component's objectives and metrics at each step and rolling back by itself
+    on failure is not built yet.
 </DocCallout>
 
 ## Placement
@@ -58,25 +58,27 @@ Two holds can sit in front of a release. Both are available today.
 
 Both gates report their verdict in the release sheet before anything starts. Either can be overridden with the break-glass capability, and every override is recorded in the audit log. Approval and freeze are independent holds.
 
-## Planned release safety
+## Release safety: what exists and what does not
 
-<DocCallout tone="warning" title="Planned">
-    The following are described in the model but not available yet. They are
-    listed here so you can see where releases are going.
+<DocCallout tone="info" title="Available and not available">
+    The strategies above, blue-green with an observation window, canary ramp
+    promote/abort, previews, promotion along the inherited order, and group
+    policies that are inherited and enforced are available. The table below
+    lists what is not built yet.
 </DocCallout>
 
-| Capability                | What it will do                                                                                                                |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| Bake time                 | Keep the old version of a blue-green release running for a set time after the switch, so rollback is instant                   |
-| Test route for blue-green | Reach the new version on its own address before any user does                                                                  |
-| Revision URLs             | Give every release a private address before it gets traffic, then ramp up                                                      |
-| Promotion                 | Move the same image along the promotion order declared on the groups above the service, for example staging then production    |
-| Previews                  | A temporary instance of one service for one change, allowed or not and with a lifetime, set by the preview policy of the group |
-| Staged changes            | Collect settings edits into one diff you review, then apply them as one release                                                |
-| Maintenance mode          | Answer public requests with a maintenance page while private traffic and shell access keep working                             |
-| Skew protection           | Keep a visitor on the version they loaded while a rollout runs                                                                 |
+| Capability                | What it will do                                                                                                                | State         |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ------------- |
+| Bake time                 | Keep the old version of a blue-green release running for a set time after the switch, so rollback is instant                   | Available     |
+| Test route for blue-green | Reach the new version on its own address before any user does                                                                  | Not available |
+| Revision URLs             | Give every release a private address before it gets traffic, then ramp up                                                      | Not available |
+| Promotion                 | Move the same image along the promotion order declared on the groups above the service, for example staging then production    | Available     |
+| Previews                  | A temporary instance of one service for one change, allowed or not and with a lifetime, set by the preview policy of the group | Available     |
+| Staged changes            | Collect settings edits into one diff you review, then apply them as one release                                                | Not available |
+| Maintenance mode          | Answer public requests with a maintenance page while private traffic and shell access keep working                             | Not available |
+| Skew protection           | Keep a visitor on the version they loaded while a rollout runs                                                                 | Not available |
 
-Approvals and freeze windows are settings you can use today. Making them policies that a group sets once, inherited down the tree and limited by environment kind, is planned. A rule set on the company group for production will then cover every service below it, a team group can add stricter ones, and none of them can be loosened lower down. The rollout strategy itself is an ordinary setting: the nearest level that sets it wins, so a group can choose canary for all its services and one service can override it. See [Policies and governance](/docs/organization/policies-and-governance) and [Groups and settings](/docs/concepts/groups-and-settings).
+Approvals and freeze windows can be set on a group, inherited down the tree and limited by environment kind, with enforcement and allow narrowing. A rule set on the company group for production covers every service below it, a team group can add stricter ones, and none can be loosened lower down. The rollout strategy is an ordinary inherited setting: the nearest level that sets it wins, so a group can choose canary for all its services and one service can override it. See [Policies and governance](/docs/organization/policies-and-governance) and [Groups and settings](/docs/concepts/groups-and-settings).
 
 The release and approval procedures are listed in the [API reference](/docs/reference/api) under `releases` and `inbox`.
 

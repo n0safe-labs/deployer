@@ -7,8 +7,6 @@ import {
     RuntimeDatabasePort,
     RuntimeDb,
 } from '../../../../core/database/runtime-db'
-
-import { DeploymentEventTriggerService } from './deployment-event-trigger.service'
 import {
     DeploymentTriggerRegistry,
     type TriggerSourceServices,
@@ -22,6 +20,8 @@ import {
     type DeploymentTriggerEventInput,
     type DeploymentTriggerEventStoreRequirements,
 } from '../trigger-event/trigger-event.store'
+
+import { DeploymentEventTriggerService } from './deployment-event-trigger.service'
 
 const event = { provider: 'github', eventName: 'push', payload: {} }
 

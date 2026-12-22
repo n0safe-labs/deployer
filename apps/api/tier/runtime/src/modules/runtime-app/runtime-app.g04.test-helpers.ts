@@ -1,3 +1,5 @@
+import { Effect } from 'effect'
+
 import type { WorkloadAssertionClaims } from '@deployer/runtime-app-contracts'
 
 import {
@@ -6,21 +8,33 @@ import {
     type ProcessLogEntry,
     type ProcessTaskRunResult,
 } from './runtime-app.g04.engine'
-import type { RuntimeAppG04RepositoryShape } from './runtime-app.g04.repository'
 import {
     RUNTIME_APP_PROCESS_DEFAULT_POLICY,
-    type RuntimeAppAuditOutcome,
     type RuntimeAppEventRecord,
     type RuntimeAppG04AuditEvent,
     type RuntimeAppProcessPolicy,
     type RuntimeAppProcessRecord,
     type RuntimeAppTaskRecord,
-    type RuntimeEventScope,
     type RuntimeJobRecord,
     type RuntimePortLeaseRecord,
     type RuntimeScheduleRecord,
     type RuntimeScheduleRunRecord,
 } from './runtime-app.g04.rules'
+import {
+    type RuntimeAppProcessApprovalInput,
+    type RuntimeAppProcessApprovalPortShape,
+    type RuntimeAppProcessApprovalResult,
+} from './runtime-app.process-approval.port'
+import {
+    type RuntimeAppCosignEnforcePortShape,
+    type RuntimeAppCosignEnforceProbeResult,
+} from './runtime-app.process-cosign.port'
+import {
+    type RuntimeAppEgressDefaultDenyPortShape,
+    type RuntimeAppEgressDefaultDenyResult,
+} from './runtime-app.process-egress.port'
+
+import type { RuntimeAppG04RepositoryShape } from './runtime-app.g04.repository'
 
 const ORG = '44444444-4444-4444-8444-444444444444'
 const SERVICE = '11111111-1111-4111-8111-111111111111'
@@ -152,100 +166,105 @@ export function makeMemoryG04Repository(): MemoryG04Repository {
         state,
         notifyJobs,
         notifyEvents,
-        async ensureProcessPolicy(claims) {
+        ensureProcessPolicy(claims) {
             const existing = state.policies.get(key(claims))
-            if (existing !== undefined) return existing
+            if (existing !== undefined) return Promise.resolve(existing)
             const defaults = { ...RUNTIME_APP_PROCESS_DEFAULT_POLICY }
             state.policies.set(key(claims), defaults)
-            return defaults
+            return Promise.resolve(defaults)
         },
-        async findProcessByName(claims, name) {
-            return (
+        findProcessByName(claims, name) {
+            return Promise.resolve(
                 state.processes.find(
                     (row) => inScope(row, claims) && row.name === name
                 ) ?? null
             )
         },
-        async countActiveProcesses(claims) {
-            return state.processes.filter(
-                (row) =>
-                    inScope(row, claims) &&
-                    (row.status === 'starting' || row.status === 'running')
-            ).length
+        countActiveProcesses(claims) {
+            return Promise.resolve(
+                state.processes.filter(
+                    (row) =>
+                        inScope(row, claims) &&
+                        (row.status === 'starting' || row.status === 'running')
+                ).length
+            )
         },
-        async countRecentProcessCreates(claims, since) {
-            return state.processes.filter(
-                (row) =>
-                    inScope(row, claims) &&
-                    row.createdAt.getTime() >= since.getTime()
-            ).length
+        countRecentProcessCreates(claims, since) {
+            return Promise.resolve(
+                state.processes.filter(
+                    (row) =>
+                        inScope(row, claims) &&
+                        row.createdAt.getTime() >= since.getTime()
+                ).length
+            )
         },
-        async listProcesses(claims) {
-            return state.processes
-                .filter((row) => inScope(row, claims))
-                .sort(
-                    (a, b) =>
-                        b.createdAt.getTime() - a.createdAt.getTime() ||
-                        a.id.localeCompare(b.id)
-                )
+        listProcesses(claims) {
+            return Promise.resolve(
+                state.processes
+                    .filter((row) => inScope(row, claims))
+                    .sort(
+                        (a, b) =>
+                            b.createdAt.getTime() - a.createdAt.getTime() ||
+                            a.id.localeCompare(b.id)
+                    )
+            )
         },
-        async listAllProcessRows() {
-            return [...state.processes]
+        listAllProcessRows() {
+            return Promise.resolve([...state.processes])
         },
-        async getProcess(claims, processId) {
-            return (
+        getProcess(claims, processId) {
+            return Promise.resolve(
                 state.processes.find(
                     (row) => inScope(row, claims) && row.id === processId
                 ) ?? null
             )
         },
-        async insertProcess(row) {
+        insertProcess(row) {
             state.processes.push(row)
-            return row
+            return Promise.resolve(row)
         },
-        async updateProcess(claims, processId, patch) {
+        updateProcess(claims, processId, patch) {
             const index = state.processes.findIndex(
                 (row) => inScope(row, claims) && row.id === processId
             )
-            if (index < 0) return null
+            if (index < 0) return Promise.resolve(null)
             const next = {
-                ...state.processes[index]!,
+                ...state.processes[index],
                 ...patch,
                 updatedAt: patch.updatedAt ?? new Date(),
             } as RuntimeAppProcessRecord
             state.processes[index] = next
-            return next
+            return Promise.resolve(next)
         },
-        async workloadImage(claims) {
-            void claims
-            return state.workloadImage
+        workloadImage() {
+            return Promise.resolve(state.workloadImage)
         },
-        async insertTask(row) {
+        insertTask(row) {
             state.tasks.push(row)
-            return row
+            return Promise.resolve(row)
         },
-        async getTask(claims, taskId) {
-            return (
+        getTask(claims, taskId) {
+            return Promise.resolve(
                 state.tasks.find(
                     (row) => inScope(row, claims) && row.taskId === taskId
                 ) ?? null
             )
         },
-        async updateTask(claims, taskId, patch) {
+        updateTask(claims, taskId, patch) {
             const index = state.tasks.findIndex(
                 (row) => inScope(row, claims) && row.taskId === taskId
             )
-            if (index < 0) return null
+            if (index < 0) return Promise.resolve(null)
             const next = {
-                ...state.tasks[index]!,
+                ...state.tasks[index],
                 ...patch,
                 updatedAt: patch.updatedAt ?? new Date(),
             } as RuntimeAppTaskRecord
             state.tasks[index] = next
-            return next
+            return Promise.resolve(next)
         },
-        async findActivePortLease(input) {
-            return (
+        findActivePortLease(input) {
+            return Promise.resolve(
                 state.leases.find(
                     (row) =>
                         row.status === 'active' &&
@@ -255,14 +274,14 @@ export function makeMemoryG04Repository(): MemoryG04Repository {
                 ) ?? null
             )
         },
-        async getPortLease(claims, leaseId) {
-            return (
+        getPortLease(claims, leaseId) {
+            return Promise.resolve(
                 state.leases.find(
                     (row) => inScope(row, claims) && row.id === leaseId
                 ) ?? null
             )
         },
-        async insertPortLease(row) {
+        insertPortLease(row) {
             const conflict = state.leases.find(
                 (lease) =>
                     lease.status === 'active' &&
@@ -271,29 +290,31 @@ export function makeMemoryG04Repository(): MemoryG04Repository {
                     lease.protocol === row.protocol
             )
             if (conflict !== undefined) {
-                throw new Error('unique conflict')
+                return Promise.reject(new Error('unique conflict'))
             }
             state.leases.push(row)
-            return row
+            return Promise.resolve(row)
         },
-        async releasePortLease(claims, leaseId, now) {
+        releasePortLease(claims, leaseId, now) {
             const index = state.leases.findIndex(
                 (row) =>
                     inScope(row, claims) &&
                     row.id === leaseId &&
                     row.status === 'active'
             )
-            if (index < 0) return null
-            const next = {
-                ...state.leases[index]!,
+            if (index < 0) return Promise.resolve(null)
+            const current = state.leases[index]
+            if (current === undefined) return Promise.resolve(null)
+            const next: RuntimePortLeaseRecord = {
+                ...current,
                 status: 'released' as const,
                 releasedAt: now,
                 updatedAt: now,
             }
             state.leases[index] = next
-            return next
+            return Promise.resolve(next)
         },
-        async gcExpiredPortLeases(now) {
+        gcExpiredPortLeases(now) {
             const expired: RuntimePortLeaseRecord[] = []
             state.leases = state.leases.map((row) => {
                 if (
@@ -312,10 +333,10 @@ export function makeMemoryG04Repository(): MemoryG04Repository {
                 }
                 return row
             })
-            return expired
+            return Promise.resolve(expired)
         },
-        async findJobByIdempotencyKey(claims, idempotencyKey) {
-            return (
+        findJobByIdempotencyKey(claims, idempotencyKey) {
+            return Promise.resolve(
                 state.jobs.find(
                     (row) =>
                         inScope(row, claims) &&
@@ -323,7 +344,7 @@ export function makeMemoryG04Repository(): MemoryG04Repository {
                 ) ?? null
             )
         },
-        async insertJob(row) {
+        insertJob(row) {
             const conflict =
                 row.idempotencyKey === null
                     ? undefined
@@ -335,58 +356,62 @@ export function makeMemoryG04Repository(): MemoryG04Repository {
                               job.idempotencyKey === row.idempotencyKey
                       )
             if (conflict !== undefined) {
-                throw new Error('unique conflict')
+                return Promise.reject(new Error('unique conflict'))
             }
             state.jobs.push(row)
             notifyJobs()
-            return row
+            return Promise.resolve(row)
         },
-        async getJob(claims, jobId) {
-            return (
+        getJob(claims, jobId) {
+            return Promise.resolve(
                 state.jobs.find(
                     (row) => inScope(row, claims) && row.id === jobId
                 ) ?? null
             )
         },
-        async getJobById(jobId) {
-            return state.jobs.find((row) => row.id === jobId) ?? null
+        getJobById(jobId) {
+            return Promise.resolve(
+                state.jobs.find((row) => row.id === jobId) ?? null
+            )
         },
-        async listJobs(claims, input) {
-            return state.jobs
-                .filter(
-                    (row) =>
-                        inScope(row, claims) &&
-                        (input.status === undefined ||
-                            row.status === input.status)
-                )
-                .sort(
-                    (a, b) =>
-                        b.createdAt.getTime() - a.createdAt.getTime() ||
-                        b.id.localeCompare(a.id)
-                )
-                .slice(input.offset, input.offset + input.limit)
+        listJobs(claims, input) {
+            return Promise.resolve(
+                state.jobs
+                    .filter(
+                        (row) =>
+                            inScope(row, claims) &&
+                            (input.status === undefined ||
+                                row.status === input.status)
+                    )
+                    .sort(
+                        (a, b) =>
+                            b.createdAt.getTime() - a.createdAt.getTime() ||
+                            b.id.localeCompare(a.id)
+                    )
+                    .slice(input.offset, input.offset + input.limit)
+            )
         },
-        async updateJob(claims, jobId, patch) {
+        updateJob(claims, jobId, patch) {
             const index = state.jobs.findIndex(
                 (row) =>
                     row.id === jobId &&
                     (claims === null || inScope(row, claims))
             )
-            if (index < 0) return null
+            if (index < 0) return Promise.resolve(null)
             const next = {
-                ...state.jobs[index]!,
+                ...state.jobs[index],
                 ...patch,
                 updatedAt: patch.updatedAt ?? new Date(),
             } as RuntimeJobRecord
             state.jobs[index] = next
             notifyJobs()
-            return next
+            return Promise.resolve(next)
         },
         async markOpenAttempts() {
             // Attempt rows are covered by live SQL; the in-memory fake only
             // needs the job transition.
         },
-        async claimNextJob(input) {
+        claimNextJob(input) {
             const candidates = state.jobs
                 .filter(
                     (row) =>
@@ -400,7 +425,7 @@ export function makeMemoryG04Repository(): MemoryG04Repository {
                         a.createdAt.getTime() - b.createdAt.getTime()
                 )
             const job = candidates[0]
-            if (job === undefined) return null
+            if (job === undefined) return Promise.resolve(null)
             const next: RuntimeJobRecord = {
                 ...job,
                 status: 'leased',
@@ -412,9 +437,9 @@ export function makeMemoryG04Repository(): MemoryG04Repository {
             }
             state.jobs[state.jobs.indexOf(job)] = next
             notifyJobs()
-            return next
+            return Promise.resolve(next)
         },
-        async heartbeatJob(input) {
+        heartbeatJob(input) {
             const job = state.jobs.find(
                 (row) =>
                     row.id === input.jobId &&
@@ -423,7 +448,7 @@ export function makeMemoryG04Repository(): MemoryG04Repository {
                     row.leaseExpiresAt !== null &&
                     row.leaseExpiresAt.getTime() > input.now.getTime()
             )
-            if (job === undefined) return null
+            if (job === undefined) return Promise.resolve(null)
             const next: RuntimeJobRecord = {
                 ...job,
                 heartbeatAt: input.now,
@@ -432,16 +457,16 @@ export function makeMemoryG04Repository(): MemoryG04Repository {
             }
             state.jobs[state.jobs.indexOf(job)] = next
             notifyJobs()
-            return next
+            return Promise.resolve(next)
         },
-        async completeJob(input) {
+        completeJob(input) {
             const job = state.jobs.find(
                 (row) =>
                     row.id === input.jobId &&
                     row.status === 'leased' &&
                     row.leaseOwner === input.workerId
             )
-            if (job === undefined) return null
+            if (job === undefined) return Promise.resolve(null)
             const next: RuntimeJobRecord = {
                 ...job,
                 status: 'completed',
@@ -452,16 +477,16 @@ export function makeMemoryG04Repository(): MemoryG04Repository {
             }
             state.jobs[state.jobs.indexOf(job)] = next
             notifyJobs()
-            return next
+            return Promise.resolve(next)
         },
-        async failJob(input) {
+        failJob(input) {
             const job = state.jobs.find(
                 (row) =>
                     row.id === input.jobId &&
                     row.status === 'leased' &&
                     row.leaseOwner === input.workerId
             )
-            if (job === undefined) return null
+            if (job === undefined) return Promise.resolve(null)
             const retry = job.attempts < job.maxAttempts
             const next: RuntimeJobRecord = {
                 ...job,
@@ -475,9 +500,9 @@ export function makeMemoryG04Repository(): MemoryG04Repository {
             }
             state.jobs[state.jobs.indexOf(job)] = next
             notifyJobs()
-            return next
+            return Promise.resolve(next)
         },
-        async recoverExpiredLeases(now) {
+        recoverExpiredLeases(now) {
             const recovered: RuntimeJobRecord[] = []
             state.jobs = state.jobs.map((job) => {
                 if (
@@ -502,9 +527,9 @@ export function makeMemoryG04Repository(): MemoryG04Repository {
                 return job
             })
             if (recovered.length > 0) notifyJobs()
-            return recovered
+            return Promise.resolve(recovered)
         },
-        async expireJobs(now) {
+        expireJobs(now) {
             const expired: RuntimeJobRecord[] = []
             state.jobs = state.jobs.map((job) => {
                 if (
@@ -526,36 +551,39 @@ export function makeMemoryG04Repository(): MemoryG04Repository {
                 return job
             })
             if (expired.length > 0) notifyJobs()
-            return expired
+            return Promise.resolve(expired)
         },
-        async listenJobChanges(onChange) {
+        listenJobChanges(onChange) {
             state.jobListeners.add(onChange)
-            return async () => {
+            return Promise.resolve(() => {
                 if (state.jobListeners.delete(onChange)) {
                     state.jobListenerCloseCount += 1
                 }
-            }
+                return Promise.resolve()
+            })
         },
-        async findScheduleByName(claims, name) {
-            return (
+        findScheduleByName(claims, name) {
+            return Promise.resolve(
                 state.schedules.find(
                     (row) => inScope(row, claims) && row.name === name
                 ) ?? null
             )
         },
-        async listSchedules(claims) {
-            return state.schedules
-                .filter((row) => inScope(row, claims))
-                .sort((a, b) => a.name.localeCompare(b.name))
+        listSchedules(claims) {
+            return Promise.resolve(
+                state.schedules
+                    .filter((row) => inScope(row, claims))
+                    .sort((a, b) => a.name.localeCompare(b.name))
+            )
         },
-        async getSchedule(claims, scheduleId) {
-            return (
+        getSchedule(claims, scheduleId) {
+            return Promise.resolve(
                 state.schedules.find(
                     (row) => inScope(row, claims) && row.id === scheduleId
                 ) ?? null
             )
         },
-        async insertSchedule(row) {
+        insertSchedule(row) {
             if (
                 state.schedules.some(
                     (existing) =>
@@ -565,12 +593,12 @@ export function makeMemoryG04Repository(): MemoryG04Repository {
                         existing.name === row.name
                 )
             ) {
-                throw new Error('unique conflict')
+                return Promise.reject(new Error('unique conflict'))
             }
             state.schedules.push(row)
-            return row
+            return Promise.resolve(row)
         },
-        async updateSchedule(claims, scheduleId, expectedRowVersion, patch) {
+        updateSchedule(claims, scheduleId, expectedRowVersion, patch) {
             const index = state.schedules.findIndex(
                 (row) =>
                     row.id === scheduleId &&
@@ -578,41 +606,43 @@ export function makeMemoryG04Repository(): MemoryG04Repository {
                     (expectedRowVersion === null ||
                         row.rowVersion === expectedRowVersion)
             )
-            if (index < 0) return null
+            if (index < 0) return Promise.resolve(null)
             const next = {
-                ...state.schedules[index]!,
+                ...state.schedules[index],
                 ...patch,
                 updatedAt: patch.updatedAt ?? new Date(),
             } as RuntimeScheduleRecord
             state.schedules[index] = next
-            return next
+            return Promise.resolve(next)
         },
-        async deleteSchedule(claims, scheduleId) {
+        deleteSchedule(claims, scheduleId) {
             const index = state.schedules.findIndex(
                 (row) => inScope(row, claims) && row.id === scheduleId
             )
-            if (index < 0) return null
+            if (index < 0) return Promise.resolve(null)
             const [removed] = state.schedules.splice(index, 1)
-            return removed ?? null
+            return Promise.resolve(removed ?? null)
         },
-        async listScheduleRuns(claims, scheduleId, input) {
-            return state.scheduleRuns
-                .filter(
-                    (row) =>
-                        row.scheduleId === scheduleId &&
-                        row.organizationId === claims.organizationId &&
-                        row.serviceId === claims.serviceId &&
-                        row.deploymentId === claims.deploymentId
-                )
-                .sort(
-                    (a, b) =>
-                        b.createdAt.getTime() - a.createdAt.getTime() ||
-                        b.id.localeCompare(a.id)
-                )
-                .slice(input.offset, input.offset + input.limit)
+        listScheduleRuns(claims, scheduleId, input) {
+            return Promise.resolve(
+                state.scheduleRuns
+                    .filter(
+                        (row) =>
+                            row.scheduleId === scheduleId &&
+                            row.organizationId === claims.organizationId &&
+                            row.serviceId === claims.serviceId &&
+                            row.deploymentId === claims.deploymentId
+                    )
+                    .sort(
+                        (a, b) =>
+                            b.createdAt.getTime() - a.createdAt.getTime() ||
+                            b.id.localeCompare(a.id)
+                    )
+                    .slice(input.offset, input.offset + input.limit)
+            )
         },
-        async getScheduleRun(claims, scheduleId, runId) {
-            return (
+        getScheduleRun(claims, scheduleId, runId) {
+            return Promise.resolve(
                 state.scheduleRuns.find(
                     (row) =>
                         row.id === runId &&
@@ -623,43 +653,48 @@ export function makeMemoryG04Repository(): MemoryG04Repository {
                 ) ?? null
             )
         },
-        async insertScheduleRun(row) {
+        insertScheduleRun(row) {
             state.scheduleRuns.push(row)
-            return row
+            return Promise.resolve(row)
         },
-        async updateScheduleRun(runId, patch) {
+        updateScheduleRun(runId, patch) {
             const index = state.scheduleRuns.findIndex(
                 (row) => row.id === runId
             )
-            if (index < 0) return null
+            if (index < 0) return Promise.resolve(null)
             const next = {
-                ...state.scheduleRuns[index]!,
+                ...state.scheduleRuns[index],
                 ...patch,
                 updatedAt: patch.updatedAt ?? new Date(),
             } as RuntimeScheduleRunRecord
             state.scheduleRuns[index] = next
-            return next
+            return Promise.resolve(next)
         },
-        async activeScheduleRuns(scheduleId) {
-            return state.scheduleRuns.filter(
-                (row) =>
-                    row.scheduleId === scheduleId && row.status === 'enqueued'
+        activeScheduleRuns(scheduleId) {
+            return Promise.resolve(
+                state.scheduleRuns.filter(
+                    (row) =>
+                        row.scheduleId === scheduleId &&
+                        row.status === 'enqueued'
+                )
             )
         },
-        async listDueSchedules(now) {
-            return state.schedules.filter(
-                (row) =>
-                    row.enabled &&
-                    row.nextRunAt !== null &&
-                    row.nextRunAt.getTime() <= now.getTime()
+        listDueSchedules(now) {
+            return Promise.resolve(
+                state.schedules.filter(
+                    (row) =>
+                        row.enabled &&
+                        row.nextRunAt !== null &&
+                        row.nextRunAt.getTime() <= now.getTime()
+                )
             )
         },
-        async insertEvent(input) {
+        insertEvent(input) {
             const existing = state.events.find(
                 (row) => row.eventId === input.eventId
             )
             if (existing !== undefined) {
-                return { inserted: false, row: existing }
+                return Promise.resolve({ inserted: false, row: existing })
             }
             state.eventSequence += 1
             const row: RuntimeAppEventRecord = {
@@ -682,64 +717,72 @@ export function makeMemoryG04Repository(): MemoryG04Repository {
             }
             state.events.push(row)
             notifyEvents()
-            return { inserted: true, row }
+            return Promise.resolve({ inserted: true, row })
         },
-        async getEventByEventId(eventId) {
-            return state.events.find((row) => row.eventId === eventId) ?? null
+        getEventByEventId(eventId) {
+            return Promise.resolve(
+                state.events.find((row) => row.eventId === eventId) ?? null
+            )
         },
-        async listEventsAfter(scope, cursor, options) {
-            return state.events
-                .filter(
-                    (row) =>
-                        row.organizationId === scope.organizationId &&
-                        row.serviceId === scope.serviceId &&
-                        row.deploymentId === scope.deploymentId &&
-                        (options.category === undefined ||
-                            row.category === options.category) &&
-                        (row.publishedAt.getTime() > cursor.publishedAtMs ||
-                            (row.publishedAt.getTime() ===
-                                cursor.publishedAtMs &&
-                                BigInt(row.sequence) >
-                                    BigInt(
-                                        /^\d+$/.test(cursor.sequence)
-                                            ? cursor.sequence
-                                            : '0'
-                                    )))
-                )
-                .sort(
-                    (a, b) =>
-                        a.publishedAt.getTime() - b.publishedAt.getTime() ||
-                        a.sequence - b.sequence
-                )
-                .slice(0, options.limit)
+        listEventsAfter(scope, cursor, options) {
+            return Promise.resolve(
+                state.events
+                    .filter(
+                        (row) =>
+                            row.organizationId === scope.organizationId &&
+                            row.serviceId === scope.serviceId &&
+                            row.deploymentId === scope.deploymentId &&
+                            (options.category === undefined ||
+                                row.category === options.category) &&
+                            (row.publishedAt.getTime() > cursor.publishedAtMs ||
+                                (row.publishedAt.getTime() ===
+                                    cursor.publishedAtMs &&
+                                    BigInt(row.sequence) >
+                                        BigInt(
+                                            /^\d+$/.test(cursor.sequence)
+                                                ? cursor.sequence
+                                                : '0'
+                                        )))
+                    )
+                    .sort(
+                        (a, b) =>
+                            a.publishedAt.getTime() - b.publishedAt.getTime() ||
+                            a.sequence - b.sequence
+                    )
+                    .slice(0, options.limit)
+            )
         },
-        async listRecentEvents(scope, options) {
-            return state.events
-                .filter(
-                    (row) =>
-                        row.organizationId === scope.organizationId &&
-                        row.serviceId === scope.serviceId &&
-                        row.deploymentId === scope.deploymentId &&
-                        (options.category === undefined ||
-                            row.category === options.category)
-                )
-                .sort(
-                    (a, b) =>
-                        a.publishedAt.getTime() - b.publishedAt.getTime() ||
-                        a.sequence - b.sequence
-                )
-                .slice(-options.limit)
+        listRecentEvents(scope, options) {
+            return Promise.resolve(
+                state.events
+                    .filter(
+                        (row) =>
+                            row.organizationId === scope.organizationId &&
+                            row.serviceId === scope.serviceId &&
+                            row.deploymentId === scope.deploymentId &&
+                            (options.category === undefined ||
+                                row.category === options.category)
+                    )
+                    .sort(
+                        (a, b) =>
+                            a.publishedAt.getTime() - b.publishedAt.getTime() ||
+                            a.sequence - b.sequence
+                    )
+                    .slice(-options.limit)
+            )
         },
-        async listenEventChanges(onChange) {
+        listenEventChanges(onChange) {
             state.eventListeners.add(onChange)
-            return async () => {
+            return Promise.resolve(() => {
                 if (state.eventListeners.delete(onChange)) {
                     state.eventListenerCloseCount += 1
                 }
-            }
+                return Promise.resolve()
+            })
         },
-        async recordAudit(event) {
+        recordAudit(event) {
             state.audits.push(event)
+            return Promise.resolve()
         },
     }
 
@@ -748,10 +791,10 @@ export function makeMemoryG04Repository(): MemoryG04Repository {
 
 export type FakeEngine = ProcessEnginePortShape & {
     calls: string[]
-    signalInputs: Array<{
+    signalInputs: {
         readonly containerId: string
         readonly signal: string
-    }>
+    }[]
     containers: Map<
         string,
         {
@@ -793,7 +836,7 @@ export type FakeEngine = ProcessEnginePortShape & {
     seccompOnCreate?: 'RuntimeDefault' | 'unconfined' | 'unknown' | 'missing'
     ownershipMismatchOnCreate: boolean
     occupiedPorts: Set<string>
-    createInputs: Array<{ spec: unknown; name: string }>
+    createInputs: { spec: unknown; name: string }[]
 }
 
 export function makeFakeEngine(): FakeEngine {
@@ -831,20 +874,26 @@ export function makeFakeEngine(): FakeEngine {
         ownershipMismatchOnCreate: false,
         occupiedPorts: new Set(),
         createInputs: [],
-        async createProcess(input) {
+        createProcess(input) {
             engine.calls.push('createProcess')
             engine.createInputs.push({ spec: input.spec, name: input.name })
             if (engine.failCreate) {
-                throw new ProcessEngineError('unavailable', 'create failed')
+                return Promise.reject(
+                    new ProcessEngineError('unavailable', 'create failed')
+                )
             }
             if (engine.ownershipMismatchOnCreate) {
-                throw new ProcessEngineError(
-                    'ownership_mismatch',
-                    'foreign labels'
+                return Promise.reject(
+                    new ProcessEngineError(
+                        'ownership_mismatch',
+                        'foreign labels'
+                    )
                 )
             }
             if (engine.containers.has(input.name)) {
-                throw new ProcessEngineError('conflict', 'name exists')
+                return Promise.reject(
+                    new ProcessEngineError('conflict', 'name exists')
+                )
             }
             counter += 1
             const containerId = `container_${String(counter)}`
@@ -896,48 +945,64 @@ export function makeFakeEngine(): FakeEngine {
                 image: spec.Image,
                 health: 'unknown',
             })
-            return { containerId }
+            return Promise.resolve({ containerId })
         },
-        async startProcess(containerId) {
+        startProcess(containerId) {
             engine.calls.push('startProcess')
             if (engine.failStart) {
-                throw new ProcessEngineError('unavailable', 'start failed')
+                return Promise.reject(
+                    new ProcessEngineError('unavailable', 'start failed')
+                )
             }
             const existing = engine.containers.get(containerId)
             if (existing === undefined) {
-                throw new ProcessEngineError('not_found', 'missing')
+                return Promise.reject(
+                    new ProcessEngineError('not_found', 'missing')
+                )
             }
             existing.status = 'running'
+            return Promise.resolve()
         },
-        async signalProcess(containerId, signal) {
+        signalProcess(containerId, signal) {
             engine.calls.push(`signalProcess:${signal}`)
             engine.signalInputs.push({ containerId, signal })
             if (engine.failSignal) {
-                throw new ProcessEngineError('unavailable', 'signal failed')
+                return Promise.reject(
+                    new ProcessEngineError('unavailable', 'signal failed')
+                )
             }
             if (engine.signalInvalid) {
-                throw new ProcessEngineError('invalid', 'signal unsupported')
+                return Promise.reject(
+                    new ProcessEngineError('invalid', 'signal unsupported')
+                )
             }
             const existing = engine.containers.get(containerId)
             if (existing === undefined) {
-                throw new ProcessEngineError('not_found', 'missing')
+                return Promise.reject(
+                    new ProcessEngineError('not_found', 'missing')
+                )
             }
             if (signal === 'SIGTERM') {
                 existing.status = 'stopped'
             } else if (signal === 'SIGKILL') {
                 existing.status = 'exited'
             }
+            return Promise.resolve()
         },
-        async inspectProcess(containerId) {
+        inspectProcess(containerId) {
             engine.calls.push('inspectProcess')
             if (engine.failInspect) {
-                throw new ProcessEngineError('unavailable', 'inspect failed')
+                return Promise.reject(
+                    new ProcessEngineError('unavailable', 'inspect failed')
+                )
             }
             const existing = engine.containers.get(containerId)
             if (existing === undefined) {
-                throw new ProcessEngineError('not_found', 'missing')
+                return Promise.reject(
+                    new ProcessEngineError('not_found', 'missing')
+                )
             }
-            return {
+            return Promise.resolve({
                 id: existing.id,
                 status: existing.status,
                 labels: existing.labels,
@@ -951,69 +1016,157 @@ export function makeFakeEngine(): FakeEngine {
                 seccompProfile: existing.seccompProfile,
                 networkMode: existing.networkMode,
                 image: existing.image,
-            }
+            })
         },
-        async removeProcess(containerId) {
+        removeProcess(containerId) {
             engine.calls.push('removeProcess')
             if (!engine.containers.has(containerId)) {
-                throw new ProcessEngineError('not_found', 'missing')
+                return Promise.reject(
+                    new ProcessEngineError('not_found', 'missing')
+                )
             }
             engine.containers.delete(containerId)
+            return Promise.resolve()
         },
-        async listChildProcesses() {
+        listChildProcesses() {
             engine.calls.push('listChildProcesses')
             if (engine.failList) {
-                throw new ProcessEngineError('unavailable', 'list failed')
+                return Promise.reject(
+                    new ProcessEngineError('unavailable', 'list failed')
+                )
             }
-            return [...engine.containers.values()].map((container) => ({
-                id: container.id,
-                name: container.name,
-                labels: container.labels,
-                status: container.status,
-            }))
+            return Promise.resolve(
+                [...engine.containers.values()].map((container) => ({
+                    id: container.id,
+                    name: container.name,
+                    labels: container.labels,
+                    status: container.status,
+                }))
+            )
         },
-        async execProcess(_containerId, input) {
+        execProcess(_containerId, input) {
             engine.calls.push('execProcess')
             if (engine.failExec) {
-                throw new ProcessEngineError('unavailable', 'exec failed')
+                return Promise.reject(
+                    new ProcessEngineError('unavailable', 'exec failed')
+                )
             }
             const result = { ...engine.execResult }
             if (
                 Buffer.byteLength(result.output, 'utf8') > input.maxOutputBytes
             ) {
-                return {
+                return Promise.resolve({
                     ...result,
                     output: result.output.slice(0, input.maxOutputBytes),
                     truncated: true,
-                }
+                })
             }
-            return result
+            return Promise.resolve(result)
         },
-        async logsProcess() {
+        logsProcess() {
             engine.calls.push('logsProcess')
             if (engine.failLogs) {
-                throw new ProcessEngineError('unavailable', 'logs failed')
+                return Promise.reject(
+                    new ProcessEngineError('unavailable', 'logs failed')
+                )
             }
             const entries = [...engine.logs]
-            return {
+            return Promise.resolve({
                 async *[Symbol.asyncIterator]() {
+                    await Promise.resolve()
                     for (const entry of entries) yield entry
                 },
-            }
+            })
         },
-        async runTask() {
+        runTask() {
             engine.calls.push('runTask')
             if (engine.failTask) {
-                throw new ProcessEngineError('unavailable', 'task failed')
+                return Promise.reject(
+                    new ProcessEngineError('unavailable', 'task failed')
+                )
             }
-            return { ...engine.taskResult }
+            return Promise.resolve({ ...engine.taskResult })
         },
-        async findPortConflicts(input) {
+        findPortConflicts(input) {
             engine.calls.push('findPortConflicts')
-            return engine.occupiedPorts.has(
-                `${input.nodeId}:${input.port}:${input.protocol}`
+            return Promise.resolve(
+                engine.occupiedPorts.has(
+                    `${input.nodeId}:${String(input.port)}:${input.protocol}`
+                )
             )
         },
     }
     return engine
+}
+
+export function makeFakeCosignEnforcePort(
+    result: RuntimeAppCosignEnforceProbeResult = {
+        available: true,
+        reason: null,
+    }
+): {
+    readonly shape: RuntimeAppCosignEnforcePortShape
+    readonly probeCalls: () => number
+} {
+    let calls = 0
+    return {
+        probeCalls: () => calls,
+        shape: {
+            probe: () => {
+                calls += 1
+                return Effect.succeed(result)
+            },
+        },
+    }
+}
+
+const DEFAULT_FAKE_EGRESS_RESULT: RuntimeAppEgressDefaultDenyResult = {
+    enforced: true,
+    chain: 'DEPLOYER-EG-00000000',
+    mode: 'none',
+    serviceName: 'runtime-app-wl_1',
+    nodeId: 'node_a',
+    detail: 'default-deny egress chain enforced',
+}
+
+export function makeFakeEgressDefaultDenyPort(
+    result: RuntimeAppEgressDefaultDenyResult = DEFAULT_FAKE_EGRESS_RESULT
+): {
+    readonly shape: RuntimeAppEgressDefaultDenyPortShape
+    readonly calls: WorkloadAssertionClaims[]
+} {
+    const calls: WorkloadAssertionClaims[] = []
+    return {
+        calls,
+        shape: {
+            enforce: (claims) => {
+                calls.push(claims)
+                return Effect.succeed(result)
+            },
+        },
+    }
+}
+
+export function makeFakeProcessApprovalPort(
+    result:
+        | RuntimeAppProcessApprovalResult
+        | ((
+              input: RuntimeAppProcessApprovalInput
+          ) => RuntimeAppProcessApprovalResult) = { allowed: true }
+): {
+    readonly shape: RuntimeAppProcessApprovalPortShape
+    readonly calls: RuntimeAppProcessApprovalInput[]
+} {
+    const calls: RuntimeAppProcessApprovalInput[] = []
+    return {
+        calls,
+        shape: {
+            requireAction: (input) => {
+                calls.push(input)
+                const outcome =
+                    typeof result === 'function' ? result(input) : result
+                return Effect.succeed(outcome)
+            },
+        },
+    }
 }

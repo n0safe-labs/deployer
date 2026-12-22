@@ -13,14 +13,14 @@ import {
     sql,
 } from 'drizzle-orm'
 
-import { runtimeLogs } from '@deployer/schema/global/runtime/logs'
-import { retentionPolicies } from '@deployer/schema/global/platform/retention'
 import {
     parseLogSearchQuery,
     type LogsExplorerQuery,
 } from '@deployer/runtime-contracts/modules/logs'
 import type { LogsStreamQuery } from '@deployer/runtime-contracts/modules/logs'
 import type { RuntimeLogsQuery } from '@deployer/runtime-contracts/modules/observability/index'
+import { retentionPolicies } from '@deployer/schema/global/platform/retention'
+import { runtimeLogs } from '@deployer/schema/global/runtime/logs'
 import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/database/services/global-database.service'
 
 import {

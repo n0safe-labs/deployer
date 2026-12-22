@@ -19,11 +19,11 @@ import {
     dockerContainerLogsContract,
     dockerContainerLogsListContract,
 } from './logs'
+import { dockerContainerMetricHistoryContract } from './metrics-history'
 import {
     dockerContainerProcessesNamespaceContract,
     dockerContainerProcessesContract,
 } from './processes'
-import { dockerContainerMetricHistoryContract } from './metrics-history'
 import { dockerContainerRuntimeActionContract } from './runtime-action'
 import { dockerContainerStreamsContract } from './streams'
 import {

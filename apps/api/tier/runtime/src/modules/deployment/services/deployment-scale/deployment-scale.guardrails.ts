@@ -16,9 +16,15 @@ import { isRecord } from '@n0safe-labs/type-guards'
 
 import { autoscalingPolicySchema } from '@deployer/contracts-entities'
 
+import {
+    isServiceDraft,
+    SERVICE_DRAFT_REASON,
+} from '../../rules/service-draft.guard'
+
 import type { QuotaViolation } from '../../../metering/quota.policy'
 
 export type ScaleRefusalCode =
+    | 'service_draft'
     | 'no_successful_deployment'
     | 'non_swarm_service'
     | 'environment_paused'
@@ -67,6 +73,8 @@ export type ScaleGuardrailFacts = {
     readonly serviceId: string
     readonly targetReplicas: number
     readonly serviceName: string | null
+    /** The service's lifecycle state; absent/null on legacy fakes means not draft. */
+    readonly serviceState?: string | null
     readonly structuralRefusal: {
         readonly code: 'no_successful_deployment' | 'non_swarm_service'
         readonly reason: string
@@ -594,6 +602,14 @@ export function evaluateScaleGuardrails(
         scaleToZeroReason: facts.scaleToZero.reason,
     }
 
+    if (isServiceDraft(facts.serviceState)) {
+        return {
+            ...base,
+            allowed: false,
+            refusalCode: 'service_draft',
+            refusalReason: SERVICE_DRAFT_REASON,
+        }
+    }
     if (facts.structuralRefusal !== null) {
         return {
             ...base,

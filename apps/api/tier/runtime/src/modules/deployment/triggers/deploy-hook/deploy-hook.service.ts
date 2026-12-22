@@ -8,7 +8,10 @@ import {
     RuntimeInvalid,
     RuntimeNotFound,
 } from '../../../../core/runtime.errors'
-
+import {
+    isServiceDraft,
+    serviceDraftRefusal,
+} from '../../rules/service-draft.guard'
 import { DeploymentEventTriggerService } from '../deployment-event-trigger/deployment-event-trigger.service'
 import {
     DeploymentTriggerRegistry,
@@ -186,6 +189,9 @@ export class DeployHookService extends Context.Service<
                     return yield* Effect.fail(
                         new RuntimeForbidden({ reason: 'Service is inactive' })
                     )
+                }
+                if (isServiceDraft(service.state)) {
+                    return yield* Effect.fail(serviceDraftRefusal())
                 }
 
                 const trigger = yield* DeploymentEventTriggerService

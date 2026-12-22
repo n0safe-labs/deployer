@@ -1,6 +1,7 @@
+import type { LogDrainLevel } from '@deployer/runtime-contracts'
+
 import { redactLogFields } from './runtime-app.observability'
 
-import type { LogDrainLevel } from '@deployer/runtime-contracts'
 import type { LogDrainRecord } from '../deployment/log-drains/log-drain/log-drain.types'
 
 export const RUNTIME_APP_LOG_DRAIN_DEPENDENCY = 'log-drains'
@@ -48,7 +49,6 @@ function boundedInt(
 
 /** Resolve worker env; invalid values fall back safely. Default enabled=true. */
 export function resolveRuntimeAppLogDrainConfig(
-    // eslint-disable-next-line turbo/no-undeclared-env-vars -- worker environment read, not a build input
     env: Readonly<Record<string, string | undefined>> = process.env
 ): RuntimeAppLogDrainConfig {
     const enabledRaw = trimmed(env.RUNTIME_APP_LOG_DRAIN_ENABLED)?.toLowerCase()

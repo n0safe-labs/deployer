@@ -90,3 +90,7 @@ export {
     templateRegistrySources,
     templateRollouts,
 } from '../../global/project/template-marketplace'
+export {
+    projectConfigRestorePoints,
+    projectConfigSnapshots,
+} from '../../global/project/project-snapshot'

@@ -8,12 +8,8 @@ import type {
     ServiceMetricHistoryQuery,
 } from '@deployer/runtime-contracts/modules/observability/metrics-history'
 
-import { MetricHistoryRepository } from './metric-history.repository'
 import {
     METRIC_HISTORY_LEASE_HELD_REASON,
-    SERVICE_METRIC_BUCKET_SECONDS,
-    SERVICE_METRIC_RAW_RETENTION_HOURS,
-    SERVICE_METRIC_ROLLUP_RETENTION_DAYS,
     metricHistoryCheckpointOf,
     metricHistoryStatusOf,
     metricHistoryWindow,
@@ -21,6 +17,7 @@ import {
     resolveMetricHistoryConfig,
     type MetricHistorySource,
 } from './metric-history.model'
+import { MetricHistoryRepository } from './metric-history.repository'
 
 export type MetricHistoryCollectResult = {
     readonly samples: number
@@ -118,11 +115,7 @@ export class MetricHistoryService extends Context.Service<
                 options.rollupRetentionDays ?? config.rollupRetentionDays
             this.bucketSecondsValue = Math.max(
                 1,
-                Math.trunc(
-                    options.bucketSeconds ??
-                        config.bucketSeconds ??
-                        SERVICE_METRIC_BUCKET_SECONDS
-                )
+                Math.trunc(options.bucketSeconds ?? config.bucketSeconds)
             )
             this.batchSizeValue = Math.max(
                 1,
@@ -224,9 +217,11 @@ export class MetricHistoryService extends Context.Service<
                     let rollups = 0
                     let prunedRaw = 0
                     let prunedRollups = 0
-                    let error: string | null = null
-                    let status: MetricHistoryRunStatus = 'succeeded'
-                    let runId: string | null = null
+                    const errorRef: { value: string | null } = {
+                        value: null,
+                    }
+                    let status: MetricHistoryRunStatus
+                    let runId: string | null
                     try {
                         if (typeof repo.beginRun === 'function') {
                             await repo.beginRun({ owner, startedAt: at })
@@ -259,7 +254,7 @@ export class MetricHistoryService extends Context.Service<
                                 await step()
                                 completedSteps += 1
                             } catch (cause) {
-                                error = errorText(cause)
+                                errorRef.value = errorText(cause)
                             }
                         }
 
@@ -272,7 +267,7 @@ export class MetricHistoryService extends Context.Service<
                             })
                         })
                         signal.throwIfAborted()
-                        if (error === null) {
+                        if (errorRef.value === null) {
                             await runStep(async () => {
                                 rollups =
                                     await this.repository.recomputeRollups({
@@ -285,7 +280,7 @@ export class MetricHistoryService extends Context.Service<
                             })
                         }
                         signal.throwIfAborted()
-                        if (error === null) {
+                        if (errorRef.value === null) {
                             await runStep(async () => {
                                 const pruned = await this.repository.prune({
                                     at,
@@ -297,7 +292,7 @@ export class MetricHistoryService extends Context.Service<
                                 prunedRollups = pruned.rollups
                             })
                         }
-                        if (error === null) {
+                        if (errorRef.value === null) {
                             status = 'succeeded'
                         } else {
                             status = completedSteps > 0 ? 'partial' : 'failed'
@@ -325,7 +320,7 @@ export class MetricHistoryService extends Context.Service<
                                 rollups,
                                 prunedRaw,
                                 prunedRollups,
-                                error,
+                                error: errorRef.value,
                                 refusalReason: null,
                                 dependency: null,
                             })
@@ -350,7 +345,7 @@ export class MetricHistoryService extends Context.Service<
                         rollups,
                         prunedRaw,
                         prunedRollups,
-                        error,
+                        error: errorRef.value,
                         at: at.toISOString(),
                     } satisfies MetricHistoryTickResult
                 },

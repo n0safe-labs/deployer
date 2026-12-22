@@ -11,7 +11,7 @@ import type {
 } from '@deployer/runtime-contracts/modules/docker/stacks/schemas'
 
 import { ComposeRuntimeRunner } from '../../../runners/compose/compose-runtime-runner.service'
-import type { RuntimeExecutionInput } from '../../../runners/runtime-runner.interface'
+
 import {
     COMPOSE_RUNTIME_MANUAL_PATH,
     composeRuntimeUnavailable,
@@ -23,6 +23,8 @@ import {
     redactComposeLogLine,
     type ComposeManagedResource,
 } from './compose-stack.rules'
+
+import type { RuntimeExecutionInput } from '../../../runners/runtime-runner.interface'
 
 export type ComposeStackAdapterOutcome = {
     readonly status: 'succeeded' | 'partial' | 'failed'
@@ -161,8 +163,7 @@ function containerServiceName(
     return (
         labels['com.docker.compose.service'] ??
         labels['deployer.compose_service'] ??
-        name.replace(/^\/+/, '').replace(/^deployer-[^-]+-/, '') ??
-        name
+        name.replace(/^\/+/, '').replace(/^deployer-[^-]+-/, '')
     )
 }
 
@@ -195,8 +196,8 @@ function collectEngineResources(
             { state: string; name: string; labels: Record<string, string> }
         >()
         for (const info of containers) {
-            const labels = info.Labels ?? {}
-            const name = (info.Names?.[0] ?? info.Id).replace(/^\/+/, '')
+            const labels = info.Labels
+            const name = (info.Names[0] ?? info.Id).replace(/^\/+/, '')
             const resource: ComposeManagedResource = {
                 kind: 'container',
                 id: info.Id,
@@ -205,7 +206,7 @@ function collectEngineResources(
             }
             candidates.push(resource)
             containerMeta.set(`${resource.kind}:${resource.id}`, {
-                state: info.State ?? 'unknown',
+                state: info.State,
                 name,
                 labels,
             })
@@ -220,7 +221,7 @@ function collectEngineResources(
             }
         >()
         for (const service of swarmServices) {
-            const labels = service.Spec.Labels ?? {}
+            const labels = service.Spec.Labels
             const resource: ComposeManagedResource = {
                 kind: 'service',
                 id: service.ID ?? service.Spec.Name,
@@ -237,8 +238,8 @@ function collectEngineResources(
         }
 
         const classified = classifyComposeOwnership(candidates, stack)
-        if (classified.conflicts.length > 0) {
-            const first = classified.conflicts[0]!
+        const first = classified.conflicts[0]
+        if (first !== undefined) {
             return yield* Effect.fail(
                 new ComposeStackOwnershipConflict({
                     code: 'compose_stack_ownership_conflict',
@@ -270,7 +271,7 @@ function collectEngineResources(
                             ? 'stopped'
                             : 'unknown'
                 const existing = servicesByKey.get(serviceName)
-                if (existing === undefined || existing.status !== 'running') {
+                if (existing?.status !== 'running') {
                     servicesByKey.set(serviceName, {
                         service: serviceName,
                         status,
@@ -284,7 +285,7 @@ function collectEngineResources(
                 }
                 continue
             }
-            if (resource.kind === 'service') {
+            {
                 const meta = serviceMeta.get(`${resource.kind}:${resource.id}`)
                 if (meta === undefined) continue
                 const serviceName =
@@ -468,7 +469,7 @@ function syntheticRunnerInput(
         ...(Object.keys(env).length > 0
             ? { executorOptions: { environmentVariables: env } }
             : {}),
-    } as RuntimeExecutionInput
+    }
 }
 
 /**
@@ -521,8 +522,7 @@ export class ComposeStackRuntimeAdapter extends ComposeStackRuntimePort {
                 const result = yield* (
                     runner.executeRuntime(input) as Effect.Effect<
                         unknown,
-                        unknown,
-                        never
+                        unknown
                     >
                 ).pipe(
                     Effect.catchCause((cause) => {
@@ -549,7 +549,6 @@ export class ComposeStackRuntimeAdapter extends ComposeStackRuntimePort {
                 if (Result.isFailure(result)) {
                     if (
                         typeof result.failure === 'object' &&
-                        result.failure !== null &&
                         (result.failure as { _tag?: unknown })._tag ===
                             'ComposeRuntimeUnavailable'
                     ) {
@@ -616,11 +615,7 @@ export class ComposeStackRuntimeAdapter extends ComposeStackRuntimePort {
                     const removed = yield* removal
                     const failed = Result.isFailure(removed)
                     const existing = services[serviceName]
-                    if (
-                        existing !== undefined &&
-                        existing.status === 'failed' &&
-                        failed
-                    ) {
+                    if (existing?.status === 'failed' && failed) {
                         continue
                     }
                     services[serviceName] = {

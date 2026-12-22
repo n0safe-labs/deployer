@@ -36,8 +36,9 @@ export function authorizeLogSearchRequest(input: {
         if (input.projectId !== undefined) projectIds.add(input.projectId)
         if (input.serviceId !== undefined) {
             const deployments = yield* DeploymentRepositoryPort
+            const serviceId = input.serviceId
             const projectId = yield* attempt(() =>
-                deployments.getServiceProjectId(input.serviceId as string)
+                deployments.getServiceProjectId(serviceId)
             ).pipe(
                 Effect.mapError((cause) =>
                     cause instanceof Error ? cause : new Error(String(cause))

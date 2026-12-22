@@ -4,9 +4,10 @@ import { describe, expect, it, vi } from 'vitest'
 import type { ManagedDatabase } from '@deployer/contracts-entities'
 
 import { RuntimeInvalid } from '../../../../core/runtime.errors'
-import { provideTo } from '../../../runners/testing'
 import { ManagedDatabaseService } from '../../../database/services/managed-database/managed-database.service'
+import { provideTo } from '../../../runners/testing'
 import { DatabaseBranchStore } from '../repositories/database-branch.repository'
+
 import { DatabaseBranchService } from './database-branch.service'
 
 const NOW = new Date('2026-12-15T12:00:00.000Z')

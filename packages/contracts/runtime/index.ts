@@ -11,6 +11,7 @@ export * from './modules/docker'
 export * from './modules/database'
 export * from './modules/backups'
 export * from './modules/backup-destination'
+export * from './modules/backup-destinations'
 export * from './modules/build-servers'
 export * from './modules/builds'
 export * from './modules/observability'
@@ -30,27 +31,34 @@ export * from './modules/edge'
 export * from './modules/cdn'
 export * from './modules/runtime-app/governance'
 export * from './modules/schedule-executors'
+export * from './modules/platform-db-pitr'
+export * from './modules/build-sandbox'
 
 import { oc } from '@orpc/contract'
 
 import { runbookContract } from './modules/automation'
+import { backupDestinationAdapterContract } from './modules/backup-destinations'
 import { platformDbBackupContract } from './modules/backups'
+import { buildSandboxContract } from './modules/build-sandbox'
 import { buildServerContract } from './modules/build-servers'
 import { buildsContract } from './modules/builds'
 import { cdnContract } from './modules/cdn'
 import {
     deploymentContract,
     deploymentSettingsImpactContract,
+    releaseSafetyContract,
     serviceVolumeContract,
 } from './modules/deployment'
 import { devSessionsContract } from './modules/dev-sessions'
 import { dockerContract } from './modules/docker'
+import { composeStacksContract } from './modules/docker/stacks/contracts'
 import { edgeFunctionContract } from './modules/edge'
 import { kubernetesClusterContract } from './modules/kubernetes-clusters'
 import { logDrainContract } from './modules/log-drains'
 import { logsContract } from './modules/logs'
 import { meteringContract } from './modules/metering'
 import { observabilityContract } from './modules/observability'
+import { platformPitrContract } from './modules/platform-db-pitr'
 import {
     embeddedRegistryContract,
     projectRegistryContract,
@@ -62,7 +70,6 @@ import {
 } from './modules/runtime-app/governance'
 import { scheduleContract } from './modules/schedule'
 import { scheduleExecutorsContract } from './modules/schedule-executors/contracts'
-import { composeStacksContract } from './modules/docker/stacks/contracts'
 import { secretRotationContract } from './modules/secret-rotation'
 import {
     platformSecretsContract,
@@ -92,6 +99,7 @@ export const runtimeContract: {
     logDrains: typeof logDrainContract
     serviceVolumes: typeof serviceVolumeContract
     backups: typeof platformDbBackupContract
+    backupDestinationAdapters: typeof backupDestinationAdapterContract
     buildServers: typeof buildServerContract
     builds: typeof buildsContract
     devSessions: typeof devSessionsContract
@@ -115,12 +123,16 @@ export const runtimeContract: {
     quotaPolicyResolution: typeof runtimeQuotaPolicyResolutionContract
     scheduleExecutors: typeof scheduleExecutorsContract
     stacks: typeof composeStacksContract
+    platformPitr: typeof platformPitrContract
+    releaseSafety: typeof releaseSafetyContract
+    buildSandbox: typeof buildSandboxContract
 } = oc.router({
     deployment: deploymentContract,
     metering: meteringContract,
     logDrains: logDrainContract,
     serviceVolumes: serviceVolumeContract,
     backups: platformDbBackupContract,
+    backupDestinationAdapters: backupDestinationAdapterContract,
     buildServers: buildServerContract,
     builds: buildsContract,
     devSessions: devSessionsContract,
@@ -144,6 +156,9 @@ export const runtimeContract: {
     quotaPolicyResolution: runtimeQuotaPolicyResolutionContract,
     scheduleExecutors: scheduleExecutorsContract,
     stacks: composeStacksContract,
+    platformPitr: platformPitrContract,
+    releaseSafety: releaseSafetyContract,
+    buildSandbox: buildSandboxContract,
 })
 
 /** A tiny router for clients that bind one procedure (the full router hits TS7056). */

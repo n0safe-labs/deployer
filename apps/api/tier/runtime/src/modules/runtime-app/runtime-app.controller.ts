@@ -25,7 +25,6 @@ import {
 } from '@deployer/runtime-app-contracts'
 import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 
-import type { RuntimeLogHistoryLine } from './runtime-app.observability'
 import {
     authenticateRuntimeAppRequest,
     failRuntimeAppAuth,
@@ -42,6 +41,8 @@ import {
     RuntimeAppUnavailableError,
     RuntimeAppWatchCursorError,
 } from './runtime-app.service'
+
+import type { RuntimeLogHistoryLine } from './runtime-app.observability'
 
 const DELEGATED_REASON =
     'the node agent signs the short-lived workload delegation assertion; this domain verifies its signature, audience, expiry, request/trace binding and required workload scope, then serves only the workload\u2019s own tenant data'
@@ -554,7 +555,6 @@ export class RuntimeAppController {
                 // params/query+body envelope carries it under `body`.
                 const body =
                     typeof input === 'object' &&
-                    input !== null &&
                     'body' in input &&
                     input.body !== undefined
                         ? (input as { readonly body: typeof input }).body
@@ -585,7 +585,7 @@ export class RuntimeAppController {
                 )
                 const service = yield* RuntimeAppService
                 return yield* service
-                    .configHistory(claims, input.query ?? {})
+                    .configHistory(claims, input.query)
                     .pipe(
                         Effect.mapError((error) =>
                             mapServiceError(error, claims, errors)
@@ -605,7 +605,7 @@ export class RuntimeAppController {
                     CONFIG_SCOPES
                 )
                 const service = yield* RuntimeAppService
-                const query = input.query ?? {}
+                const query = input.query
                 const ifNoneMatch =
                     headerOf(context, RUNTIME_IF_NONE_MATCH_HEADER) ??
                     query.ifNoneMatch
@@ -617,9 +617,7 @@ export class RuntimeAppController {
                         ...(query.after === undefined
                             ? {}
                             : { after: query.after }),
-                        ...(query.waitMs === undefined
-                            ? {}
-                            : { waitMs: query.waitMs }),
+                        waitMs: query.waitMs,
                         ...(ifNoneMatch === undefined ? {} : { ifNoneMatch }),
                         ...(ifModifiedSince === undefined
                             ? {}
@@ -644,7 +642,7 @@ export class RuntimeAppController {
                     FLAGS_SCOPES
                 )
                 const service = yield* RuntimeAppService
-                const query = input.query ?? {}
+                const query = input.query
                 const subjectId =
                     query.subjectId ??
                     headerOf(context, RUNTIME_SUBJECT_HEADER) ??
@@ -654,9 +652,7 @@ export class RuntimeAppController {
                         ...(query.after === undefined
                             ? {}
                             : { after: query.after }),
-                        ...(query.limit === undefined
-                            ? {}
-                            : { limit: query.limit }),
+                        limit: query.limit,
                         ...(subjectId === undefined ? {} : { subjectId }),
                     })
                     .pipe(
@@ -678,7 +674,7 @@ export class RuntimeAppController {
                     FLAGS_SCOPES
                 )
                 const service = yield* RuntimeAppService
-                const query = input.query ?? {}
+                const query = input.query
                 const subjectId =
                     query.subjectId ??
                     headerOf(context, RUNTIME_SUBJECT_HEADER) ??
@@ -694,9 +690,7 @@ export class RuntimeAppController {
                         ...(query.after === undefined
                             ? {}
                             : { after: query.after }),
-                        ...(query.waitMs === undefined
-                            ? {}
-                            : { waitMs: query.waitMs }),
+                        waitMs: query.waitMs,
                         ...(subjectId === undefined ? {} : { subjectId }),
                         ...(ifNoneMatch === undefined ? {} : { ifNoneMatch }),
                         ...(ifModifiedSince === undefined
@@ -724,7 +718,6 @@ export class RuntimeAppController {
                 const service = yield* RuntimeAppService
                 const body =
                     typeof input === 'object' &&
-                    input !== null &&
                     'body' in input &&
                     input.body !== undefined
                         ? (
@@ -732,7 +725,7 @@ export class RuntimeAppController {
                                   readonly body: RuntimeFlagEvaluateBatchInput
                               }
                           ).body
-                        : (input as unknown as RuntimeFlagEvaluateBatchInput)
+                        : input
                 return yield* service
                     .flagsEvaluateBatch(
                         claims,
@@ -780,7 +773,6 @@ export class RuntimeAppController {
                 const service = yield* RuntimeAppService
                 const body =
                     typeof input === 'object' &&
-                    input !== null &&
                     'body' in input &&
                     input.body !== undefined
                         ? (input as { readonly body: typeof input }).body
@@ -807,7 +799,7 @@ export class RuntimeAppController {
                 )
                 const service = yield* RuntimeAppService
                 return yield* service
-                    .logsHistory(claims, input.query ?? {})
+                    .logsHistory(claims, input.query)
                     .pipe(
                         Effect.mapError((error) =>
                             mapServiceError(error, claims, errors)
@@ -828,12 +820,12 @@ export class RuntimeAppController {
                 )
                 const service = yield* RuntimeAppService
                 const after =
-                    input.query?.after ??
+                    input.query.after ??
                     headerOf(context, 'last-event-id') ??
                     undefined
                 const items = yield* service
                     .logsHistoryStream(claims, {
-                        ...(input.query ?? {}),
+                        ...input.query,
                         after,
                     })
                     .pipe(
@@ -921,7 +913,6 @@ export class RuntimeAppController {
                 const service = yield* RuntimeAppService
                 const body =
                     typeof input === 'object' &&
-                    input !== null &&
                     'body' in input &&
                     input.body !== undefined
                         ? (input as { readonly body: typeof input }).body
@@ -948,7 +939,7 @@ export class RuntimeAppController {
                 )
                 const service = yield* RuntimeAppService
                 return yield* service
-                    .usageGet(claims, input.query ?? {})
+                    .usageGet(claims, input.query)
                     .pipe(
                         Effect.mapError((error) =>
                             mapServiceError(error, claims, errors)

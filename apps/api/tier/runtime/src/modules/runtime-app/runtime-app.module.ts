@@ -11,6 +11,8 @@ import {
     type GlobalDatabaseServiceShape,
 } from '@deployer/shared/core/modules/database/services/global-database.service'
 import { CoreDockerModule } from '@deployer/shared/core/modules/docker/docker.module'
+import { TraefikCoreModule } from '@deployer/shared/core/modules/traefik/traefik.module'
+import { ServiceClient, type ServiceClientShape } from '@deployer/shared/server'
 
 import { BackupDestinationModule } from '../../core/backup/backup-destination.module'
 import { RuntimeDb } from '../../core/database/runtime-db'
@@ -22,20 +24,33 @@ import { DeploymentDomainModule } from '../deployment/deployment.module'
 import { BucketCredentialIssuerPort } from '../deployment/storage/buckets/bucket-credential-issuer.port'
 import { BucketS3Transport } from '../deployment/storage/buckets/bucket-s3-transport.port'
 import { createMinioAdminClient } from '../deployment/storage/buckets/minio-admin/minio-admin.client'
-import { ObjectStorageConfigPort } from '../deployment/storage/buckets/object-storage-config.port'
 import {
     resolveObjectStorageConfig,
     type ObjectStorageConfig,
 } from '../deployment/storage/buckets/object-storage/object-storage.config'
+import { ObjectStorageConfigPort } from '../deployment/storage/buckets/object-storage-config.port'
 import { StorageBucketRepository } from '../deployment/storage/buckets/storage-bucket.repository'
 import { StorageBucketsModule } from '../deployment/storage/buckets/storage-buckets.module'
 import { ObservabilityModule } from '../observability/observability.module'
-import { KubernetesClusterRepository } from '../runners/kubernetes/registry/kubernetes-cluster.repository'
 import { KubernetesClusterRegistry } from '../runners/kubernetes/registry/kubernetes-cluster-registry.service'
+import { KubernetesClusterRepository } from '../runners/kubernetes/registry/kubernetes-cluster.repository'
 import { RunnerEnvPort } from '../runners/runners.ports'
 
+import {
+    RUNTIME_APP_ACCESS_LOG_CONTROLLERS,
+    RUNTIME_APP_ACCESS_LOG_PROVIDERS,
+} from './runtime-app.access-log.providers'
+import {
+    RUNTIME_APP_CDN_CONTROLLERS,
+    RUNTIME_APP_CDN_PROVIDERS,
+} from './runtime-app.cdn.providers'
 import { RuntimeAppController } from './runtime-app.controller'
+import {
+    RUNTIME_APP_DATABASE_CREDENTIALS_CONTROLLERS,
+    RUNTIME_APP_DATABASE_CREDENTIALS_PROVIDERS,
+} from './runtime-app.database-credentials.providers'
 import { RuntimeAppDatabasesController } from './runtime-app.databases.controller'
+import { RuntimeAppDatabasesService } from './runtime-app.databases.service'
 import { RuntimeAppEventsController } from './runtime-app.events.controller'
 import { RuntimeAppEventsService } from './runtime-app.events.service'
 import { RuntimeAppG03Repository } from './runtime-app.g03.repository'
@@ -45,9 +60,26 @@ import {
     ProcessEnginePortLive,
 } from './runtime-app.g04.engine'
 import { RuntimeAppG04Repository } from './runtime-app.g04.repository'
+import {
+    RUNTIME_APP_GATEWAY_CONTROLLERS,
+    RUNTIME_APP_GATEWAY_PROVIDERS,
+} from './runtime-app.gateway.providers'
 import { RuntimeAppGcRepository } from './runtime-app.gc.repository'
 import { RuntimeAppGcService } from './runtime-app.gc.service'
 import { RuntimeAppGcWorker } from './runtime-app.gc.worker'
+import {
+    RUNTIME_APP_H05_ACCESS_LOG_CONTROLLERS,
+    RUNTIME_APP_H05_ACCESS_LOG_PROVIDERS,
+} from './runtime-app.h05-access-log.providers'
+import {
+    RUNTIME_APP_H05_COLLECTORS_CONTROLLERS,
+    RUNTIME_APP_H05_COLLECTORS_PROVIDERS,
+} from './runtime-app.h05-collectors.providers'
+import { RUNTIME_APP_H05_LOG_DRAIN_PROVIDERS } from './runtime-app.h05-log-drain.providers'
+import {
+    RUNTIME_APP_H05_METRICS_CONTROLLERS,
+    RUNTIME_APP_H05_METRICS_PROVIDERS,
+} from './runtime-app.h05-metrics.providers'
 import {
     AppHealthProbePort,
     AppHealthReportPort,
@@ -64,7 +96,14 @@ import {
 } from './runtime-app.jobs.node-transport'
 import { RuntimeAppJobsService } from './runtime-app.jobs.service'
 import { RuntimeAppJobsWorker } from './runtime-app.jobs.worker'
+import {
+    RUNTIME_APP_NATIVE_VOLUME_SNAPSHOTS_CONTROLLERS,
+    RUNTIME_APP_NATIVE_VOLUME_SNAPSHOTS_PROVIDERS,
+} from './runtime-app.native-volume-snapshots.providers'
 import { RuntimeAppPortLeasesService } from './runtime-app.port-leases.service'
+import { RuntimeAppProcessApprovalPort } from './runtime-app.process-approval.port'
+import { RuntimeAppCosignEnforcePort } from './runtime-app.process-cosign.port'
+import { RuntimeAppEgressDefaultDenyPort } from './runtime-app.process-egress.port'
 import { RuntimeAppProcessPolicyRepository } from './runtime-app.process-policy.repository'
 import { RuntimeAppProcessesController } from './runtime-app.processes.controller'
 import { RuntimeAppProcessesService } from './runtime-app.processes.service'
@@ -72,44 +111,14 @@ import { RuntimeAppScheduleExecutorPort } from './runtime-app.schedule-executors
 import { RuntimeAppScheduleScheduler } from './runtime-app.schedule-scheduler'
 import { RuntimeAppSchedulesController } from './runtime-app.schedules.controller'
 import { RuntimeAppSchedulesService } from './runtime-app.schedules.service'
-import { RuntimeAppDatabasesService } from './runtime-app.databases.service'
 import { RuntimeAppRepository } from './runtime-app.repository'
+import {
+    RUNTIME_APP_SECRETS_CONTROLLERS,
+    RUNTIME_APP_SECRETS_PROVIDERS,
+} from './runtime-app.secrets.providers'
 import { RuntimeAppService } from './runtime-app.service'
 import { RuntimeAppStorageController } from './runtime-app.storage.controller'
 import { RuntimeAppStorageService } from './runtime-app.storage.service'
-import {
-    RUNTIME_APP_ACCESS_LOG_CONTROLLERS,
-    RUNTIME_APP_ACCESS_LOG_PROVIDERS,
-} from './runtime-app.access-log.providers'
-import {
-    RUNTIME_APP_H05_ACCESS_LOG_CONTROLLERS,
-    RUNTIME_APP_H05_ACCESS_LOG_PROVIDERS,
-} from './runtime-app.h05-access-log.providers'
-import {
-    RUNTIME_APP_H05_COLLECTORS_CONTROLLERS,
-    RUNTIME_APP_H05_COLLECTORS_PROVIDERS,
-} from './runtime-app.h05-collectors.providers'
-import { RUNTIME_APP_H05_LOG_DRAIN_PROVIDERS } from './runtime-app.h05-log-drain.providers'
-import {
-    RUNTIME_APP_H05_METRICS_CONTROLLERS,
-    RUNTIME_APP_H05_METRICS_PROVIDERS,
-} from './runtime-app.h05-metrics.providers'
-import {
-    RUNTIME_APP_CDN_CONTROLLERS,
-    RUNTIME_APP_CDN_PROVIDERS,
-} from './runtime-app.cdn.providers'
-import {
-    RUNTIME_APP_DATABASE_CREDENTIALS_CONTROLLERS,
-    RUNTIME_APP_DATABASE_CREDENTIALS_PROVIDERS,
-} from './runtime-app.database-credentials.providers'
-import {
-    RUNTIME_APP_GATEWAY_CONTROLLERS,
-    RUNTIME_APP_GATEWAY_PROVIDERS,
-} from './runtime-app.gateway.providers'
-import {
-    RUNTIME_APP_NATIVE_VOLUME_SNAPSHOTS_CONTROLLERS,
-    RUNTIME_APP_NATIVE_VOLUME_SNAPSHOTS_PROVIDERS,
-} from './runtime-app.native-volume-snapshots.providers'
 import {
     RUNTIME_APP_NETWORK_CONTROLLERS,
     RUNTIME_APP_NETWORK_PROVIDERS,
@@ -122,10 +131,6 @@ import {
     RUNTIME_APP_PLATFORM_SECRET_BINDINGS_CONTROLLERS,
     RUNTIME_APP_PLATFORM_SECRET_BINDINGS_PROVIDERS,
 } from './runtime-app.platform-secret-bindings.providers'
-import {
-    RUNTIME_APP_SECRETS_CONTROLLERS,
-    RUNTIME_APP_SECRETS_PROVIDERS,
-} from './runtime-app.secrets.providers'
 import { RUNTIME_APP_STEP_UP_VERIFIER_PROVIDERS } from './runtime-app.step-up-verifier.providers'
 import {
     RUNTIME_APP_PORTS_CONTROLLERS,
@@ -159,6 +164,7 @@ export class RuntimeAppRouteModule extends createModuleContext({
         StorageBucketsModule,
         BackupDestinationModule,
         DeploymentDomainModule,
+        TraefikCoreModule,
         ObservabilityModule,
         EnvModule,
     ],
@@ -300,6 +306,22 @@ export class RuntimeAppRouteModule extends createModuleContext({
             useFactory: (engine: DockerEngineShape) =>
                 new ProcessEnginePortLive(engine),
             inject: [DockerEngine],
+        },
+        {
+            provide: RuntimeAppCosignEnforcePort,
+            useFactory: () => new RuntimeAppCosignEnforcePort.live(),
+        },
+        {
+            provide: RuntimeAppEgressDefaultDenyPort,
+            useFactory: () => new RuntimeAppEgressDefaultDenyPort.live(),
+        },
+        {
+            provide: RuntimeAppProcessApprovalPort,
+            useFactory: (
+                services: ServiceClientShape,
+                secrets: PlatformSecretShape
+            ) => new RuntimeAppProcessApprovalPort.live(services, secrets),
+            inject: [ServiceClient, PlatformSecret],
         },
         {
             provide: RuntimeAppProcessesService,

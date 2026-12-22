@@ -7,6 +7,7 @@ import type {
 
 import { LogSearchQueryInvalidError } from './log-search.errors'
 import { parseLogSearchStrict, type logSearchWhere } from './log-search.model'
+import type { ParsedLogSearchQuery } from '@deployer/runtime-contracts/modules/logs'
 import { LogSearchRepository } from './log-search.repository'
 
 export type LogSearchServiceOptions = {
@@ -39,7 +40,7 @@ export class LogSearchService extends Context.Service<
         search(
             query: LogSearchQuery
         ): ReturnType<LogSearchServiceShape['search']> {
-            let parsed
+            let parsed: ParsedLogSearchQuery
             try {
                 parsed = parseLogSearchStrict(query.search)
             } catch (error) {
@@ -54,7 +55,8 @@ export class LogSearchService extends Context.Service<
             const repository = this.repository
             const options = this.options
             return Effect.tryPromise({
-                try: (signal) => repository.search({ query, parsed, signal }),
+                try: (signal: AbortSignal) =>
+                    repository.search({ query, parsed, signal }),
                 catch: (cause) =>
                     cause instanceof Error ? cause : new Error(String(cause)),
             }).pipe(

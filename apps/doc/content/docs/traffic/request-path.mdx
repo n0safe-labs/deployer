@@ -52,11 +52,11 @@ A layer is never configured from nothing. Each one reads settings already made h
 
 So a public web port, a domain on a group above and a health probe are enough to produce a domain, a certificate, a route and a health-checked backend. See [Ports and exposure](/docs/concepts/ports-and-exposure) for how a port becomes public, and [Groups and settings](/docs/concepts/groups-and-settings) for how settings flow down the tree.
 
-<DocCallout tone="warning" title="Planned">
-    Today's screens show one level of groups, called projects, and settings on
-    each service. Defaults that come from any ancestor group, and an edge
-    baseline set on the root group, will arrive with nested groups and settings
-    that cascade.
+<DocCallout tone="info" title="Defaults from any ancestor">
+    Groups nest and settings cascade, so the domain, DNS provider, certificate
+    issuer, placement regions and network stance come from the nearest ancestor
+    group that sets them, with provenance. An edge baseline and firewall rules
+    are not built yet; see [Edge protection](/docs/traffic/edge-protection).
 </DocCallout>
 
 ## Generated, never hidden
@@ -84,7 +84,7 @@ This matters for two reasons. You can always answer "why does this exist?" by re
 | A preview is created                                                | Its own host, a route to that preview only, and sign-in in front.                                                                                                                                   |
 | The service's placement spans several regions                       | A global address, nearest-region routing and failover between regions.                                                                                                                              |
 | An API declares a base path and shares a domain                     | A path rule that strips the prefix on the shared host.                                                                                                                                              |
-| The service is in maintenance (planned)                             | Its routes answer with the maintenance page while private traffic continues.                                                                                                                        |
+| The service is in maintenance (not available)                       | Its routes answer with the maintenance page while private traffic continues.                                                                                                                        |
 
 ## Next
 

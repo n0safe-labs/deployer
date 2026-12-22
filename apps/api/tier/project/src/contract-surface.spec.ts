@@ -15,6 +15,7 @@ import {
     groupContract,
     manifestContract,
     projectContract,
+    projectTimeMachineContract,
     serviceContract,
     servicePreviewTopologyContract,
 } from '@deployer/project-contracts'
@@ -51,6 +52,7 @@ const contract = oc.router({
     domain: domainContract,
     group: groupContract,
     groupAccess: groupAccessContract,
+    configHistory: projectTimeMachineContract,
     servicePreviewTopology: servicePreviewTopologyContract,
     // FEAT-089 is served here but not yet in the shared service barrel.
     projectTransfer: projectTransferContract,

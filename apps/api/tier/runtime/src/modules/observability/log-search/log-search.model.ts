@@ -11,12 +11,12 @@ import {
     type SQL,
 } from 'drizzle-orm'
 
-import { runtimeLogs } from '@deployer/schema/global/runtime/logs'
 import {
     parseLogSearchQuery,
     type ParsedLogSearchQuery,
 } from '@deployer/runtime-contracts/modules/logs'
 import type { LogSearchQuery } from '@deployer/runtime-contracts/modules/observability/log-search'
+import { runtimeLogs } from '@deployer/schema/global/runtime/logs'
 
 import { LogSearchQueryInvalidError } from './log-search.errors'
 
@@ -38,6 +38,7 @@ export function parseLogSearchStrict(search: string): ParsedLogSearchQuery {
     const reason = (() => {
         if (search.length > 512)
             return 'search query must be at most 512 characters'
+        // eslint-disable-next-line no-control-regex -- reject control characters in search input
         if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(search))
             return 'search query contains control characters'
         let quotes = 0

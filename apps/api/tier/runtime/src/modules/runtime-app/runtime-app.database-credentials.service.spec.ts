@@ -1,19 +1,20 @@
 import { randomUUID } from 'node:crypto'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 import { Context, Effect, Result } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import type {
-    RuntimeDatabaseCredentialLeaseStatus,
-    WorkloadAssertionClaims,
-} from '@deployer/runtime-app-contracts'
+import type { WorkloadAssertionClaims } from '@deployer/runtime-app-contracts'
 
 import {
-    RuntimeAppG03Repository,
-    type RuntimeAppG03AuditEvent,
-    type RuntimeAppG03RepositoryShape,
-} from './runtime-app.g03.repository'
-import type { WorkloadManagedDatabaseRow } from './runtime-app.g03.rules'
+    RuntimeDatabaseCredentialRepository,
+    RuntimeDatabaseCredentialSourcePort,
+    type RuntimeDatabaseCredentialLeaseRecord,
+    type RuntimeDatabaseCredentialRepositoryShape,
+    type RuntimeDatabaseCredentialSource,
+} from './runtime-app.database-credentials.repository'
 import {
     credentialRequestHash,
     credentialSecretRef,
@@ -26,18 +27,18 @@ import {
     resolveCredentialOverlap,
     resolveCredentialTtl,
 } from './runtime-app.database-credentials.rules'
-import {
-    RuntimeDatabaseCredentialRepository,
-    RuntimeDatabaseCredentialSourcePort,
-    type RuntimeDatabaseCredentialLeaseRecord,
-    type RuntimeDatabaseCredentialRepositoryShape,
-    type RuntimeDatabaseCredentialSource,
-} from './runtime-app.database-credentials.repository'
 import { RuntimeAppDatabaseCredentialsService } from './runtime-app.database-credentials.service'
 import {
     RuntimeDatabaseConnectionDeliveryConfigPort,
     type RuntimeDatabaseConnectionDeliveryConfig,
 } from './runtime-app.database-delivery.rules'
+import {
+    RuntimeAppG03Repository,
+    type RuntimeAppG03AuditEvent,
+    type RuntimeAppG03RepositoryShape,
+} from './runtime-app.g03.repository'
+
+import type { WorkloadManagedDatabaseRow } from './runtime-app.g03.rules'
 
 const NOW = new Date('2026-01-05T00:00:00.000Z')
 const DB_ID = '66666666-6666-4666-8666-666666666666'
@@ -110,6 +111,7 @@ class FakeLeaseRepository implements RuntimeDatabaseCredentialRepositoryShape {
         databaseId: string,
         now: Date
     ): Promise<number> {
+        await Promise.resolve()
         return this.rows.filter(
             (row) =>
                 this.inScope(c, row) &&
@@ -126,6 +128,7 @@ class FakeLeaseRepository implements RuntimeDatabaseCredentialRepositoryShape {
         c: WorkloadAssertionClaims,
         databaseId: string
     ): Promise<number> {
+        await Promise.resolve()
         const matching = this.rows.filter(
             (row) =>
                 this.inScope(c, row) && row.managedDatabaseId === databaseId
@@ -138,9 +141,7 @@ class FakeLeaseRepository implements RuntimeDatabaseCredentialRepositoryShape {
             RuntimeDatabaseCredentialRepositoryShape['issueLease']
         >[0]
     ): Promise<RuntimeDatabaseCredentialLeaseRecord> {
-        const deadline = new Date(
-            input.now.getTime() + input.overlapSeconds * 1000
-        )
+        await Promise.resolve()
         for (const row of this.rows) {
             if (
                 this.inScope(input.claims, row) &&
@@ -153,7 +154,6 @@ class FakeLeaseRepository implements RuntimeDatabaseCredentialRepositoryShape {
                     input.overlapSeconds,
                     row.expiresAt
                 )
-                void deadline
                 row.updatedAt = input.now
             }
         }
@@ -194,6 +194,7 @@ class FakeLeaseRepository implements RuntimeDatabaseCredentialRepositoryShape {
         c: WorkloadAssertionClaims,
         leaseId: string
     ): Promise<RuntimeDatabaseCredentialLeaseRecord | null> {
+        await Promise.resolve()
         const row = this.rows.find(
             (candidate) =>
                 this.inScope(c, candidate) && candidate.id === leaseId
@@ -205,6 +206,7 @@ class FakeLeaseRepository implements RuntimeDatabaseCredentialRepositoryShape {
         c: WorkloadAssertionClaims,
         idempotencyKey: string
     ): Promise<RuntimeDatabaseCredentialLeaseRecord | null> {
+        await Promise.resolve()
         const row = this.rows.find(
             (candidate) =>
                 this.inScope(c, candidate) &&
@@ -218,6 +220,7 @@ class FakeLeaseRepository implements RuntimeDatabaseCredentialRepositoryShape {
         readonly leaseId: string
         readonly now: Date
     }): Promise<RuntimeDatabaseCredentialLeaseRecord | null> {
+        await Promise.resolve()
         const row = this.rows.find(
             (candidate) =>
                 this.inScope(input.claims, candidate) &&
@@ -246,6 +249,7 @@ class FakeLeaseRepository implements RuntimeDatabaseCredentialRepositoryShape {
         readonly reason: string | null
         readonly now: Date
     }): Promise<RuntimeDatabaseCredentialLeaseRecord | null> {
+        await Promise.resolve()
         const row = this.rows.find(
             (candidate) =>
                 this.inScope(input.claims, candidate) &&
@@ -273,6 +277,7 @@ class FakeLeaseRepository implements RuntimeDatabaseCredentialRepositoryShape {
             RuntimeDatabaseCredentialRepositoryShape['listLeases']
         >[0]
     ): Promise<RuntimeDatabaseCredentialLeaseRecord[]> {
+        await Promise.resolve()
         let rows = this.rows.filter((row) => this.inScope(input.claims, row))
         if (input.status !== undefined) {
             if (input.status === 'expired') {
@@ -312,6 +317,7 @@ class FakeLeaseRepository implements RuntimeDatabaseCredentialRepositoryShape {
         readonly managedDatabaseId: string
         readonly now: Date
     }): Promise<RuntimeDatabaseCredentialLeaseRecord | null> {
+        await Promise.resolve()
         const rows = this.rows
             .filter(
                 (row) =>
@@ -357,21 +363,42 @@ function harness(
     const rows = options.rows ?? [dbRow()]
     const leaseRepository = new FakeLeaseRepository()
     const g03Repository: RuntimeAppG03RepositoryShape = {
-        workloadStorageSource: async () => null,
-        findProjectBucket: async () => null,
-        countAllowedPresigns: async () => 0,
+        workloadStorageSource: async () => {
+            await Promise.resolve()
+            return null
+        },
+        findProjectBucket: async () => {
+            await Promise.resolve()
+            return null
+        },
+        countAllowedPresigns: async () => {
+            await Promise.resolve()
+            return 0
+        },
         recordAudit: async (event) => {
+            await Promise.resolve()
             audits.push(event)
         },
-        activeLeasesForWorkloadBucket: async () => [],
-        markLeaseStatus: async () => undefined,
-        insertLease: async () => ({ id: DB_ID }),
-        managedDatabasesForWorkload: async (c) =>
-            rows.filter(
+        activeLeasesForWorkloadBucket: async () => {
+            await Promise.resolve()
+            return []
+        },
+        markLeaseStatus: async () => {
+            await Promise.resolve()
+            return undefined
+        },
+        insertLease: async () => {
+            await Promise.resolve()
+            return { id: DB_ID }
+        },
+        managedDatabasesForWorkload: async (c) => {
+            await Promise.resolve()
+            return rows.filter(
                 (row) =>
                     row.projectId === c.projectId &&
                     row.serviceId === c.serviceId
-            ),
+            )
+        },
     }
     let now = NOW
     const service = new RuntimeAppDatabaseCredentialsService.live({
@@ -393,10 +420,12 @@ function harness(
                 ? base
                 : base.pipe(
                       Context.add(RuntimeDatabaseCredentialSourcePort, {
-                          resolve: async () =>
-                              options.source === undefined
+                          resolve: async () => {
+                              await Promise.resolve()
+                              return options.source === undefined
                                   ? source()
-                                  : options.source,
+                                  : options.source
+                          },
                       })
                   )
         const context =
@@ -445,10 +474,12 @@ function harness(
                                   leaseRepository
                               ),
                               Context.add(RuntimeDatabaseCredentialSourcePort, {
-                                  resolve: async () =>
-                                      options.source === undefined
+                                  resolve: async () => {
+                                      await Promise.resolve()
+                                      return options.source === undefined
                                           ? source()
-                                          : options.source,
+                                          : options.source
+                                  },
                               })
                           )
                     ).pipe((ctx) =>
@@ -966,7 +997,10 @@ describe('RuntimeAppDatabaseCredentialsService', () => {
         const raced = await racedHarness.run(
             racedHarness.service.lease(claims, {})
         )
-        racedHarness.leaseRepository.revokeLease = async () => null
+        racedHarness.leaseRepository.revokeLease = async () => {
+            await Promise.resolve()
+            return null
+        }
         const failedRace = await racedHarness.either(
             racedHarness.service.revoke(claims, { leaseId: raced.id })
         )
@@ -992,6 +1026,7 @@ describe('RuntimeAppDatabaseCredentialsService', () => {
         )
         const concurrentRevokedAt = new Date(NOW.getTime() + 5_000)
         concurrentHarness.leaseRepository.revokeLease = async (input) => {
+            await Promise.resolve()
             const row = concurrentHarness.leaseRepository.rows[0]!
             row.status = 'revoked'
             row.revokedAt = concurrentRevokedAt
@@ -1052,88 +1087,110 @@ describe('RuntimeAppDatabaseCredentialsService', () => {
     })
 
     it('delivers a password-free connection plan only with an active lease and mount', async () => {
-        const h = harness()
-        const noLease = await h.either(h.service.connectionDelivery(claims, {}))
-        expect(Result.isFailure(noLease)).toBe(true)
-        if (Result.isFailure(noLease)) {
-            expect(noLease.failure).toMatchObject({
-                statusCode: 412,
-                reason: 'database_credential_lease_required',
-                details: { dependency: 'managed-database' },
-            })
-        }
-        const leased = await h.run(h.service.lease(claims, {}))
-        await h.run(h.service.redeem(claims, { leaseId: leased.id }))
-        const delivery = await h.run(h.service.connectionDelivery(claims, {}))
-        expect(delivery).toMatchObject({
-            databaseId: DB_ID,
-            engine: 'postgres',
-            credentialRef: `managed-database:${DB_ID}`,
-            source: 'managed_database_binding',
-            leaseRequired: true,
-            mount: {
-                source: '/var/lib/deployer/secrets',
-                target: '/run/deployer-secrets/database',
-                readOnly: true,
-            },
-        })
-        expect(delivery.files).toEqual([
-            {
-                id: 'env',
-                path: `/run/deployer-secrets/database/${DB_ID}.env`,
-                mode: '0400',
-                previousPath: `/run/deployer-secrets/database/${DB_ID}.env.previous`,
-            },
-            {
-                id: 'dsn',
-                path: `/run/deployer-secrets/database/${DB_ID}.dsn`,
-                mode: '0400',
-                previousPath: `/run/deployer-secrets/database/${DB_ID}.dsn.previous`,
-            },
-        ])
-        expect(delivery.env).toEqual({
-            DEPLOYER_DB_HOST: 'db-33333333-shop-db',
-            DEPLOYER_DB_PORT: '5432',
-            DEPLOYER_DB_NAME: 'shop',
-            DEPLOYER_DB_USER: 'app',
-            DEPLOYER_DB_ENV_FILE: `/run/deployer-secrets/database/${DB_ID}.env`,
-            DEPLOYER_DB_DSN_FILE: `/run/deployer-secrets/database/${DB_ID}.dsn`,
-            DEPLOYER_DB_PREVIOUS_ENV_FILE: `/run/deployer-secrets/database/${DB_ID}.env.previous`,
-            DEPLOYER_DB_PREVIOUS_DSN_FILE: `/run/deployer-secrets/database/${DB_ID}.dsn.previous`,
-        })
-        expect(
-            Object.keys(delivery.env).some((key) => /password/i.test(key))
-        ).toBe(false)
-        expect(JSON.stringify(delivery)).not.toContain(ACTUAL_PASSWORD)
-
-        const noMount = harness({ deliveryConfig: { mountDir: null } })
-        await noMount.run(noMount.service.lease(claims, {}))
-        const refused = await noMount.either(
-            noMount.service.connectionDelivery(claims, {})
-        )
-        expect(Result.isFailure(refused)).toBe(true)
-        if (Result.isFailure(refused)) {
-            expect(refused.failure).toMatchObject({
-                statusCode: 412,
-                reason: 'connection_delivery_unavailable',
-                details: {
-                    dependency: 'database-credential-mount',
-                    manualPath:
-                        'Mount a writable secrets directory into the workload',
+        const mountDir = mkdtempSync(join(tmpdir(), 'deployer-conn-delivery-'))
+        try {
+            const h = harness({ deliveryConfig: { mountDir, targetDir: null } })
+            const noLease = await h.either(
+                h.service.connectionDelivery(claims, {})
+            )
+            expect(Result.isFailure(noLease)).toBe(true)
+            if (Result.isFailure(noLease)) {
+                expect(noLease.failure).toMatchObject({
+                    statusCode: 412,
+                    reason: 'database_credential_lease_required',
+                    details: { dependency: 'managed-database' },
+                })
+            }
+            const leased = await h.run(h.service.lease(claims, {}))
+            await h.run(h.service.redeem(claims, { leaseId: leased.id }))
+            const delivery = await h.run(
+                h.service.connectionDelivery(claims, {})
+            )
+            expect(delivery).toMatchObject({
+                databaseId: DB_ID,
+                engine: 'postgres',
+                credentialRef: `managed-database:${DB_ID}`,
+                source: 'managed_database_binding',
+                leaseRequired: true,
+                mount: {
+                    source: mountDir,
+                    target: '/run/deployer-secrets/database',
+                    readOnly: true,
                 },
             })
-        }
-        const noConfig = harness({ deliveryConfig: null })
-        await noConfig.run(noConfig.service.lease(claims, {}))
-        const noHelper = await noConfig.either(
-            noConfig.service.connectionDelivery(claims, {})
-        )
-        expect(Result.isFailure(noHelper)).toBe(true)
-        if (Result.isFailure(noHelper)) {
-            expect(noHelper.failure).toMatchObject({
-                statusCode: 503,
-                details: { dependency: 'database-connection-helper' },
+            expect(existsSync(join(mountDir, `${DB_ID}.env`))).toBe(true)
+            expect(existsSync(join(mountDir, `${DB_ID}.dsn`))).toBe(true)
+            expect(
+                readFileSync(join(mountDir, `${DB_ID}.env`), 'utf8')
+            ).toContain(ACTUAL_PASSWORD)
+            expect(
+                h.audits.some(
+                    (audit) =>
+                        audit.action ===
+                            'database.credential.connection_delivery' &&
+                        audit.outcome === 'allowed'
+                )
+            ).toBe(true)
+            expect(delivery.files).toEqual([
+                {
+                    id: 'env',
+                    path: `/run/deployer-secrets/database/${DB_ID}.env`,
+                    mode: '0400',
+                    previousPath: `/run/deployer-secrets/database/${DB_ID}.env.previous`,
+                },
+                {
+                    id: 'dsn',
+                    path: `/run/deployer-secrets/database/${DB_ID}.dsn`,
+                    mode: '0400',
+                    previousPath: `/run/deployer-secrets/database/${DB_ID}.dsn.previous`,
+                },
+            ])
+            expect(delivery.env).toEqual({
+                DEPLOYER_DB_HOST: 'db-33333333-shop-db',
+                DEPLOYER_DB_PORT: '5432',
+                DEPLOYER_DB_NAME: 'shop',
+                DEPLOYER_DB_USER: 'app',
+                DEPLOYER_DB_ENV_FILE: `/run/deployer-secrets/database/${DB_ID}.env`,
+                DEPLOYER_DB_DSN_FILE: `/run/deployer-secrets/database/${DB_ID}.dsn`,
+                DEPLOYER_DB_PREVIOUS_ENV_FILE: `/run/deployer-secrets/database/${DB_ID}.env.previous`,
+                DEPLOYER_DB_PREVIOUS_DSN_FILE: `/run/deployer-secrets/database/${DB_ID}.dsn.previous`,
             })
+            expect(
+                Object.keys(delivery.env).some((key) => /password/i.test(key))
+            ).toBe(false)
+            expect(JSON.stringify(delivery)).not.toContain(ACTUAL_PASSWORD)
+
+            const noMount = harness({ deliveryConfig: { mountDir: null } })
+            await noMount.run(noMount.service.lease(claims, {}))
+            const refused = await noMount.either(
+                noMount.service.connectionDelivery(claims, {})
+            )
+            expect(Result.isFailure(refused)).toBe(true)
+            if (Result.isFailure(refused)) {
+                expect(refused.failure).toMatchObject({
+                    statusCode: 412,
+                    reason: 'connection_delivery_unavailable',
+                    details: {
+                        dependency: 'database-credential-mount',
+                        manualPath:
+                            'Mount a writable secrets directory into the workload',
+                    },
+                })
+            }
+            const noConfig = harness({ deliveryConfig: null })
+            await noConfig.run(noConfig.service.lease(claims, {}))
+            const noHelper = await noConfig.either(
+                noConfig.service.connectionDelivery(claims, {})
+            )
+            expect(Result.isFailure(noHelper)).toBe(true)
+            if (Result.isFailure(noHelper)) {
+                expect(noHelper.failure).toMatchObject({
+                    statusCode: 503,
+                    details: { dependency: 'database-connection-helper' },
+                })
+            }
+        } finally {
+            rmSync(mountDir, { recursive: true, force: true })
         }
     })
 })

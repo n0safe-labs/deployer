@@ -9,6 +9,7 @@ import type {
     RuntimeAppHostnameInsert,
     RuntimeAppHostnameRow,
 } from '@deployer/schema/global/runtime/runtime-app-h04-edge'
+
 import { HOSTNAME_ROUTE_REFUSAL_CODE } from './runtime-app.network.hostname-port'
 import {
     HostnameDnsLookupError,
@@ -282,14 +283,14 @@ class FakeNetworkRepository implements RuntimeAppNetworkRepositoryShape {
         )
     }
 
-    async workloadUrlsSource(
+    workloadUrlsSource(
         c: WorkloadAssertionClaims
     ): Promise<WorkloadUrlsSource> {
         if (this.failStore) throw new Error('db down')
         this.sourceCalls.push(scopeKey(c))
         const base = emptySource()
         const stored = this.sources.get(scopeKey(c)) ?? base
-        return {
+        return Promise.resolve({
             ...stored,
             hostnames: [
                 ...stored.hostnames,
@@ -297,37 +298,39 @@ class FakeNetworkRepository implements RuntimeAppNetworkRepositoryShape {
                     (row) => this.inScope(c, row) && row.status !== 'removed'
                 ),
             ],
-        }
+        })
     }
 
-    async listHostnameRequests(
+    listHostnameRequests(
         c: WorkloadAssertionClaims
     ): Promise<RuntimeAppHostnameRow[]> {
         if (this.failStore) throw new Error('db down')
-        return this.hostnames.filter(
-            (row) => this.inScope(c, row) && row.status !== 'removed'
+        return Promise.resolve(
+            this.hostnames.filter(
+                (row) => this.inScope(c, row) && row.status !== 'removed'
+            )
         )
     }
 
-    async findHostnameRequest(
+    findHostnameRequest(
         c: WorkloadAssertionClaims,
         requestId: string
     ): Promise<RuntimeAppHostnameRow | null> {
         if (this.failStore) throw new Error('db down')
-        return (
+        return Promise.resolve(
             this.hostnames.find(
                 (row) => row.id === requestId && this.inScope(c, row)
             ) ?? null
         )
     }
 
-    async findHostnameByHost(
+    findHostnameByHost(
         c: WorkloadAssertionClaims,
         host: string,
         pathPrefix: string
     ): Promise<RuntimeAppHostnameRow | null> {
         if (this.failStore) throw new Error('db down')
-        return (
+        return Promise.resolve(
             this.hostnames.find(
                 (row) =>
                     this.inScope(c, row) &&
@@ -338,7 +341,7 @@ class FakeNetworkRepository implements RuntimeAppNetworkRepositoryShape {
         )
     }
 
-    async insertHostnameRequest(
+    insertHostnameRequest(
         input: RuntimeAppHostnameInsert
     ): Promise<RuntimeAppHostnameRow> {
         if (this.failStore) throw new Error('db down')
@@ -372,15 +375,15 @@ class FakeNetworkRepository implements RuntimeAppNetworkRepositoryShape {
             routeDependency: input.routeDependency ?? null,
             routeManualPath: input.routeManualPath ?? null,
             routeAppliedAt: input.routeAppliedAt ?? null,
-            metadata: (input.metadata as Record<string, unknown>) ?? {},
+            metadata: input.metadata ?? {},
             createdAt: at,
             updatedAt: input.updatedAt ?? at,
         }
         this.hostnames.push(row)
-        return row
+        return Promise.resolve(row)
     }
 
-    async updateHostnameRequest(
+    updateHostnameRequest(
         c: WorkloadAssertionClaims,
         requestId: string,
         patch: RuntimeAppHostnamePatch
@@ -389,52 +392,60 @@ class FakeNetworkRepository implements RuntimeAppNetworkRepositoryShape {
         const index = this.hostnames.findIndex(
             (row) => row.id === requestId && this.inScope(c, row)
         )
-        if (index < 0) return null
-        const current = this.hostnames[index]!
+        if (index < 0) return Promise.resolve(null)
+        const current = this.hostnames[index]
+        if (current === undefined) return Promise.resolve(null)
         const next: Record<string, unknown> = {
             ...current,
             updatedAt: patch.updatedAt ?? new Date(),
         }
-        for (const [key, value] of Object.entries(patch)) {
+        for (const [key, value] of Object.entries(patch) as [
+            string,
+            unknown,
+        ][]) {
             if (value !== undefined) next[key] = value
         }
         const updated = next as unknown as RuntimeAppHostnameRow
         this.hostnames[index] = updated
-        return updated
+        return Promise.resolve(updated)
     }
 
-    async countActiveHostnames(c: WorkloadAssertionClaims): Promise<number> {
+    countActiveHostnames(c: WorkloadAssertionClaims): Promise<number> {
         if (this.failStore) throw new Error('db down')
-        return this.hostnames.filter(
-            (row) => this.inScope(c, row) && row.status !== 'removed'
-        ).length
+        return Promise.resolve(
+            this.hostnames.filter(
+                (row) => this.inScope(c, row) && row.status !== 'removed'
+            ).length
+        )
     }
 
-    async countHostnameCreatesSince(
+    countHostnameCreatesSince(
         c: WorkloadAssertionClaims,
         since: Date
     ): Promise<number> {
         if (this.failStore) throw new Error('db down')
-        return this.hostnames.filter(
-            (row) =>
-                this.inScope(c, row) &&
-                row.createdAt.getTime() >= since.getTime()
-        ).length
+        return Promise.resolve(
+            this.hostnames.filter(
+                (row) =>
+                    this.inScope(c, row) &&
+                    row.createdAt.getTime() >= since.getTime()
+            ).length
+        )
     }
 
-    async findExistingMappingForHost(
+    findExistingMappingForHost(
         c: WorkloadAssertionClaims,
         host: string
     ): Promise<ExistingDomainMappingRow | null> {
         if (this.failStore) throw new Error('db down')
-        return (
+        return Promise.resolve(
             this.existingMappings.get(`${c.projectId}|${host}`) ??
-            this.existingMappings.get(host) ??
-            null
+                this.existingMappings.get(host) ??
+                null
         )
     }
 
-    async recordAudit(
+    recordAudit(
         c: WorkloadAssertionClaims,
         action: string,
         resourceType: string,
@@ -452,6 +463,7 @@ class FakeNetworkRepository implements RuntimeAppNetworkRepositoryShape {
             reason: reason ?? null,
             metadata: metadata ?? null,
         })
+        return Promise.resolve()
     }
 }
 
@@ -521,7 +533,7 @@ function makeEnv(
                 Effect.provideService(RuntimeAppNetworkRepository, state),
                 Effect.provideService(HostnameDnsResolver, dns),
                 Effect.provideService(RuntimeAppHostnameRoutePort, routePort)
-            ) as Effect.Effect<T, never, never>
+            ) as Effect.Effect<T>
         )
     return { state, dns, routePort, now, service, run }
 }

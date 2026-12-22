@@ -1,12 +1,12 @@
 import { and, asc, desc, eq, gte, isNotNull, lte, sql } from 'drizzle-orm'
 
+import { REGISTRY_GC_RECLAIM_KEY } from '@deployer/runtime-contracts'
 import { appConfig } from '@deployer/schema/global/platform/app-config'
 import { projects, services } from '@deployer/schema/global/project/deployment'
 import {
     meteringRollups,
     meteringSamples,
 } from '@deployer/schema/global/runtime/metering'
-import { REGISTRY_GC_RECLAIM_KEY } from '@deployer/runtime-contracts'
 import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/database/services/global-database.service'
 
 import type {

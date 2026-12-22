@@ -2,6 +2,14 @@ import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import {
+    KubernetesRuntimeDoorAdapter,
+    type KubernetesProvisioningResourceKind,
+} from './kubernetes-runtime-door.adapter'
+import {
+    NomadRuntimeDoorAdapter,
+    type NomadRuntimeConfig,
+} from './nomad-runtime-door.adapter'
+import {
     dependencyMissing,
     KUBERNETES_MANUAL_PATH,
     KUBERNETES_RUNTIME_DOOR_MANUAL_PATH,
@@ -10,14 +18,6 @@ import {
     RuntimeDoorProvisioningRefused,
     upstreamFailed,
 } from './runtime-door-provisioning.errors'
-import {
-    KubernetesRuntimeDoorAdapter,
-    type KubernetesProvisioningResourceKind,
-} from './kubernetes-runtime-door.adapter'
-import {
-    NomadRuntimeDoorAdapter,
-    type NomadRuntimeConfig,
-} from './nomad-runtime-door.adapter'
 import {
     InMemoryRuntimeDoorRepository,
     RuntimeDoorProvisioningRepository,
@@ -159,7 +159,7 @@ function makeFakeKubernetes(
                 const uid =
                     typeof existingMeta.uid === 'string'
                         ? existingMeta.uid
-                        : `uid-${identity}-${++uidCounter}`
+                        : `uid-${identity}-${String(++uidCounter)}`
                 const metadata = {
                     ...((input.manifest.metadata ?? {}) as Record<
                         string,
@@ -475,7 +475,7 @@ function makeFakeNomad(
                     : structuredClone(deployment)
             }),
         listAllocations: (input) =>
-            Effect.gen(function* () {
+            Effect.sync(() => {
                 calls.push({ op: 'allocations', jobId: input.jobId })
                 return structuredClone(allocations.get(input.jobId) ?? [])
             }),
@@ -1458,7 +1458,7 @@ describe('RuntimeDoorProvisioningService runtime door', () => {
             spec: {
                 template: {
                     spec: {
-                        volumes: Array<{ hostPath: { path: string } }>
+                        volumes: { hostPath: { path: string } }[]
                     }
                 }
             }
@@ -1673,10 +1673,7 @@ describe('RuntimeDoorProvisioningService runtime door', () => {
         )
         expect(provisioned.ok).toBe(true)
         const originalUpdate = h.repository.updateRuntimeDoorProvisioning
-        h.repository.updateRuntimeDoorProvisioning = (() =>
-            Effect.succeed(
-                null
-            )) as typeof h.repository.updateRuntimeDoorProvisioning
+        h.repository.updateRuntimeDoorProvisioning = () => Effect.succeed(null)
         try {
             const reconciled = await h.execute(
                 h.service.reconcileRuntimeDoor({
@@ -1964,6 +1961,89 @@ describe('RuntimeDoorProvisioningService Nomad jobs', () => {
         )
         expect(denied).toMatchObject({
             code: 'tenant_scope_mismatch',
+        })
+    })
+})
+
+describe('RuntimeDoorProvisioningService policy-only lifecycle mode', () => {
+    it('applies only NetworkPolicy and PDB with the runner selector and replays idempotently', async () => {
+        const h = makeHarness()
+        const selectorLabels = {
+            'app.kubernetes.io/name': 'deployer-svc-prod',
+            'app.kubernetes.io/instance': 'deployer-svc-prod',
+        }
+        const input = applyInput({
+            idempotencyKey: 'policy-key',
+            includeWorkload: false,
+            selectorLabels,
+            deployment: {
+                ...baseDeployment,
+                replicas: 2,
+                podDisruptionBudget: true,
+            },
+        })
+        const result = await h.execute(h.service.applyDeployment(input))
+        expect(result.ok).toBe(true)
+        expect(result.status).toBe('succeeded')
+        expect(result.resources.map((row) => row.resourceKind).sort()).toEqual([
+            'network_policy',
+            'pod_disruption_budget',
+        ])
+        const applyCalls = h.k8s.calls.filter((call) => call.op === 'apply')
+        expect(applyCalls.map((call) => call.kind).sort()).toEqual([
+            'networkpolicies',
+            'poddisruptionbudgets',
+        ])
+        for (const call of applyCalls) {
+            const spec = (call.manifest as { spec: Record<string, unknown> })
+                .spec
+            const selector = (spec.podSelector ?? spec.selector) as {
+                matchLabels: Record<string, string>
+            }
+            expect(selector.matchLabels).toEqual(selectorLabels)
+        }
+        expect(result.operation?.detail?.includeWorkload).toBe(false)
+
+        const callsBeforeReplay = h.k8s.calls.length
+        const replay = await h.execute(h.service.applyDeployment(input))
+        expect(replay.ok).toBe(true)
+        expect(replay.idempotentReplay).toBe(true)
+        expect(h.k8s.calls.length).toBe(callsBeforeReplay)
+
+        const conflict = await h.execute(
+            h.service.applyDeployment({
+                ...input,
+                includeWorkload: true,
+            })
+        )
+        expect(conflict).toMatchObject({
+            ok: false,
+            status: 'refused',
+            refusalCode: 'idempotency_conflict',
+        })
+    })
+
+    it('treats Nomad policy-only apply as a delegated no-op without submitting a duplicate job', async () => {
+        const h = makeHarness()
+        const result = await h.execute(
+            h.service.applyDeployment({
+                scope,
+                provider: 'nomad',
+                namespace: 'batch',
+                idempotencyKey: 'idem-1',
+                deployment: baseDeployment,
+                includeWorkload: false,
+            })
+        )
+        expect(result.ok).toBe(true)
+        expect(result.resources).toEqual([])
+        expect(
+            h.nomad.calls.filter((call) => call.op === 'submit')
+        ).toHaveLength(0)
+        expect(result.operation?.detail).toMatchObject({
+            provider: 'nomad',
+            operation: 'apply',
+            includeWorkload: false,
         })
     })
 })

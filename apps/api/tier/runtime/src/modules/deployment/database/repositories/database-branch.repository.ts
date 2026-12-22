@@ -3,11 +3,11 @@ import { randomUUID } from 'node:crypto'
 import { and, desc, eq, inArray, isNull, lte, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { databaseBranches } from '@deployer/schema/global/runtime/index'
 import type {
     DatabaseBranchMode,
     DatabaseBranchStatus,
 } from '@deployer/runtime-contracts/modules/database/branching'
+import { databaseBranches } from '@deployer/schema/global/runtime/index'
 
 import { RuntimeDb } from '../../../../core/database/runtime-db'
 import {

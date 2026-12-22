@@ -14,5 +14,6 @@ export const Route = {
         minDurationMs: z.number().int().optional(),
         range: z.enum(['1h', '6h', '24h', '7d']).optional(),
         traceId: z.string().optional(),
+        store: z.enum(['tempo', 'persisted_otlp']).optional(),
     }),
 }

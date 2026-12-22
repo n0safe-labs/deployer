@@ -47,6 +47,8 @@ export const fleetEndpoints = {
     eventRetention: orpc.fleet.eventRetention,
     updateEventRetention: orpc.fleet.updateEventRetention,
     imageScanPolicy: orpc.fleet.imageScanPolicy,
+    nodeTelemetryInventory: orpc.nodeTelemetry.inventory,
+    nodeTelemetrySnapshots: orpc.nodeTelemetry.snapshots,
     updateImageScanPolicy: orpc.fleet.updateImageScanPolicy,
     imageScanRollup: orpc.fleet.imageScanRollup,
     scaleSwarmService: orpc.fleet.scaleSwarmService,

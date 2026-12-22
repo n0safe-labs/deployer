@@ -3,10 +3,7 @@ import { Implement } from '@orpc/nest'
 import { Effect } from 'effect'
 
 import { accessDelegated, procedure } from '@deployer/nest-effect'
-import type {
-    RuntimeScope,
-    WorkloadAssertionClaims,
-} from '@deployer/runtime-app-contracts'
+import type { RuntimeScope } from '@deployer/runtime-app-contracts'
 import {
     domainAppNetworkHostnameAddContract,
     domainAppNetworkHostnameRemoveContract,
@@ -15,7 +12,6 @@ import {
     type RuntimeAppHostnameAddInput,
 } from '@deployer/runtime-app-contracts/modules/network/index'
 
-import type { RuntimeAppAuthErrorBuilders } from './runtime-app.auth'
 import {
     G03_DELEGATED_REASON,
     authorizeG03Request,
@@ -49,7 +45,7 @@ export class RuntimeAppNetworkController {
             .effect(function* ({ context, errors }) {
                 const claims = yield* authorizeG03Request(
                     context,
-                    errors as unknown as RuntimeAppAuthErrorBuilders,
+                    errors,
                     NETWORK_READ_SCOPES
                 )
                 const service = yield* RuntimeAppNetworkService
@@ -71,7 +67,7 @@ export class RuntimeAppNetworkController {
             .effect(function* ({ input, context, errors }) {
                 const claims = yield* authorizeG03Request(
                     context,
-                    errors as unknown as RuntimeAppAuthErrorBuilders,
+                    errors,
                     NETWORK_MANAGE_SCOPES
                 )
                 const service = yield* RuntimeAppNetworkService
@@ -96,7 +92,7 @@ export class RuntimeAppNetworkController {
             .effect(function* ({ input, context, errors }) {
                 const claims = yield* authorizeG03Request(
                     context,
-                    errors as unknown as RuntimeAppAuthErrorBuilders,
+                    errors,
                     NETWORK_MANAGE_SCOPES
                 )
                 const service = yield* RuntimeAppNetworkService
@@ -121,7 +117,7 @@ export class RuntimeAppNetworkController {
             .effect(function* ({ input, context, errors }) {
                 const claims = yield* authorizeG03Request(
                     context,
-                    errors as unknown as RuntimeAppAuthErrorBuilders,
+                    errors,
                     NETWORK_MANAGE_SCOPES
                 )
                 const service = yield* RuntimeAppNetworkService

@@ -9,6 +9,12 @@ import type {
     TracesSummary,
 } from '@deployer/bff-contracts/modules/traces/traces'
 
+import {
+    traceLinks,
+    type TraceLinks,
+} from '@/domains/platform-metrics/models/observability.model'
+import { Services } from '@/routes'
+
 import { tracesCopy } from './copy'
 
 /**
@@ -287,6 +293,36 @@ export function formatTraceDuration(ms: number | null | undefined): string {
 
 export function traceSummaryMeta(trace: TracesSummary): string {
     return tracesCopy.traceRowMeta(trace.spanCount, trace.errorCount)
+}
+
+/** Service-name search link; trace responses carry names, not service ids. */
+export function traceServiceSearchHref(serviceName: string): string {
+    return Services({}, { q: serviceName })
+}
+
+/** Attribute-driven links only: absent attributes produce no link. */
+export function traceAttributeLinks(
+    attributes: Readonly<Record<string, string>>
+): TraceLinks {
+    return traceLinks(attributes)
+}
+
+export function mergedSpanAttributes(
+    spans: readonly TracesSpan[]
+): Record<string, string> {
+    return spans.reduce<Record<string, string>>(
+        (attributes, span) => ({ ...attributes, ...span.attributes }),
+        {}
+    )
+}
+
+export function hasTraceLinks(links: TraceLinks): boolean {
+    return (
+        links.serviceHref !== undefined ||
+        links.deploymentHref !== undefined ||
+        links.requestsHref !== undefined ||
+        links.alertsHref !== undefined
+    )
 }
 
 export function traceDetailMeta(detail: TracesDetail): string {

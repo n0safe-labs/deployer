@@ -133,7 +133,6 @@ export function ApprovalDecisionSheet({
                         <SheetClose asChild>
                             <Button
                                 ref={cancelRef}
-                                autoFocus
                                 variant="secondary"
                                 disabled={pending}
                             >

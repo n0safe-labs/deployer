@@ -13,6 +13,7 @@ import {
 
 import { ActivityController } from './modules/activity/controllers/activity.controller'
 import { CommentsController } from './modules/comments/controllers/comments.controller'
+import { ProjectTimeMachineController } from './modules/config-history/controllers/project-time-machine.controller'
 import { ConfigRepoController } from './modules/config-repo/controllers/config-repo.controller'
 import { DeclarativeController } from './modules/declarative/controllers/declarative.controller'
 import { ProjectDomainController } from './modules/domain/controllers/project-domain.controller'
@@ -34,6 +35,10 @@ import { TemplateController } from './modules/template/controllers/template.cont
  */
 
 const configRepo = auditController(new ConfigRepoController(), 'configRepo')
+const configHistory = auditController(
+    new ProjectTimeMachineController(),
+    'configHistory'
+)
 const group = auditController(new GroupController(), 'group')
 const groupAccess = auditController(new GroupAccessController(), 'groupAccess')
 const project = auditController(new ProjectController(), 'project')
@@ -67,6 +72,7 @@ const domain: AccessAudit = (() => {
 const audited = new Map<string, AccessAudit>([
     ['activity', activity],
     ['comments', comments],
+    ['configHistory', configHistory],
     ['configRepo', configRepo],
     ['declarative', declarative],
     ['domain', domain],
@@ -98,6 +104,7 @@ describe('project authz declarations', () => {
         ).toEqual([
             ['activity', 5],
             ['comments', 5],
+            ['configHistory', 7],
             ['configRepo', 17],
             ['declarative', 13],
             ['domain', 13],
@@ -135,6 +142,13 @@ describe('project authz declarations', () => {
             'comments.update',
             'comments.remove',
             'comments.history',
+            'configHistory.capture',
+            'configHistory.list',
+            'configHistory.get',
+            'configHistory.diff',
+            'configHistory.previewRestore',
+            'configHistory.restore',
+            'configHistory.restorePoints',
             'configRepo.status',
             'configRepo.plan',
             'configRepo.apply',

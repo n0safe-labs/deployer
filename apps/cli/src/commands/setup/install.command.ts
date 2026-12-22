@@ -19,6 +19,7 @@ const installInput = z.object({
         check: z.boolean().default(false),
         wait: z.boolean().default(true),
         build: z.boolean().default(false),
+        runtime: z.boolean().default(true),
         project: z.string().min(1).optional(),
     }),
 })
@@ -52,6 +53,7 @@ export class InstallCommand extends CliCommand<InstallRequirements> {
                 check: input.check,
                 wait: input.wait,
                 build: input.build,
+                runtime: input.runtime,
                 ...(input.project === undefined
                     ? {}
                     : { project: input.project }),
@@ -95,6 +97,15 @@ export class InstallCommand extends CliCommand<InstallRequirements> {
     })
     parseBuild(): boolean {
         return true
+    }
+
+    @Option({
+        flags: '--no-runtime',
+        description:
+            'Leave the workload runtime socket door disabled in the deployment env',
+    })
+    parseNoRuntime(): boolean {
+        return false
     }
 
     @Option({

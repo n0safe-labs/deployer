@@ -13,6 +13,7 @@ import {
     TextInput,
 } from '@deployer/ui/dashboard'
 
+import { useCan } from '@/domains/access/hooks/use-can'
 import { browserApiOrigin } from '@/lib/api/api-url'
 
 import { heartbeatCopy } from './copy'
@@ -52,9 +53,11 @@ function errorMessage(error: unknown, fallback: string): string {
  *
  * Renders persisted server state only: no polling loops, no invented healthy
  * rows. The one-time ping URL is kept in local state after create/rotate and
- * never fetched again; list/get never carry a token.
+ * never fetched again; list/get never carry a token. Reads stay available to
+ * `registry:write`; create and monitor actions are gated on `settings:manage`.
  */
 export function HeartbeatMonitorsPanel() {
+    const canWrite = useCan('settings:manage')
     const monitors = useHeartbeatMonitors()
     const evaluator = useHeartbeatEvaluatorStatus()
     const create = useCreateHeartbeatMonitor()
@@ -209,74 +212,86 @@ export function HeartbeatMonitorsPanel() {
                 padded
             >
                 <div className="space-y-4">
-                    <div className="space-y-3 rounded-lg border p-3">
-                        <h3 className="text-sm font-medium">
-                            {heartbeatCopy.createTitle}
-                        </h3>
-                        <div className="grid gap-3 md:grid-cols-2">
-                            <Field label={heartbeatCopy.createNameLabel}>
-                                <TextInput
-                                    value={name}
-                                    placeholder={
-                                        heartbeatCopy.createNamePlaceholder
-                                    }
-                                    onChange={(event) => {
-                                        setName(event.target.value)
-                                    }}
-                                />
-                            </Field>
-                            <Field label={heartbeatCopy.createDescriptionLabel}>
-                                <TextInput
-                                    value={description}
-                                    placeholder={
-                                        heartbeatCopy.createDescriptionPlaceholder
-                                    }
-                                    onChange={(event) => {
-                                        setDescription(event.target.value)
-                                    }}
-                                />
-                            </Field>
-                            <Field
-                                label={heartbeatCopy.createIntervalLabel}
-                                hint={heartbeatCopy.createIntervalHint}
-                            >
-                                <TextInput
-                                    value={intervalText}
-                                    inputMode="numeric"
-                                    onChange={(event) => {
-                                        setIntervalText(event.target.value)
-                                    }}
-                                />
-                            </Field>
-                            <Field
-                                label={heartbeatCopy.createGraceLabel}
-                                hint={heartbeatCopy.createGraceHint}
-                            >
-                                <TextInput
-                                    value={graceText}
-                                    inputMode="numeric"
-                                    onChange={(event) => {
-                                        setGraceText(event.target.value)
-                                    }}
-                                />
-                            </Field>
-                        </div>
-                        {actionError === null ? null : (
-                            <InlineAlert
-                                tone="danger"
-                                title={heartbeatCopy.createRefused}
-                            >
-                                {actionError}
-                            </InlineAlert>
-                        )}
-                        <Button
-                            variant="primary"
-                            loading={create.isPending}
-                            onClick={submitCreate}
+                    {canWrite ? null : (
+                        <InlineAlert
+                            tone="info"
+                            title={heartbeatCopy.readOnlyTitle}
                         >
-                            {heartbeatCopy.createSubmit}
-                        </Button>
-                    </div>
+                            {heartbeatCopy.readOnlyHint}
+                        </InlineAlert>
+                    )}
+                    {canWrite ? (
+                        <div className="space-y-3 rounded-lg border p-3">
+                            <h3 className="text-sm font-medium">
+                                {heartbeatCopy.createTitle}
+                            </h3>
+                            <div className="grid gap-3 md:grid-cols-2">
+                                <Field label={heartbeatCopy.createNameLabel}>
+                                    <TextInput
+                                        value={name}
+                                        placeholder={
+                                            heartbeatCopy.createNamePlaceholder
+                                        }
+                                        onChange={(event) => {
+                                            setName(event.target.value)
+                                        }}
+                                    />
+                                </Field>
+                                <Field
+                                    label={heartbeatCopy.createDescriptionLabel}
+                                >
+                                    <TextInput
+                                        value={description}
+                                        placeholder={
+                                            heartbeatCopy.createDescriptionPlaceholder
+                                        }
+                                        onChange={(event) => {
+                                            setDescription(event.target.value)
+                                        }}
+                                    />
+                                </Field>
+                                <Field
+                                    label={heartbeatCopy.createIntervalLabel}
+                                    hint={heartbeatCopy.createIntervalHint}
+                                >
+                                    <TextInput
+                                        value={intervalText}
+                                        inputMode="numeric"
+                                        onChange={(event) => {
+                                            setIntervalText(event.target.value)
+                                        }}
+                                    />
+                                </Field>
+                                <Field
+                                    label={heartbeatCopy.createGraceLabel}
+                                    hint={heartbeatCopy.createGraceHint}
+                                >
+                                    <TextInput
+                                        value={graceText}
+                                        inputMode="numeric"
+                                        onChange={(event) => {
+                                            setGraceText(event.target.value)
+                                        }}
+                                    />
+                                </Field>
+                            </div>
+                            {actionError === null ? null : (
+                                <InlineAlert
+                                    tone="danger"
+                                    title={heartbeatCopy.createRefused}
+                                >
+                                    {actionError}
+                                </InlineAlert>
+                            )}
+                            <Button
+                                variant="primary"
+                                loading={create.isPending}
+                                onClick={submitCreate}
+                            >
+                                {heartbeatCopy.createSubmit}
+                            </Button>
+                        </div>
+                    ) : null}
 
                     {pingSecret === null ? null : (
                         <div className="space-y-2 rounded-lg border p-3">
@@ -380,143 +395,114 @@ export function HeartbeatMonitorsPanel() {
                                                     <span>{timingText}</span>
                                                 </div>
                                             </div>
-                                            <div className="flex flex-wrap items-center gap-2">
-                                                {monitor.status === 'active' ? (
-                                                    <Button
-                                                        size="sm"
-                                                        onClick={() => {
-                                                            runMonitorAction(
-                                                                (id, options) =>
-                                                                    pause.mutate(
-                                                                        id,
-                                                                        options
-                                                                    ),
-                                                                monitor.id
-                                                            )
-                                                        }}
-                                                    >
-                                                        {heartbeatCopy.pause}
-                                                    </Button>
-                                                ) : null}
-                                                {monitor.status === 'paused' ? (
-                                                    <Button
-                                                        size="sm"
-                                                        onClick={() => {
-                                                            runMonitorAction(
-                                                                (id, options) =>
-                                                                    resume.mutate(
-                                                                        id,
-                                                                        options
-                                                                    ),
-                                                                monitor.id
-                                                            )
-                                                        }}
-                                                    >
-                                                        {heartbeatCopy.resume}
-                                                    </Button>
-                                                ) : null}
-                                                {monitor.status !==
-                                                'revoked' ? (
-                                                    <Button
-                                                        size="sm"
-                                                        variant="quiet"
-                                                        onClick={() => {
-                                                            runMonitorAction(
-                                                                (id, options) =>
-                                                                    revoke.mutate(
-                                                                        id,
-                                                                        options
-                                                                    ),
-                                                                monitor.id
-                                                            )
-                                                        }}
-                                                    >
-                                                        {heartbeatCopy.revoke}
-                                                    </Button>
-                                                ) : null}
-                                                {monitor.status !==
-                                                'revoked' ? (
-                                                    <Button
-                                                        size="sm"
-                                                        variant="quiet"
-                                                        onClick={() => {
-                                                            rotate.mutate(
-                                                                monitor.id,
-                                                                {
-                                                                    onSuccess: (
-                                                                        rotated
-                                                                    ) => {
-                                                                        setActionError(
-                                                                            null
-                                                                        )
-                                                                        setPingSecret(
-                                                                            {
-                                                                                monitorName:
-                                                                                    rotated
-                                                                                        .monitor
-                                                                                        .name,
-                                                                                pingUrl:
-                                                                                    absoluteHeartbeatPingUrl(
-                                                                                        rotated
-                                                                                            .ping
-                                                                                            .pingUrl,
-                                                                                        browserApiOrigin()
-                                                                                    ),
-                                                                            }
-                                                                        )
-                                                                        setSelectedId(
-                                                                            rotated
-                                                                                .monitor
-                                                                                .id
-                                                                        )
-                                                                    },
-                                                                    onError: (
-                                                                        error
-                                                                    ) => {
-                                                                        setActionError(
-                                                                            errorMessage(
-                                                                                error,
-                                                                                heartbeatCopy.actionRefused
-                                                                            )
-                                                                        )
-                                                                    },
-                                                                }
-                                                            )
-                                                        }}
-                                                    >
-                                                        {
-                                                            heartbeatCopy.rotateToken
-                                                        }
-                                                    </Button>
-                                                ) : null}
-                                                {confirming ? (
-                                                    <>
+                                            {canWrite ? (
+                                                <div className="flex flex-wrap items-center gap-2">
+                                                    {monitor.status ===
+                                                    'active' ? (
                                                         <Button
                                                             size="sm"
-                                                            variant="danger"
-                                                            loading={
-                                                                remove.isPending
-                                                            }
                                                             onClick={() => {
-                                                                remove.mutate(
+                                                                runMonitorAction(
+                                                                    (
+                                                                        id,
+                                                                        options
+                                                                    ) =>
+                                                                        pause.mutate(
+                                                                            id,
+                                                                            options
+                                                                        ),
+                                                                    monitor.id
+                                                                )
+                                                            }}
+                                                        >
+                                                            {
+                                                                heartbeatCopy.pause
+                                                            }
+                                                        </Button>
+                                                    ) : null}
+                                                    {monitor.status ===
+                                                    'paused' ? (
+                                                        <Button
+                                                            size="sm"
+                                                            onClick={() => {
+                                                                runMonitorAction(
+                                                                    (
+                                                                        id,
+                                                                        options
+                                                                    ) =>
+                                                                        resume.mutate(
+                                                                            id,
+                                                                            options
+                                                                        ),
+                                                                    monitor.id
+                                                                )
+                                                            }}
+                                                        >
+                                                            {
+                                                                heartbeatCopy.resume
+                                                            }
+                                                        </Button>
+                                                    ) : null}
+                                                    {monitor.status !==
+                                                    'revoked' ? (
+                                                        <Button
+                                                            size="sm"
+                                                            variant="quiet"
+                                                            onClick={() => {
+                                                                runMonitorAction(
+                                                                    (
+                                                                        id,
+                                                                        options
+                                                                    ) =>
+                                                                        revoke.mutate(
+                                                                            id,
+                                                                            options
+                                                                        ),
+                                                                    monitor.id
+                                                                )
+                                                            }}
+                                                        >
+                                                            {
+                                                                heartbeatCopy.revoke
+                                                            }
+                                                        </Button>
+                                                    ) : null}
+                                                    {monitor.status !==
+                                                    'revoked' ? (
+                                                        <Button
+                                                            size="sm"
+                                                            variant="quiet"
+                                                            onClick={() => {
+                                                                rotate.mutate(
                                                                     monitor.id,
                                                                     {
                                                                         onSuccess:
-                                                                            () => {
-                                                                                setConfirmDeleteId(
-                                                                                    null
-                                                                                )
+                                                                            (
+                                                                                rotated
+                                                                            ) => {
                                                                                 setActionError(
                                                                                     null
                                                                                 )
-                                                                                if (
-                                                                                    selectedId ===
-                                                                                    monitor.id
-                                                                                ) {
-                                                                                    setSelectedId(
-                                                                                        null
-                                                                                    )
-                                                                                }
+                                                                                setPingSecret(
+                                                                                    {
+                                                                                        monitorName:
+                                                                                            rotated
+                                                                                                .monitor
+                                                                                                .name,
+                                                                                        pingUrl:
+                                                                                            absoluteHeartbeatPingUrl(
+                                                                                                rotated
+                                                                                                    .ping
+                                                                                                    .pingUrl,
+                                                                                                browserApiOrigin()
+                                                                                            ),
+                                                                                    }
+                                                                                )
+                                                                                setSelectedId(
+                                                                                    rotated
+                                                                                        .monitor
+                                                                                        .id
+                                                                                )
                                                                             },
                                                                         onError:
                                                                             (
@@ -534,38 +520,90 @@ export function HeartbeatMonitorsPanel() {
                                                             }}
                                                         >
                                                             {
-                                                                heartbeatCopy.deleteConfirmAction
+                                                                heartbeatCopy.rotateToken
                                                             }
                                                         </Button>
+                                                    ) : null}
+                                                    {confirming ? (
+                                                        <>
+                                                            <Button
+                                                                size="sm"
+                                                                variant="danger"
+                                                                loading={
+                                                                    remove.isPending
+                                                                }
+                                                                onClick={() => {
+                                                                    remove.mutate(
+                                                                        monitor.id,
+                                                                        {
+                                                                            onSuccess:
+                                                                                () => {
+                                                                                    setConfirmDeleteId(
+                                                                                        null
+                                                                                    )
+                                                                                    setActionError(
+                                                                                        null
+                                                                                    )
+                                                                                    if (
+                                                                                        selectedId ===
+                                                                                        monitor.id
+                                                                                    ) {
+                                                                                        setSelectedId(
+                                                                                            null
+                                                                                        )
+                                                                                    }
+                                                                                },
+                                                                            onError:
+                                                                                (
+                                                                                    error
+                                                                                ) => {
+                                                                                    setActionError(
+                                                                                        errorMessage(
+                                                                                            error,
+                                                                                            heartbeatCopy.actionRefused
+                                                                                        )
+                                                                                    )
+                                                                                },
+                                                                        }
+                                                                    )
+                                                                }}
+                                                            >
+                                                                {
+                                                                    heartbeatCopy.deleteConfirmAction
+                                                                }
+                                                            </Button>
+                                                            <Button
+                                                                size="sm"
+                                                                variant="quiet"
+                                                                onClick={() => {
+                                                                    setConfirmDeleteId(
+                                                                        null
+                                                                    )
+                                                                }}
+                                                            >
+                                                                {
+                                                                    heartbeatCopy.cancel
+                                                                }
+                                                            </Button>
+                                                        </>
+                                                    ) : (
                                                         <Button
                                                             size="sm"
                                                             variant="quiet"
                                                             onClick={() => {
                                                                 setConfirmDeleteId(
-                                                                    null
+                                                                    monitor.id
                                                                 )
                                                             }}
                                                         >
                                                             {
-                                                                heartbeatCopy.cancel
+                                                                heartbeatCopy.delete
                                                             }
                                                         </Button>
-                                                    </>
-                                                ) : (
-                                                    <Button
-                                                        size="sm"
-                                                        variant="quiet"
-                                                        onClick={() => {
-                                                            setConfirmDeleteId(
-                                                                monitor.id
-                                                            )
-                                                        }}
-                                                    >
-                                                        {heartbeatCopy.delete}
-                                                    </Button>
-                                                )}
-                                            </div>
-                                            {confirming ? (
+                                                    )}
+                                                </div>
+                                            ) : null}
+                                            {canWrite && confirming ? (
                                                 <p className="text-fault w-full text-xs">
                                                     {
                                                         heartbeatCopy.deleteConfirm

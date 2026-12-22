@@ -46,25 +46,23 @@ The engine is declared on each component's runner, separate from its source and 
 
 ## Placement targets
 
-<DocCallout
-    tone="warning"
-    title="Planned: regions, clusters and node pools on groups"
->
-    Where copies run will be a section of every group, called placement.
-    Regions, clusters and node pools are declared on a group and visible to
-    everything below it; environments and services then choose among them. The
-    company group declares Europe and North America, the production environment
-    picks both, and one large customer's group declares its own cluster in its
-    own cloud account. Regions and clusters are planned, and Kubernetes becomes
-    another engine. Dedicated build servers are planned too: where a component
-    builds points at a node pool. See [Scaling](/docs/operate/scaling).
+## Placement targets
+
+<DocCallout tone="info" title="Regions, clusters and build servers">
+    Placement is a settings section carried by groups: regions are chosen on a
+    group and inherited below, and clusters are registered under Settings →
+    Kubernetes or Fleet provisioning (Swarm, Kubernetes and Nomad engines are
+    available). Dedicated build servers are available under Settings → Build
+    servers, and remote-node hardware/telemetry inventory is available over the
+    node agent. Node pools and full bring-your-own-cloud placement remain
+    limited.
 </DocCallout>
 
-The fleet today is the set of enrolled nodes. Placement choices on a service, replicated, per node or stateful, work on those nodes as described in [Scaling](/docs/operate/scaling).
+The fleet is the set of enrolled nodes plus any registered Kubernetes or Nomad clusters. Service placement choices, replicated, per node or stateful, work on those targets as described in [Scaling](/docs/operate/scaling).
 
 ## Backing up the platform
 
-The platform itself, which runs on the fleet, has no backup of its own today. A backup policy on the `_internal` group, and a way to move it to a new server, are planned. See [Data and backups](/docs/operate/data-and-backups).
+The platform database backup is available under Backups: scheduled snapshots of the control-plane Postgres, retention, optional primary and secondary S3-compatible destinations, restore drills and restore. Expressing that as a backup policy on the reserved `_internal` group and moving the platform to a new server as one flow is not built yet. See [Data and backups](/docs/operate/data-and-backups).
 
 ## Next
 

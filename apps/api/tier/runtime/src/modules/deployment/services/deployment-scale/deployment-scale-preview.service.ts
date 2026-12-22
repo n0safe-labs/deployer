@@ -25,13 +25,13 @@ import { DockerEngine } from '@deployer/docker'
 import { RuntimeConfigurationAccessorService } from '@deployer/shared/core/modules/configuration/services/runtime-configuration-accessor/runtime-configuration-accessor.service'
 
 import { DeploymentRepositoryPort } from '../../ports/deployment.ports'
+import { DeploymentService } from '../deployment/deployment.service'
+
 import {
     evaluateScaleGuardrails,
     type DeploymentScalePreviewResult,
 } from './deployment-scale.guardrails'
 import { gatherScaleGuardrailFacts } from './deployment-scale.service'
-
-import { DeploymentService } from '../deployment/deployment.service'
 
 export type DeploymentScalePreviewInput = {
     serviceId: string

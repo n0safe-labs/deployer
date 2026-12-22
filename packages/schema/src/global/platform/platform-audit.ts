@@ -72,6 +72,8 @@ export const platformAuditEvents = pgTable(
         actorLabel: text('actor_label').notNull(),
         /** A stable action label such as `service.create` or `deploy.rollback`. */
         action: text('action').notNull(),
+        /** The tenant the event is attributed to; null for platform-wide or unattributed rows. */
+        organizationId: text('organization_id'),
         /** The kind of thing changed: `service`, `environment_variable`, `deployment`, … */
         resourceType: text('resource_type').notNull(),
         /** The affected row id, when the request named one. */
@@ -106,6 +108,14 @@ export const platformAuditEvents = pgTable(
         index('platform_audit_events_occurred_at_idx').on(table.occurredAt),
         index('platform_audit_events_actor_idx').on(table.actorUserId),
         index('platform_audit_events_action_idx').on(table.action),
+        index('platform_audit_events_organization_id_idx').on(
+            table.organizationId,
+            table.id
+        ),
+        index('platform_audit_events_organization_occurred_idx').on(
+            table.organizationId,
+            table.occurredAt
+        ),
         index('platform_audit_events_resource_idx').on(
             table.resourceType,
             table.resourceId

@@ -1,18 +1,26 @@
-import { Context, Effect } from 'effect'
+import { withEventMeta } from '@orpc/server'
+import { Context, Effect, Stream } from 'effect'
 
 import type {
     LogsExplorer,
     LogsExplorerDeployment,
     LogsExplorerQuery,
     LogsExplorerService,
+    LogsStreamEvent,
+    LogsStreamQuery,
 } from '@deployer/bff-contracts/modules/logs'
 import { clusterContract } from '@deployer/fleet-contracts'
+import { standardErrorActions } from '@deployer/orpc-utils'
+import { toAsyncIteratorFromObservable } from '@deployer/orpc-utils/observable/contract'
 import {
     logsContract,
     type LogsExplorerPage,
 } from '@deployer/runtime-contracts/modules/logs'
 
-import { ScreenReadService } from '../../../shared/screen-read/services/screen-read.service'
+import {
+    ScreenReadService,
+    type ScreenReadServiceShape,
+} from '../../../shared/screen-read/services/screen-read.service'
 import { LogsClientsPort } from '../logs.clients.port'
 
 const SERVICE_PAGE = 200
@@ -87,6 +95,104 @@ function readLogs(
     })
 }
 
+type ResolvedLogServices = {
+    readonly facetServices: LogsExplorerService[]
+    readonly deniedServices: string[]
+    readonly serviceIds: string[]
+}
+
+/**
+ * Resolve the caller-visible services for the explorer and the live tail.
+ *
+ * The BFF resolves the visible services FIRST (the project tier owns membership),
+ * then the caller narrows the selection. A requested id the caller cannot see is
+ * dropped before the runtime is called, so an answer cannot be used to probe for
+ * a service's existence.
+ */
+function resolveLogServices(
+    reads: ScreenReadServiceShape,
+    input: {
+        readonly projectId?: string | undefined
+        readonly serviceIds?: readonly string[] | undefined
+    }
+) {
+    return Effect.gen(function* () {
+        const allServices =
+            input.projectId === undefined
+                ? yield* reads.listServices({
+                      limit: SERVICE_PAGE,
+                      offset: 0,
+                  })
+                : yield* reads.listProjectServices(input.projectId)
+
+        const visible: LogsExplorerService[] = allServices.data.map(
+            (service) => ({
+                id: service.id,
+                name: service.name,
+                projectId: service.projectId,
+            })
+        )
+
+        const requestedIds = new Set(input.serviceIds ?? [])
+        // A deep link names one service, which may be beyond the first page
+        // of the visible list. Resolve it through the same project-tier read
+        // (which enforces visibility); an id that still does not resolve is
+        // the only kind marked denied.
+        const resolved: LogsExplorerService[] = []
+        const unresolved: string[] = []
+        if (requestedIds.size > 0) {
+            for (const id of requestedIds) {
+                if (visible.some((service) => service.id === id)) continue
+                const found = yield* Effect.match(reads.findService(id), {
+                    onFailure: () => null,
+                    onSuccess: (service) => service,
+                })
+                // A project-filtered explorer only accepts a deep-linked
+                // service that belongs to that project; a visible service
+                // from another project is the same refusal as a missing id.
+                if (
+                    found === null ||
+                    (input.projectId !== undefined &&
+                        found.projectId !== input.projectId)
+                ) {
+                    unresolved.push(id)
+                    continue
+                }
+                resolved.push({
+                    id: found.id,
+                    name: found.name,
+                    projectId: found.projectId,
+                })
+            }
+        }
+        const services =
+            requestedIds.size === 0
+                ? visible
+                : [
+                      ...visible.filter((service) =>
+                          requestedIds.has(service.id)
+                      ),
+                      ...resolved,
+                  ]
+        const deniedServices = unresolved.length > 0 ? ['services'] : []
+        // The facets stay the visible page plus any explicitly named service
+        // that resolved; a filter must be able to show the deep-linked value.
+        const facetServices = [
+            ...visible,
+            ...resolved.filter(
+                (service) =>
+                    !visible.some((candidate) => candidate.id === service.id)
+            ),
+        ]
+        const serviceIds = services.map((service) => service.id)
+        return {
+            facetServices,
+            deniedServices,
+            serviceIds,
+        } satisfies ResolvedLogServices
+    })
+}
+
 /**
  * The cross-service log explorer.
  *
@@ -100,77 +206,8 @@ class LogsServiceImpl {
         return Effect.gen(function* () {
             const clients = yield* LogsClientsPort
             const reads = yield* ScreenReadService
-
-            const allServices =
-                input.projectId === undefined
-                    ? yield* reads.listServices({
-                          limit: SERVICE_PAGE,
-                          offset: 0,
-                      })
-                    : yield* reads.listProjectServices(input.projectId)
-
-            const visible: LogsExplorerService[] = allServices.data.map(
-                (service) => ({
-                    id: service.id,
-                    name: service.name,
-                    projectId: service.projectId,
-                })
-            )
-
-            const requestedIds = new Set(input.serviceIds ?? [])
-            // A deep link names one service, which may be beyond the first page
-            // of the visible list. Resolve it through the same project-tier read
-            // (which enforces visibility); an id that still does not resolve is
-            // the only kind marked denied.
-            const resolved: LogsExplorerService[] = []
-            const unresolved: string[] = []
-            if (requestedIds.size > 0) {
-                for (const id of requestedIds) {
-                    if (visible.some((service) => service.id === id)) continue
-                    const found = yield* Effect.match(reads.findService(id), {
-                        onFailure: () => null,
-                        onSuccess: (service) => service,
-                    })
-                    // A project-filtered explorer only accepts a deep-linked
-                    // service that belongs to that project; a visible service
-                    // from another project is the same refusal as a missing id.
-                    if (
-                        found === null ||
-                        (input.projectId !== undefined &&
-                            found.projectId !== input.projectId)
-                    ) {
-                        unresolved.push(id)
-                        continue
-                    }
-                    resolved.push({
-                        id: found.id,
-                        name: found.name,
-                        projectId: found.projectId,
-                    })
-                }
-            }
-            const services =
-                requestedIds.size === 0
-                    ? visible
-                    : [
-                          ...visible.filter((service) =>
-                              requestedIds.has(service.id)
-                          ),
-                          ...resolved,
-                      ]
-            const deniedServices = unresolved.length > 0 ? ['services'] : []
-            // The facets stay the visible page plus any explicitly named service
-            // that resolved; a filter must be able to show the deep-linked value.
-            const facetServices = [
-                ...visible,
-                ...resolved.filter(
-                    (service) =>
-                        !visible.some(
-                            (candidate) => candidate.id === service.id
-                        )
-                ),
-            ]
-            const serviceIds = services.map((service) => service.id)
+            const { facetServices, deniedServices, serviceIds } =
+                yield* resolveLogServices(reads, input)
 
             const deploymentPage =
                 serviceIds.length === 0
@@ -277,6 +314,92 @@ class LogsServiceImpl {
                 denied: deniedServices,
                 generatedAt: page?.generatedAt ?? now(),
             } satisfies LogsExplorer
+        })
+    }
+
+    /**
+     * The live tail over the caller-visible services.
+     *
+     * A stream has no later checkpoint at which to refuse, so visibility is
+     * resolved before the runtime stream is opened. Requested ids the caller
+     * cannot see are excluded; if none of the requested services is visible the
+     * answer is an explicit refusal and the runtime is never called.
+     */
+    stream(input: LogsStreamQuery) {
+        return Effect.gen(function* () {
+            const clients = yield* LogsClientsPort
+            const reads = yield* ScreenReadService
+            const { deniedServices, serviceIds } = yield* resolveLogServices(
+                reads,
+                input
+            )
+
+            if (deniedServices.length > 0 && serviceIds.length === 0) {
+                return yield* Effect.fail(
+                    standardErrorActions.FORBIDDEN(
+                        'You cannot read logs for the requested service.'
+                    )
+                )
+            }
+            if (serviceIds.length === 0) {
+                return Stream.make({
+                    type: 'end' as const,
+                    emitted: 0,
+                    reason: 'caught-up' as const,
+                } satisfies LogsStreamEvent)
+            }
+
+            const runtime = clients.effectFor('runtime', logsContract)
+            const observable = yield* runtime.stream({
+                query: {
+                    serviceIds,
+                    ...(input.deploymentId === undefined
+                        ? {}
+                        : { deploymentId: input.deploymentId }),
+                    ...(input.environment === undefined
+                        ? {}
+                        : { environment: input.environment }),
+                    ...(input.containers === undefined
+                        ? {}
+                        : { containers: [...input.containers] }),
+                    ...(input.levels === undefined
+                        ? {}
+                        : { levels: [...input.levels] }),
+                    ...(input.streams === undefined
+                        ? {}
+                        : { streams: [...input.streams] }),
+                    ...(input.search === undefined
+                        ? {}
+                        : { search: input.search }),
+                    ...(input.nodeId === undefined
+                        ? {}
+                        : { nodeId: input.nodeId }),
+                    ...(input.since === undefined
+                        ? {}
+                        : { since: input.since }),
+                    ...(input.until === undefined
+                        ? {}
+                        : { until: input.until }),
+                    ...(input.after === undefined
+                        ? {}
+                        : { after: input.after }),
+                    ...(input.afterId === undefined
+                        ? {}
+                        : { afterId: input.afterId }),
+                    follow: input.follow,
+                    limit: input.limit,
+                },
+            })
+            return Stream.fromAsyncIterable(
+                toAsyncIteratorFromObservable(observable),
+                (error) => error
+            ).pipe(
+                Stream.map((event) =>
+                    event.type === 'line'
+                        ? withEventMeta(event, { id: event.line.id })
+                        : event
+                )
+            )
         })
     }
 }

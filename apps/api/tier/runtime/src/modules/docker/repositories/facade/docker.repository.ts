@@ -36,6 +36,14 @@ import {
 import { RuntimeNotFound } from '../../../../core/runtime.errors'
 import {} from '../containers/engine/container-inspect-reading/container-inspect-reading'
 import {
+    getFilterEntry,
+    matchEq,
+    matchNullableStringEq,
+    matchString,
+    paginate,
+    sortItems,
+} from '../../../../shared/docker/list-query'
+import {
     ContainerNotFound,
     DockerContainersRepository,
     type DockerContainersRepositoryShape,
@@ -96,14 +104,6 @@ import {
     type DockerRuntimeActivitiesStoreShape,
 } from '../runtime/docker-runtime-activities.store'
 import { buildRuntimeActivityRecord } from '../runtime/runtime-activity-mapping'
-import {
-    getFilterEntry,
-    matchEq,
-    matchNullableStringEq,
-    matchString,
-    paginate,
-    sortItems,
-} from '../../../../shared/docker/list-query'
 import {
     DockerVolumesRepository,
     type DockerVolumesRepositoryShape,

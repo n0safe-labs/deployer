@@ -10,10 +10,11 @@ This page takes the service you added and puts it on the internet. It assumes th
 
 A provider is used through a connected account. In Integrations, connect a git host: GitHub through an app or token, or a GitLab account. For an image, add a registry credential in Registries, such as Docker Hub or GHCR.
 
-<DocCallout tone="warning" title="Planned">
-    Bitbucket, Gitea or Forgejo, plain git URLs and archives are designed in the
-    product, and registry connections are shown with sample data. Connections to
-    GitHub and GitLab are the ones to start with.
+<DocCallout tone="info" title="Available">
+    Bitbucket, Gitea/Forgejo, plain git URLs, templates and registry connections
+    are available. Uploaded archives are stored by the platform, but a service
+    record cannot reference an archive yet; use a git source, image, template or
+    registry instead.
 </DocCallout>
 
 ## Set the trigger
@@ -30,9 +31,9 @@ The trigger decides what starts a release. Choose one:
 
 Use Manual for your first release so nothing starts by surprise.
 
-<DocCallout tone="warning" title="Planned">
-    Waiting for your CI checks before deploying is planned. Today a push deploys
-    without waiting.
+<DocCallout tone="warning" title="Not available: wait for CI">
+    Waiting for your CI checks before deploying is not built yet. Today a push
+    deploys without waiting for the repository's checks.
 </DocCallout>
 
 ## Start a release and read the plan
@@ -73,10 +74,10 @@ If the release is wrong, roll back. Rollback applies to the whole service, not t
 
 A release goes to an instance of the service, one per environment it runs in, such as shop@staging. The environments are declared on a group and share a promotion order, usually development, then staging, then production. Release into the first, check it, and promote the same image to the next in that order rather than rebuilding it.
 
-<DocCallout tone="warning" title="Planned: promotion">
-    Promoting the same image along the promotion order is planned. The approval
-    gate is available today: turn on `releases.approvals` for a service or
-    environment and the release waits for a decision before it starts.
+<DocCallout tone="info" title="Promotion">
+    Promotion is available: promote a release along the promotion order to the
+    next environment without rebuilding, and the approval and freeze gates still
+    apply where they are set. See [Releases](/docs/operate/releases).
 </DocCallout>
 
 ## Attach a domain

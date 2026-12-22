@@ -12,13 +12,13 @@ The owner is the person or team to ask about a service. You set it when you add 
 
 ## Where they come from
 
-<DocCallout tone="warning" title="Planned: inherited from a group">
-    Owner and tier will be a section of every group. A service inherits them
-    from the nearest group that sets one and can override them. Set the
-    Storefront team as owner and standard as tier on the storefront group, and
-    every service created there starts with both; the checkout service overrides
-    the tier to critical. A group's blueprint can include them, so Add service
-    opens already filled in. Today you set them on each service.
+<DocCallout tone="info" title="Inherited from a group">
+    Owner and tier are a settings section every group and service carries. A
+    service inherits them from the nearest group that sets one and can override
+    them. Set the Storefront team as owner and standard as tier on the
+    storefront group, and every service created there starts with both; the
+    checkout service overrides the tier to critical. A group's blueprint can
+    include them. See [Groups and settings](/docs/concepts/groups-and-settings).
 </DocCallout>
 
 ## Tier
@@ -36,24 +36,24 @@ The tier says how much a service matters.
 The tier is not a label only. Deployer uses it where it generates defaults and where it decides who is told.
 
 - **Routing.** A critical service gets a safer generated path: detection of failing copies, a circuit breaker, copies spread over zones and a stricter rate limit at the edge. See [Load balancers](/docs/traffic/load-balancers).
-- **Alerts.** The alert list names the service, node, backup or token it is about. Routing by the service's owner and tier is planned. See [Monitoring and alerts](/docs/operate/monitoring-and-alerts).
-- **Approvals.** Approvals are required by the environment, project or service setting today, not by the tier. Requiring an approval because a service is critical is planned. See [Policies and governance](/docs/organization/policies-and-governance).
+- **Alerts.** The alert list names the service, node, backup or token it is about. Alert rules route to configured channels and silences; automatic routing by the service's owner and tier is not built yet. See [Monitoring and alerts](/docs/operate/monitoring-and-alerts).
+- **Approvals.** Approvals are required by the release settings and group policies you configure, not by the tier. Requiring an approval because a service is critical is not built yet. See [Policies and governance](/docs/organization/policies-and-governance).
 
-<DocCallout tone="warning" title="Planned: alerts and approvals by tier">
-    Owner and tier exist on every service today. Routing alerts by owner and
-    tier, and requiring approvals by tier, are planned. The generated routing
-    changes for critical services are part of the model.
+<DocCallout tone="warning" title="Not available: alerts and approvals by tier">
+    Owner and tier exist on every service and inherit from groups. Routing
+    alerts automatically by owner and tier, and requiring approvals by tier, are
+    not built yet. Critical tier feeds generated routing defaults.
 </DocCallout>
 
-## Planned: scorecards
+## Not available: scorecards
 
-<DocCallout tone="warning" title="Planned">
+<DocCallout tone="warning" title="Not available">
     A product made of several services already has one place, its group.
     Deployer will compute a scorecard for each service and roll it up by group.
     The scorecard answers whether a service has an owner, a tier, a health
     probe, backups and objectives, so you can see which services are not
     production-ready. The result is a service catalog with owners, groups and
-    APIs, built on the graph.
+    APIs, built on the graph. This is not built yet.
 </DocCallout>
 
 ## Next

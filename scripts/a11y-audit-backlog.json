@@ -1,36 +1,5 @@
 {
     "$comment": "A11y-audit ratchet. Accessibility violations already in the tree, counted per file/rule/snippet-key. Regenerate with `bun scripts/check-a11y-audit.ts --update` ONLY after shrinking. Growth is refused unless --accept-growth is passed as a deliberate human-ceiling edit (mirrors JSX_A11Y_BACKLOG_FROZEN in tooling/config-eslint-org/src/nextjs.ts).",
     "version": 1,
-    "counts": {
-        "apps/dashboard/src/app/(app)/approvals/_components/approval-decision-sheet.tsx": {
-            "autofocus": {
-                "autoFocus": 1
-            }
-        },
-        "apps/dashboard/src/app/(app)/approvals/_components/approval-sheet.tsx": {
-            "autofocus": {
-                "autoFocus": 1
-            }
-        },
-        "apps/dashboard/src/app/device/page.tsx": {
-            "autofocus": {
-                "autoFocus": 1
-            }
-        },
-        "apps/dashboard/src/domains/topology/components/create-service/steps/name-step.tsx": {
-            "autofocus": {
-                "autoFocus": 1
-            }
-        },
-        "apps/dashboard/src/domains/tree/components/groups-projects/group-picker.tsx": {
-            "autofocus": {
-                "autoFocus": 1
-            }
-        },
-        "apps/dashboard/src/domains/tree/components/settings/value-control.tsx": {
-            "autofocus": {
-                "autoFocus": 1
-            }
-        }
-    }
+    "counts": {}
 }

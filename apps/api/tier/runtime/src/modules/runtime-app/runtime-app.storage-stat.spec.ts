@@ -80,22 +80,26 @@ function g03Repository(
     } = {}
 ): RuntimeAppG03Repository['Service'] {
     return {
-        workloadStorageSource: async () =>
-            options.source === undefined
-                ? sourceWithBinding({
-                      storageType: 'volume',
-                      volumeName: 'data',
-                      mountPath: '/workspace/data',
-                  })
-                : options.source,
-        findProjectBucket: async () =>
-            options.bucket === undefined ? null : options.bucket,
-        countAllowedPresigns: async () => 0,
-        recordAudit: async () => undefined,
-        activeLeasesForWorkloadBucket: async () => [],
-        markLeaseStatus: async () => undefined,
-        insertLease: async () => ({ id: 'lease' }),
-        managedDatabasesForWorkload: async () => [],
+        workloadStorageSource: () =>
+            Promise.resolve(
+                options.source === undefined
+                    ? sourceWithBinding({
+                          storageType: 'volume',
+                          volumeName: 'data',
+                          mountPath: '/workspace/data',
+                      })
+                    : options.source
+            ),
+        findProjectBucket: () =>
+            Promise.resolve(
+                options.bucket === undefined ? null : options.bucket
+            ),
+        countAllowedPresigns: () => Promise.resolve(0),
+        recordAudit: () => Promise.resolve(),
+        activeLeasesForWorkloadBucket: () => Promise.resolve([]),
+        markLeaseStatus: () => Promise.resolve(),
+        insertLease: () => Promise.resolve({ id: 'lease' }),
+        managedDatabasesForWorkload: () => Promise.resolve([]),
     } as never
 }
 
@@ -141,13 +145,14 @@ describe('VolumeFreeSpaceStatPort.live', () => {
     it('returns real statfs block/inode values with collectedAt', async () => {
         const port = new VolumeFreeSpaceStatPort.live({
             now: () => NOW,
-            statfs: async () => ({
-                bsize: 4096,
-                blocks: 1000,
-                bavail: 250,
-                files: 100,
-                ffree: 40,
-            }),
+            statfs: () =>
+                Promise.resolve({
+                    bsize: 4096,
+                    blocks: 1000,
+                    bavail: 250,
+                    files: 100,
+                    ffree: 40,
+                }),
         })
         const stat = await Effect.runPromise(
             port.stat({
@@ -169,7 +174,7 @@ describe('VolumeFreeSpaceStatPort.live', () => {
     it('returns unknown with no fabricated zero on statfs errors or invalid values', async () => {
         const missing = new VolumeFreeSpaceStatPort.live({
             now: () => NOW,
-            statfs: async () => {
+            statfs: () => {
                 const error = new Error('missing') as Error & { code: string }
                 error.code = 'ENOENT'
                 throw error
@@ -194,7 +199,7 @@ describe('VolumeFreeSpaceStatPort.live', () => {
             dependency: 'volume-stat',
         })
         const unreachable = new VolumeFreeSpaceStatPort.live({
-            statfs: async () => {
+            statfs: () => {
                 const error = new Error('stale nfs') as Error & { code: string }
                 error.code = 'ESTALE'
                 throw error
@@ -215,13 +220,14 @@ describe('VolumeFreeSpaceStatPort.live', () => {
         })
         const garbage = new VolumeFreeSpaceStatPort.live({
             now: () => NOW,
-            statfs: async () => ({
-                bsize: Number.NaN,
-                blocks: 10,
-                bavail: 5,
-                files: 1,
-                ffree: 1,
-            }),
+            statfs: () =>
+                Promise.resolve({
+                    bsize: Number.NaN,
+                    blocks: 10,
+                    bavail: 5,
+                    files: 1,
+                    ffree: 1,
+                }),
         })
         expect(
             await Effect.runPromise(
@@ -652,23 +658,22 @@ describe('RuntimeAppStorageStatController', () => {
                     ),
                     Context.add(
                         VolumeFreeSpaceStatPort,
-                        options.port ??
-                            ({
-                                stat: () =>
-                                    Effect.succeed({
-                                        status: 'ok' as const,
-                                        totalBytes: 4096,
-                                        freeBytes: 2048,
-                                        inodesTotal: 10,
-                                        inodesFree: 10,
-                                        collectedAt: new Date(
-                                            NOW.getTime() - 1_000
-                                        ).toISOString(),
-                                        reason: null,
-                                        dependency: null,
-                                        manualPath: null,
-                                    }),
-                            } as never)
+                        options.port ?? {
+                            stat: () =>
+                                Effect.succeed({
+                                    status: 'ok' as const,
+                                    totalBytes: 4096,
+                                    freeBytes: 2048,
+                                    inodesTotal: 10,
+                                    inodesFree: 10,
+                                    collectedAt: new Date(
+                                        NOW.getTime() - 1_000
+                                    ).toISOString(),
+                                    reason: null,
+                                    dependency: null,
+                                    manualPath: null,
+                                }),
+                        }
                     )
                 )
             ),

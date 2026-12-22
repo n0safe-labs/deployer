@@ -70,7 +70,6 @@ const optionalOwner = (value: string | undefined): number | null => {
 
 /** Resolve scheduler env config; invalid values fall back safely. */
 export function resolveWorkloadCredentialRenewalConfig(
-    // eslint-disable-next-line turbo/no-undeclared-env-vars -- scheduler environment read, not a build input
     env: Readonly<Record<string, string | undefined>> = process.env
 ): WorkloadCredentialRenewalConfig {
     const configuredTokenDir = trimmed(env.DEPLOYER_RUNTIME_TOKEN_DIR)
@@ -112,7 +111,10 @@ function failureReason(cause: unknown): string {
             typeof cause.publicMessage === 'function'
         ) {
             try {
-                const message: unknown = cause.publicMessage()
+                const publicMessage = cause.publicMessage as (
+                    this: unknown
+                ) => unknown
+                const message: unknown = publicMessage.call(cause)
                 if (typeof message === 'string' && message.length > 0) {
                     return message
                 }
@@ -253,7 +255,7 @@ export class WorkloadCredentialRenewalScheduler extends Context.Service<
                                     credentialId: credential.credentialId,
                                     actor: WORKLOAD_CREDENTIAL_RENEWAL_ACTOR,
                                     reason: WORKLOAD_CREDENTIAL_RENEWAL_REASON,
-                                    auditRequestId: `workload-credential-renewal:${credential.credentialId}:${nowMs}`,
+                                    auditRequestId: `workload-credential-renewal:${credential.credentialId}:${String(nowMs)}`,
                                 })
                             const tokenDir = workloadTokenHostDirectory({
                                 baseDir: this.config.baseDir,

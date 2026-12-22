@@ -259,6 +259,33 @@ export const EVENT_REGISTRY = [
         link: () => '/dashboard/operations',
         producer: 'live',
     },
+    {
+        type: 'heartbeat.late',
+        severity: 'warning',
+        recovery: false,
+        title: (label) => `Heartbeat monitor late — ${label}`,
+        link: ({ aggregateId }) =>
+            `/dashboard/monitoring?monitorId=${encodeURIComponent(aggregateId)}`,
+        producer: 'live',
+    },
+    {
+        type: 'heartbeat.down',
+        severity: 'critical',
+        recovery: false,
+        title: (label) => `Heartbeat monitor down — ${label}`,
+        link: ({ aggregateId }) =>
+            `/dashboard/monitoring?monitorId=${encodeURIComponent(aggregateId)}`,
+        producer: 'live',
+    },
+    {
+        type: 'heartbeat.recovered',
+        severity: 'resolved',
+        recovery: true,
+        title: (label) => `Heartbeat monitor recovered — ${label}`,
+        link: ({ aggregateId }) =>
+            `/dashboard/monitoring?monitorId=${encodeURIComponent(aggregateId)}`,
+        producer: 'live',
+    },
 ] as const satisfies readonly EventDefinition[]
 
 export type NotifiableEventType = (typeof EVENT_REGISTRY)[number]['type']

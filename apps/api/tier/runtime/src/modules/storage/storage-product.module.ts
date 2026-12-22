@@ -7,13 +7,14 @@ import { RuntimeDb } from '../../core/database/runtime-db'
 import { BucketCredentialIssuerPort } from '../deployment/storage/buckets/bucket-credential-issuer.port'
 import { BucketS3Transport } from '../deployment/storage/buckets/bucket-s3-transport.port'
 import { createMinioAdminClient } from '../deployment/storage/buckets/minio-admin/minio-admin.client'
-import { ObjectStorageConfigPort } from '../deployment/storage/buckets/object-storage-config.port'
 import {
     resolveObjectStorageConfig,
     type ObjectStorageConfig,
 } from '../deployment/storage/buckets/object-storage/object-storage.config'
+import { ObjectStorageConfigPort } from '../deployment/storage/buckets/object-storage-config.port'
 import { StorageBucketRepository } from '../deployment/storage/buckets/storage-bucket.repository'
 import { StorageBucketsModule } from '../deployment/storage/buckets/storage-buckets.module'
+
 import { StorageProductController } from './controllers/storage-product.controller'
 import { BucketCredentialRepository } from './repositories/bucket-credentials.repository'
 import { BucketPolicyRepository } from './repositories/bucket-policy.repository'

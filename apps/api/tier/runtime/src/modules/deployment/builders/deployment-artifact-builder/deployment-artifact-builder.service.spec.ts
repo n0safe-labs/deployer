@@ -18,19 +18,12 @@ import { GithubCredentials } from '../../../providers/code/github/services/githu
 import { GitlabCredentials } from '../../../providers/code/gitlab/services/gitlab-credentials.service'
 import { RegistryCredentials } from '../../../runners/registry-credentials.service'
 import { provideTo, run } from '../../../runners/testing'
-
 import {
     BuilderRegistry,
     type BuilderRegistryShape,
 } from '../builder-registry/builder-registry.service'
 import { isBuilderUnavailable } from '../builder-unavailable.error'
 import { BuilderGitPort, BuilderStateMachinePort } from '../builders.ports'
-import {
-    DeploymentArtifactBuilder,
-    buildRunsOnRemoteEngine,
-    createImageTag,
-    type BuildArtifactInput,
-} from './deployment-artifact-builder.service'
 import { BuildpackFamilyBuilderStrategy } from '../strategies/buildpack-family-builder.strategy'
 import { DockerComposeBuilderStrategy } from '../strategies/docker-compose-builder/docker-compose-builder.strategy'
 import { DockerfileBuilderStrategy } from '../strategies/dockerfile-builder.strategy'
@@ -41,6 +34,13 @@ import {
     RAILPACK,
     type Toolchain,
 } from '../strategies/toolchain/toolchain'
+
+import {
+    DeploymentArtifactBuilder,
+    buildRunsOnRemoteEngine,
+    createImageTag,
+    type BuildArtifactInput,
+} from './deployment-artifact-builder.service'
 
 import type { BuilderSelection } from '../detect/builder-detection'
 

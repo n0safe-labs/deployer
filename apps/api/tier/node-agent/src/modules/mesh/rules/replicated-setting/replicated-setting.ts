@@ -122,6 +122,7 @@ const REPLICATED_KEYS: readonly {
     { key: 'dns.records', capability: 'settings:dns' },
     { key: 'roster.authority', capability: 'settings:roster' },
     { prefix: 'edge.', capability: 'settings:edge' },
+    { prefix: 'dr.', capability: 'settings:dr' },
     { prefix: 'sealed-secret.', capability: 'settings:sealed-secret' },
 ]
 

@@ -8,8 +8,8 @@ import {
 import { RunnerEnvPort } from '../../runners.ports'
 import { provideTo, run } from '../../testing'
 
-import { KubernetesClusterRepository } from './kubernetes-cluster.repository'
 import { KubernetesClusterRegistry } from './kubernetes-cluster-registry.service'
+import { KubernetesClusterRepository } from './kubernetes-cluster.repository'
 
 import type {
     KubernetesClusterRepositoryShape,

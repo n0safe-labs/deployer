@@ -1,8 +1,9 @@
-import { and, desc, eq, gte, lt, lte, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, gte, lt, lte, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import type { AuthAuditAction } from '@deployer/auth/audit'
 import { authAuditEvents } from '@deployer/schema/global/identity/audit'
+import { organizationMember } from '@deployer/schema/global/identity/organization'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import type { PlatformAuditAction } from './platform-audit-events/platform-audit-events'
@@ -121,10 +122,35 @@ function resourceCondition(resource: AuditResource) {
 const dateOf = (value: string | Date): Date =>
     value instanceof Date ? value : new Date(value)
 
+function actionPrefixCondition(prefix: string) {
+    const normalized = prefix.trim().toLowerCase()
+    if (normalized === '') return sql`true`
+    // Exact prefix match via left(): no LIKE wildcard escaping to get wrong.
+    return sql`left(lower(${authAuditEvents.action}), ${normalized.length}) = ${normalized}`
+}
+
+const rowOf = (row: typeof authAuditEvents.$inferSelect): AuditRow => ({
+    id: row.id,
+    action: row.action,
+    organizationId: row.organizationId,
+    actorId: row.actorId,
+    targetId: row.targetId,
+    result: resultOf(row.detail),
+    ip: row.ip,
+    userAgent: row.userAgent,
+    detail: row.detail,
+    correlationId: row.correlationId,
+    requestId: row.requestId,
+    traceparent: row.traceparent,
+    createdAt: row.createdAt,
+})
+
 /** One audit row, as the viewer reads it. */
 export type AuditRow = {
     readonly id: number
     readonly action: string
+    /** The tenant the event is attributed to; null for platform-wide or unattributed rows. */
+    readonly organizationId: string | null
     readonly actorId: string | null
     readonly targetId: string | null
     /** `success` unless the producer recorded a refusal. */
@@ -140,6 +166,7 @@ export type AuditRow = {
 
 export type AuditQuery = {
     readonly action?: string
+    readonly organizationId?: string
     readonly actorId?: string
     readonly targetId?: string
     readonly group?: AuditGroup
@@ -159,9 +186,22 @@ export type AuditPage = {
     readonly meta: { readonly limit: number; readonly hasMore: boolean }
 }
 
+/** Ascending cursor query for the org-scoped SIEM feed. `organizationId` is always required. */
+export type AuditOrgFeedQuery = {
+    readonly organizationId: string
+    readonly afterId?: number
+    readonly limit: number
+    readonly actionPrefix?: string
+    readonly outcome?: AuditResult
+    readonly from?: string | Date
+    readonly to?: string | Date
+}
+
 /** One event to append. `action` comes from the catalog in `@deployer/auth/audit`. */
 export type NewAuditEvent = {
     readonly action: AuditAction
+    /** The tenant the event is attributed to; null when platform-wide or unattributed. */
+    readonly organizationId?: string | null | undefined
     readonly actorId?: string | undefined
     readonly targetId?: string | undefined
     readonly result?: AuditResult | undefined
@@ -189,6 +229,15 @@ export type AuditRepositoryShape = {
     readonly append: (
         event: NewAuditEvent
     ) => Effect.Effect<void, never, DatabasePort>
+    /** Read one page of the ascending org-attributed feed (filters `organization_id = org` and `id > afterId`). */
+    readonly orgFeed: (
+        query: AuditOrgFeedQuery
+    ) => Effect.Effect<readonly AuditRow[], never, DatabasePort>
+    /** The caller's membership in one organization, or null when they are not a member. */
+    readonly membershipOf: (
+        organizationId: string,
+        userId: string
+    ) => Effect.Effect<{ readonly role: string } | null, never, DatabasePort>
 }
 
 /**
@@ -210,6 +259,7 @@ export class AuditRepository extends Context.Service<
                 return yield* Effect.promise(async () => {
                     await database.db.insert(authAuditEvents).values({
                         action: event.action,
+                        organizationId: event.organizationId ?? null,
                         actorId: event.actorId ?? null,
                         targetId: event.targetId ?? null,
                         ip: event.ip ?? null,
@@ -236,6 +286,14 @@ export class AuditRepository extends Context.Service<
                         ...(query.action === undefined
                             ? []
                             : [eq(authAuditEvents.action, query.action)]),
+                        ...(query.organizationId === undefined
+                            ? []
+                            : [
+                                  eq(
+                                      authAuditEvents.organizationId,
+                                      query.organizationId
+                                  ),
+                              ]),
                         ...(query.actorId === undefined
                             ? []
                             : [eq(authAuditEvents.actorId, query.actorId)]),
@@ -306,20 +364,7 @@ export class AuditRepository extends Context.Service<
                     const hasMore = rows.length > query.limit
                     return {
                         data: (hasMore ? rows.slice(0, query.limit) : rows).map(
-                            (row) => ({
-                                id: row.id,
-                                action: row.action,
-                                actorId: row.actorId,
-                                targetId: row.targetId,
-                                result: resultOf(row.detail),
-                                ip: row.ip,
-                                userAgent: row.userAgent,
-                                detail: row.detail,
-                                correlationId: row.correlationId,
-                                requestId: row.requestId,
-                                traceparent: row.traceparent,
-                                createdAt: row.createdAt,
-                            })
+                            rowOf
                         ),
                         meta: { limit: query.limit, hasMore },
                     }
@@ -354,6 +399,83 @@ export class AuditRepository extends Context.Service<
                     beforeId = last.id
                 }
                 return data
+            })
+        }
+
+        orgFeed(
+            query: AuditOrgFeedQuery
+        ): ReturnType<AuditRepositoryShape['orgFeed']> {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* Effect.promise(async () => {
+                    const conditions = [
+                        // Equality on a non-null column: NULL rows never match a tenant filter.
+                        eq(
+                            authAuditEvents.organizationId,
+                            query.organizationId
+                        ),
+                        ...(query.afterId === undefined
+                            ? []
+                            : [gt(authAuditEvents.id, query.afterId)]),
+                        ...(query.actionPrefix === undefined
+                            ? []
+                            : [actionPrefixCondition(query.actionPrefix)]),
+                        ...(query.outcome === undefined
+                            ? []
+                            : [
+                                  sql`COALESCE(${authAuditEvents.detail}->>'result', 'success') = ${query.outcome}`,
+                              ]),
+                        ...(query.from === undefined
+                            ? []
+                            : [
+                                  gte(
+                                      authAuditEvents.createdAt,
+                                      dateOf(query.from)
+                                  ),
+                              ]),
+                        ...(query.to === undefined
+                            ? []
+                            : [
+                                  lte(
+                                      authAuditEvents.createdAt,
+                                      dateOf(query.to)
+                                  ),
+                              ]),
+                    ]
+                    const rows = await database.db
+                        .select()
+                        .from(authAuditEvents)
+                        .where(and(...conditions))
+                        .orderBy(asc(authAuditEvents.id))
+                        .limit(query.limit + 1)
+                    return rows.map(rowOf)
+                })
+            })
+        }
+
+        membershipOf(
+            organizationId: string,
+            userId: string
+        ): ReturnType<AuditRepositoryShape['membershipOf']> {
+            return Effect.gen(function* () {
+                const database = yield* DatabasePort
+                return yield* Effect.promise(async () => {
+                    const rows = await database.db
+                        .select({ role: organizationMember.role })
+                        .from(organizationMember)
+                        .where(
+                            and(
+                                eq(
+                                    organizationMember.organizationId,
+                                    organizationId
+                                ),
+                                eq(organizationMember.userId, userId)
+                            )
+                        )
+                        .limit(1)
+                    const row = rows[0]
+                    return row === undefined ? null : { role: row.role }
+                })
             })
         }
     }

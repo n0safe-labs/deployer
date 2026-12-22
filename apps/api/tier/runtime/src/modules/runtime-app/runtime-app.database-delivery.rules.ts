@@ -19,6 +19,7 @@ export class RuntimeDatabaseConnectionDeliveryConfigPort extends Context.Service
     RuntimeDatabaseConnectionDeliveryConfig
 >()('runtime/RuntimeDatabaseConnectionDeliveryConfigPort') {}
 
+// eslint-disable-next-line no-control-regex -- reject control characters in database delivery fields
 const CONTROL_CHAR_PATTERN = /[\u0000-\u001f\u007f]/
 const SECRET_ENV_KEY_PATTERN = /(password|passwd|secret|token|credential)/i
 

@@ -1435,6 +1435,7 @@ export type RuntimeSecretWriteInput = {
     name: string
     value: string
     expectedVersion?: number
+    stepUpProof?: string
 }
 
 export type RuntimeSecretWrite = {
@@ -1483,7 +1484,7 @@ export type RuntimeSecretRevoke = {
 }
 
 export type RuntimeStepUpAction =
-    'secret.resolve' | 'secret.bind' | 'secret.reveal'
+    'secret.resolve' | 'secret.bind' | 'secret.reveal' | 'secret.write'
 
 export type RuntimeStepUpIssueInput = {
     action: RuntimeStepUpAction

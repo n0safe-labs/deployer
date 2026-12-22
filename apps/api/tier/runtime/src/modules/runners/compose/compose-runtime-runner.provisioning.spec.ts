@@ -162,8 +162,7 @@ function makeRealizer() {
     const parsedModels: ComposeModel[] = []
     let plan: ComposeRealizationPlan | null = null
     const realizer = {
-        parseComposeYaml: vi.fn((yamlText: string) => {
-            void yamlText
+        parseComposeYaml: vi.fn((_yamlText: string) => {
             return Effect.succeed(model)
         }),
         validateCompatibility: vi.fn((_value: ComposeModel) =>
@@ -210,7 +209,7 @@ function makeService(
             effect.pipe(
                 Effect.provideService(DockerEngine, docker as never),
                 Effect.provideService(SwarmComposeRealizer, realizer as never),
-                Effect.provideService(RunnerEnvPort, envOf(env) as never)
+                Effect.provideService(RunnerEnvPort, envOf(env))
             ) as Effect.Effect<unknown>
     )
 }
@@ -233,7 +232,7 @@ describe('ComposeRuntimeRunner runtime door + hardening', () => {
                         SwarmComposeRealizer,
                         realizer as never
                     ),
-                    Effect.provideService(RunnerEnvPort, envOf({}) as never)
+                    Effect.provideService(RunnerEnvPort, envOf({}))
                 ) as Effect.Effect<unknown>
         )
         await expect(run(service.executeRuntime(input))).rejects.toBeInstanceOf(
@@ -287,8 +286,8 @@ describe('ComposeRuntimeRunner runtime door + hardening', () => {
         )
         expect(primary?.env).toEqual(['REDIS_ARGS=--appendonly yes'])
         expect(sidecar?.env).toEqual(['SIDE=ok'])
-        const applied = realizer.executeComposePlan.mock
-            .calls[0]?.[0] as ComposeRealizationPlan
+        const applied = realizer.executeComposePlan.mock.calls[0]?.[0]
+        if (applied === undefined) throw new Error('compose plan not applied')
         for (const entry of applied.services) {
             expect(
                 entry.spec.mounts.some(
@@ -321,8 +320,8 @@ describe('ComposeRuntimeRunner runtime door + hardening', () => {
                 },
             })
         )
-        const applied = realizer.executeComposePlan.mock
-            .calls[0]?.[0] as ComposeRealizationPlan
+        const applied = realizer.executeComposePlan.mock.calls[0]?.[0]
+        if (applied === undefined) throw new Error('compose plan not applied')
         const spec = applied.services[0]?.spec
         expect(spec).toMatchObject({
             user: '1000:2000',
@@ -422,8 +421,8 @@ describe('ComposeRuntimeRunner runtime door + hardening', () => {
             target: '/run/deployer-runtime-token',
             readOnly: true,
         })
-        const applied = realizer.executeComposePlan.mock
-            .calls[0]?.[0] as ComposeRealizationPlan
+        const applied = realizer.executeComposePlan.mock.calls[0]?.[0]
+        if (applied === undefined) throw new Error('compose plan not applied')
         const spec = applied.services[0]?.spec
         expect(spec?.mounts).toEqual(
             expect.arrayContaining([

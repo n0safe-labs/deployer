@@ -1,15 +1,15 @@
 ---
 title: Policies and governance
-description: 'The controls that hold a release today — approvals, freeze windows, roles and the audit log — and the enforced policy model planned for the group tree.'
+description: 'The controls that hold a release — approvals, freeze windows, roles, the audit log and enforced settings on the group tree.'
 order: 2
 ---
 
-<DocCallout tone="info" title="Available today, enforced inheritance planned">
-    Approvals, freeze windows, scoped roles, API-key scopes and the audit log
-    are available now. What is not built yet is the enforced policy model: a
-    setting on a group that every group and service below inherits and none may
-    loosen. Today you set these controls on the project, environment or service
-    they apply to.
+<DocCallout tone="info" title="Available: enforced settings on the group tree">
+    Approvals, freeze windows, scoped roles, API-key scopes, the audit log and
+    enforced settings on groups are available. A group setting can be inherited
+    and enforced so nothing below may loosen it, and ancestor `allow` narrowing
+    limits the choices below. Admission rules and compliance modes are not built
+    yet.
 </DocCallout>
 
 A policy is an enforced setting on a group: a rule about who may do what, and
@@ -33,35 +33,34 @@ so a hold is visible rather than a surprise. See
 [Releases](/docs/operate/releases) and
 [Rollouts and rollback](/docs/operate/rollouts-and-rollback).
 
-## How enforcement will work
+## How enforcement works
 
-Every group will carry the same settings sections, and each section will resolve
-down the tree in one of four modes: override, merge, default, or enforce. A
-policy is a setting in the enforce mode. Whoever sets it on a group, nothing
-below may loosen it. A subgroup or a service can only tighten it, and only the
-group that set it, or one above, can change it. Every effective value will show
-which group it came from.
+Every group carries the same settings sections, and each section resolves down
+the tree in one of four modes: override, merge, default, or enforce. A policy is
+a setting in the enforce mode. Whoever sets it on a group, nothing below may
+loosen it. A subgroup or a service can only tighten it, and only the group that
+set it, or one above, can change it. Every effective value shows which group it
+came from. An ancestor `allow` narrowing further restricts the allowed choices
+below and blocks deploys on violations.
 
-So "production needs approval" set once on the company group will apply to every
+So "production needs approval" set once on the company group applies to every
 service in every team, and a team that wants two approvers can add that on its
 own group.
 
-## What policies will cover
+## What policies cover today
 
-| Policy                             | What it will decide                                                                                                                     |
-| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Who may deploy                     | Which people, teams or tokens can start a release in an environment kind                                                                |
-| Who may open a shell in production | A shell is a separate permission, not a side effect of being allowed to deploy                                                          |
-| Inherited approvals                | Which releases need a person to approve them, with the change shown to review. Today the setting is per project, environment or service |
-| Inherited freeze windows           | Production is frozen at set times, one-off or weekly, with a time zone. Today the window list is per project or service                 |
-| Scheduled stop                     | Environments of a kind, such as previews and staging, stop at night and on weekends                                                     |
-| Accepted images                    | Which images may run: for example only signed images, and no container running as root in production. These are checked at release time |
-| Compliance modes                   | A group setting that turns on a set of policies together, such as for HIPAA or SOC 2                                                    |
+| Policy                             | What it decides                                                                                                                         | State                                |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| Who may deploy                     | Which people, teams or tokens can start a release in an environment kind                                                                | Available                            |
+| Who may open a shell in production | A shell is a separate permission, not a side effect of being allowed to deploy                                                          | Not available                        |
+| Inherited approvals                | Which releases need a person to approve them, with the change shown to review, inherited and enforced from groups                       | Available                            |
+| Inherited freeze windows           | Production is frozen at set times, one-off or weekly, with a time zone, inherited and enforceable from groups                           | Available                            |
+| Scheduled stop                     | Environments of a kind, such as previews and staging, stop at night and on weekends                                                     | Available via sleep settings         |
+| Accepted images                    | Which images may run: for example only signed images, and no container running as root in production. These are checked at release time | Partial; signing/scanner gates exist |
+| Compliance modes                   | A group setting that turns on a set of policies together, such as for HIPAA or SOC 2                                                    | Not available                        |
+| Admission rules                    | Rules that reject a model change before it is saved                                                                                     | Not available                        |
 
-Because policies will be limited by environment kind, the same service can be
-released freely to staging and held for approval in production with no change to
-the service. The kind is what a policy keys on, so a group that names its
-environment prod gets the same rule as one that names it production.
+Because policies are limited by environment kind, the same service can be released freely to staging and held for approval in production with no change to the service. The kind is what a policy keys on, so a group that names its environment prod gets the same rule as one that names it production.
 
 ## The audit log
 

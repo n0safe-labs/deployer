@@ -1,5 +1,6 @@
-import { runtimeLogs } from '@deployer/schema/global/runtime/logs'
 import { describe, expect, it, vi } from 'vitest'
+
+import { runtimeLogs } from '@deployer/schema/global/runtime/logs'
 
 import { RuntimeLogsRepository } from './runtime-logs.repository'
 

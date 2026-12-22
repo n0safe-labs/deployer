@@ -20,6 +20,8 @@ export type DueDeploymentSchedule = {
     readonly projectId: string
     readonly createdAt: Date
     readonly providerConfig: Record<string, unknown> | null
+    /** The service's lifecycle state when the query carried it; absent on legacy fakes. */
+    readonly serviceState?: string | null
     /** The cursor the last decision left behind; null until the first decision. */
     readonly lastSlot: string | null
     readonly lastRunAt: Date | null
@@ -124,6 +126,7 @@ export class DeploymentScheduleRepositoryImpl implements DeploymentScheduleRepos
                     projectId: services.projectId,
                     createdAt: services.createdAt,
                     providerConfig: services.providerConfig,
+                    serviceState: services.state,
                     lastSlot: deploymentScheduleStates.lastSlot,
                     lastRunAt: deploymentScheduleStates.lastRunAt,
                     nextRunAt: deploymentScheduleStates.nextRunAt,
@@ -136,6 +139,7 @@ export class DeploymentScheduleRepositoryImpl implements DeploymentScheduleRepos
                 .where(
                     and(
                         eq(services.isActive, true),
+                        eq(services.state, 'active'),
                         sql`${services.providerConfig}->>'releaseMode' = 'schedule'`,
                         lte(services.createdAt, now)
                     )
@@ -151,6 +155,7 @@ export class DeploymentScheduleRepositoryImpl implements DeploymentScheduleRepos
                 projectId: row.projectId,
                 createdAt: row.createdAt,
                 providerConfig: row.providerConfig ?? null,
+                serviceState: row.serviceState,
                 lastSlot: row.lastSlot,
                 lastRunAt: row.lastRunAt,
                 nextRunAt: row.nextRunAt,

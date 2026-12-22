@@ -2,13 +2,14 @@ import { PgDialect } from 'drizzle-orm/pg-core'
 import { Context, Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { MetricHistoryRepository } from './metric-history.repository'
+import { MetricHistoryWorker } from '../metric-history.worker'
+
 import {
     METRIC_HISTORY_LEASE_HELD_REASON,
     resolveMetricHistoryConfig,
 } from './metric-history.model'
+import { MetricHistoryRepository } from './metric-history.repository'
 import { MetricHistoryService } from './metric-history.service'
-import { MetricHistoryWorker } from '../metric-history.worker'
 
 const NOW = new Date('2026-12-15T12:00:00.000Z')
 
@@ -24,63 +25,63 @@ class FakeRepo {
         lastError: null as string | null,
         updatedAt: new Date(0),
     }
-    runs: Array<Record<string, unknown>> = []
-    collectSamples = vi.fn(async () => 2)
-    recomputeRollups = vi.fn(async () => 1)
-    prune = vi.fn(async () => ({ raw: 1, rollups: 1 }))
-    readRollupBuckets = vi.fn(async () => [])
-    readRawBuckets = vi.fn(async () => [])
-    claimCalls: Array<{ owner: string; now: Date; leaseMs: number }> = []
-    releaseCalls: Array<{ owner: string; now: Date }> = []
-    beginCalls: Array<{ owner: string; startedAt: Date }> = []
-    finishCalls: Array<Record<string, unknown>> = []
-    checkpointCalls: Array<Record<string, unknown>> = []
+    runs: Record<string, unknown>[] = []
+    collectSamples = vi.fn(() => Promise.resolve(2))
+    recomputeRollups = vi.fn(() => Promise.resolve(1))
+    prune = vi.fn(() => Promise.resolve({ raw: 1, rollups: 1 }))
+    readRollupBuckets = vi.fn(() => Promise.resolve([]))
+    readRawBuckets = vi.fn(() => Promise.resolve([]))
+    claimCalls: { owner: string; now: Date; leaseMs: number }[] = []
+    releaseCalls: { owner: string; now: Date }[] = []
+    beginCalls: { owner: string; startedAt: Date }[] = []
+    finishCalls: Record<string, unknown>[] = []
+    checkpointCalls: Record<string, unknown>[] = []
 
-    async claimLease(input: { owner: string; now: Date; leaseMs: number }) {
+    claimLease(input: { owner: string; now: Date; leaseMs: number }) {
         this.claimCalls.push(input)
         if (
             this.state.leaseOwner !== null &&
             this.state.leaseExpiresAt !== null &&
             this.state.leaseExpiresAt.getTime() > input.now.getTime()
         ) {
-            return false
+            return Promise.resolve(false)
         }
         this.state.leaseOwner = input.owner
         this.state.leaseExpiresAt = new Date(
             input.now.getTime() + input.leaseMs
         )
-        return true
+        return Promise.resolve(true)
     }
 
-    async releaseLease(input: { owner: string; now: Date }) {
+    releaseLease(input: { owner: string; now: Date }) {
         this.releaseCalls.push(input)
-        if (this.state.leaseOwner !== input.owner) return false
+        if (this.state.leaseOwner !== input.owner) return Promise.resolve(false)
         this.state.leaseOwner = null
         this.state.leaseExpiresAt = null
-        return true
+        return Promise.resolve(true)
     }
 
-    async beginRun(input: { owner: string; startedAt: Date }) {
+    beginRun(input: { owner: string; startedAt: Date }) {
         this.beginCalls.push(input)
         this.state.lastStartedAt = input.startedAt
-        return true
+        return Promise.resolve(true)
     }
 
-    async getState() {
-        return { ...this.state }
+    getState() {
+        return Promise.resolve({ ...this.state })
     }
 
-    async saveCheckpoint(input: {
+    saveCheckpoint(input: {
         owner: string
         checkpoint: Record<string, unknown>
         now: Date
     }) {
         this.checkpointCalls.push(input)
         this.state.checkpoint = input.checkpoint
-        return true
+        return Promise.resolve(true)
     }
 
-    async finishRun(
+    finishRun(
         input: Record<string, unknown> & { finishedAt: Date; status: string }
     ) {
         this.finishCalls.push(input)
@@ -90,16 +91,15 @@ class FakeRepo {
             createdAt: input.finishedAt,
         }
         this.runs.push(run)
-        this.state.lastFinishedAt = input.finishedAt as Date
+        this.state.lastFinishedAt = input.finishedAt
         if (input.status === 'succeeded') {
             this.state.lastSuccessAt = input.finishedAt
             this.state.lastError = null
         } else {
             this.state.lastError =
-                (input.error as string | null | undefined) ??
-                (input.status as string)
+                (input.error as string | null | undefined) ?? input.status
         }
-        return run
+        return Promise.resolve(run)
     }
 }
 
@@ -297,17 +297,12 @@ describe('metric history scheduled tick', () => {
 describe('metric history worker', () => {
     function runWorker(
         service: MetricHistoryServiceShapeLike,
-        options: Record<string, unknown> = {}
+        _options: Record<string, unknown> = {}
     ) {
-        const worker = new MetricHistoryWorker.live({
-            env: {},
-            now: () => NOW,
-            ...options,
-        })
         const context = Context.make(MetricHistoryService, service as never)
         return (
             effect: Effect.Effect<unknown, unknown, MetricHistoryService>
-        ) => Effect.runPromise(effect.pipe(Effect.provide(context)) as never)
+        ) => Effect.runPromise(effect.pipe(Effect.provide(context)))
     }
 
     type MetricHistoryServiceShapeLike = {
@@ -316,9 +311,12 @@ describe('metric history worker', () => {
 
     it('no-ops when disabled and logs without ticking', async () => {
         const tick = vi.fn(() => Effect.succeed({}))
-        const run = runWorker({ tick } as never, {
-            env: { OBSERVABILITY_METRIC_HISTORY_ENABLED: 'false' },
-        })
+        const run = runWorker(
+            { tick },
+            {
+                env: { OBSERVABILITY_METRIC_HISTORY_ENABLED: 'false' },
+            }
+        )
         const result = await run(
             new MetricHistoryWorker.live({
                 env: { OBSERVABILITY_METRIC_HISTORY_ENABLED: 'false' },
@@ -348,9 +346,9 @@ describe('metric history worker', () => {
             env: {},
             now: () => NOW,
         })
-        const context = Context.make(MetricHistoryService, service as never)
+        const context = Context.make(MetricHistoryService, service)
         const result = await Effect.runPromise(
-            worker.tick({ now: NOW }).pipe(Effect.provide(context)) as never
+            worker.tick({ now: NOW }).pipe(Effect.provide(context))
         )
         expect(result).toMatchObject({
             ran: true,
@@ -367,9 +365,7 @@ describe('metric history worker', () => {
             failing as never
         )
         const failed = await Effect.runPromise(
-            worker
-                .tick({ now: NOW })
-                .pipe(Effect.provide(failingContext)) as never
+            worker.tick({ now: NOW }).pipe(Effect.provide(failingContext))
         )
         expect(failed).toMatchObject({
             ran: false,
@@ -415,7 +411,7 @@ describe('metric history repository bounded SQL', () => {
     it('bounds prune batches and keeps raw/rollup cutoff and expiresAt predicates', async () => {
         const captured: unknown[] = []
         const db = {
-            execute: vi.fn(async (query: unknown) => {
+            execute: vi.fn((query: unknown) => {
                 captured.push(query)
                 return { rowCount: 1, rows: [] }
             }),
@@ -449,7 +445,7 @@ describe('metric history repository bounded SQL', () => {
     it('bounds recompute raw rows via CTE limit while preserving idempotent upsert', async () => {
         const captured: unknown[] = []
         const db = {
-            execute: vi.fn(async (query: unknown) => {
+            execute: vi.fn((query: unknown) => {
                 captured.push(query)
                 return { rowCount: 1, rows: [] }
             }),

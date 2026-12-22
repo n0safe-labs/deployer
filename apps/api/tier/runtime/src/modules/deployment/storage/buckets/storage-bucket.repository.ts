@@ -247,7 +247,7 @@ export function toStorageBucketRecord(row: SafeRow): StorageBucketRecord {
         sizeBytes: row.sizeBytes,
         objectCount: row.objectCount,
         lastMeasuredAt: row.lastMeasuredAt ?? null,
-        lastMeasureTruncated: row.lastMeasureTruncated ?? false,
+        lastMeasureTruncated: row.lastMeasureTruncated,
         lastError: row.lastError ?? null,
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
@@ -866,7 +866,7 @@ function toMeasureRunRecord(row: {
         trigger: row.trigger,
         status: row.status,
         measured: row.measured,
-        failed: (row.failed ?? []).map((failure) => ({
+        failed: row.failed.map((failure) => ({
             bucketId: failure.bucketId,
             reason: failure.reason,
         })),

@@ -24,6 +24,8 @@ import { ApiKeyDomainModule } from './modules/api-key/api-key.module'
 import { ApprovalDomainModule } from './modules/approval/approval.module'
 import { AuditDomainModule } from './modules/audit/audit.module'
 import { AuthzCatalogueDomainModule } from './modules/authz/authz-catalogue.module'
+import { ElevationDomainModule } from './modules/elevation/elevation.module'
+import { GuardrailDomainModule } from './modules/guardrail/guardrail.module'
 import { OrganizationDomainModule } from './modules/organization/organization.module'
 import { PushDomainModule } from './modules/push/push.module'
 import { RoleSeedModule } from './modules/role/role-seed.module'
@@ -101,6 +103,8 @@ export class IdentityServiceModule extends createModuleContext({
         ApprovalDomainModule,
         AuditDomainModule,
         AuthzCatalogueDomainModule,
+        GuardrailDomainModule,
+        ElevationDomainModule,
         OrganizationDomainModule,
         RoleDomainModule,
         RoleSeedModule,

@@ -9,6 +9,7 @@ import type {
     InboxFilter,
 } from '@deployer/bff-contracts'
 
+import { sendOrQueueMutation } from '@/domains/offline/network/queue'
 import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
 import { useQuery } from '@/lib/query/tanstack'
 import { useMutationToast } from '@/lib/query/use-mutation-toast'
@@ -201,6 +202,25 @@ export function useApprovals(enabled: boolean) {
     })
 }
 
+interface ApprovalDecisionInput {
+    params: { id: string }
+    body: { decision: 'approve' | 'deny'; reason?: string }
+}
+
+/** Send a decision online; offline it queues with revalidation and never resolves as success. */
+function decideApproval(input: ApprovalDecisionInput) {
+    const payload = {
+        approvalId: input.params.id,
+        decision: input.body.decision,
+        ...(input.body.reason === undefined
+            ? {}
+            : { reason: input.body.reason }),
+    }
+    return sendOrQueueMutation('approval.decide', payload, () =>
+        inboxEndpoints.approvalDecide.call(input)
+    )
+}
+
 /** Approve one request: `mutate({ params: { id }, body: { decision: 'approve', reason? } })`. */
 export function useApproveRequest() {
     const queryClient = useQueryClient()
@@ -211,6 +231,7 @@ export function useApproveRequest() {
     )
     return useMutationToast({
         ...inboxEndpoints.approvalDecide.mutationOptions(),
+        mutationFn: decideApproval,
         label: 'Approve request',
         success: 'Request approved',
         onSuccess: enhanced.approvalDecide.withInvalidationOnSuccess(),
@@ -227,6 +248,7 @@ export function useDenyRequest() {
     )
     return useMutationToast({
         ...inboxEndpoints.approvalDecide.mutationOptions(),
+        mutationFn: decideApproval,
         label: 'Deny request',
         success: 'Request denied',
         onSuccess: enhanced.approvalDecide.withInvalidationOnSuccess(),
@@ -305,7 +327,7 @@ export function useIncident(incidentId: string) {
     })
 }
 
-/** "I am on it": `mutate({ params: { incidentId } })`. */
+/** "I am on it": `mutate({ params: { incidentId } })`. Offline it queues for revalidation instead of sending. */
 export function useAcknowledgeIncident() {
     const queryClient = useQueryClient()
     const enhanced = wrapWithInvalidations(
@@ -315,6 +337,12 @@ export function useAcknowledgeIncident() {
     )
     return useMutationToast({
         ...inboxEndpoints.incidentAck.mutationOptions(),
+        mutationFn: (input: { params: { incidentId: string } }) =>
+            sendOrQueueMutation(
+                'incident.ack',
+                { incidentId: input.params.incidentId },
+                () => inboxEndpoints.incidentAck.call(input)
+            ),
         label: 'Acknowledge incident',
         success: 'Incident acknowledged',
         onSuccess: enhanced.incidentAck.withInvalidationOnSuccess(),

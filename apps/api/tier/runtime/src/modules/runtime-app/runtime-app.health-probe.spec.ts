@@ -2,7 +2,6 @@ import { Context, Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import {
-    AppHealthNotificationPort,
     AppHealthProbePort,
     HttpAppHealthReportPort,
     NodeAdminHealthProbePort,
@@ -16,7 +15,6 @@ import {
     InMemoryRuntimeAppHealthProbeRepository,
     RuntimeAppHealthProbeRepository,
 } from './runtime-app.health-probe.repository'
-import { RuntimeAppHealthProbeService } from './runtime-app.health-probe.service'
 import {
     RUNTIME_APP_HEALTH_NOTIFICATION_DEPENDENCY,
     RUNTIME_APP_HEALTH_NOTIFICATION_MANUAL_PATH,
@@ -27,7 +25,7 @@ import {
     healthProbeSlotKey,
     resolveRuntimeAppHealthProbeConfig,
 } from './runtime-app.health-probe.rules'
-import { RuntimeAppHealthProbeWorker } from './runtime-app.health-probe.worker'
+import { RuntimeAppHealthProbeService } from './runtime-app.health-probe.service'
 import {
     HP_DEPLOYMENT,
     HP_INTERVAL_MS,
@@ -35,14 +33,14 @@ import {
     HP_ORG_A,
     HP_ORG_B,
     makeHealthHarness,
-    makeProbeRun,
     makeState,
     makeTarget,
 } from './runtime-app.health-probe.test-helpers'
+import { RuntimeAppHealthProbeWorker } from './runtime-app.health-probe.worker'
 
 function probePortReturning(result: AppHealthProbeResult) {
     return {
-        probe: vi.fn(async () => result),
+        probe: vi.fn(() => Promise.resolve(result)),
     } satisfies AppHealthProbePortShape
 }
 
@@ -53,14 +51,18 @@ describe('RuntimeAppHealthProbeService thresholds and transitions', () => {
             reason: 'probe_unhealthy',
             durationMs: 4,
         })
-        const notify = vi.fn(async () => ({
-            status: 'sent' as const,
-            error: null,
-        }))
-        const report = vi.fn(async (_input: AppHealthReportInput) => ({
-            status: 'reported' as const,
-            error: null,
-        }))
+        const notify = vi.fn(() =>
+            Promise.resolve({
+                status: 'sent' as const,
+                error: null,
+            })
+        )
+        const report = vi.fn((_input: AppHealthReportInput) =>
+            Promise.resolve({
+                status: 'reported' as const,
+                error: null,
+            })
+        )
         const h = makeHealthHarness({
             probePort: probe,
             reportPort: { report },
@@ -293,10 +295,12 @@ describe('RuntimeAppHealthProbeService thresholds and transitions', () => {
             durationMs: 1,
         })
         const refusedNotify: AppHealthNotificationPortShape = {
-            notify: vi.fn(async () => ({
-                status: 'refused' as const,
-                error: 'notification_unavailable: dependency notification-hook',
-            })),
+            notify: vi.fn(() =>
+                Promise.resolve({
+                    status: 'refused' as const,
+                    error: 'notification_unavailable: dependency notification-hook',
+                })
+            ),
         }
         const h = makeHealthHarness({
             probePort: probe,
@@ -428,7 +432,8 @@ describe('RuntimeAppHealthProbeService idempotency and leases', () => {
             },
         })
         expect(stale).toBeNull()
-        expect((await repo.getState(HP_DEPLOYMENT))?.status).toBe('healthy')
+        const state = await repo.getState(HP_DEPLOYMENT)
+        expect(state?.status).toBe('healthy')
     })
 })
 
@@ -447,10 +452,12 @@ describe('RuntimeAppHealthProbeService report/event/audit persistence', () => {
             RUNTIME_APP_HEALTH_REPORT_MANUAL_PATH
         )
 
-        const report = vi.fn(async (_input: AppHealthReportInput) => ({
-            status: 'reported' as const,
-            error: null,
-        }))
+        const report = vi.fn((_input: AppHealthReportInput) =>
+            Promise.resolve({
+                status: 'reported' as const,
+                error: null,
+            })
+        )
         const reported = makeHealthHarness({
             probePort: probe,
             reportPort: { report },
@@ -469,10 +476,12 @@ describe('RuntimeAppHealthProbeService report/event/audit persistence', () => {
         const refused = makeHealthHarness({
             probePort: probe,
             reportPort: {
-                report: vi.fn(async (_input: AppHealthReportInput) => ({
-                    status: 'refused' as const,
-                    error: `health_report_unavailable: dependency ${RUNTIME_APP_HEALTH_REPORT_DEPENDENCY}`,
-                })),
+                report: vi.fn((_input: AppHealthReportInput) =>
+                    Promise.resolve({
+                        status: 'refused' as const,
+                        error: `health_report_unavailable: dependency ${RUNTIME_APP_HEALTH_REPORT_DEPENDENCY}`,
+                    })
+                ),
             },
         })
         await refused.run(refused.service.tick({ now: HP_NOW }))
@@ -571,21 +580,22 @@ describe('RuntimeAppHealthProbeService report/event/audit persistence', () => {
 describe('NodeAdminHealthProbePort', () => {
     it('calls probe.exec over the admin link and maps healthy/unhealthy/unknown honestly', async () => {
         const call = vi.fn(
-            async (..._args: unknown[]): Promise<Record<string, unknown>> => ({
-                found: true,
-                nodeId: 'node-a',
-                container: 'app',
-                healthy: true,
-                status: 'healthy',
-                message: 'ok',
-                latencyMs: 2,
-                httpStatus: 200,
-                exitCode: null,
-            })
+            (..._args: unknown[]): Promise<Record<string, unknown>> =>
+                Promise.resolve({
+                    found: true,
+                    nodeId: 'node-a',
+                    container: 'app',
+                    healthy: true,
+                    status: 'healthy',
+                    message: 'ok',
+                    latencyMs: 2,
+                    httpStatus: 200,
+                    exitCode: null,
+                })
         )
         const port = new NodeAdminHealthProbePort({
             sockets: () => ({ 'node-a': '/tmp/admin.sock' }),
-            link: () => ({ call }) as never,
+            link: () => ({ call }),
         })
         const target = makeTarget()
         const healthy = await port.probe(target, {
@@ -647,7 +657,7 @@ describe('NodeAdminHealthProbePort', () => {
     it('returns honest unknown with dependency/manualPath on missing/unmapped socket or transport error', async () => {
         const unmapped = new NodeAdminHealthProbePort({
             sockets: () => ({ 'node-b': '/tmp/b.sock' }),
-            link: () => ({ call: vi.fn() }) as never,
+            link: () => ({ call: vi.fn() }),
         })
         const missing = await unmapped.probe(makeTarget(), {
             now: HP_NOW,
@@ -662,12 +672,11 @@ describe('NodeAdminHealthProbePort', () => {
 
         const failing = new NodeAdminHealthProbePort({
             sockets: () => ({ 'node-a': '/tmp/a.sock' }),
-            link: () =>
-                ({
-                    call: vi.fn(async () => {
-                        throw new Error('connection refused')
-                    }),
-                }) as never,
+            link: () => ({
+                call: vi.fn(() => {
+                    throw new Error('connection refused')
+                }),
+            }),
         })
         const errorResult = await failing.probe(makeTarget(), {
             now: HP_NOW,
@@ -718,10 +727,8 @@ describe('HttpAppHealthReportPort', () => {
         expect(refusedSecret.error).toContain('platform-secret')
 
         const fetchMock = vi.fn(
-            async (
-                _url: string | URL | Request,
-                _init?: RequestInit
-            ): Promise<Response> => new Response('{}', { status: 200 })
+            (_url: string | URL | Request, _init?: RequestInit): Response =>
+                new Response('{}', { status: 200 })
         )
         const configured = new HttpAppHealthReportPort({
             origin: () => 'http://health.local/',
@@ -741,11 +748,15 @@ describe('HttpAppHealthReportPort', () => {
         expect(reported).toEqual({ status: 'reported', error: null })
         expect(fetchMock).toHaveBeenCalledTimes(1)
         const [url, init] = fetchMock.mock.calls[0] ?? []
-        expect(String(url)).toBe('http://health.local/app/v1/health/report')
+        expect(url).toBe('http://health.local/app/v1/health/report')
         expect(init?.method).toBe('POST')
         const headers = init?.headers as Record<string, string>
         expect(headers['x-deployer-workload-assertion']).toBeTruthy()
-        const body = JSON.parse(String(init?.body)) as Record<string, unknown>
+        const rawBody = init?.body
+        if (typeof rawBody !== 'string') {
+            throw new Error('expected JSON request body')
+        }
+        const body = JSON.parse(rawBody) as Record<string, unknown>
         expect(body.runner).toBe('node-agent')
         expect(body.components).toEqual([
             expect.objectContaining({
@@ -757,10 +768,8 @@ describe('HttpAppHealthReportPort', () => {
 
     it('wires the live report port to PlatformSecret and refuses when the secret is unavailable', async () => {
         const fetchMock = vi.fn(
-            async (
-                _url: string | URL | Request,
-                _init?: RequestInit
-            ): Promise<Response> => new Response('{}', { status: 200 })
+            (_url: string | URL | Request, _init?: RequestInit): Response =>
+                new Response('{}', { status: 200 })
         )
         const port = liveHttpAppHealthReportPort(
             {
@@ -853,7 +862,7 @@ describe('RuntimeAppHealthProbe config/worker', () => {
         )
         const run = <A, E>(effect: Effect.Effect<A, E, unknown>) =>
             Effect.runPromise(
-                (effect as Effect.Effect<A, E, never>).pipe(
+                (effect as Effect.Effect<A, E>).pipe(
                     Effect.provide(context as never)
                 )
             )

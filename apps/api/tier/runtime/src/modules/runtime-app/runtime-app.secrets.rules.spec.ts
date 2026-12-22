@@ -190,10 +190,12 @@ describe('runtime-app secrets rules', () => {
 
     it('detects and redacts secret values in payloads', () => {
         const payload = { note: 'token super-secret-value here' }
-        expect(() =>
+        expect(() => {
             assertNoSecretValue(payload, ['super-secret-value'])
-        ).toThrow('Payload contains a secret value')
-        expect(() => assertNoSecretValue(payload, ['absent'])).not.toThrow()
+        }).toThrow('Payload contains a secret value')
+        expect(() => {
+            assertNoSecretValue(payload, ['absent'])
+        }).not.toThrow()
         expect(
             redactSecretValue('a super-secret-value b', ['super-secret-value'])
         ).toBe('a [REDACTED] b')

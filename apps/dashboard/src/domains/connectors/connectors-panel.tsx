@@ -17,6 +17,8 @@ import {
     TextInput,
 } from '@deployer/ui/dashboard'
 
+import { useCan } from '@/domains/access/hooks/use-can'
+
 import { CONNECTORS_COPY } from './copy'
 import {
     useConnector,
@@ -98,9 +100,11 @@ function optionalNumber(value: string): number | undefined {
  *
  * All copy lives in `copy.ts`; the panel renders server answers and refused
  * failures verbatim through the model helpers, never a secret and never a fake
- * success. It is a screen building block (primary wires the route/nav).
+ * success. Mounted at `/connectors`; reads stay available to `registry:write`,
+ * while create and delete are gated on `settings:manage`.
  */
 export function ConnectorsPanel() {
+    const canWrite = useCan('settings:manage')
     const connectorsQuery = useConnectors()
     const [selectedId, setSelectedId] = useState<string | null>(null)
     const connectorQuery = useConnector(selectedId)
@@ -236,203 +240,224 @@ export function ConnectorsPanel() {
                         </ul>
                     )}
 
-                    <div className="border-border space-y-4 border-t pt-4">
-                        <div>
-                            <h3 className="text-base font-medium">
-                                {CONNECTORS_COPY.createTitle}
-                            </h3>
-                            <p className="text-muted-foreground text-sm">
-                                {CONNECTORS_COPY.createDescription}
-                            </p>
+                    {canWrite ? (
+                        <div className="border-border space-y-4 border-t pt-4">
+                            <div>
+                                <h3 className="text-base font-medium">
+                                    {CONNECTORS_COPY.createTitle}
+                                </h3>
+                                <p className="text-muted-foreground text-sm">
+                                    {CONNECTORS_COPY.createDescription}
+                                </p>
+                            </div>
+
+                            {formError !== null ? (
+                                <InlineAlert tone="danger" title={formError} />
+                            ) : null}
+                            {createMutation.isError ? (
+                                <InlineAlert
+                                    tone="danger"
+                                    title={CONNECTORS_COPY.createFailed}
+                                >
+                                    {connectorFailureCopy(createMutation.error)}
+                                </InlineAlert>
+                            ) : null}
+
+                            <div className="grid gap-3 md:grid-cols-2">
+                                <Field
+                                    label={CONNECTORS_COPY.nameLabel}
+                                    required
+                                >
+                                    <TextInput
+                                        value={form.name}
+                                        placeholder={
+                                            CONNECTORS_COPY.namePlaceholder
+                                        }
+                                        onChange={(event) => {
+                                            setForm({
+                                                ...form,
+                                                name: event.target.value,
+                                            })
+                                        }}
+                                    />
+                                </Field>
+                                <Field
+                                    label={CONNECTORS_COPY.projectLabel}
+                                    optional
+                                >
+                                    <TextInput
+                                        value={form.projectId}
+                                        placeholder={
+                                            CONNECTORS_COPY.projectPlaceholder
+                                        }
+                                        onChange={(event) => {
+                                            setForm({
+                                                ...form,
+                                                projectId: event.target.value,
+                                            })
+                                        }}
+                                    />
+                                </Field>
+                                <Field
+                                    label={CONNECTORS_COPY.dialectLabel}
+                                    required
+                                >
+                                    <Select
+                                        value={form.dialect}
+                                        onValueChange={(value) => {
+                                            setForm({
+                                                ...form,
+                                                dialect:
+                                                    value as FormState['dialect'],
+                                            })
+                                        }}
+                                        options={DIALECTS.map((value) => ({
+                                            value,
+                                            label: dialectLabel(value),
+                                        }))}
+                                        aria-label={
+                                            CONNECTORS_COPY.dialectLabel
+                                        }
+                                    />
+                                </Field>
+                                <Field label={CONNECTORS_COPY.hostLabel}>
+                                    <TextInput
+                                        value={form.host}
+                                        placeholder={
+                                            CONNECTORS_COPY.hostPlaceholder
+                                        }
+                                        onChange={(event) => {
+                                            setForm({
+                                                ...form,
+                                                host: event.target.value,
+                                            })
+                                        }}
+                                    />
+                                </Field>
+                                <Field
+                                    label={CONNECTORS_COPY.portLabel}
+                                    optional
+                                >
+                                    <TextInput
+                                        mono
+                                        value={form.port}
+                                        placeholder={
+                                            CONNECTORS_COPY.portPlaceholder
+                                        }
+                                        onChange={(event) => {
+                                            setForm({
+                                                ...form,
+                                                port: event.target.value,
+                                            })
+                                        }}
+                                    />
+                                </Field>
+                                <Field
+                                    label={CONNECTORS_COPY.databaseLabel}
+                                    required
+                                >
+                                    <TextInput
+                                        value={form.database}
+                                        placeholder={
+                                            CONNECTORS_COPY.databasePlaceholder
+                                        }
+                                        onChange={(event) => {
+                                            setForm({
+                                                ...form,
+                                                database: event.target.value,
+                                            })
+                                        }}
+                                    />
+                                </Field>
+                                <Field label={CONNECTORS_COPY.usernameLabel}>
+                                    <TextInput
+                                        value={form.username}
+                                        placeholder={
+                                            CONNECTORS_COPY.usernamePlaceholder
+                                        }
+                                        onChange={(event) => {
+                                            setForm({
+                                                ...form,
+                                                username: event.target.value,
+                                            })
+                                        }}
+                                    />
+                                </Field>
+                                <Field
+                                    label={CONNECTORS_COPY.passwordLabel}
+                                    hint={CONNECTORS_COPY.credentialNote}
+                                >
+                                    <TextInput
+                                        type="password"
+                                        autoComplete="new-password"
+                                        value={form.password}
+                                        placeholder={
+                                            CONNECTORS_COPY.passwordPlaceholder
+                                        }
+                                        onChange={(event) => {
+                                            setForm({
+                                                ...form,
+                                                password: event.target.value,
+                                            })
+                                        }}
+                                    />
+                                </Field>
+                                <Field label={CONNECTORS_COPY.sslModeLabel}>
+                                    <Select
+                                        value={form.sslMode}
+                                        onValueChange={(value) => {
+                                            setForm({
+                                                ...form,
+                                                sslMode:
+                                                    value as FormState['sslMode'],
+                                            })
+                                        }}
+                                        options={SSL_MODES.map((value) => ({
+                                            value,
+                                            label: CONNECTORS_COPY.sslModes[
+                                                value
+                                            ],
+                                        }))}
+                                        aria-label={
+                                            CONNECTORS_COPY.sslModeLabel
+                                        }
+                                    />
+                                </Field>
+                                <Field label={CONNECTORS_COPY.optionsLabel}>
+                                    <TextInput
+                                        mono
+                                        value={form.optionsText}
+                                        placeholder={
+                                            CONNECTORS_COPY.optionsPlaceholder
+                                        }
+                                        onChange={(event) => {
+                                            setForm({
+                                                ...form,
+                                                optionsText: event.target.value,
+                                            })
+                                        }}
+                                    />
+                                </Field>
+                            </div>
+
+                            <Button
+                                variant="primary"
+                                loading={createMutation.isPending}
+                                onClick={submitCreate}
+                            >
+                                {createMutation.isPending
+                                    ? CONNECTORS_COPY.creating
+                                    : CONNECTORS_COPY.create}
+                            </Button>
                         </div>
-
-                        {formError !== null ? (
-                            <InlineAlert tone="danger" title={formError} />
-                        ) : null}
-                        {createMutation.isError ? (
-                            <InlineAlert
-                                tone="danger"
-                                title={CONNECTORS_COPY.createFailed}
-                            >
-                                {connectorFailureCopy(createMutation.error)}
-                            </InlineAlert>
-                        ) : null}
-
-                        <div className="grid gap-3 md:grid-cols-2">
-                            <Field label={CONNECTORS_COPY.nameLabel} required>
-                                <TextInput
-                                    value={form.name}
-                                    placeholder={
-                                        CONNECTORS_COPY.namePlaceholder
-                                    }
-                                    onChange={(event) => {
-                                        setForm({
-                                            ...form,
-                                            name: event.target.value,
-                                        })
-                                    }}
-                                />
-                            </Field>
-                            <Field
-                                label={CONNECTORS_COPY.projectLabel}
-                                optional
-                            >
-                                <TextInput
-                                    value={form.projectId}
-                                    placeholder={
-                                        CONNECTORS_COPY.projectPlaceholder
-                                    }
-                                    onChange={(event) => {
-                                        setForm({
-                                            ...form,
-                                            projectId: event.target.value,
-                                        })
-                                    }}
-                                />
-                            </Field>
-                            <Field
-                                label={CONNECTORS_COPY.dialectLabel}
-                                required
-                            >
-                                <Select
-                                    value={form.dialect}
-                                    onValueChange={(value) => {
-                                        setForm({
-                                            ...form,
-                                            dialect:
-                                                value as FormState['dialect'],
-                                        })
-                                    }}
-                                    options={DIALECTS.map((value) => ({
-                                        value,
-                                        label: dialectLabel(value),
-                                    }))}
-                                    aria-label={CONNECTORS_COPY.dialectLabel}
-                                />
-                            </Field>
-                            <Field label={CONNECTORS_COPY.hostLabel}>
-                                <TextInput
-                                    value={form.host}
-                                    placeholder={
-                                        CONNECTORS_COPY.hostPlaceholder
-                                    }
-                                    onChange={(event) => {
-                                        setForm({
-                                            ...form,
-                                            host: event.target.value,
-                                        })
-                                    }}
-                                />
-                            </Field>
-                            <Field label={CONNECTORS_COPY.portLabel} optional>
-                                <TextInput
-                                    mono
-                                    value={form.port}
-                                    placeholder={
-                                        CONNECTORS_COPY.portPlaceholder
-                                    }
-                                    onChange={(event) => {
-                                        setForm({
-                                            ...form,
-                                            port: event.target.value,
-                                        })
-                                    }}
-                                />
-                            </Field>
-                            <Field
-                                label={CONNECTORS_COPY.databaseLabel}
-                                required
-                            >
-                                <TextInput
-                                    value={form.database}
-                                    placeholder={
-                                        CONNECTORS_COPY.databasePlaceholder
-                                    }
-                                    onChange={(event) => {
-                                        setForm({
-                                            ...form,
-                                            database: event.target.value,
-                                        })
-                                    }}
-                                />
-                            </Field>
-                            <Field label={CONNECTORS_COPY.usernameLabel}>
-                                <TextInput
-                                    value={form.username}
-                                    placeholder={
-                                        CONNECTORS_COPY.usernamePlaceholder
-                                    }
-                                    onChange={(event) => {
-                                        setForm({
-                                            ...form,
-                                            username: event.target.value,
-                                        })
-                                    }}
-                                />
-                            </Field>
-                            <Field
-                                label={CONNECTORS_COPY.passwordLabel}
-                                hint={CONNECTORS_COPY.credentialNote}
-                            >
-                                <TextInput
-                                    type="password"
-                                    autoComplete="new-password"
-                                    value={form.password}
-                                    placeholder={
-                                        CONNECTORS_COPY.passwordPlaceholder
-                                    }
-                                    onChange={(event) => {
-                                        setForm({
-                                            ...form,
-                                            password: event.target.value,
-                                        })
-                                    }}
-                                />
-                            </Field>
-                            <Field label={CONNECTORS_COPY.sslModeLabel}>
-                                <Select
-                                    value={form.sslMode}
-                                    onValueChange={(value) => {
-                                        setForm({
-                                            ...form,
-                                            sslMode:
-                                                value as FormState['sslMode'],
-                                        })
-                                    }}
-                                    options={SSL_MODES.map((value) => ({
-                                        value,
-                                        label: CONNECTORS_COPY.sslModes[value],
-                                    }))}
-                                    aria-label={CONNECTORS_COPY.sslModeLabel}
-                                />
-                            </Field>
-                            <Field label={CONNECTORS_COPY.optionsLabel}>
-                                <TextInput
-                                    mono
-                                    value={form.optionsText}
-                                    placeholder={
-                                        CONNECTORS_COPY.optionsPlaceholder
-                                    }
-                                    onChange={(event) => {
-                                        setForm({
-                                            ...form,
-                                            optionsText: event.target.value,
-                                        })
-                                    }}
-                                />
-                            </Field>
-                        </div>
-
-                        <Button
-                            variant="primary"
-                            loading={createMutation.isPending}
-                            onClick={submitCreate}
+                    ) : (
+                        <InlineAlert
+                            tone="info"
+                            title={CONNECTORS_COPY.readOnlyTitle}
                         >
-                            {createMutation.isPending
-                                ? CONNECTORS_COPY.creating
-                                : CONNECTORS_COPY.create}
-                        </Button>
-                    </div>
+                            {CONNECTORS_COPY.readOnlyHint}
+                        </InlineAlert>
+                    )}
                 </div>
             </Panel>
 
@@ -518,24 +543,26 @@ export function ConnectorsPanel() {
                                     ? CONNECTORS_COPY.testing
                                     : CONNECTORS_COPY.test}
                             </Button>
-                            <Button
-                                variant="danger"
-                                loading={deleteMutation.isPending}
-                                onClick={() => {
-                                    if (
-                                        !window.confirm(
-                                            CONNECTORS_COPY.deleteConfirm
-                                        )
-                                    ) {
-                                        return
-                                    }
-                                    deleteMutation.mutate({
-                                        rowVersion: connector.rowVersion,
-                                    })
-                                }}
-                            >
-                                {CONNECTORS_COPY.delete}
-                            </Button>
+                            {canWrite ? (
+                                <Button
+                                    variant="danger"
+                                    loading={deleteMutation.isPending}
+                                    onClick={() => {
+                                        if (
+                                            !window.confirm(
+                                                CONNECTORS_COPY.deleteConfirm
+                                            )
+                                        ) {
+                                            return
+                                        }
+                                        deleteMutation.mutate({
+                                            rowVersion: connector.rowVersion,
+                                        })
+                                    }}
+                                >
+                                    {CONNECTORS_COPY.delete}
+                                </Button>
+                            ) : null}
                         </div>
                         {deleteMutation.isError ? (
                             <InlineAlert

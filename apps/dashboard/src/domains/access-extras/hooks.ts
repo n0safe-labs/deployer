@@ -12,8 +12,9 @@ import type {
 } from '@deployer/bff-contracts'
 
 import { usePeople } from '@/domains/access/hooks'
+import { nextReviewBeforeId } from '@/domains/access/models/review-campaign-paging'
 import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
-import { useQuery } from '@/lib/query'
+import { useInfiniteQuery, useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
 import { accessExtrasEndpoints } from './endpoints'
@@ -99,15 +100,16 @@ export interface AccessReviewFilters {
 }
 
 /**
- * The campaign list for the active organization.
+ * The campaign list for the active organization, keyset-paged by `beforeId`.
  *
  * `keepPreviousData` is deliberate: switching a filter must not flash an empty table while the
- * server answers, and the previous page is still a truthful answer for the old filter.
+ * server answers, and the previous pages are still a truthful answer for the old filter.
+ * The contract's own default page size applies unless the caller overrides `limit`.
  */
 export function useAccessReviews(filters: AccessReviewFilters = {}) {
-    return useQuery({
-        ...accessExtrasEndpoints.reviewList.queryOptions({
-            input: {
+    return useInfiniteQuery(
+        accessExtrasEndpoints.reviewList.infiniteOptions({
+            input: (beforeId: string | undefined) => ({
                 query: {
                     ...(filters.status === undefined
                         ? {}
@@ -115,13 +117,17 @@ export function useAccessReviews(filters: AccessReviewFilters = {}) {
                     ...(filters.scope === undefined
                         ? {}
                         : { scope: filters.scope }),
-                    limit: filters.limit ?? 50,
+                    ...(filters.limit === undefined
+                        ? {}
+                        : { limit: filters.limit }),
+                    ...(beforeId === undefined ? {} : { beforeId }),
                 },
-            },
-        }),
-        placeholderData: keepPreviousData,
-        staleTime: 10_000,
-    })
+            }),
+            initialPageParam: undefined as string | undefined,
+            getNextPageParam: nextReviewBeforeId,
+            placeholderData: keepPreviousData,
+        })
+    )
 }
 
 /** One campaign with its frozen items. `null` disables the read (no campaign selected yet). */

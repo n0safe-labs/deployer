@@ -2,6 +2,7 @@
 
 import { Folder } from 'lucide-react'
 import Link from 'next/link'
+import { useEffect, useRef } from 'react'
 
 import { Button, Field, TextInput } from '@deployer/ui/dashboard'
 
@@ -153,6 +154,11 @@ export function NameStep({
     const path = pathOfGroup(state, groupId)
     const slug = slugOf(name)
     const rows = startRows(state, groupId, drafts)
+    const nameRef = useRef<HTMLInputElement>(null)
+
+    useEffect(() => {
+        nameRef.current?.focus({ preventScroll: true })
+    }, [])
 
     return (
         <div className="space-y-5">
@@ -169,9 +175,9 @@ export function NameStep({
                 required
             >
                 <TextInput
+                    ref={nameRef}
                     value={name}
                     autoComplete="off"
-                    autoFocus
                     placeholder="shop"
                     onChange={(event) => {
                         onName(event.target.value)

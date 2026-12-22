@@ -40,16 +40,16 @@ import {
 import { HEALTH_PRIORITY, STATUS_PRIORITY } from '../mesh-universe-types'
 
 import type {
-    DockerGroupedDaemonDiagnostics,
-    DockerListResult,
-    ParsedFilterEntry,
-} from '../mesh-universe-types'
-import type {
     DockerContainerInspectResponsePayload,
     DockerContainerListResponsePayload,
     DockerContainerListResult,
     DockerRuntimeCatalogResponsePayload,
 } from '../../mesh/node-mesh-types'
+import type {
+    DockerGroupedDaemonDiagnostics,
+    DockerListResult,
+    ParsedFilterEntry,
+} from '../mesh-universe-types'
 
 export function computeSharedDaemonDiagnostics(
     responses: DockerContainerListResponsePayload[]

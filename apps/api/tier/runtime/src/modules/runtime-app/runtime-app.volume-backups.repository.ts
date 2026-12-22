@@ -1,5 +1,5 @@
-import { Context, Effect } from 'effect'
 import { and, desc, eq, isNull, lt, or } from 'drizzle-orm'
+import { Context, Effect } from 'effect'
 
 import type { WorkloadAssertionClaims } from '@deployer/runtime-app-contracts'
 import type {
@@ -407,7 +407,7 @@ export class RuntimeAppVolumeBackupsRepository extends Context.Service<
 export function recordRuntimeAppVolumeBackupAudit(
     repository: Pick<RuntimeAppVolumeBackupsRepositoryShape, 'recordAudit'>,
     event: RuntimeAppVolumeBackupAuditEvent
-): Effect.Effect<void, never> {
+): Effect.Effect<void> {
     return Effect.tryPromise({
         try: async (signal) => {
             signal.throwIfAborted()

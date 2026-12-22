@@ -1,3 +1,5 @@
+import { join } from 'node:path'
+
 import { ConfigService } from '@nestjs/config'
 
 import { openWebSocketConnection } from '@deployer/mesh-client'
@@ -19,6 +21,7 @@ import {
     resolveWireguardPort,
 } from '../../config/node-agent.env'
 import { AgentLocalModule } from '../../local/agent-local.module'
+import { LastGoodIngressStore } from '../../local/last-good-ingress-store/last-good-ingress-store'
 import { SwarmCredential } from '../../local/swarm-credential/swarm-credential'
 import {
     DockerEngine,
@@ -42,6 +45,8 @@ import {
 } from '../../network/wireguard-tick/wireguard-tick.service'
 import { NodeMetricsController } from '../../observability/metrics.controller'
 import { NodeAgentObservabilityModule } from '../../observability/observability.module'
+import { IngressLastGood } from '../ingress-last-good/ingress-last-good.service'
+import { LastGoodIngressController } from '../ingress-last-good/last-good-ingress.controller'
 import { NodeDoorController } from '../node/node-door.controller'
 import { ProbeController } from '../node/probe.controller'
 import { ImageBlobStore } from '../node/services/image-blob-store.service'
@@ -120,6 +125,7 @@ export class MeshDomainModule extends createModuleContext({
         RosterController,
         NodeDoorController,
         ProbeController,
+        LastGoodIngressController,
     ],
     providers: [
         {
@@ -164,6 +170,23 @@ export class MeshDomainModule extends createModuleContext({
         { provide: RosterQuorum, useClass: RosterQuorum.live },
         { provide: RosterCheckpoints, useClass: RosterCheckpoints.live },
         { provide: SettingSigner, useClass: SettingSigner.live },
+        {
+            provide: LastGoodIngressStore,
+            inject: [ConfigService],
+            useFactory: (config: ConfigService<NodeAgentEnv, true>) =>
+                new LastGoodIngressStore.live(
+                    join(
+                        resolveDataDir({
+                            NODE_AGENT_DATA_DIR: config.get(
+                                'NODE_AGENT_DATA_DIR',
+                                { infer: true }
+                            ),
+                        }),
+                        'last-good-ingress'
+                    )
+                ),
+        },
+        { provide: IngressLastGood, useClass: IngressLastGood.live },
         { provide: FleetSecrets, useClass: FleetSecrets.live },
         { provide: PlatformSecretSync, useClass: PlatformSecretSync.live },
         { provide: PlatformSecretOps, useClass: PlatformSecretOps.live },

@@ -24,6 +24,11 @@ import {
     useRoleScopeOptions,
     useUnassignRole,
 } from '@/domains/access/hooks'
+import { ListWindowFooter } from '@/domains/access/components/list-window-footer'
+import {
+    LIST_WINDOW_SIZE,
+    listWindow,
+} from '@/domains/access/models/list-window'
 import {
     describeScope,
     matrixRows,
@@ -61,6 +66,9 @@ export default function RolesPage() {
     const [unassigning, setUnassigning] = useState<AccessRoleAssignment | null>(
         null
     )
+    const [roleLimit, setRoleLimit] = useState(LIST_WINDOW_SIZE)
+    const [capabilityLimit, setCapabilityLimit] = useState(LIST_WINDOW_SIZE)
+    const [assignmentLimit, setAssignmentLimit] = useState(LIST_WINDOW_SIZE)
     const remove = useDeleteRole(() => {
         setDeleting(null)
     })
@@ -74,6 +82,13 @@ export default function RolesPage() {
     const rows = useMemo<ReturnType<typeof matrixRows>>(
         () => matrixRows(data?.catalog ?? [], state.q),
         [data, state.q]
+    )
+    const roles = data?.roles ?? []
+    const roleView = listWindow(roles, roleLimit)
+    const capabilityView = listWindow(rows, capabilityLimit)
+    const assignmentView = listWindow(
+        assignmentsQuery.data?.assignments ?? [],
+        assignmentLimit
     )
 
     /** The people the assignment table already names, so the preview does not ask for a raw id. */
@@ -96,7 +111,6 @@ export default function RolesPage() {
         )
     }
 
-    const roles = data?.roles ?? []
     const unread = query.isError && !data
     const notChecked = [
         ...new Set([
@@ -122,7 +136,7 @@ export default function RolesPage() {
             ) : null}
             <DataTable
                 caption="Roles"
-                rows={roles}
+                rows={roleView.rows}
                 getRowId={(row) => row.id}
                 minWidth={760}
                 columns={[
@@ -307,12 +321,23 @@ export default function RolesPage() {
                     ]
                 }}
                 rowActionsLabel={(row) => `Actions for the role ${row.label}`}
+                footer={
+                    roleView.total > LIST_WINDOW_SIZE ? (
+                        <ListWindowFooter
+                            view={roleView}
+                            noun="role"
+                            onShowMore={() => {
+                                setRoleLimit(roleView.nextLimit)
+                            }}
+                        />
+                    ) : undefined
+                }
             />
 
             {roles.length > 0 ? (
                 <DataTable
                     caption="Capabilities by role"
-                    rows={rows}
+                    rows={capabilityView.rows}
                     getRowId={(row) => row.key}
                     minWidth={Math.max(640, 320 + roles.length * 120)}
                     columns={[
@@ -376,12 +401,23 @@ export default function RolesPage() {
                             }
                         />
                     }
+                    footer={
+                        capabilityView.total > LIST_WINDOW_SIZE ? (
+                            <ListWindowFooter
+                                view={capabilityView}
+                                noun="capability"
+                                onShowMore={() => {
+                                    setCapabilityLimit(capabilityView.nextLimit)
+                                }}
+                            />
+                        ) : undefined
+                    }
                 />
             ) : null}
 
             <DataTable
                 caption="Role assignments"
-                rows={assignmentsQuery.data?.assignments ?? []}
+                rows={assignmentView.rows}
                 getRowId={(row) => row.id}
                 minWidth={680}
                 columns={[
@@ -503,6 +539,17 @@ export default function RolesPage() {
                 }
                 rowActionsLabel={(row) =>
                     `Actions for the assignment of ${row.roleLabel}`
+                }
+                footer={
+                    assignmentView.total > LIST_WINDOW_SIZE ? (
+                        <ListWindowFooter
+                            view={assignmentView}
+                            noun="assignment"
+                            onShowMore={() => {
+                                setAssignmentLimit(assignmentView.nextLimit)
+                            }}
+                        />
+                    ) : undefined
                 }
             />
 

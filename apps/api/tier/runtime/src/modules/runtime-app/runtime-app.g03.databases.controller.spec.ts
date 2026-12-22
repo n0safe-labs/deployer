@@ -13,16 +13,18 @@ import {
 import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 
 import { RuntimeConflict } from '../../core/runtime.errors'
-import { ManagedDatabaseLifecycleService } from '../database/services/managed-database-lifecycle/managed-database-lifecycle.service'
 import { ManagedDatabaseService } from '../database/services/managed-database/managed-database.service'
+import { ManagedDatabaseLifecycleService } from '../database/services/managed-database-lifecycle/managed-database-lifecycle.service'
 import { DatabaseBranchStore } from '../deployment/database/repositories/database-branch.repository'
 import { DatabaseBranchService } from '../deployment/database/services/database-branch.service'
+
 import { RuntimeAppDatabasesController } from './runtime-app.databases.controller'
 import { RuntimeAppDatabasesService } from './runtime-app.databases.service'
 import {
     RuntimeAppG03Repository,
     type RuntimeAppG03RepositoryShape,
 } from './runtime-app.g03.repository'
+
 import type { WorkloadManagedDatabaseRow } from './runtime-app.g03.rules'
 
 const SECRET = 'test-platform-secret'
@@ -108,27 +110,30 @@ function makeContext(options: {
     token?: string
     rows?: WorkloadManagedDatabaseRow[]
     branches?: Record<string, unknown>[]
-    rotateImpl?: () => Effect.Effect<unknown, unknown, never>
-    branchCreateImpl?: () => Effect.Effect<unknown, unknown, never>
+    rotateImpl?: () => Effect.Effect<unknown, unknown>
+    branchCreateImpl?: () => Effect.Effect<unknown, unknown>
 }) {
     const audits: unknown[] = []
     const rows = options.rows ?? [dbRow()]
     const branches = options.branches ?? [branchRow()]
     const repository: RuntimeAppG03RepositoryShape = {
-        workloadStorageSource: async () => null,
-        findProjectBucket: async () => null,
-        countAllowedPresigns: async () => 0,
-        recordAudit: async (event) => {
+        workloadStorageSource: () => Promise.resolve(null),
+        findProjectBucket: () => Promise.resolve(null),
+        countAllowedPresigns: () => Promise.resolve(0),
+        recordAudit: (event) => {
             audits.push(event)
+            return Promise.resolve()
         },
-        activeLeasesForWorkloadBucket: async () => [],
-        markLeaseStatus: async () => undefined,
-        insertLease: async () => ({ id: BRANCH_ID }),
-        managedDatabasesForWorkload: async (claims) =>
-            rows.filter(
-                (row) =>
-                    row.projectId === claims.projectId &&
-                    row.serviceId === claims.serviceId
+        activeLeasesForWorkloadBucket: () => Promise.resolve([]),
+        markLeaseStatus: () => Promise.resolve(),
+        insertLease: () => Promise.resolve({ id: BRANCH_ID }),
+        managedDatabasesForWorkload: (claims) =>
+            Promise.resolve(
+                rows.filter(
+                    (row) =>
+                        row.projectId === claims.projectId &&
+                        row.serviceId === claims.serviceId
+                )
             ),
     }
     const view = (row: Record<string, unknown>) => ({
@@ -181,7 +186,7 @@ function makeContext(options: {
             Effect.succeed(
                 branches.filter(
                     (row) =>
-                        (row.metadata as Record<string, unknown>)?.owner ===
+                        (row.metadata as Record<string, unknown>).owner ===
                             owner && row.deletedAt === null
                 )
             )
@@ -305,7 +310,7 @@ describe('RuntimeAppDatabasesController', () => {
             controller.databases(),
             {},
             makeContext({}).context
-        ).catch((error) => error)
+        ).catch((error: unknown) => error)
         expect(missing).toMatchObject({
             code: 'UNAUTHENTICATED',
             data: { statusCode: 401 },
@@ -316,7 +321,7 @@ describe('RuntimeAppDatabasesController', () => {
             makeContext({
                 token: token({ scopes: ['database.write'] }),
             }).context
-        ).catch((error) => error)
+        ).catch((error: unknown) => error)
         expect(missingScope).toMatchObject({
             code: 'PERMISSION_DENIED',
             data: {

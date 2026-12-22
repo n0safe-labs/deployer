@@ -14,13 +14,13 @@ import {
     runtimeDatabaseCredentialRedeemInputSchema,
     runtimeDatabaseCredentialRevokeInputSchema,
     runtimeDatabaseCredentialsListQuerySchema,
-    type RuntimeDatabaseCredentialLeaseInput,
-    type RuntimeDatabaseCredentialRedeemInput,
-    type RuntimeDatabaseCredentialRevokeInput,
-    type RuntimeDatabaseCredentialsListQuery,
     type RuntimeScope,
 } from '@deployer/runtime-app-contracts'
 
+import {
+    RuntimeAppDatabaseCredentialsService,
+    normalizeDatabaseCredentialLeaseIdempotencyKey,
+} from './runtime-app.database-credentials.service'
 import {
     G03_DELEGATED_REASON,
     authorizeG03Request,
@@ -32,10 +32,6 @@ import {
     mapRuntimeAppG03Error,
     type G03ErrorBuilders,
 } from './runtime-app.g03.errors'
-import {
-    RuntimeAppDatabaseCredentialsService,
-    normalizeDatabaseCredentialLeaseIdempotencyKey,
-} from './runtime-app.database-credentials.service'
 
 const DATABASE_READ_SCOPES = [
     'database.read',
@@ -105,10 +101,7 @@ export class RuntimeAppDatabaseCredentialsController {
                     )
                 }
                 return yield* service
-                    .list(
-                        claims,
-                        parsed.data as RuntimeDatabaseCredentialsListQuery
-                    )
+                    .list(claims, parsed.data)
                     .pipe(
                         Effect.mapError((error) =>
                             mapRuntimeAppG03Error(error, claims, builders)
@@ -147,7 +140,7 @@ export class RuntimeAppDatabaseCredentialsController {
                 }
                 const parsed =
                     runtimeDatabaseCredentialLeaseInputSchema.safeParse(
-                        bodyOf(input) ?? {}
+                        bodyOf(input)
                     )
                 if (!parsed.success) {
                     return yield* Effect.fail(
@@ -162,11 +155,9 @@ export class RuntimeAppDatabaseCredentialsController {
                     )
                 }
                 return yield* service
-                    .lease(
-                        claims,
-                        parsed.data as RuntimeDatabaseCredentialLeaseInput,
-                        { idempotencyKey: keyResult.value }
-                    )
+                    .lease(claims, parsed.data, {
+                        idempotencyKey: keyResult.value,
+                    })
                     .pipe(
                         Effect.mapError((error) =>
                             mapRuntimeAppG03Error(error, claims, builders)
@@ -189,7 +180,7 @@ export class RuntimeAppDatabaseCredentialsController {
                 const builders = errors as unknown as G03ErrorBuilders
                 const parsed =
                     runtimeDatabaseCredentialRedeemInputSchema.safeParse(
-                        bodyOf(input) ?? {}
+                        bodyOf(input)
                     )
                 if (!parsed.success) {
                     return yield* Effect.fail(
@@ -204,10 +195,7 @@ export class RuntimeAppDatabaseCredentialsController {
                     )
                 }
                 return yield* service
-                    .redeem(
-                        claims,
-                        parsed.data as RuntimeDatabaseCredentialRedeemInput
-                    )
+                    .redeem(claims, parsed.data)
                     .pipe(
                         Effect.mapError((error) =>
                             mapRuntimeAppG03Error(error, claims, builders)
@@ -230,7 +218,7 @@ export class RuntimeAppDatabaseCredentialsController {
                 const builders = errors as unknown as G03ErrorBuilders
                 const parsed =
                     runtimeDatabaseCredentialRevokeInputSchema.safeParse(
-                        bodyOf(input) ?? {}
+                        bodyOf(input)
                     )
                 if (!parsed.success) {
                     return yield* Effect.fail(
@@ -245,10 +233,7 @@ export class RuntimeAppDatabaseCredentialsController {
                     )
                 }
                 return yield* service
-                    .revoke(
-                        claims,
-                        parsed.data as RuntimeDatabaseCredentialRevokeInput
-                    )
+                    .revoke(claims, parsed.data)
                     .pipe(
                         Effect.mapError((error) =>
                             mapRuntimeAppG03Error(error, claims, builders)

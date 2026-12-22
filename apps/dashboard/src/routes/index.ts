@@ -22,8 +22,10 @@ import * as AssistantRoute from '@/app/(app)/assistant/route.info'
 import * as AuditRoute from '@/app/(app)/audit/route.info'
 import * as BackupsRoute from '@/app/(app)/backups/route.info'
 import * as BuildsRoute from '@/app/(app)/builds/route.info'
+import * as ConnectorsRoute from '@/app/(app)/connectors/route.info'
 import * as DatabasesRoute from '@/app/(app)/databases/route.info'
 import * as DatabasesDatabaseIdRoute from '@/app/(app)/databases/[databaseId]/route.info'
+import * as DrRoute from '@/app/(app)/dr/route.info'
 import * as EdgeRoute from '@/app/(app)/edge/route.info'
 import * as FleetRoute from '@/app/(app)/fleet/route.info'
 import * as FleetActivityRoute from '@/app/(app)/fleet/activity/route.info'
@@ -58,6 +60,7 @@ import * as LogsRoute from '@/app/(app)/logs/route.info'
 import * as MetricsRoute from '@/app/(app)/metrics/route.info'
 import * as MetricsDashboardsRoute from '@/app/(app)/metrics/dashboards/route.info'
 import * as MetricsTracesRoute from '@/app/(app)/metrics/traces/route.info'
+import * as MonitoringHeartbeatsRoute from '@/app/(app)/monitoring/heartbeats/route.info'
 import * as NetworkRoute from '@/app/(app)/network/route.info'
 import * as NetworkCertificatesRoute from '@/app/(app)/network/certificates/route.info'
 import * as NetworkDnsRoute from '@/app/(app)/network/dns/route.info'
@@ -71,6 +74,7 @@ import * as NetworkProvidersProviderIdZonesZoneIdRoute from '@/app/(app)/network
 import * as NetworkRoutesRoute from '@/app/(app)/network/routes/route.info'
 import * as NetworkTunnelsRoute from '@/app/(app)/network/tunnels/route.info'
 import * as NotificationsRoute from '@/app/(app)/notifications/route.info'
+import * as OncallRoute from '@/app/(app)/oncall/route.info'
 import * as OrganizationsRoute from '@/app/(app)/organizations/route.info'
 import * as OrganizationsInvitationsRoute from '@/app/(app)/organizations/invitations/route.info'
 import * as OrganizationsMembersRoute from '@/app/(app)/organizations/members/route.info'
@@ -111,6 +115,7 @@ import * as SettingsAlertsRoute from '@/app/(app)/settings/alerts/route.info'
 import * as SettingsAuthenticationRoute from '@/app/(app)/settings/authentication/route.info'
 import * as SettingsAuditStreamsRoute from '@/app/(app)/settings/audit-streams/route.info'
 import * as SettingsBuildServersRoute from '@/app/(app)/settings/build-servers/route.info'
+import * as SettingsClusterRoute from '@/app/(app)/settings/cluster/route.info'
 import * as SettingsConfigRepoRoute from '@/app/(app)/settings/config-repo/route.info'
 import * as SettingsCompanyRoute from '@/app/(app)/settings/company/route.info'
 import * as SettingsDiagnosticsRoute from '@/app/(app)/settings/diagnostics/route.info'
@@ -135,6 +140,7 @@ import * as SettingsNotificationsRoute from '@/app/(app)/settings/notifications/
 import * as SettingsOnCallRoute from '@/app/(app)/settings/on-call/route.info'
 import * as SettingsPreferencesRoute from '@/app/(app)/settings/preferences/route.info'
 import * as SettingsRegistriesRoute from '@/app/(app)/settings/registries/route.info'
+import * as SettingsRetentionRoute from '@/app/(app)/settings/retention/route.info'
 import * as SettingsSecretsRoute from '@/app/(app)/settings/secrets/route.info'
 import * as SettingsSecretsProvidersRoute from '@/app/(app)/settings/secrets/providers/route.info'
 import * as SettingsStatusPageRoute from '@/app/(app)/settings/status-page/route.info'
@@ -292,6 +298,14 @@ export const Builds = makeRoute(
     },
     { page: BuildsRoute.page, layout: BuildsRoute.layout }
 )
+export const Connectors = makeRoute(
+    '/connectors',
+    {
+        ...defaultInfo,
+        ...ConnectorsRoute.Route,
+    },
+    { page: ConnectorsRoute.page, layout: ConnectorsRoute.layout }
+)
 export const Databases = makeRoute(
     '/databases',
     {
@@ -310,6 +324,14 @@ export const DatabasesDatabaseId = makeRoute(
         page: DatabasesDatabaseIdRoute.page,
         layout: DatabasesDatabaseIdRoute.layout,
     }
+)
+export const Dr = makeRoute(
+    '/dr',
+    {
+        ...defaultInfo,
+        ...DrRoute.Route,
+    },
+    { page: DrRoute.page, layout: DrRoute.layout }
 )
 export const Edge = makeRoute(
     '/edge',
@@ -563,6 +585,17 @@ export const MetricsTraces = makeRoute(
     },
     { page: MetricsTracesRoute.page, layout: MetricsTracesRoute.layout }
 )
+export const MonitoringHeartbeats = makeRoute(
+    '/monitoring/heartbeats',
+    {
+        ...defaultInfo,
+        ...MonitoringHeartbeatsRoute.Route,
+    },
+    {
+        page: MonitoringHeartbeatsRoute.page,
+        layout: MonitoringHeartbeatsRoute.layout,
+    }
+)
 export const Network = makeRoute(
     '/network',
     {
@@ -687,6 +720,14 @@ export const Notifications = makeRoute(
         ...NotificationsRoute.Route,
     },
     { page: NotificationsRoute.page, layout: NotificationsRoute.layout }
+)
+export const Oncall = makeRoute(
+    '/oncall',
+    {
+        ...defaultInfo,
+        ...OncallRoute.Route,
+    },
+    { page: OncallRoute.page, layout: OncallRoute.layout }
 )
 export const Organizations = makeRoute(
     '/organizations',
@@ -1216,6 +1257,17 @@ export const SettingsIntegrationsWebhooks = makeRoute(
         layout: SettingsIntegrationsWebhooksRoute.layout,
     }
 )
+export const SettingsCluster = makeRoute(
+    '/settings/cluster',
+    {
+        ...defaultInfo,
+        ...SettingsClusterRoute.Route,
+    },
+    {
+        page: SettingsClusterRoute.page,
+        layout: SettingsClusterRoute.layout,
+    }
+)
 export const SettingsKubernetes = makeRoute(
     '/settings/kubernetes',
     {
@@ -1290,6 +1342,17 @@ export const SettingsRegistries = makeRoute(
     {
         page: SettingsRegistriesRoute.page,
         layout: SettingsRegistriesRoute.layout,
+    }
+)
+export const SettingsRetention = makeRoute(
+    '/settings/retention',
+    {
+        ...defaultInfo,
+        ...SettingsRetentionRoute.Route,
+    },
+    {
+        page: SettingsRetentionRoute.page,
+        layout: SettingsRetentionRoute.layout,
     }
 )
 export const SettingsSecrets = makeRoute(

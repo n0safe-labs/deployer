@@ -1734,7 +1734,7 @@ describe('DockerRuntimeRunner', () => {
                 User: '1000:2000',
                 GroupAdd: ['2000'],
             })
-            expect(spec.HostConfig['Mounts']).toEqual(
+            expect(spec.HostConfig.Mounts).toEqual(
                 expect.arrayContaining([
                     expect.objectContaining({
                         Type: 'volume',

@@ -4,6 +4,7 @@ import {
     serviceLifecycle,
 } from '@deployer/nest-effect'
 import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
+import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
 import {
     GlobalDatabaseService,
     type GlobalDatabaseServiceShape,
@@ -18,15 +19,15 @@ import { BackupDestinationModule } from '../../core/backup/backup-destination.mo
 import { BackupEncryptionModule } from '../../core/backup/backup-encryption.module'
 import { RuntimeDb } from '../../core/database/runtime-db'
 
+import { BackupDestinationAdapterController } from './backup-destination/backup-destination-adapter.controller'
+import { BackupDestinationAdapter } from './backup-destination/backup-destination-adapter.service'
 import { DatabaseImportController } from './controllers/database-import.controller'
 import { DatabaseController } from './controllers/database.controller'
 import { HaController } from './controllers/ha.controller'
+import { ManagedDatabaseNonDockerController } from './controllers/managed-database-non-docker.controller'
 import { PitrController } from './controllers/pitr.controller'
 import { PlatformDbBackupController } from './controllers/platform-db-backup.controller'
-import {
-    DatabaseOperationReaper,
-    DatabaseOperationReaperScheduler,
-} from './services/operation-reaper/database-operation-reaper.service'
+import { PlatformPitrModule } from './platform-db-backup/pitr/platform-pitr.module'
 import { PlatformDbBackupConfig } from './platform-db-backup/platform-db-backup.config'
 import { PlatformDbBackupConfigPort } from './platform-db-backup/platform-db-backup.ports'
 import { DatabaseDependencyStore } from './repositories/database-dependency.repository'
@@ -43,13 +44,14 @@ import {
     DatabaseBackupScheduler,
     DatabaseBackupService,
 } from './services/database-backup.service'
-import { DatabaseImportJobs } from './services/database-import-jobs.service'
 import { DatabaseImportService } from './services/database-import/database-import.service'
+import { DatabaseImportJobs } from './services/database-import-jobs.service'
 import { DatabasePreDeploySnapshotService } from './services/database-pre-deploy-snapshot.service'
-import { HaReconciler } from './services/ha-reconciler/ha-reconciler.service'
 import { HaService } from './services/ha/ha.service'
-import { ManagedDatabaseLifecycleService } from './services/managed-database-lifecycle/managed-database-lifecycle.service'
+import { HaReconciler } from './services/ha-reconciler/ha-reconciler.service'
 import { ManagedDatabaseService } from './services/managed-database/managed-database.service'
+import { ManagedDatabaseLifecycleService } from './services/managed-database-lifecycle/managed-database-lifecycle.service'
+import { ManagedDatabaseNonDockerReconcileWorker } from './services/managed-database-non-docker/managed-database-non-docker.reconcile.worker'
 import {
     ManagedDatabaseNonDockerRepository,
     ManagedDatabaseNonDockerRepositoryImpl,
@@ -57,10 +59,14 @@ import {
     liveManagedDatabaseNonDockerSource,
 } from './services/managed-database-non-docker/managed-database-non-docker.repository'
 import { ManagedDatabaseNonDockerLifecycleService } from './services/managed-database-non-docker/managed-database-non-docker.service'
-import { PitrScheduler } from './services/pitr-scheduler/pitr-scheduler.service'
+import {
+    DatabaseOperationReaper,
+    DatabaseOperationReaperScheduler,
+} from './services/operation-reaper/database-operation-reaper.service'
 import { PitrService } from './services/pitr/pitr.service'
-import { PlatformDbBackupScheduler } from './services/platform-db-backup-scheduler/platform-db-backup-scheduler.service'
+import { PitrScheduler } from './services/pitr-scheduler/pitr-scheduler.service'
 import { PlatformDbBackupService } from './services/platform-db-backup/platform-db-backup.service'
+import { PlatformDbBackupScheduler } from './services/platform-db-backup-scheduler/platform-db-backup-scheduler.service'
 
 /**
  * Managed databases (FEAT-006), their scheduled backups (FEAT-012) and the
@@ -74,12 +80,14 @@ import { PlatformDbBackupService } from './services/platform-db-backup/platform-
  */
 export class DatabaseDomainModule extends createModuleContext({
     imports: [
+        DatabaseModule,
         CoreDockerModule,
         ProjectCoreModule,
         EnvModule,
         NodeStateModule,
         BackupDestinationModule,
         BackupEncryptionModule,
+        PlatformPitrModule,
     ],
     controllers: [
         DatabaseController,
@@ -87,6 +95,8 @@ export class DatabaseDomainModule extends createModuleContext({
         PitrController,
         HaController,
         PlatformDbBackupController,
+        BackupDestinationAdapterController,
+        ManagedDatabaseNonDockerController,
     ],
     providers: [
         effectHostProvider(),
@@ -138,6 +148,15 @@ export class DatabaseDomainModule extends createModuleContext({
         {
             provide: ManagedDatabaseNonDockerLifecycleService,
             useClass: ManagedDatabaseNonDockerLifecycleService.live,
+        },
+        {
+            provide: ManagedDatabaseNonDockerReconcileWorker,
+            useClass: ManagedDatabaseNonDockerReconcileWorker.live,
+        },
+        serviceLifecycle(ManagedDatabaseNonDockerReconcileWorker),
+        {
+            provide: BackupDestinationAdapter,
+            useClass: BackupDestinationAdapter.live,
         },
         {
             provide: HaService,

@@ -134,6 +134,10 @@ export type EdgeIngressPlanInput = {
         readonly entrypoint: string
     }[]
     readonly tls: 'edge' | 'acme' | 'none'
+    readonly publishOnlyOn?: {
+        readonly label: string
+        readonly value: string
+    }
 }
 const NO_EDGE: EdgeIngressPlanInput = { publishedPorts: [], tls: 'none' }
 

@@ -19,8 +19,21 @@ afterEach(() => {
 })
 
 describe('install runtime door flags', () => {
-    it('defaults to disabled and writes no runtime env', () => {
+    it('defaults to enabled and writes the runtime door env', () => {
         const options = parseInstallRuntimeOptions()
+        expect(options).toMatchObject({ enabled: true, uid: 1001, gid: 1001 })
+        expect(installRuntimeEnv(options)).toEqual({
+            NODE_AGENT_RUNTIME_ENABLED: 'true',
+            NODE_AGENT_RUNTIME_SOCKET: '/run/deployer-runtime/runtime.sock',
+            NODE_AGENT_RUNTIME_VOLUME: 'deployer-node-runtime',
+            NODE_AGENT_RUNTIME_TOKEN_PATH: '/run/deployer-runtime-token/token',
+            NODE_AGENT_SOCKET_UID: '1001',
+            NODE_AGENT_SOCKET_GID: '1001',
+        })
+    })
+
+    it('can opt out of the runtime door with runtime: false', () => {
+        const options = parseInstallRuntimeOptions({ runtime: false })
         expect(options).toMatchObject({ enabled: false, uid: 1001, gid: 1001 })
         expect(installRuntimeEnv(options)).toEqual({})
     })
@@ -59,7 +72,11 @@ describe('install runtime door flags', () => {
             { runtime: true, runtimeUid: '0', runtimeGid: '0' },
             { runtime: true, runtimeUid: '1000' },
             { runtime: true, runtimeUid: 'root', runtimeGid: '1000' },
-            { runtimeUid: '1000', runtimeGid: '1000' },
+            {
+                runtime: false,
+                runtimeUid: '1000',
+                runtimeGid: '1000',
+            },
             {
                 runtime: true,
                 socketPath: '/run/deployer-node/agent.sock',

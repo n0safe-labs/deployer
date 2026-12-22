@@ -5,15 +5,16 @@ import { DockerEngine } from '@deployer/docker'
 import { RuntimeConfigurationAccessorService } from '@deployer/shared/core/modules/configuration/services/runtime-configuration-accessor/runtime-configuration-accessor.service'
 
 import { DeploymentRepositoryPort } from '../../ports/deployment.ports'
+import { SERVICE_DRAFT_REASON } from '../../rules/service-draft.guard'
+import { DeploymentService } from '../deployment/deployment.service'
+
+import { DeploymentScalePreviewService } from './deployment-scale-preview.service'
 import {
     evaluateCapacity,
     nodeCapacityTotals,
     reservedCapacityFromServices,
     resolveScaleToZeroDeclaration,
 } from './deployment-scale.guardrails'
-import { DeploymentScalePreviewService } from './deployment-scale-preview.service'
-
-import { DeploymentService } from '../deployment/deployment.service'
 
 /**
  * Same test-only mock as deployment-scale.service.spec.ts: the real
@@ -45,6 +46,7 @@ const latest = {
 
 function setup(overrides?: {
     latest?: unknown
+    serviceState?: string | null
     replicas?: { min: number; desired: number; max: number }
     projectSettings?: Record<string, unknown> | null
     builderConfig?: Record<string, unknown> | null
@@ -59,6 +61,13 @@ function setup(overrides?: {
         findLatestSuccessfulDeployment: vi.fn(() =>
             Promise.resolve(
                 overrides?.latest === undefined ? latest : overrides.latest
+            )
+        ),
+        getServiceDeployState: vi.fn(() =>
+            Promise.resolve(
+                overrides?.serviceState === undefined
+                    ? 'active'
+                    : overrides.serviceState
             )
         ),
         getRuntimeConfigurationSeed: vi.fn(() =>
@@ -145,7 +154,13 @@ function setup(overrides?: {
             )
         )
 
-    return { run, scale, assertReadAccess, assertServiceWriteAccess }
+    return {
+        run,
+        scale,
+        repository,
+        assertReadAccess,
+        assertServiceWriteAccess,
+    }
 }
 
 describe('DeploymentScalePreviewService', () => {
@@ -188,6 +203,28 @@ describe('DeploymentScalePreviewService', () => {
         expect(assertReadAccess).toHaveBeenCalledOnce()
         expect(assertServiceWriteAccess).not.toHaveBeenCalled()
         expect(scale).not.toHaveBeenCalled()
+    })
+
+    it('previews a draft service as refused with service_draft and never reads the seed or engine', async () => {
+        const { run, scale, repository } = setup({ serviceState: 'draft' })
+
+        const preview = await run(2)
+
+        expect(preview.allowed).toBe(false)
+        expect(preview.refusalCode).toBe('service_draft')
+        expect(preview.refusalReason).toBe(SERVICE_DRAFT_REASON)
+        expect(repository.getServiceDeployState).toHaveBeenCalled()
+        expect(repository.getRuntimeConfigurationSeed).not.toHaveBeenCalled()
+        expect(scale).not.toHaveBeenCalled()
+    })
+
+    it('allows a preview when the service state is absent (null legacy row)', async () => {
+        const { run } = setup({ serviceState: null })
+
+        const preview = await run(2)
+
+        expect(preview.allowed).toBe(true)
+        expect(preview.refusalCode).toBeNull()
     })
 
     it('refuses above the autoscaling ceiling with the typed code and sentence', async () => {

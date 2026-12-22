@@ -43,22 +43,23 @@ function fakeRepository(
     ownedHosts: string[]
 ): RuntimeAppAccessLogRepositoryShape {
     return {
-        ownedHosts: async () => ownedHosts,
-        countEvents: async () => 0,
-        listEvents: async () => [],
-        listSourceStates: async () => [
-            {
-                source: 'docker',
-                enabled: true,
-                lastRunAt: NOW,
-                lastSuccessAt: NOW,
-                lastError: null,
-                refusalReason: null,
-                dependency: null,
-                manualPath: null,
-            },
-        ],
-        countEventsBySource: async () => ({ docker: 3 }),
+        ownedHosts: () => Promise.resolve(ownedHosts),
+        countEvents: () => Promise.resolve(0),
+        listEvents: () => Promise.resolve([]),
+        listSourceStates: () =>
+            Promise.resolve([
+                {
+                    source: 'docker',
+                    enabled: true,
+                    lastRunAt: NOW,
+                    lastSuccessAt: NOW,
+                    lastError: null,
+                    refusalReason: null,
+                    dependency: null,
+                    manualPath: null,
+                },
+            ]),
+        countEventsBySource: () => Promise.resolve({ docker: 3 }),
     }
 }
 

@@ -1,5 +1,7 @@
 import { Effect } from 'effect'
 
+import { DEV_SESSION_LIVE_STATES } from './dev-sessions.types'
+
 import type { DevSessionRepositoryShape } from './dev-sessions.ports'
 import type {
     DevSessionLedgerEvent,
@@ -7,7 +9,6 @@ import type {
     DevSessionState,
     ServiceEnvironmentCapability,
 } from './dev-sessions.types'
-import { DEV_SESSION_LIVE_STATES } from './dev-sessions.types'
 
 function cloneSession(record: DevSessionRecord): DevSessionRecord {
     return { ...record }

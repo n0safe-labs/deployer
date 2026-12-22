@@ -1,5 +1,6 @@
 import { Context, Duration, Effect, Option } from 'effect'
 
+import { decideOverlap, type RunningRun } from '@deployer/capabilities'
 import {
     runtimeScheduleActionInputSchema,
     runtimeScheduleCreateInputSchema,
@@ -10,7 +11,6 @@ import {
     type RuntimeScheduleRunsList,
     type WorkloadAssertionClaims,
 } from '@deployer/runtime-app-contracts'
-import { decideOverlap, type RunningRun } from '@deployer/capabilities'
 
 import {
     KUBERNETES_MANUAL_PATH,
@@ -307,8 +307,9 @@ export class RuntimeAppSchedulesService extends Context.Service<
                     : Number.isSafeInteger(envParsed) && envParsed > 0
                       ? envParsed
                       : 10_000
-            // eslint-disable-next-line turbo/no-undeclared-env-vars -- runtime service env fallback for reconcile batch size
+
             const reconcileEnvRaw =
+                // eslint-disable-next-line turbo/no-undeclared-env-vars -- runtime service env fallback for reconcile batch size
                 process.env.RUNTIME_APP_SCHEDULE_RECONCILE_LIMIT
             const reconcileEnvParsed = Number(reconcileEnvRaw)
             const requested =
@@ -471,7 +472,7 @@ export class RuntimeAppSchedulesService extends Context.Service<
                     serviceId: claims.serviceId,
                     deploymentId: claims.deploymentId,
                     environment: claims.environment,
-                    schedules: rows.map(toRuntimeSchedule) as RuntimeSchedule[],
+                    schedules: rows.map(toRuntimeSchedule),
                     generatedAt: now.toISOString(),
                 }
             })
@@ -513,7 +514,7 @@ export class RuntimeAppSchedulesService extends Context.Service<
                     'allowed',
                     scheduleId
                 )
-                return toRuntimeSchedule(row) as RuntimeSchedule
+                return toRuntimeSchedule(row)
             })
         }
 
@@ -648,7 +649,7 @@ export class RuntimeAppSchedulesService extends Context.Service<
                         placement: saved.placement,
                     }
                 )
-                return toRuntimeSchedule(saved) as RuntimeSchedule
+                return toRuntimeSchedule(saved)
             })
         }
 
@@ -786,7 +787,7 @@ export class RuntimeAppSchedulesService extends Context.Service<
                     'allowed',
                     scheduleId
                 )
-                return toRuntimeSchedule(updated) as RuntimeSchedule
+                return toRuntimeSchedule(updated)
             })
         }
 
@@ -826,7 +827,7 @@ export class RuntimeAppSchedulesService extends Context.Service<
                     'allowed',
                     scheduleId
                 )
-                return toRuntimeSchedule(deleted) as RuntimeSchedule
+                return toRuntimeSchedule(deleted)
             })
         }
 
@@ -899,7 +900,7 @@ export class RuntimeAppSchedulesService extends Context.Service<
                     'allowed',
                     scheduleId
                 )
-                return toRuntimeSchedule(updated) as RuntimeSchedule
+                return toRuntimeSchedule(updated)
             })
         }
 
@@ -980,7 +981,7 @@ export class RuntimeAppSchedulesService extends Context.Service<
                     'allowed',
                     scheduleId
                 )
-                return toRuntimeSchedule(updated) as RuntimeSchedule
+                return toRuntimeSchedule(updated)
             })
         }
 
@@ -1194,7 +1195,7 @@ export class RuntimeAppSchedulesService extends Context.Service<
                 }
                 return {
                     kind: 'failed' as const,
-                    error: outcome.failure as RuntimeAppG03ServiceError,
+                    error: outcome.failure,
                 }
             })
         }
@@ -1208,10 +1209,15 @@ export class RuntimeAppSchedulesService extends Context.Service<
             RuntimeAppG03UnavailableError
         > {
             return Effect.gen({ self: this }, function* () {
-                if (typeof repository.findScheduleRunBySlot === 'function') {
-                    return yield* storeCall(() =>
-                        repository.findScheduleRunBySlot!(row.id, slot)
-                    )
+                if (repository.findScheduleRunBySlot !== undefined) {
+                    return yield* storeCall(() => {
+                        if (repository.findScheduleRunBySlot === undefined) {
+                            return Promise.reject(
+                                new Error('findScheduleRunBySlot unavailable')
+                            )
+                        }
+                        return repository.findScheduleRunBySlot(row.id, slot)
+                    })
                 }
                 const claims = scheduleClaims(row)
                 const runs = yield* storeCall(() =>
@@ -1321,15 +1327,20 @@ export class RuntimeAppSchedulesService extends Context.Service<
             RuntimeAppG03UnavailableError
         > {
             return Effect.gen({ self: this }, function* () {
-                if (typeof repository.claimDueSchedules === 'function') {
-                    return yield* storeCall(() =>
-                        repository.claimDueSchedules!({
+                if (repository.claimDueSchedules !== undefined) {
+                    return yield* storeCall(() => {
+                        if (repository.claimDueSchedules === undefined) {
+                            return Promise.reject(
+                                new Error('claimDueSchedules unavailable')
+                            )
+                        }
+                        return repository.claimDueSchedules({
                             workerId,
                             now,
                             leaseMs,
                             limit,
                         })
-                    )
+                    })
                 }
                 const guard = fallbackClaimGuard(repository)
                 const due = yield* storeCall(() =>
@@ -1402,10 +1413,15 @@ export class RuntimeAppSchedulesService extends Context.Service<
             workerId: string
         ): Effect.Effect<void> {
             return Effect.gen({ self: this }, function* () {
-                if (typeof repository.releaseScheduleLease === 'function') {
-                    yield* Effect.tryPromise(() =>
-                        repository.releaseScheduleLease!(row.id, workerId)
-                    ).pipe(Effect.ignore)
+                if (repository.releaseScheduleLease !== undefined) {
+                    yield* Effect.tryPromise(() => {
+                        if (repository.releaseScheduleLease === undefined) {
+                            return Promise.reject(
+                                new Error('releaseScheduleLease unavailable')
+                            )
+                        }
+                        return repository.releaseScheduleLease(row.id, workerId)
+                    }).pipe(Effect.ignore)
                     return
                 }
                 const guard = fallbackClaimGuard(repository)
@@ -1520,7 +1536,7 @@ export class RuntimeAppSchedulesService extends Context.Service<
             repository: RuntimeAppG04RepositoryShape,
             now: Date,
             limit: number
-        ): Effect.Effect<ReconcileExternalRunsResult, never> {
+        ): Effect.Effect<ReconcileExternalRunsResult> {
             return Effect.gen({ self: this }, function* () {
                 const summary = {
                     checked: 0,
@@ -1529,7 +1545,7 @@ export class RuntimeAppSchedulesService extends Context.Service<
                     failed: 0,
                     unknown: 0,
                 }
-                if (typeof repository.listExternalScheduleRuns !== 'function') {
+                if (repository.listExternalScheduleRuns === undefined) {
                     return summary
                 }
                 const portOption = yield* Effect.serviceOption(
@@ -1539,9 +1555,16 @@ export class RuntimeAppSchedulesService extends Context.Service<
                 const port = portOption.value
                 if (typeof port.reconcileRun !== 'function') return summary
                 const listed = yield* Effect.result(
-                    storeCall(() =>
-                        repository.listExternalScheduleRuns!({ limit })
-                    )
+                    storeCall(() => {
+                        if (repository.listExternalScheduleRuns === undefined) {
+                            return Promise.reject(
+                                new Error(
+                                    'listExternalScheduleRuns unavailable'
+                                )
+                            )
+                        }
+                        return repository.listExternalScheduleRuns({ limit })
+                    })
                 )
                 if (listed._tag === 'Failure') {
                     yield* Effect.logWarning(
@@ -1591,8 +1614,7 @@ export class RuntimeAppSchedulesService extends Context.Service<
                                 provider,
                                 externalName:
                                     run.externalName ??
-                                    schedule.externalJobName ??
-                                    null,
+                                    schedule.externalJobName,
                                 externalStatus: 'unknown',
                                 refusalCode: fields.refusalCode,
                                 dependency: fields.dependency,
@@ -1662,9 +1684,7 @@ export class RuntimeAppSchedulesService extends Context.Service<
                             status: result.status,
                             provider,
                             externalName:
-                                run.externalName ??
-                                schedule.externalJobName ??
-                                null,
+                                run.externalName ?? schedule.externalJobName,
                             externalStatus: result.externalStatus,
                             error,
                         }
@@ -1679,9 +1699,7 @@ export class RuntimeAppSchedulesService extends Context.Service<
                             trigger: run.trigger,
                             provider,
                             externalName:
-                                run.externalName ??
-                                schedule.externalJobName ??
-                                null,
+                                run.externalName ?? schedule.externalJobName,
                             externalStatus: result.externalStatus,
                             ...(failed ? { reason: error, error } : {}),
                         },
@@ -1723,14 +1741,19 @@ export class RuntimeAppSchedulesService extends Context.Service<
         ): Effect.Effect<void, RuntimeAppG03UnavailableError> {
             return Effect.gen({ self: this }, function* () {
                 const claims = scheduleClaims(row)
-                if (typeof repository.cancelJobIfActive === 'function') {
-                    yield* storeCall(() =>
-                        repository.cancelJobIfActive!({
+                if (repository.cancelJobIfActive !== undefined) {
+                    yield* storeCall(() => {
+                        if (repository.cancelJobIfActive === undefined) {
+                            return Promise.reject(
+                                new Error('cancelJobIfActive unavailable')
+                            )
+                        }
+                        return repository.cancelJobIfActive({
                             jobId,
                             claims,
                             now,
                         })
-                    )
+                    })
                     return
                 }
                 const job = yield* storeCall(() => repository.getJobById(jobId))
@@ -1740,9 +1763,14 @@ export class RuntimeAppSchedulesService extends Context.Service<
                 ) {
                     return
                 }
-                if (typeof repository.updateJobIfStatus === 'function') {
-                    yield* storeCall(() =>
-                        repository.updateJobIfStatus!({
+                if (repository.updateJobIfStatus !== undefined) {
+                    yield* storeCall(() => {
+                        if (repository.updateJobIfStatus === undefined) {
+                            return Promise.reject(
+                                new Error('updateJobIfStatus unavailable')
+                            )
+                        }
+                        return repository.updateJobIfStatus({
                             jobId,
                             claims,
                             allowedStatuses: ['queued', 'leased'],
@@ -1754,7 +1782,7 @@ export class RuntimeAppSchedulesService extends Context.Service<
                                 updatedAt: now,
                             },
                         })
-                    )
+                    })
                 } else {
                     yield* storeCall(() =>
                         repository.updateJob(null, jobId, {
@@ -1951,10 +1979,8 @@ export class RuntimeAppSchedulesService extends Context.Service<
                                 scheduleRow.placement === 'docker'
                                     ? null
                                     : scheduleRow.placement,
-                            externalClusterId:
-                                scheduleRow.externalClusterId ?? '',
-                            externalNamespace:
-                                scheduleRow.externalNamespace ?? '',
+                            externalClusterId: scheduleRow.externalClusterId,
+                            externalNamespace: scheduleRow.externalNamespace,
                         }
                     )
                 }
@@ -1965,7 +1991,6 @@ export class RuntimeAppSchedulesService extends Context.Service<
                         scheduleRow.id,
                         dueSlot
                     )
-                    let job: RuntimeJobRecord | null = null
                     const existingJobOutcome = yield* Effect.result(
                         storeCall(() =>
                             repository.findJobByIdempotencyKey(
@@ -1977,7 +2002,8 @@ export class RuntimeAppSchedulesService extends Context.Service<
                     if (existingJobOutcome._tag === 'Failure') {
                         return yield* Effect.fail(existingJobOutcome.failure)
                     }
-                    job = existingJobOutcome.success
+                    let job: RuntimeJobRecord | null =
+                        existingJobOutcome.success
                     if (job === null) {
                         const newJob = this.buildJobRecord({
                             schedule: scheduleRow,
@@ -2096,7 +2122,16 @@ export class RuntimeAppSchedulesService extends Context.Service<
                 if (dispatch.kind === 'unavailable') {
                     const refusal = schedulePlacementRefusal(
                         scheduleRow.placement
-                    )!
+                    )
+                    if (refusal === null) {
+                        return yield* Effect.fail(
+                            new RuntimeAppG03PreconditionError(
+                                'placement_unsupported',
+                                `Schedule placement '${scheduleRow.placement}' is not supported by this runtime`,
+                                { placement: scheduleRow.placement }
+                            )
+                        )
+                    }
                     return yield* this.storeFailedDueRun(
                         repository,
                         scheduleRow,
@@ -2111,10 +2146,8 @@ export class RuntimeAppSchedulesService extends Context.Service<
                                 manualPath: refusal.manualPath,
                             },
                             externalProvider: scheduleRow.placement,
-                            externalClusterId:
-                                scheduleRow.externalClusterId ?? '',
-                            externalNamespace:
-                                scheduleRow.externalNamespace ?? '',
+                            externalClusterId: scheduleRow.externalClusterId,
+                            externalNamespace: scheduleRow.externalNamespace,
                         }
                     )
                 }
@@ -2130,10 +2163,8 @@ export class RuntimeAppSchedulesService extends Context.Service<
                             failure: fields,
                             startedAt: now,
                             externalProvider: scheduleRow.placement,
-                            externalClusterId:
-                                scheduleRow.externalClusterId ?? '',
-                            externalNamespace:
-                                scheduleRow.externalNamespace ?? '',
+                            externalClusterId: scheduleRow.externalClusterId,
+                            externalNamespace: scheduleRow.externalNamespace,
                         }
                     )
                 }
@@ -2246,7 +2277,7 @@ export class RuntimeAppSchedulesService extends Context.Service<
                     return yield* Effect.fail(currentOutcome.failure)
                 }
                 const row = currentOutcome.success
-                if (row === null || !row.enabled) return null
+                if (!row?.enabled) return null
                 const spec = scheduleSpecOf(row)
                 let dueSlot: Date
                 if (row.nextRunAt !== null) {
@@ -2610,8 +2641,8 @@ export class RuntimeAppSchedulesService extends Context.Service<
                         manualPath:
                             'Operator → Deployments → deploy a digest-pinned image',
                         externalProvider: row.placement,
-                        externalClusterId: row.externalClusterId ?? '',
-                        externalNamespace: row.externalNamespace ?? '',
+                        externalClusterId: row.externalClusterId,
+                        externalNamespace: row.externalNamespace,
                     }
                     const saved = yield* storeCall(() =>
                         repository.insertScheduleRun(runRow)
@@ -2730,7 +2761,16 @@ export class RuntimeAppSchedulesService extends Context.Service<
                 )
                 if (dispatch.kind === 'unavailable') {
                     const fallbackRefusal =
-                        refusal ?? placementRefusal(row.placement)!
+                        refusal ?? placementRefusal(row.placement)
+                    if (fallbackRefusal === null) {
+                        return yield* Effect.fail(
+                            new RuntimeAppG03PreconditionError(
+                                'placement_unsupported',
+                                `Schedule placement '${row.placement}' is not supported by this runtime`,
+                                { placement: row.placement }
+                            )
+                        )
+                    }
                     yield* this.audit(
                         repository,
                         claims,
@@ -2760,8 +2800,8 @@ export class RuntimeAppSchedulesService extends Context.Service<
                         dependency: fields.dependency,
                         manualPath: fields.manualPath,
                         externalProvider: row.placement,
-                        externalClusterId: row.externalClusterId ?? '',
-                        externalNamespace: row.externalNamespace ?? '',
+                        externalClusterId: row.externalClusterId,
+                        externalNamespace: row.externalNamespace,
                     }
                     const saved = yield* storeCall(() =>
                         repository.insertScheduleRun(runRow)

@@ -21,3 +21,22 @@ export const registriesEndpoints = {
 } as const
 
 export type RegistriesEndpoints = typeof registriesEndpoints
+
+/** Flat aliases for every `registryMutations.*` procedure the management sheet calls. */
+export const registryMutationsEndpoints = {
+    listTags: orpc.registryMutations.listTags,
+    listManifests: orpc.registryMutations.listManifests,
+    getManifest: orpc.registryMutations.getManifest,
+    deleteTag: orpc.registryMutations.deleteTag,
+    deleteManifest: orpc.registryMutations.deleteManifest,
+    retag: orpc.registryMutations.retag,
+    copy: orpc.registryMutations.copy,
+    listOperations: orpc.registryMutations.listOperations,
+    getOperation: orpc.registryMutations.getOperation,
+    listPolicies: orpc.registryMutations.listPolicies,
+    createPolicy: orpc.registryMutations.createPolicy,
+    updatePolicy: orpc.registryMutations.updatePolicy,
+    deletePolicy: orpc.registryMutations.deletePolicy,
+} as const
+
+export type RegistryMutationsEndpoints = typeof registryMutationsEndpoints

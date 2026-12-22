@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT BY HAND.
  *
  * Regenerate with `bun run sdk:generate` (packages/sdk/scripts/generate-sdk.ts).
- * Source document: apps/api/tier/bff/src/orpc/openapi/snapshot-v1.json (fnv1a64:2cb89fbc1b500bb7).
- * Operations generated: 1254.
+ * Source document: apps/api/tier/bff/src/orpc/openapi/snapshot-v1.json (fnv1a64:088ff20faf845e82).
+ * Operations generated: 1298.
  * Refused operations (generator refused these; see report):
  * - uploads.create (POST /uploads/archives): uploads.create (POST /uploads/archives) has no application/json request body schema (content types: multipart/form-data)
  */
@@ -5761,6 +5761,331 @@ export type AuthSessionResponse = {
     }
 }
 
+export interface BackupDestinationsCreateRequest {
+    body: {
+        accessKeyId?: string | null
+        bucket?: string | null
+        endpoint?: string | null
+        forcePathStyle?: boolean
+        host?: string | null
+        kind: 's3' | 'r2' | 'b2' | 'minio' | 'nfs' | 'sftp'
+        mountPath?: string | null
+        name: string
+        options?: Record<string, unknown>
+        passphrase?: string
+        password?: string
+        port?: number | null
+        prefix?: string | null
+        privateKey?: string
+        region?: string | null
+        remotePath?: string | null
+        secretAccessKey?: string
+        sessionToken?: string
+        username?: string | null
+    }
+}
+
+export type BackupDestinationsCreateResponse = {
+    accessKeyId: string | null
+    bucket: string | null
+    createdAt: string
+    createdBy: string | null
+    endpoint: string | null
+    forcePathStyle: boolean
+    hasCredential: boolean
+    host: string | null
+    id: string
+    kind: 's3' | 'r2' | 'b2' | 'minio' | 'nfs' | 'sftp'
+    lastTestResult: {
+        reason: string | null
+        status: 'ok' | 'failed'
+    } | null
+    lastTestedAt: string | null
+    mountPath: string | null
+    name: string
+    options: Record<string, unknown>
+    organizationId: string
+    port: number | null
+    prefix: string | null
+    region: string | null
+    remotePath: string | null
+    rowVersion: number
+    status: 'untested' | 'ok' | 'failed'
+    updatedAt: string
+    updatedBy: string | null
+    username: string | null
+}
+
+export interface BackupDestinationsDeleteRequest {
+    params: {
+        id: string
+    }
+    query?: {
+        rowVersion?: number
+    }
+}
+
+export type BackupDestinationsDeleteResponse = {
+    deleted: true
+}
+
+export interface BackupDestinationsGetRequest {
+    params: {
+        id: string
+    }
+}
+
+export type BackupDestinationsGetResponse = {
+    accessKeyId: string | null
+    bucket: string | null
+    createdAt: string
+    createdBy: string | null
+    endpoint: string | null
+    forcePathStyle: boolean
+    hasCredential: boolean
+    host: string | null
+    id: string
+    kind: 's3' | 'r2' | 'b2' | 'minio' | 'nfs' | 'sftp'
+    lastTestResult: {
+        reason: string | null
+        status: 'ok' | 'failed'
+    } | null
+    lastTestedAt: string | null
+    mountPath: string | null
+    name: string
+    options: Record<string, unknown>
+    organizationId: string
+    port: number | null
+    prefix: string | null
+    region: string | null
+    remotePath: string | null
+    rowVersion: number
+    status: 'untested' | 'ok' | 'failed'
+    updatedAt: string
+    updatedBy: string | null
+    username: string | null
+}
+
+export interface BackupDestinationsListRequest {
+    query?: {
+        kind?: 's3' | 'r2' | 'b2' | 'minio' | 'nfs' | 'sftp'
+        limit?: number
+        status?: 'untested' | 'ok' | 'failed'
+    }
+}
+
+export type BackupDestinationsListResponse = {
+    items: {
+        accessKeyId: string | null
+        bucket: string | null
+        createdAt: string
+        createdBy: string | null
+        endpoint: string | null
+        forcePathStyle: boolean
+        hasCredential: boolean
+        host: string | null
+        id: string
+        kind: 's3' | 'r2' | 'b2' | 'minio' | 'nfs' | 'sftp'
+        lastTestResult: {
+            reason: string | null
+            status: 'ok' | 'failed'
+        } | null
+        lastTestedAt: string | null
+        mountPath: string | null
+        name: string
+        options: Record<string, unknown>
+        organizationId: string
+        port: number | null
+        prefix: string | null
+        region: string | null
+        remotePath: string | null
+        rowVersion: number
+        status: 'untested' | 'ok' | 'failed'
+        updatedAt: string
+        updatedBy: string | null
+        username: string | null
+    }[]
+}
+
+export type BackupDestinationsScheduleDestinationResponse = {
+    destination: {
+        accessKeyId: string | null
+        bucket: string | null
+        createdAt: string
+        createdBy: string | null
+        endpoint: string | null
+        forcePathStyle: boolean
+        hasCredential: boolean
+        host: string | null
+        id: string
+        kind: 's3' | 'r2' | 'b2' | 'minio' | 'nfs' | 'sftp'
+        lastTestResult: {
+            reason: string | null
+            status: 'ok' | 'failed'
+        } | null
+        lastTestedAt: string | null
+        mountPath: string | null
+        name: string
+        options: Record<string, unknown>
+        organizationId: string
+        port: number | null
+        prefix: string | null
+        region: string | null
+        remotePath: string | null
+        rowVersion: number
+        status: 'untested' | 'ok' | 'failed'
+        updatedAt: string
+        updatedBy: string | null
+        username: string | null
+    } | null
+    updatedAt: string | null
+    updatedBy: string | null
+}
+
+export interface BackupDestinationsSetScheduleDestinationRequest {
+    body: {
+        destinationId: string | null
+    }
+}
+
+export type BackupDestinationsSetScheduleDestinationResponse = {
+    destination: {
+        accessKeyId: string | null
+        bucket: string | null
+        createdAt: string
+        createdBy: string | null
+        endpoint: string | null
+        forcePathStyle: boolean
+        hasCredential: boolean
+        host: string | null
+        id: string
+        kind: 's3' | 'r2' | 'b2' | 'minio' | 'nfs' | 'sftp'
+        lastTestResult: {
+            reason: string | null
+            status: 'ok' | 'failed'
+        } | null
+        lastTestedAt: string | null
+        mountPath: string | null
+        name: string
+        options: Record<string, unknown>
+        organizationId: string
+        port: number | null
+        prefix: string | null
+        region: string | null
+        remotePath: string | null
+        rowVersion: number
+        status: 'untested' | 'ok' | 'failed'
+        updatedAt: string
+        updatedBy: string | null
+        username: string | null
+    } | null
+    updatedAt: string | null
+    updatedBy: string | null
+}
+
+export interface BackupDestinationsTestRequest {
+    params: {
+        id: string
+    }
+}
+
+export type BackupDestinationsTestResponse = {
+    destination: {
+        accessKeyId: string | null
+        bucket: string | null
+        createdAt: string
+        createdBy: string | null
+        endpoint: string | null
+        forcePathStyle: boolean
+        hasCredential: boolean
+        host: string | null
+        id: string
+        kind: 's3' | 'r2' | 'b2' | 'minio' | 'nfs' | 'sftp'
+        lastTestResult: {
+            reason: string | null
+            status: 'ok' | 'failed'
+        } | null
+        lastTestedAt: string | null
+        mountPath: string | null
+        name: string
+        options: Record<string, unknown>
+        organizationId: string
+        port: number | null
+        prefix: string | null
+        region: string | null
+        remotePath: string | null
+        rowVersion: number
+        status: 'untested' | 'ok' | 'failed'
+        updatedAt: string
+        updatedBy: string | null
+        username: string | null
+    }
+    result: {
+        reason: string | null
+        status: 'ok' | 'failed'
+        testedAt: string
+    }
+}
+
+export interface BackupDestinationsUpdateRequest {
+    params: {
+        id: string
+    }
+    body: {
+        accessKeyId?: string | null
+        bucket?: string | null
+        endpoint?: string | null
+        forcePathStyle?: boolean
+        host?: string | null
+        kind?: 's3' | 'r2' | 'b2' | 'minio' | 'nfs' | 'sftp'
+        mountPath?: string | null
+        name?: string
+        options?: Record<string, unknown>
+        passphrase?: string
+        password?: string
+        port?: number | null
+        prefix?: string | null
+        privateKey?: string
+        region?: string | null
+        remotePath?: string | null
+        rowVersion: number
+        secretAccessKey?: string
+        sessionToken?: string
+        username?: string | null
+    }
+}
+
+export type BackupDestinationsUpdateResponse = {
+    accessKeyId: string | null
+    bucket: string | null
+    createdAt: string
+    createdBy: string | null
+    endpoint: string | null
+    forcePathStyle: boolean
+    hasCredential: boolean
+    host: string | null
+    id: string
+    kind: 's3' | 'r2' | 'b2' | 'minio' | 'nfs' | 'sftp'
+    lastTestResult: {
+        reason: string | null
+        status: 'ok' | 'failed'
+    } | null
+    lastTestedAt: string | null
+    mountPath: string | null
+    name: string
+    options: Record<string, unknown>
+    organizationId: string
+    port: number | null
+    prefix: string | null
+    region: string | null
+    remotePath: string | null
+    rowVersion: number
+    status: 'untested' | 'ok' | 'failed'
+    updatedAt: string
+    updatedBy: string | null
+    username: string | null
+}
+
 export interface BackupsCopyRequest {
     params: {
         backupId: string
@@ -8899,6 +9224,167 @@ export type ChatopsInvocationsListResponse = {
     }[]
 }
 
+export interface ClusterSetupGetSpecRequest {
+    query?: {
+        clusterId?: string
+    }
+}
+
+export type ClusterSetupGetSpecResponse = {
+    clusterId: string
+    revision: number
+    signature: string
+    signedAt: string
+    spec: {
+        clusterId: string
+        dashboardEnabled: boolean
+        databaseMode: 'managed' | 'external' | 'unknown'
+        founderAddrs: string[]
+        name: string
+        rolePolicy: {
+            allowManagerJoins: boolean
+        }
+    }
+    specHash: string
+}
+
+export interface ClusterSetupIssueJoinCodeRequest {
+    body: {
+        clusterId?: string
+        roleCap: 'worker' | 'manager'
+        ttlMs?: number
+    }
+}
+
+export type ClusterSetupIssueJoinCodeResponse = {
+    clusterId: string
+    code: string
+    expiresAt: string
+    jti: string
+    roleCap: 'worker' | 'manager'
+    specRevision: number
+}
+
+export interface ClusterSetupListRevisionsRequest {
+    query?: {
+        clusterId?: string
+        limit?: number
+    }
+}
+
+export type ClusterSetupListRevisionsResponse = {
+    clusterId: string
+    revision: number
+    signature: string
+    signedAt: string
+    spec: {
+        clusterId: string
+        dashboardEnabled: boolean
+        databaseMode: 'managed' | 'external' | 'unknown'
+        founderAddrs: string[]
+        name: string
+        rolePolicy: {
+            allowManagerJoins: boolean
+        }
+    }
+    specHash: string
+}[]
+
+export interface ClusterSetupPreviewJoinCodeRequest {
+    body: {
+        code: string
+    }
+}
+
+export type ClusterSetupPreviewJoinCodeResponse = {
+    preview: {
+        clusterId: string
+        clusterName: string
+        dashboardEnabled: boolean
+        databaseMode: 'managed' | 'external' | 'unknown'
+        expiresAt: string
+        founderAddrs: string[]
+        roleCap: 'worker' | 'manager'
+        specRevision: number
+    } | null
+    reasonCode: string | null
+    valid: boolean
+}
+
+export interface ClusterSetupRedeemJoinCodeRequest {
+    body: {
+        code: string
+        nodeId: string
+    }
+}
+
+export type ClusterSetupRedeemJoinCodeResponse = {
+    clusterId: string
+    roleCap: 'worker' | 'manager'
+    spec: {
+        clusterId: string
+        dashboardEnabled: boolean
+        databaseMode: 'managed' | 'external' | 'unknown'
+        founderAddrs: string[]
+        name: string
+        rolePolicy: {
+            allowManagerJoins: boolean
+        }
+    }
+    specRevision: number
+}
+
+export interface ClusterSetupReviseSpecRequest {
+    body: {
+        clusterId?: string
+        dashboardEnabled: boolean
+        databaseMode: 'managed' | 'external' | 'unknown'
+        expectedRevision?: number
+        founderAddrs: string[]
+        name: string
+        rolePolicy: {
+            allowManagerJoins: boolean
+        }
+    }
+}
+
+export type ClusterSetupReviseSpecResponse = {
+    clusterId: string
+    revision: number
+    signature: string
+    signedAt: string
+    spec: {
+        clusterId: string
+        dashboardEnabled: boolean
+        databaseMode: 'managed' | 'external' | 'unknown'
+        founderAddrs: string[]
+        name: string
+        rolePolicy: {
+            allowManagerJoins: boolean
+        }
+    }
+    specHash: string
+}
+
+export interface ClusterSetupRevokeJoinCodeRequest {
+    body: {
+        jti: string
+    }
+}
+
+export type ClusterSetupRevokeJoinCodeResponse = {
+    clusterId: string
+    createdAt: string
+    expiresAt: string
+    issuedBy: string
+    jti: string
+    roleCap: 'worker' | 'manager'
+    specRevision: number
+    status: 'issued' | 'used' | 'revoked' | 'expired'
+    usedAt: string | null
+    usedByNodeId: string | null
+}
+
 export interface CommentsCreateRequest {
     body: {
         body: string
@@ -11702,6 +12188,370 @@ export type DatabasesListResponse = {
         offset: number
         total: number
     }
+}
+
+export interface DatabasesNonDockerDeleteRequest {
+    params: {
+        id: string
+    }
+    body: {
+        clusterId?: string
+        idempotencyKey?: string
+        namespace?: string
+        provider: 'kubernetes' | 'nomad'
+    }
+}
+
+export type DatabasesNonDockerDeleteResponse = {
+    operation: {
+        createdAt: string
+        dependency: string | null
+        error: string | null
+        externalName: string | null
+        externalUid: string | null
+        finishedAt: string | null
+        id: string
+        idempotencyKey: string
+        managedDatabaseId: string
+        manualPath: string | null
+        operation: 'provision' | 'update' | 'delete' | 'reconcile' | 'status'
+        organizationId: string
+        provider: 'kubernetes' | 'nomad'
+        refusalCode: string | null
+        requestHash: string
+        result: Record<string, unknown>
+        startedAt: string
+        status: 'pending' | 'running' | 'succeeded' | 'failed' | 'refused'
+    }
+    resource: {
+        clusterId: string | null
+        createdAt: string
+        dependency: string | null
+        error: string | null
+        externalGeneration: number | null
+        externalName: string
+        externalUid: string | null
+        externalVolumeName: string | null
+        id: string
+        lastOperationId: string | null
+        managedDatabaseId: string
+        manualPath: string | null
+        metadata: Record<string, unknown>
+        namespace: string | null
+        organizationId: string
+        provider: 'kubernetes' | 'nomad'
+        refusalCode: string | null
+        revision: number
+        specHash: string | null
+        status:
+            | 'pending'
+            | 'provisioning'
+            | 'active'
+            | 'failed'
+            | 'deleted'
+            | 'refused'
+            | 'unknown'
+        updatedAt: string
+    } | null
+}
+
+export interface DatabasesNonDockerProvisionRequest {
+    params: {
+        id: string
+    }
+    body: {
+        clusterId?: string
+        idempotencyKey?: string
+        namespace?: string
+        provider: 'kubernetes' | 'nomad'
+    }
+}
+
+export type DatabasesNonDockerProvisionResponse = {
+    operation: {
+        createdAt: string
+        dependency: string | null
+        error: string | null
+        externalName: string | null
+        externalUid: string | null
+        finishedAt: string | null
+        id: string
+        idempotencyKey: string
+        managedDatabaseId: string
+        manualPath: string | null
+        operation: 'provision' | 'update' | 'delete' | 'reconcile' | 'status'
+        organizationId: string
+        provider: 'kubernetes' | 'nomad'
+        refusalCode: string | null
+        requestHash: string
+        result: Record<string, unknown>
+        startedAt: string
+        status: 'pending' | 'running' | 'succeeded' | 'failed' | 'refused'
+    }
+    resource: {
+        clusterId: string | null
+        createdAt: string
+        dependency: string | null
+        error: string | null
+        externalGeneration: number | null
+        externalName: string
+        externalUid: string | null
+        externalVolumeName: string | null
+        id: string
+        lastOperationId: string | null
+        managedDatabaseId: string
+        manualPath: string | null
+        metadata: Record<string, unknown>
+        namespace: string | null
+        organizationId: string
+        provider: 'kubernetes' | 'nomad'
+        refusalCode: string | null
+        revision: number
+        specHash: string | null
+        status:
+            | 'pending'
+            | 'provisioning'
+            | 'active'
+            | 'failed'
+            | 'deleted'
+            | 'refused'
+            | 'unknown'
+        updatedAt: string
+    } | null
+}
+
+export interface DatabasesNonDockerReconcileRequest {
+    params: {
+        id: string
+    }
+    body: {
+        clusterId?: string
+        idempotencyKey?: string
+        namespace?: string
+        provider: 'kubernetes' | 'nomad'
+    }
+}
+
+export type DatabasesNonDockerReconcileResponse = {
+    operation: {
+        createdAt: string
+        dependency: string | null
+        error: string | null
+        externalName: string | null
+        externalUid: string | null
+        finishedAt: string | null
+        id: string
+        idempotencyKey: string
+        managedDatabaseId: string
+        manualPath: string | null
+        operation: 'provision' | 'update' | 'delete' | 'reconcile' | 'status'
+        organizationId: string
+        provider: 'kubernetes' | 'nomad'
+        refusalCode: string | null
+        requestHash: string
+        result: Record<string, unknown>
+        startedAt: string
+        status: 'pending' | 'running' | 'succeeded' | 'failed' | 'refused'
+    }
+    resource: {
+        clusterId: string | null
+        createdAt: string
+        dependency: string | null
+        error: string | null
+        externalGeneration: number | null
+        externalName: string
+        externalUid: string | null
+        externalVolumeName: string | null
+        id: string
+        lastOperationId: string | null
+        managedDatabaseId: string
+        manualPath: string | null
+        metadata: Record<string, unknown>
+        namespace: string | null
+        organizationId: string
+        provider: 'kubernetes' | 'nomad'
+        refusalCode: string | null
+        revision: number
+        specHash: string | null
+        status:
+            | 'pending'
+            | 'provisioning'
+            | 'active'
+            | 'failed'
+            | 'deleted'
+            | 'refused'
+            | 'unknown'
+        updatedAt: string
+    } | null
+}
+
+export interface DatabasesNonDockerResourcesRequest {
+    query?: {
+        managedDatabaseId?: string
+    }
+}
+
+export type DatabasesNonDockerResourcesResponse = {
+    data: {
+        clusterId: string | null
+        createdAt: string
+        dependency: string | null
+        error: string | null
+        externalGeneration: number | null
+        externalName: string
+        externalUid: string | null
+        externalVolumeName: string | null
+        id: string
+        lastOperationId: string | null
+        managedDatabaseId: string
+        manualPath: string | null
+        metadata: Record<string, unknown>
+        namespace: string | null
+        organizationId: string
+        provider: 'kubernetes' | 'nomad'
+        refusalCode: string | null
+        revision: number
+        specHash: string | null
+        status:
+            | 'pending'
+            | 'provisioning'
+            | 'active'
+            | 'failed'
+            | 'deleted'
+            | 'refused'
+            | 'unknown'
+        updatedAt: string
+    }[]
+}
+
+export interface DatabasesNonDockerStatusRequest {
+    params: {
+        id: string
+    }
+    query: {
+        clusterId?: string
+        idempotencyKey?: string
+        namespace?: string
+        provider: 'kubernetes' | 'nomad'
+    }
+}
+
+export type DatabasesNonDockerStatusResponse = {
+    operation: {
+        createdAt: string
+        dependency: string | null
+        error: string | null
+        externalName: string | null
+        externalUid: string | null
+        finishedAt: string | null
+        id: string
+        idempotencyKey: string
+        managedDatabaseId: string
+        manualPath: string | null
+        operation: 'provision' | 'update' | 'delete' | 'reconcile' | 'status'
+        organizationId: string
+        provider: 'kubernetes' | 'nomad'
+        refusalCode: string | null
+        requestHash: string
+        result: Record<string, unknown>
+        startedAt: string
+        status: 'pending' | 'running' | 'succeeded' | 'failed' | 'refused'
+    }
+    resource: {
+        clusterId: string | null
+        createdAt: string
+        dependency: string | null
+        error: string | null
+        externalGeneration: number | null
+        externalName: string
+        externalUid: string | null
+        externalVolumeName: string | null
+        id: string
+        lastOperationId: string | null
+        managedDatabaseId: string
+        manualPath: string | null
+        metadata: Record<string, unknown>
+        namespace: string | null
+        organizationId: string
+        provider: 'kubernetes' | 'nomad'
+        refusalCode: string | null
+        revision: number
+        specHash: string | null
+        status:
+            | 'pending'
+            | 'provisioning'
+            | 'active'
+            | 'failed'
+            | 'deleted'
+            | 'refused'
+            | 'unknown'
+        updatedAt: string
+    } | null
+}
+
+export interface DatabasesNonDockerUpdateRequest {
+    params: {
+        id: string
+    }
+    body: {
+        clusterId?: string
+        idempotencyKey?: string
+        namespace?: string
+        provider: 'kubernetes' | 'nomad'
+    }
+}
+
+export type DatabasesNonDockerUpdateResponse = {
+    operation: {
+        createdAt: string
+        dependency: string | null
+        error: string | null
+        externalName: string | null
+        externalUid: string | null
+        finishedAt: string | null
+        id: string
+        idempotencyKey: string
+        managedDatabaseId: string
+        manualPath: string | null
+        operation: 'provision' | 'update' | 'delete' | 'reconcile' | 'status'
+        organizationId: string
+        provider: 'kubernetes' | 'nomad'
+        refusalCode: string | null
+        requestHash: string
+        result: Record<string, unknown>
+        startedAt: string
+        status: 'pending' | 'running' | 'succeeded' | 'failed' | 'refused'
+    }
+    resource: {
+        clusterId: string | null
+        createdAt: string
+        dependency: string | null
+        error: string | null
+        externalGeneration: number | null
+        externalName: string
+        externalUid: string | null
+        externalVolumeName: string | null
+        id: string
+        lastOperationId: string | null
+        managedDatabaseId: string
+        manualPath: string | null
+        metadata: Record<string, unknown>
+        namespace: string | null
+        organizationId: string
+        provider: 'kubernetes' | 'nomad'
+        refusalCode: string | null
+        revision: number
+        specHash: string | null
+        status:
+            | 'pending'
+            | 'provisioning'
+            | 'active'
+            | 'failed'
+            | 'deleted'
+            | 'refused'
+            | 'unknown'
+        updatedAt: string
+    } | null
 }
 
 export interface DatabasesOperationRequest {
@@ -19065,6 +19915,68 @@ export type HealthStatusResponse = {
     version: string
 }
 
+export interface HeartbeatNotificationsListDeliveriesRequest {
+    params: {
+        id: string
+    }
+    query?: {
+        limit?: number
+    }
+}
+
+export type HeartbeatNotificationsListDeliveriesResponse = {
+    generatedAt: string
+    items: {
+        attempts: number
+        channelId: string | null
+        createdAt: string
+        deliveredAt: string | null
+        deliveryEventId: string
+        eventId: string
+        id: string
+        kind: 'late' | 'down' | 'recovered' | 'test'
+        lastError: string | null
+        monitorId: string
+        nextAttemptAt: string | null
+        occurredAt: string
+        routeId: string | null
+        status:
+            'pending' | 'delivered' | 'failed' | 'suppressed' | 'not_configured'
+        statusCode: number | null
+        updatedAt: string
+    }[]
+    limit: number
+}
+
+export interface HeartbeatNotificationsTestSendRequest {
+    params: {
+        id: string
+    }
+    body: {
+        channelId: string
+        idempotencyKey?: string
+    }
+}
+
+export type HeartbeatNotificationsTestSendResponse = {
+    attempts: number
+    channelId: string | null
+    createdAt: string
+    deliveredAt: string | null
+    deliveryEventId: string
+    eventId: string
+    id: string
+    kind: 'late' | 'down' | 'recovered' | 'test'
+    lastError: string | null
+    monitorId: string
+    nextAttemptAt: string | null
+    occurredAt: string
+    routeId: string | null
+    status: 'pending' | 'delivered' | 'failed' | 'suppressed' | 'not_configured'
+    statusCode: number | null
+    updatedAt: string
+}
+
 export type I18nGetPreferenceResponse = {
     defaultLocale: 'en' | 'de'
     locale: 'en' | 'de' | null
@@ -20068,6 +20980,54 @@ export type InboxApprovalListResponse = {
         to?: string
     }[]
     notChecked: 'approvals'[]
+}
+
+export interface InboxApprovalRequestActionRequest {
+    body: {
+        actionId: string
+        actionType: string
+        permission?: string
+        reason: string
+        requiredApprovals?: number
+        resourceHash: string
+        scope?: Record<string, unknown>
+        ttlSec?: number
+    }
+}
+
+export type InboxApprovalRequestActionResponse = {
+    actionHash: string
+    actionId: string | null
+    actionType: string | null
+    approvals: number
+    consumedAt: string | null
+    createdAt: string
+    expiresAt: string
+    id: string
+    permission: string
+    reason: string
+    requesterId: string
+    requesterName: string | null
+    requiredApprovals: number
+    resourceHash: string | null
+    scope: Record<string, unknown>
+    status: 'pending' | 'approved' | 'denied' | 'expired' | 'consumed'
+    ttlSec: number
+    via: string | null
+}
+
+export interface InboxApprovalRequireActionRequest {
+    body: {
+        actionHash?: string
+        actionId: string
+        actionType: string
+        permission?: string
+        resourceHash: string
+    }
+}
+
+export type InboxApprovalRequireActionResponse = {
+    allowed: true
 }
 
 export interface InboxAttentionAssignRequest {
@@ -23018,6 +23978,68 @@ export type LogsExploreResponse = {
     }[]
     truncated: boolean
 }
+
+export interface LogsStreamRequest {
+    query?: {
+        after?: string
+        afterId?: string
+        containers?: string[]
+        deploymentId?: string
+        environment?: string
+        follow?: boolean
+        levels?: ('info' | 'warn' | 'error')[]
+        limit?: number
+        nodeId?: string
+        projectId?: string
+        search?: string
+        serviceIds?: string[]
+        since?: string
+        streams?: ('stdout' | 'stderr')[]
+        until?: string
+    }
+}
+
+export type LogsStreamEvent =
+    | {
+          data:
+              | {
+                    line: {
+                        containerId: string
+                        containerName: string
+                        deploymentId: string | null
+                        environment: string | null
+                        id: string
+                        level: 'info' | 'warn' | 'error'
+                        message: string
+                        nodeId: string | null
+                        occurredAt: string
+                        projectId: string | null
+                        serviceId: string | null
+                        stream: 'stdout' | 'stderr'
+                    }
+                    type: 'line'
+                }
+              | {
+                    emitted: number
+                    reason: 'caught-up'
+                    type: 'end'
+                }
+          event: 'message'
+          id?: string
+          retry?: number
+      }
+    | {
+          data?: unknown
+          event: 'close'
+          id?: string
+          retry?: number
+      }
+    | {
+          data?: unknown
+          event: 'error'
+          id?: string
+          retry?: number
+      }
 
 export interface MaintenanceCreateRequest {
     body: {
@@ -33064,6 +34086,7 @@ export type ReleasesScalePreviewResponse = {
     quotaLimitReplicas: number | null
     quotaReason: string | null
     refusalCode:
+        | 'service_draft'
         | 'no_successful_deployment'
         | 'non_swarm_service'
         | 'quota_exceeded'
@@ -36174,6 +37197,720 @@ export type RuntimeAppGovernanceQuotaPoliciesUpdateResponse = {
     workloadId: string | null
 }
 
+export interface SafeFaultDrillsAbortRequest {
+    body: {
+        drillId: string
+    }
+}
+
+export type SafeFaultDrillsAbortResponse = {
+    abortRequestedAt: string | null
+    blastCap: number
+    createdAt: string
+    createdBy: string
+    failure: {
+        code: string
+        reason: string
+    } | null
+    faultPlan: {
+        kind:
+            | 'stop_replica'
+            | 'kill_pg_task'
+            | 'drop_wireguard'
+            | 'block_api_door'
+        target: Record<string, unknown>
+    }[]
+    faults: {
+        detail: Record<string, unknown> | null
+        id: string
+        injectedAt: string | null
+        kind:
+            | 'stop_replica'
+            | 'kill_pg_task'
+            | 'drop_wireguard'
+            | 'block_api_door'
+        revertedAt: string | null
+        sequence: number
+        status: 'planned' | 'injected' | 'reverted' | 'revert_failed' | 'failed'
+        target: Record<string, unknown>
+    }[]
+    finishedAt: string | null
+    id: string
+    maxBackupAgeMs: number
+    metrics: {
+        injectionMs: number
+        observationMs: number
+        recoveryMs: number
+        rtoMs: number
+    } | null
+    observationMs: number
+    preconditions: Record<string, unknown>
+    refusal: {
+        code: string
+        dependency: string
+        manualPath: string
+        reason: string
+    } | null
+    rowVersion: number
+    rtoReport: {
+        drillId: string
+        faults: {
+            detail: Record<string, unknown> | null
+            id: string
+            injectedAt: string | null
+            kind:
+                | 'stop_replica'
+                | 'kill_pg_task'
+                | 'drop_wireguard'
+                | 'block_api_door'
+            revertedAt: string | null
+            sequence: number
+            status:
+                'planned' | 'injected' | 'reverted' | 'revert_failed' | 'failed'
+            target: Record<string, unknown>
+        }[]
+        generatedAt: string
+        injectionMs: number
+        observationMs: number
+        outcome: 'completed' | 'aborted' | 'failed' | 'revert_failed'
+        recoveryChecks: {
+            detail: string | null
+            faultId: string | null
+            injectedAt: string | null
+            kind:
+                | 'stop_replica'
+                | 'kill_pg_task'
+                | 'drop_wireguard'
+                | 'block_api_door'
+            recovered: boolean
+            revertedAt: string | null
+            sequence: number
+            status:
+                'planned' | 'injected' | 'reverted' | 'revert_failed' | 'failed'
+            target: Record<string, unknown>
+        }[]
+        recoveryMs: number
+        rtoMs: number
+        scenario: string
+        timelineEvents: {
+            at: string
+            detail: Record<string, unknown> | null
+            faultId: string | null
+            id: string
+            kind: string
+            sequence: number
+        }[]
+    } | null
+    scenario: string
+    startedAt: string | null
+    status:
+        | 'planned'
+        | 'running'
+        | 'observing'
+        | 'reverting'
+        | 'completed'
+        | 'aborted'
+        | 'failed'
+        | 'revert_failed'
+        | 'blocked'
+    timeline: {
+        at: string
+        detail: Record<string, unknown> | null
+        faultId: string | null
+        id: string
+        kind: string
+        sequence: number
+    }[]
+    updatedAt: string
+    updatedBy: string
+}
+
+export type SafeFaultDrillsCatalogueResponse = {
+    description: string
+    kind: 'stop_replica' | 'kill_pg_task' | 'drop_wireguard' | 'block_api_door'
+    label: string
+    requires: string[]
+    reversible: true
+    targetKind: string
+}[]
+
+export interface SafeFaultDrillsCreateRequest {
+    body: {
+        blastCap: number
+        faults: {
+            kind:
+                | 'stop_replica'
+                | 'kill_pg_task'
+                | 'drop_wireguard'
+                | 'block_api_door'
+            target: Record<string, unknown>
+        }[]
+        maxBackupAgeMs?: number
+        observationMs?: number
+        scenario: string
+    }
+}
+
+export type SafeFaultDrillsCreateResponse = {
+    abortRequestedAt: string | null
+    blastCap: number
+    createdAt: string
+    createdBy: string
+    failure: {
+        code: string
+        reason: string
+    } | null
+    faultPlan: {
+        kind:
+            | 'stop_replica'
+            | 'kill_pg_task'
+            | 'drop_wireguard'
+            | 'block_api_door'
+        target: Record<string, unknown>
+    }[]
+    faults: {
+        detail: Record<string, unknown> | null
+        id: string
+        injectedAt: string | null
+        kind:
+            | 'stop_replica'
+            | 'kill_pg_task'
+            | 'drop_wireguard'
+            | 'block_api_door'
+        revertedAt: string | null
+        sequence: number
+        status: 'planned' | 'injected' | 'reverted' | 'revert_failed' | 'failed'
+        target: Record<string, unknown>
+    }[]
+    finishedAt: string | null
+    id: string
+    maxBackupAgeMs: number
+    metrics: {
+        injectionMs: number
+        observationMs: number
+        recoveryMs: number
+        rtoMs: number
+    } | null
+    observationMs: number
+    preconditions: Record<string, unknown>
+    refusal: {
+        code: string
+        dependency: string
+        manualPath: string
+        reason: string
+    } | null
+    rowVersion: number
+    rtoReport: {
+        drillId: string
+        faults: {
+            detail: Record<string, unknown> | null
+            id: string
+            injectedAt: string | null
+            kind:
+                | 'stop_replica'
+                | 'kill_pg_task'
+                | 'drop_wireguard'
+                | 'block_api_door'
+            revertedAt: string | null
+            sequence: number
+            status:
+                'planned' | 'injected' | 'reverted' | 'revert_failed' | 'failed'
+            target: Record<string, unknown>
+        }[]
+        generatedAt: string
+        injectionMs: number
+        observationMs: number
+        outcome: 'completed' | 'aborted' | 'failed' | 'revert_failed'
+        recoveryChecks: {
+            detail: string | null
+            faultId: string | null
+            injectedAt: string | null
+            kind:
+                | 'stop_replica'
+                | 'kill_pg_task'
+                | 'drop_wireguard'
+                | 'block_api_door'
+            recovered: boolean
+            revertedAt: string | null
+            sequence: number
+            status:
+                'planned' | 'injected' | 'reverted' | 'revert_failed' | 'failed'
+            target: Record<string, unknown>
+        }[]
+        recoveryMs: number
+        rtoMs: number
+        scenario: string
+        timelineEvents: {
+            at: string
+            detail: Record<string, unknown> | null
+            faultId: string | null
+            id: string
+            kind: string
+            sequence: number
+        }[]
+    } | null
+    scenario: string
+    startedAt: string | null
+    status:
+        | 'planned'
+        | 'running'
+        | 'observing'
+        | 'reverting'
+        | 'completed'
+        | 'aborted'
+        | 'failed'
+        | 'revert_failed'
+        | 'blocked'
+    timeline: {
+        at: string
+        detail: Record<string, unknown> | null
+        faultId: string | null
+        id: string
+        kind: string
+        sequence: number
+    }[]
+    updatedAt: string
+    updatedBy: string
+}
+
+export interface SafeFaultDrillsGetRequest {
+    query: {
+        drillId: string
+    }
+}
+
+export type SafeFaultDrillsGetResponse = {
+    abortRequestedAt: string | null
+    blastCap: number
+    createdAt: string
+    createdBy: string
+    failure: {
+        code: string
+        reason: string
+    } | null
+    faultPlan: {
+        kind:
+            | 'stop_replica'
+            | 'kill_pg_task'
+            | 'drop_wireguard'
+            | 'block_api_door'
+        target: Record<string, unknown>
+    }[]
+    faults: {
+        detail: Record<string, unknown> | null
+        id: string
+        injectedAt: string | null
+        kind:
+            | 'stop_replica'
+            | 'kill_pg_task'
+            | 'drop_wireguard'
+            | 'block_api_door'
+        revertedAt: string | null
+        sequence: number
+        status: 'planned' | 'injected' | 'reverted' | 'revert_failed' | 'failed'
+        target: Record<string, unknown>
+    }[]
+    finishedAt: string | null
+    id: string
+    maxBackupAgeMs: number
+    metrics: {
+        injectionMs: number
+        observationMs: number
+        recoveryMs: number
+        rtoMs: number
+    } | null
+    observationMs: number
+    preconditions: Record<string, unknown>
+    refusal: {
+        code: string
+        dependency: string
+        manualPath: string
+        reason: string
+    } | null
+    rowVersion: number
+    rtoReport: {
+        drillId: string
+        faults: {
+            detail: Record<string, unknown> | null
+            id: string
+            injectedAt: string | null
+            kind:
+                | 'stop_replica'
+                | 'kill_pg_task'
+                | 'drop_wireguard'
+                | 'block_api_door'
+            revertedAt: string | null
+            sequence: number
+            status:
+                'planned' | 'injected' | 'reverted' | 'revert_failed' | 'failed'
+            target: Record<string, unknown>
+        }[]
+        generatedAt: string
+        injectionMs: number
+        observationMs: number
+        outcome: 'completed' | 'aborted' | 'failed' | 'revert_failed'
+        recoveryChecks: {
+            detail: string | null
+            faultId: string | null
+            injectedAt: string | null
+            kind:
+                | 'stop_replica'
+                | 'kill_pg_task'
+                | 'drop_wireguard'
+                | 'block_api_door'
+            recovered: boolean
+            revertedAt: string | null
+            sequence: number
+            status:
+                'planned' | 'injected' | 'reverted' | 'revert_failed' | 'failed'
+            target: Record<string, unknown>
+        }[]
+        recoveryMs: number
+        rtoMs: number
+        scenario: string
+        timelineEvents: {
+            at: string
+            detail: Record<string, unknown> | null
+            faultId: string | null
+            id: string
+            kind: string
+            sequence: number
+        }[]
+    } | null
+    scenario: string
+    startedAt: string | null
+    status:
+        | 'planned'
+        | 'running'
+        | 'observing'
+        | 'reverting'
+        | 'completed'
+        | 'aborted'
+        | 'failed'
+        | 'revert_failed'
+        | 'blocked'
+    timeline: {
+        at: string
+        detail: Record<string, unknown> | null
+        faultId: string | null
+        id: string
+        kind: string
+        sequence: number
+    }[]
+    updatedAt: string
+    updatedBy: string
+}
+
+export interface SafeFaultDrillsListRequest {
+    query?: {
+        limit?: number
+    }
+}
+
+export type SafeFaultDrillsListResponse = {
+    abortRequestedAt: string | null
+    blastCap: number
+    createdAt: string
+    createdBy: string
+    failure: {
+        code: string
+        reason: string
+    } | null
+    faultPlan: {
+        kind:
+            | 'stop_replica'
+            | 'kill_pg_task'
+            | 'drop_wireguard'
+            | 'block_api_door'
+        target: Record<string, unknown>
+    }[]
+    faults: {
+        detail: Record<string, unknown> | null
+        id: string
+        injectedAt: string | null
+        kind:
+            | 'stop_replica'
+            | 'kill_pg_task'
+            | 'drop_wireguard'
+            | 'block_api_door'
+        revertedAt: string | null
+        sequence: number
+        status: 'planned' | 'injected' | 'reverted' | 'revert_failed' | 'failed'
+        target: Record<string, unknown>
+    }[]
+    finishedAt: string | null
+    id: string
+    maxBackupAgeMs: number
+    metrics: {
+        injectionMs: number
+        observationMs: number
+        recoveryMs: number
+        rtoMs: number
+    } | null
+    observationMs: number
+    preconditions: Record<string, unknown>
+    refusal: {
+        code: string
+        dependency: string
+        manualPath: string
+        reason: string
+    } | null
+    rowVersion: number
+    rtoReport: {
+        drillId: string
+        faults: {
+            detail: Record<string, unknown> | null
+            id: string
+            injectedAt: string | null
+            kind:
+                | 'stop_replica'
+                | 'kill_pg_task'
+                | 'drop_wireguard'
+                | 'block_api_door'
+            revertedAt: string | null
+            sequence: number
+            status:
+                'planned' | 'injected' | 'reverted' | 'revert_failed' | 'failed'
+            target: Record<string, unknown>
+        }[]
+        generatedAt: string
+        injectionMs: number
+        observationMs: number
+        outcome: 'completed' | 'aborted' | 'failed' | 'revert_failed'
+        recoveryChecks: {
+            detail: string | null
+            faultId: string | null
+            injectedAt: string | null
+            kind:
+                | 'stop_replica'
+                | 'kill_pg_task'
+                | 'drop_wireguard'
+                | 'block_api_door'
+            recovered: boolean
+            revertedAt: string | null
+            sequence: number
+            status:
+                'planned' | 'injected' | 'reverted' | 'revert_failed' | 'failed'
+            target: Record<string, unknown>
+        }[]
+        recoveryMs: number
+        rtoMs: number
+        scenario: string
+        timelineEvents: {
+            at: string
+            detail: Record<string, unknown> | null
+            faultId: string | null
+            id: string
+            kind: string
+            sequence: number
+        }[]
+    } | null
+    scenario: string
+    startedAt: string | null
+    status:
+        | 'planned'
+        | 'running'
+        | 'observing'
+        | 'reverting'
+        | 'completed'
+        | 'aborted'
+        | 'failed'
+        | 'revert_failed'
+        | 'blocked'
+    timeline: {
+        at: string
+        detail: Record<string, unknown> | null
+        faultId: string | null
+        id: string
+        kind: string
+        sequence: number
+    }[]
+    updatedAt: string
+    updatedBy: string
+}[]
+
+export interface SafeFaultDrillsReportRequest {
+    query: {
+        drillId: string
+    }
+}
+
+export type SafeFaultDrillsReportResponse = {
+    drillId: string
+    faults: {
+        detail: Record<string, unknown> | null
+        id: string
+        injectedAt: string | null
+        kind:
+            | 'stop_replica'
+            | 'kill_pg_task'
+            | 'drop_wireguard'
+            | 'block_api_door'
+        revertedAt: string | null
+        sequence: number
+        status: 'planned' | 'injected' | 'reverted' | 'revert_failed' | 'failed'
+        target: Record<string, unknown>
+    }[]
+    generatedAt: string
+    injectionMs: number
+    observationMs: number
+    outcome: 'completed' | 'aborted' | 'failed' | 'revert_failed'
+    recoveryChecks: {
+        detail: string | null
+        faultId: string | null
+        injectedAt: string | null
+        kind:
+            | 'stop_replica'
+            | 'kill_pg_task'
+            | 'drop_wireguard'
+            | 'block_api_door'
+        recovered: boolean
+        revertedAt: string | null
+        sequence: number
+        status: 'planned' | 'injected' | 'reverted' | 'revert_failed' | 'failed'
+        target: Record<string, unknown>
+    }[]
+    recoveryMs: number
+    rtoMs: number
+    scenario: string
+    timelineEvents: {
+        at: string
+        detail: Record<string, unknown> | null
+        faultId: string | null
+        id: string
+        kind: string
+        sequence: number
+    }[]
+}
+
+export interface SafeFaultDrillsStartRequest {
+    body: {
+        drillId: string
+    }
+}
+
+export type SafeFaultDrillsStartResponse = {
+    abortRequestedAt: string | null
+    blastCap: number
+    createdAt: string
+    createdBy: string
+    failure: {
+        code: string
+        reason: string
+    } | null
+    faultPlan: {
+        kind:
+            | 'stop_replica'
+            | 'kill_pg_task'
+            | 'drop_wireguard'
+            | 'block_api_door'
+        target: Record<string, unknown>
+    }[]
+    faults: {
+        detail: Record<string, unknown> | null
+        id: string
+        injectedAt: string | null
+        kind:
+            | 'stop_replica'
+            | 'kill_pg_task'
+            | 'drop_wireguard'
+            | 'block_api_door'
+        revertedAt: string | null
+        sequence: number
+        status: 'planned' | 'injected' | 'reverted' | 'revert_failed' | 'failed'
+        target: Record<string, unknown>
+    }[]
+    finishedAt: string | null
+    id: string
+    maxBackupAgeMs: number
+    metrics: {
+        injectionMs: number
+        observationMs: number
+        recoveryMs: number
+        rtoMs: number
+    } | null
+    observationMs: number
+    preconditions: Record<string, unknown>
+    refusal: {
+        code: string
+        dependency: string
+        manualPath: string
+        reason: string
+    } | null
+    rowVersion: number
+    rtoReport: {
+        drillId: string
+        faults: {
+            detail: Record<string, unknown> | null
+            id: string
+            injectedAt: string | null
+            kind:
+                | 'stop_replica'
+                | 'kill_pg_task'
+                | 'drop_wireguard'
+                | 'block_api_door'
+            revertedAt: string | null
+            sequence: number
+            status:
+                'planned' | 'injected' | 'reverted' | 'revert_failed' | 'failed'
+            target: Record<string, unknown>
+        }[]
+        generatedAt: string
+        injectionMs: number
+        observationMs: number
+        outcome: 'completed' | 'aborted' | 'failed' | 'revert_failed'
+        recoveryChecks: {
+            detail: string | null
+            faultId: string | null
+            injectedAt: string | null
+            kind:
+                | 'stop_replica'
+                | 'kill_pg_task'
+                | 'drop_wireguard'
+                | 'block_api_door'
+            recovered: boolean
+            revertedAt: string | null
+            sequence: number
+            status:
+                'planned' | 'injected' | 'reverted' | 'revert_failed' | 'failed'
+            target: Record<string, unknown>
+        }[]
+        recoveryMs: number
+        rtoMs: number
+        scenario: string
+        timelineEvents: {
+            at: string
+            detail: Record<string, unknown> | null
+            faultId: string | null
+            id: string
+            kind: string
+            sequence: number
+        }[]
+    } | null
+    scenario: string
+    startedAt: string | null
+    status:
+        | 'planned'
+        | 'running'
+        | 'observing'
+        | 'reverting'
+        | 'completed'
+        | 'aborted'
+        | 'failed'
+        | 'revert_failed'
+        | 'blocked'
+    timeline: {
+        at: string
+        detail: Record<string, unknown> | null
+        faultId: string | null
+        id: string
+        kind: string
+        sequence: number
+    }[]
+    updatedAt: string
+    updatedBy: string
+}
+
 export interface SavedViewsCreateRequest {
     body: {
         filters: Record<string, string | string[] | number | boolean | null>
@@ -37058,6 +38795,154 @@ export type ScheduleExecutorsUpdateResponse = {
         updatedAt: string
     }
 }
+
+export interface SchemaCompatibilitySchemaCompatibilityCheckJoinRequest {
+    body: {
+        allowNMinusOne?: boolean
+        appVersion: string
+        localSchemaVersion: string
+        nodeId: string
+        previousSchemaVersion?: string | null
+    }
+}
+
+export type SchemaCompatibilitySchemaCompatibilityCheckJoinResponse = {
+    compatible: true
+}
+
+export interface SchemaCompatibilitySchemaCompatibilityCheckReadinessRequest {
+    body: {
+        allowNMinusOne?: boolean
+        nodeId: string
+        previousSchemaVersion?: string | null
+    }
+}
+
+export type SchemaCompatibilitySchemaCompatibilityCheckReadinessResponse = {
+    clusterSchemaVersion: string
+    ready: true
+    schemaVersion: string
+}
+
+export interface SchemaCompatibilitySchemaCompatibilityCheckUpgradeRequest {
+    body: {
+        appVersion?: string
+        currentSchemaVersion: string
+        currentVersion: string
+        requiredAppVersion?: string
+        targetSchemaVersion: string
+        targetVersion: string
+    }
+}
+
+export type SchemaCompatibilitySchemaCompatibilityCheckUpgradeResponse = {
+    compatible: true
+}
+
+export interface SchemaCompatibilitySchemaCompatibilityMatrixRequest {
+    query?: {
+        allowNMinusOne?: boolean
+        previousSchemaVersion?: string
+    }
+}
+
+export type SchemaCompatibilitySchemaCompatibilityMatrixResponse =
+    | {
+          available: true
+          clusterSchemaVersion: string
+          nMinusOne: {
+              allowed: boolean
+              previousSchemaVersion: string | null
+          }
+          requiredAppVersion: string
+          rows: {
+              appVersion: string
+              code?:
+                  | 'SCHEMA_BEHIND'
+                  | 'SCHEMA_AHEAD'
+                  | 'SCHEMA_INCOMPATIBLE'
+                  | 'SCHEMA_STATE_UNKNOWN'
+              nodeId: string
+              reason?: string
+              schemaVersion: string
+              status:
+                  'compatible' | 'SCHEMA_BEHIND' | 'SCHEMA_AHEAD' | 'unknown'
+          }[]
+      }
+    | {
+          available: false
+          dependency: string
+          manualPath: string
+          reason: string
+      }
+
+export interface SchemaCompatibilitySchemaCompatibilityRecomputeConsensusRequest {
+    body: {
+        activeNodeIds: string[]
+        requiredAppVersion?: string
+    }
+}
+
+export type SchemaCompatibilitySchemaCompatibilityRecomputeConsensusResponse = {
+    clusterSchemaVersion: string
+    consensusNodeIds: string[]
+    lastConsensusAt: string
+    recordVersion: number
+    requiredAppVersion: string
+    updatedAt: string
+}
+
+export interface SchemaCompatibilitySchemaCompatibilityReportRequest {
+    body: {
+        appVersion: string
+        appliedMigrations: string[]
+        nodeId: string
+        schemaVersion: string
+    }
+}
+
+export type SchemaCompatibilitySchemaCompatibilityReportResponse = {
+    appVersion: string
+    appliedMigrations: string[]
+    createdAt: string
+    lastVerification: string
+    nodeId: string
+    schemaVersion: string
+    updatedAt: string
+}
+
+export type SchemaCompatibilitySchemaCompatibilityStatusResponse =
+    | {
+          available: true
+          clusterSchemaVersion: string
+          consensusNodeIds: string[]
+          lastConsensusAt: string
+          nMinusOne: {
+              allowed: boolean
+              previousSchemaVersion: string | null
+          }
+          recordVersion: number
+          requiredAppVersion: string
+          rows: {
+              appVersion: string
+              code?:
+                  | 'SCHEMA_BEHIND'
+                  | 'SCHEMA_AHEAD'
+                  | 'SCHEMA_INCOMPATIBLE'
+                  | 'SCHEMA_STATE_UNKNOWN'
+              nodeId: string
+              reason?: string
+              schemaVersion: string
+              status:
+                  'compatible' | 'SCHEMA_BEHIND' | 'SCHEMA_AHEAD' | 'unknown'
+          }[]
+      }
+    | {
+          available: false
+          dependency: string
+          manualPath: string
+          reason: string
+      }
 
 export interface SearchGetRequest {
     query?: {
@@ -49769,6 +51654,192 @@ export type StatusDomainsVerifyResponse = {
         verificationError: string | null
         verificationStatus: 'pending' | 'verified' | 'failed'
     }
+}
+
+export interface StatusDomainsRoutingPublishRouteRequest {
+    params: {
+        domainId: string
+    }
+    body: {
+        rootId: string
+    }
+}
+
+export type StatusDomainsRoutingPublishRouteResponse = {
+    domainId: string
+    hostname: string
+    provider: string
+    publishedAt: string | null
+    refusal: {
+        code: string
+        dependency: string
+        manualPath: string
+        message: string
+    } | null
+    routeName: string
+    routeRef: string | null
+    status: 'published' | 'refused' | 'withdrawn'
+    target:
+        | {
+              kind: 'api'
+          }
+        | {
+              kind: 'container'
+              name: string
+              port: number
+          }
+        | {
+              kind: 'url'
+              url: string
+          }
+        | null
+    tlsLane: 'public' | 'public-tls' | null
+    tlsMode: 'acme' | 'edge' | 'none' | null
+    updatedAt: string
+    withdrawnAt: string | null
+}
+
+export interface StatusDomainsRoutingRenewCertificateRequest {
+    params: {
+        domainId: string
+    }
+    body: {
+        rootId: string
+    }
+}
+
+export type StatusDomainsRoutingRenewCertificateResponse = {
+    certificate: {
+        fingerprintSha256: string
+        issuer: string
+        notAfter: string
+        notBefore: string
+        sans: string[]
+        serial: string
+        subject: string
+    } | null
+    challengeName: string
+    challengeToken: string
+    challengeType: 'txt' | 'cname'
+    createdAt: string
+    createdBy: string | null
+    hostname: string
+    id: string
+    isActive: boolean
+    lastVerifiedAt: string | null
+    renewalStatus: 'not_applicable' | 'valid' | 'expiring' | 'expired'
+    rowVersion: number
+    tlsIssuedAt: string | null
+    tlsLastError: string | null
+    tlsNextRenewalAt: string | null
+    tlsRequestedAt: string | null
+    tlsStatus:
+        | 'not_requested'
+        | 'requested'
+        | 'pending'
+        | 'issued'
+        | 'expiring'
+        | 'expired'
+        | 'failed'
+    updatedAt: string
+    updatedBy: string | null
+    verificationError: string | null
+    verificationStatus: 'pending' | 'verified' | 'failed'
+}
+
+export interface StatusDomainsRoutingRollbackCertificateRequest {
+    params: {
+        domainId: string
+    }
+    body: {
+        rootId: string
+        toVersionId?: string
+    }
+}
+
+export type StatusDomainsRoutingRollbackCertificateResponse = {
+    certificate: {
+        fingerprintSha256: string
+        issuer: string
+        notAfter: string
+        notBefore: string
+        sans: string[]
+        serial: string
+        subject: string
+    } | null
+    challengeName: string
+    challengeToken: string
+    challengeType: 'txt' | 'cname'
+    createdAt: string
+    createdBy: string | null
+    hostname: string
+    id: string
+    isActive: boolean
+    lastVerifiedAt: string | null
+    renewalStatus: 'not_applicable' | 'valid' | 'expiring' | 'expired'
+    rowVersion: number
+    tlsIssuedAt: string | null
+    tlsLastError: string | null
+    tlsNextRenewalAt: string | null
+    tlsRequestedAt: string | null
+    tlsStatus:
+        | 'not_requested'
+        | 'requested'
+        | 'pending'
+        | 'issued'
+        | 'expiring'
+        | 'expired'
+        | 'failed'
+    updatedAt: string
+    updatedBy: string | null
+    verificationError: string | null
+    verificationStatus: 'pending' | 'verified' | 'failed'
+}
+
+export interface StatusDomainsRoutingRouteBindingRequest {
+    params: {
+        domainId: string
+    }
+    query: {
+        rootId: string
+    }
+}
+
+export type StatusDomainsRoutingRouteBindingResponse = {
+    binding: {
+        domainId: string
+        hostname: string
+        provider: string
+        publishedAt: string | null
+        refusal: {
+            code: string
+            dependency: string
+            manualPath: string
+            message: string
+        } | null
+        routeName: string
+        routeRef: string | null
+        status: 'published' | 'refused' | 'withdrawn'
+        target:
+            | {
+                  kind: 'api'
+              }
+            | {
+                  kind: 'container'
+                  name: string
+                  port: number
+              }
+            | {
+                  kind: 'url'
+                  url: string
+              }
+            | null
+        tlsLane: 'public' | 'public-tls' | null
+        tlsMode: 'acme' | 'edge' | 'none' | null
+        updatedAt: string
+        withdrawnAt: string | null
+    } | null
+    generatedAt: string
 }
 
 export interface StatusPageChecksRequest {

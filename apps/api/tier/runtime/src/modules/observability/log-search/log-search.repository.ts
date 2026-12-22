@@ -1,11 +1,10 @@
 import { and, desc } from 'drizzle-orm'
 
-import { runtimeLogs } from '@deployer/schema/global/runtime/logs'
+import type { ParsedLogSearchQuery } from '@deployer/runtime-contracts/modules/logs'
 import type { RuntimeLogLine } from '@deployer/runtime-contracts/modules/observability/index'
 import type { LogSearchQuery } from '@deployer/runtime-contracts/modules/observability/log-search'
+import { runtimeLogs } from '@deployer/schema/global/runtime/logs'
 import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/database/services/global-database.service'
-
-import type { ParsedLogSearchQuery } from '@deployer/runtime-contracts/modules/logs'
 
 import { escapeLogSearchLike, logSearchWhere } from './log-search.model'
 

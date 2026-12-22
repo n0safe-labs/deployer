@@ -5,7 +5,6 @@ import {
     type RuntimeDatabaseConnectionDelivery,
     type RuntimeDatabaseCredentialLease,
     type RuntimeDatabaseCredentialLeaseInput,
-    type RuntimeDatabaseCredentialLeaseStatus,
     type RuntimeDatabaseCredentialRedeem,
     type RuntimeDatabaseCredentialRedeemInput,
     type RuntimeDatabaseCredentialRevoke,
@@ -18,24 +17,17 @@ import {
 
 import { databaseConnectionString } from '../database/managed-database/managed-database.rules'
 import {
-    RuntimeAppG03ConflictError,
-    RuntimeAppG03InvalidArgumentError,
-    RuntimeAppG03NotFoundError,
-    RuntimeAppG03PreconditionError,
-    RuntimeAppG03QuotaExceededError,
-    RuntimeAppG03UnavailableError,
-    type RuntimeAppG03ServiceError,
-} from './runtime-app.g03.errors'
+    DatabaseConnectionDeliveryError,
+    DatabaseConnectionDeliveryWriter,
+} from '../deployment/services/database-connection-delivery/database-connection-delivery.writer'
+
 import {
-    RuntimeAppG03Repository,
-    recordRuntimeAppG03Audit,
-} from './runtime-app.g03.repository'
-import {
-    databaseCredentialRef,
-    databaseHostForRow,
-    selectWorkloadDatabase,
-    type WorkloadManagedDatabaseRow,
-} from './runtime-app.g03.rules'
+    RuntimeDatabaseCredentialLeaseIdempotencyConflictError,
+    RuntimeDatabaseCredentialRepository,
+    RuntimeDatabaseCredentialSourcePort,
+    toRuntimeDatabaseCredentialLease,
+    type RuntimeDatabaseCredentialLeaseRecord,
+} from './runtime-app.database-credentials.repository'
 import {
     DATABASE_CONNECTION_HELPER_DEPENDENCY,
     DATABASE_CONNECTION_HELPER_MANUAL_PATH,
@@ -57,18 +49,30 @@ import {
     sanitizeRevokeReason,
 } from './runtime-app.database-credentials.rules'
 import {
-    RuntimeDatabaseCredentialLeaseIdempotencyConflictError,
-    RuntimeDatabaseCredentialRepository,
-    RuntimeDatabaseCredentialSourcePort,
-    toRuntimeDatabaseCredentialLease,
-    type RuntimeDatabaseCredentialLeaseRecord,
-} from './runtime-app.database-credentials.repository'
-import {
     DATABASE_CONNECTION_DELIVERY_TARGET_DIR,
     RuntimeDatabaseConnectionDeliveryConfigPort,
     buildDatabaseConnectionDeliveryPlan,
     validateDeliveryPath,
 } from './runtime-app.database-delivery.rules'
+import {
+    RuntimeAppG03ConflictError,
+    RuntimeAppG03InvalidArgumentError,
+    RuntimeAppG03NotFoundError,
+    RuntimeAppG03PreconditionError,
+    RuntimeAppG03QuotaExceededError,
+    RuntimeAppG03UnavailableError,
+    type RuntimeAppG03ServiceError,
+} from './runtime-app.g03.errors'
+import {
+    RuntimeAppG03Repository,
+    recordRuntimeAppG03Audit,
+} from './runtime-app.g03.repository'
+import {
+    databaseCredentialRef,
+    databaseHostForRow,
+    selectWorkloadDatabase,
+    type WorkloadManagedDatabaseRow,
+} from './runtime-app.g03.rules'
 
 export type RuntimeAppDatabaseCredentialsServiceOptions = {
     readonly now?: () => Date
@@ -372,13 +376,8 @@ export class RuntimeAppDatabaseCredentialsService extends Context.Service<
         ): ReturnType<RuntimeAppDatabaseCredentialsServiceShape['list']> {
             return Effect.gen({ self: this }, function* () {
                 const now = this.now()
-                const limit = query.limit ?? 20
-                if (
-                    typeof limit !== 'number' ||
-                    !Number.isInteger(limit) ||
-                    limit < 1 ||
-                    limit > 100
-                ) {
+                const limit = query.limit
+                if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
                     return yield* Effect.fail(
                         new RuntimeAppG03InvalidArgumentError(
                             'invalid_limit',
@@ -462,13 +461,12 @@ export class RuntimeAppDatabaseCredentialsService extends Context.Service<
             return Effect.gen({ self: this }, function* () {
                 const now = this.now()
                 const action = 'database.credential.lease'
-                const service = this
                 const fail = (
                     error: RuntimeAppG03ServiceError,
                     metadata: Record<string, unknown>
                 ) =>
-                    Effect.gen(function* () {
-                        yield* service.audit(claims, {
+                    Effect.gen({ self: this }, function* () {
+                        yield* this.audit(claims, {
                             action,
                             outcome: 'failed',
                             reason: error.reason,
@@ -684,7 +682,6 @@ export class RuntimeAppDatabaseCredentialsService extends Context.Service<
             return Effect.gen({ self: this }, function* () {
                 const now = this.now()
                 const action = 'database.credential.redeem'
-                const service = this
                 const repository = yield* RuntimeDatabaseCredentialRepository
                 const row = yield* attemptStore(() =>
                     repository.findLease(claims, input.leaseId)
@@ -693,8 +690,8 @@ export class RuntimeAppDatabaseCredentialsService extends Context.Service<
                     error: RuntimeAppG03ServiceError,
                     metadata: Record<string, unknown>
                 ) =>
-                    Effect.gen(function* () {
-                        yield* service.audit(claims, {
+                    Effect.gen({ self: this }, function* () {
+                        yield* this.audit(claims, {
                             action,
                             outcome: 'failed',
                             leaseId: input.leaseId,
@@ -901,7 +898,6 @@ export class RuntimeAppDatabaseCredentialsService extends Context.Service<
                 if (
                     row.status === 'active' ||
                     row.status === 'overlap' ||
-                    row.status === 'expired' ||
                     isCredentialLeaseExpired(row, now)
                 ) {
                     const updated = yield* attemptStore(() =>
@@ -1008,6 +1004,7 @@ export class RuntimeAppDatabaseCredentialsService extends Context.Service<
         > {
             return Effect.gen({ self: this }, function* () {
                 const now = this.now()
+                const action = 'database.credential.connection_delivery'
                 const rows = yield* this.loadRows(claims)
                 const selected = yield* selectDatabase(rows, query.databaseId)
                 yield* ensureDatabaseRunning(selected)
@@ -1100,7 +1097,65 @@ export class RuntimeAppDatabaseCredentialsService extends Context.Service<
                         )
                     )
                 }
-                return buildDatabaseConnectionDeliveryPlan({
+                const envelope = parseCredentialEnvelope(
+                    lease.credentialCiphertext
+                )
+                if (envelope === null) {
+                    yield* this.audit(claims, {
+                        action,
+                        outcome: 'failed',
+                        leaseId: lease.id,
+                        reason: 'connection_delivery_unavailable',
+                        metadata: {
+                            databaseId: selected.id,
+                            generation: lease.generation,
+                        },
+                        now,
+                    })
+                    return yield* Effect.fail(credentialUnavailable())
+                }
+                const written = yield* Effect.tryPromise({
+                    try: async (signal) => {
+                        signal.throwIfAborted()
+                        const result =
+                            await new DatabaseConnectionDeliveryWriter({
+                                now: () => now,
+                            }).write({
+                                sourceDir: mount.value,
+                                targetDir: target.value,
+                                databaseId: selected.id,
+                                engine: envelope.engine,
+                                host: envelope.host,
+                                port: envelope.port,
+                                databaseName: envelope.databaseName,
+                                username: envelope.username,
+                                password: envelope.password,
+                            })
+                        signal.throwIfAborted()
+                        return result
+                    },
+                    catch: (cause) =>
+                        cause instanceof DatabaseConnectionDeliveryError
+                            ? new RuntimeAppG03PreconditionError(
+                                  'connection_delivery_unavailable',
+                                  cause.message,
+                                  {
+                                      dependency: cause.dependency,
+                                      manualPath: cause.manualPath,
+                                  }
+                              )
+                            : new RuntimeAppG03PreconditionError(
+                                  'connection_delivery_unavailable',
+                                  'The database connection files could not be delivered',
+                                  {
+                                      dependency:
+                                          DATABASE_CREDENTIAL_MOUNT_DEPENDENCY,
+                                      manualPath:
+                                          DATABASE_CREDENTIAL_MOUNT_MANUAL_PATH,
+                                  }
+                              ),
+                })
+                const plan = buildDatabaseConnectionDeliveryPlan({
                     databaseId: selected.id,
                     engine: selected.engine,
                     host: databaseHostForRow(selected),
@@ -1112,6 +1167,19 @@ export class RuntimeAppDatabaseCredentialsService extends Context.Service<
                     targetDir: target.value,
                     generatedAt: now,
                 })
+                yield* this.audit(claims, {
+                    action,
+                    outcome: 'allowed',
+                    leaseId: lease.id,
+                    metadata: {
+                        databaseId: selected.id,
+                        generation: lease.generation,
+                        fileCount: written.files.length,
+                        previousPreserved: written.previousPreserved,
+                    },
+                    now,
+                })
+                return plan
             })
         }
     }

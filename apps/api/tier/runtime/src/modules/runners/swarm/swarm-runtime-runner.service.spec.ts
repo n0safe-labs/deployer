@@ -20,6 +20,7 @@ import { provideTo, run } from '../testing'
 import { computeTaskStateCheck } from './swarm-runner.helpers'
 import { SwarmRuntimeRunner } from './swarm-runtime-runner.service'
 
+import type { SwarmFleetAdmissionBundle } from '../../deployment/services/workload-token/deployment-fleet-admission.loader'
 import type {
     RuntimeExecutionInput,
     RuntimeExecutionResult,
@@ -141,9 +142,11 @@ describe('SwarmRuntimeRunner', () => {
         password: string
         serveraddress: string
     } | null = null
+    let fleetAdmissionBundle: SwarmFleetAdmissionBundle | null = null
 
     beforeEach(() => {
         registryAuth = null
+        fleetAdmissionBundle = null
         runnerEnv = {}
         swarmServices = {
             inspect: vi.fn(() =>
@@ -235,38 +238,50 @@ describe('SwarmRuntimeRunner', () => {
                 })
             ),
         }
-        service = provideTo(new SwarmRuntimeRunner.live(), (effect) =>
-            effect.pipe(
-                Effect.provideService(DockerEngine, {
-                    swarmServices,
-                    networks,
-                    containers,
-                    swarmSecrets,
-                    swarmConfigs,
-                } as never),
-                Effect.provideService(SwarmCluster, clusterService as never),
-                Effect.provideService(
-                    DeploymentRepositoryPort,
-                    repository as never
-                ),
-                // The runner resolves the PLATFORM OVERLAY name through `EnvService`; only `DEPLOYER_PREFIX` is
-                // read, and "" is the default unprefixed install.
-                Effect.provideService(RunnerEnvPort, {
-                    get: vi.fn(
-                        (key: string) =>
-                            runnerEnv[key] ??
-                            (key === 'DEPLOYER_PREFIX' ? '' : undefined)
+        service = provideTo(
+            new SwarmRuntimeRunner.live({
+                loadFleetAdmission: () =>
+                    Effect.succeed(fleetAdmissionBundle) as Effect.Effect<
+                        SwarmFleetAdmissionBundle | null,
+                        unknown,
+                        RuntimeDb | RuntimeDatabasePort
+                    >,
+            }),
+            (effect) =>
+                effect.pipe(
+                    Effect.provideService(DockerEngine, {
+                        swarmServices,
+                        networks,
+                        containers,
+                        swarmSecrets,
+                        swarmConfigs,
+                    } as never),
+                    Effect.provideService(
+                        SwarmCluster,
+                        clusterService as never
                     ),
-                } as never),
-                Effect.provideService(RegistryCredentials, {
-                    list: () => Effect.succeed([]),
-                    authForImage: () => Effect.succeed(registryAuth),
-                } as never),
-                // The credential service yields these when it runs; this fake does not read them.
-                Effect.provideService(RuntimeDb, {} as never),
-                Effect.provideService(RuntimeDatabasePort, {} as never),
-                Effect.provideService(WorkloadEgress, egress as never)
-            )
+                    Effect.provideService(
+                        DeploymentRepositoryPort,
+                        repository as never
+                    ),
+                    // The runner resolves the PLATFORM OVERLAY name through `EnvService`; only `DEPLOYER_PREFIX` is
+                    // read, and "" is the default unprefixed install.
+                    Effect.provideService(RunnerEnvPort, {
+                        get: vi.fn(
+                            (key: string) =>
+                                runnerEnv[key] ??
+                                (key === 'DEPLOYER_PREFIX' ? '' : undefined)
+                        ),
+                    } as never),
+                    Effect.provideService(RegistryCredentials, {
+                        list: () => Effect.succeed([]),
+                        authForImage: () => Effect.succeed(registryAuth),
+                    } as never),
+                    // The credential service yields these when it runs; this fake does not read them.
+                    Effect.provideService(RuntimeDb, {} as never),
+                    Effect.provideService(RuntimeDatabasePort, {} as never),
+                    Effect.provideService(WorkloadEgress, egress as never)
+                )
         )
     })
 
@@ -1489,6 +1504,106 @@ describe('SwarmRuntimeRunner', () => {
             expect(
                 spec.TaskTemplate.ContainerSpec.Labels['deployer.egress.chain']
             ).toBe('DEPLOYER-EG-1234abcd')
+        })
+    })
+
+    describe('fleet admission', () => {
+        const readyNode = {
+            nodeId: 'node-1',
+            status: 'active',
+            healthy: true,
+            maxCpuMillicores: 2000,
+            maxMemoryMb: 2048,
+        }
+        const enabledAllocation = {
+            serverNodeId: 'node-1',
+            cpuMillicores: 2000,
+            memoryMb: 1024,
+            maxServices: 2,
+            isEnabled: true,
+        }
+
+        it('allows a deployment that fits the enabled allocation and node ceiling', async () => {
+            fleetAdmissionBundle = {
+                nodes: [readyNode],
+                snapshot: {
+                    allocations: [enabledAllocation],
+                    drainStates: [],
+                    reservations: [],
+                },
+            }
+
+            await run(service.executeRuntime(baseInput))
+
+            expect(swarmServices.create).toHaveBeenCalledOnce()
+        })
+
+        it('refuses a deployment above the remaining allocation capacity', async () => {
+            fleetAdmissionBundle = {
+                nodes: [readyNode],
+                snapshot: {
+                    allocations: [{ ...enabledAllocation, cpuMillicores: 500 }],
+                    drainStates: [],
+                    reservations: [],
+                },
+            }
+
+            await expect(
+                run(service.executeRuntime(baseInput))
+            ).rejects.toMatchObject({
+                code: 'allocation_exceeded',
+                resource: 'cpu',
+                nodeId: 'node-1',
+            })
+            expect(swarmServices.create).not.toHaveBeenCalled()
+            expect(swarmServices.update).not.toHaveBeenCalled()
+        })
+
+        it('refuses a cordoned or draining node with a typed reason', async () => {
+            fleetAdmissionBundle = {
+                nodes: [readyNode],
+                snapshot: {
+                    allocations: [],
+                    drainStates: [{ nodeId: 'node-1', state: 'paused' }],
+                },
+            }
+            await expect(
+                run(service.executeRuntime(baseInput))
+            ).rejects.toMatchObject({ code: 'node_cordoned' })
+
+            fleetAdmissionBundle = {
+                nodes: [readyNode],
+                snapshot: {
+                    allocations: [],
+                    drainStates: [{ nodeId: 'node-1', state: 'draining' }],
+                },
+            }
+            await expect(
+                run(service.executeRuntime(baseInput))
+            ).rejects.toMatchObject({ code: 'node_draining' })
+            expect(swarmServices.create).not.toHaveBeenCalled()
+        })
+
+        it('refuses a deployment above the project quota', async () => {
+            fleetAdmissionBundle = {
+                nodes: [readyNode],
+                snapshot: {
+                    allocations: [enabledAllocation],
+                    drainStates: [],
+                    quota: {
+                        settings: { maxCpuLimit: '0.5' },
+                        usage: {},
+                    },
+                },
+            }
+
+            await expect(
+                run(service.executeRuntime(baseInput))
+            ).rejects.toMatchObject({
+                code: 'quota_exceeded',
+                resource: 'cpu',
+            })
+            expect(swarmServices.create).not.toHaveBeenCalled()
         })
     })
 })

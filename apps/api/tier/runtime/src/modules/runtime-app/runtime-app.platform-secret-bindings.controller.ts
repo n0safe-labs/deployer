@@ -14,9 +14,7 @@ import {
     runtimeStepUpIssueInputSchema,
 } from '@deployer/runtime-app-contracts/modules/platform-secret-bindings/index'
 
-import type { RuntimeAppAuthErrorBuilders } from './runtime-app.auth'
 import {
-    G03_DELEGATED_REASON,
     authorizeG03Request,
     bodyOf,
     queryOf,
@@ -155,13 +153,13 @@ export class RuntimeAppPlatformSecretBindingsController {
             .effect(function* ({ input, context, errors }) {
                 const claims = yield* authorizeG03Request(
                     context,
-                    errors as unknown as RuntimeAppAuthErrorBuilders,
+                    errors,
                     LIST_SCOPES
                 )
                 const service = yield* RuntimeAppPlatformSecretBindingsService
                 const builders = errors as unknown as ErrorBuilders
                 return yield* service
-                    .list(claims, queryOf(input?.query ?? {}, { limit: 20 }))
+                    .list(claims, queryOf(input.query, { limit: 20 }))
                     .pipe(
                         Effect.mapError((error) =>
                             mapSecretBindingError(error, claims, builders)
@@ -177,7 +175,7 @@ export class RuntimeAppPlatformSecretBindingsController {
             .effect(function* ({ input, context, errors }) {
                 const claims = yield* authorizeG03Request(
                     context,
-                    errors as unknown as RuntimeAppAuthErrorBuilders,
+                    errors,
                     READ_SCOPES
                 )
                 const service = yield* RuntimeAppPlatformSecretBindingsService
@@ -197,11 +195,7 @@ export class RuntimeAppPlatformSecretBindingsController {
         return procedure(domainAppStepUpIssueContract)
             .use(accessDelegated(DELEGATED_REASON))
             .effect(function* ({ input, context, errors }) {
-                const claims = yield* authorizeG03Request(
-                    context,
-                    errors as unknown as RuntimeAppAuthErrorBuilders,
-                    []
-                )
+                const claims = yield* authorizeG03Request(context, errors, [])
                 const builders = errors as unknown as ErrorBuilders
                 const parsed = runtimeStepUpIssueInputSchema.safeParse(
                     bodyOf(input)
@@ -221,7 +215,8 @@ export class RuntimeAppPlatformSecretBindingsController {
                     )
                 }
                 const requiredScope: RuntimeScope =
-                    parsed.data.action === 'secret.bind'
+                    parsed.data.action === 'secret.bind' ||
+                    parsed.data.action === 'secret.write'
                         ? 'secrets.write'
                         : 'secrets.read'
                 if (!claims.scopes.includes(requiredScope)) {

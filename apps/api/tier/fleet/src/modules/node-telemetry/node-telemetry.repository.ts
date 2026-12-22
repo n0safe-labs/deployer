@@ -9,6 +9,7 @@ import {
 import { attempt } from '@deployer/shared/core/utils/effects'
 
 import { FleetDatabasePort } from '../fleet/repositories/fleet.repository'
+
 import type { NodeTelemetryRepositoryShape } from './node-telemetry.ports'
 
 /**

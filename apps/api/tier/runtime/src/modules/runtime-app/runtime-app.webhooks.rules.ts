@@ -501,7 +501,7 @@ export function validateEventFilterPattern(pattern: unknown):
     if (
         trimmed === '' ||
         trimmed.length > RUNTIME_APP_WEBHOOK_EVENT_FILTER_MAX_LENGTH ||
-        /[\s\u0000-\u001f\u007f]/.test(trimmed)
+        WEBHOOK_WS_CONTROL_CHAR_PATTERN.test(trimmed)
     ) {
         return {
             ok: false,
@@ -590,7 +590,8 @@ export function eventTypeMatchesPattern(
     const typeSegments = type.split('.')
     if (typeSegments.some((segment) => segment === '')) return false
     for (let index = 0; index < patternSegments.length; index += 1) {
-        const patternSegment = patternSegments[index]!
+        const patternSegment = patternSegments[index]
+        if (patternSegment === undefined) return false
         const typeSegment = typeSegments[index]
         if (patternSegment === '*') {
             if (index === patternSegments.length - 1) {
@@ -607,13 +608,20 @@ export function eventTypeMatchesPattern(
     return typeSegments.length === patternSegments.length
 }
 
+// eslint-disable-next-line no-control-regex -- reject control characters in webhook names and inputs
+const WEBHOOK_CONTROL_CHAR_PATTERN = /[\u0000-\u001f\u007f]/
+// eslint-disable-next-line no-control-regex -- reject whitespace and control characters in webhook URLs and filters
+const WEBHOOK_WS_CONTROL_CHAR_PATTERN = /[\s\u0000-\u001f\u007f]/
+
 export function eventMatchesFilters(
     eventType: string,
     filters: readonly string[]
 ): boolean {
     if (typeof eventType !== 'string' || eventType.trim() === '') return false
     if (!Array.isArray(filters) || filters.length === 0) return false
-    return filters.some((filter) => eventTypeMatchesPattern(eventType, filter))
+    return filters.some((filter: string) =>
+        eventTypeMatchesPattern(eventType, filter)
+    )
 }
 
 // ─── URL + SSRF guard ───────────────────────────────────────────────────────
@@ -674,7 +682,7 @@ export async function validateWebhookUrl(
             message: `Webhook URL exceeds ${String(RUNTIME_APP_WEBHOOK_URL_MAX_LENGTH)} characters`,
         }
     }
-    if (/[\s\u0000-\u001f\u007f]/.test(trimmed)) {
+    if (WEBHOOK_WS_CONTROL_CHAR_PATTERN.test(trimmed)) {
         return {
             ok: false,
             reason: 'invalid_url',
@@ -785,8 +793,10 @@ export function sanitizeWebhookError(
         raw = message
     } else if (error === undefined || error === null) {
         raw = 'unknown error'
-    } else {
+    } else if (typeof error === 'number' || typeof error === 'boolean') {
         raw = String(error)
+    } else {
+        raw = 'webhook error'
     }
     const scrubbed = redactWebhookText(raw)
         .replace(/[\r\n\t]+/g, ' ')
@@ -822,7 +832,7 @@ const SAFE_WEBHOOK_HEADERS = new Set([
 export function safeWebhookHeaders(headers: unknown): SafeWebhookHeaders {
     const out: SafeWebhookHeaders = {}
     if (headers === null || headers === undefined) return out
-    const entries: Array<[string, string]> = []
+    const entries: [string, string][] = []
     if (
         typeof headers === 'object' &&
         typeof (headers as { get?: unknown }).get === 'function'
@@ -869,7 +879,7 @@ export function redactWebhookPayloadSnapshot(
 ): Record<string, unknown> {
     if (!isRecord(payload)) return {}
     const redacted = redactLogFields(payload)
-    return isRecord(redacted) ? (redacted as Record<string, unknown>) : {}
+    return isRecord(redacted) ? redacted : {}
 }
 
 export function canonicalWebhookJson(value: unknown): string {
@@ -1054,7 +1064,7 @@ function validateName(raw: unknown):
     if (
         trimmed.length < RUNTIME_APP_WEBHOOK_NAME_MIN_LENGTH ||
         trimmed.length > RUNTIME_APP_WEBHOOK_NAME_MAX_LENGTH ||
-        /[\u0000-\u001f\u007f]/.test(trimmed)
+        WEBHOOK_CONTROL_CHAR_PATTERN.test(trimmed)
     ) {
         return {
             ok: false,
@@ -1282,7 +1292,7 @@ export function normalizeOutboundWebhookCreateInput(input: unknown):
             typeof input.secret !== 'string' ||
             input.secret.length < 32 ||
             input.secret.length > 256 ||
-            /[\u0000-\u001f\u007f]/.test(input.secret)
+            WEBHOOK_CONTROL_CHAR_PATTERN.test(input.secret)
         ) {
             return {
                 ok: false,
@@ -1344,7 +1354,7 @@ export function normalizeIdempotencyKey(raw: unknown): string | null {
     if (trimmed === '') return null
     if (
         trimmed.length > RUNTIME_APP_WEBHOOK_IDEMPOTENCY_KEY_MAX_LENGTH ||
-        /[\u0000-\u001f\u007f]/.test(trimmed)
+        WEBHOOK_CONTROL_CHAR_PATTERN.test(trimmed)
     ) {
         return null
     }

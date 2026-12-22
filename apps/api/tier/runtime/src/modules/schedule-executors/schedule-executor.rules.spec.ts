@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+    ScheduleExecutorDependencyMissing,
+    ScheduleExecutorRefused,
+} from './schedule-executor.errors'
+import {
     boundKubernetesNamespace,
     boundNomadNamespace,
     buildKubernetesCronJobManifest,
@@ -18,10 +22,6 @@ import {
     validatePlacementConfig,
     type ExecutorSchedule,
 } from './schedule-executor.rules'
-import {
-    ScheduleExecutorDependencyMissing,
-    ScheduleExecutorRefused,
-} from './schedule-executor.errors'
 
 const schedule = (
     overrides: Partial<ExecutorSchedule> = {}

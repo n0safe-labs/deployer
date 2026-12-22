@@ -14,13 +14,26 @@ import type {
     NewFleetGameDayDrillRow,
 } from '@deployer/schema/global/fleet/failover-execution'
 
+import type {
+    CreateDnsRecordInput,
+    DnsProviderAccountRef,
+    DnsProviderRecord,
+    DnsProviderZone,
+} from '@/shared/dns/dns-provider.interface'
+
 import { FailoverExecutionConflictError } from './failover-execution.errors'
 import {
     FailoverCapabilityRefusal,
     type FailoverFactsPortShape,
     type FailoverFactsInput,
+    type FailoverSwitchAvailabilityInput,
     type FailoverSwitchPortShape,
     type FailoverSwitchResult,
+    type FailoverTrafficEndpoint,
+    type FailoverTrafficEndpoints,
+    type FailoverTrafficRoute,
+    type FailoverTrafficTransportShape,
+    type NewFailoverTrafficRoute,
 } from './failover-execution.ports'
 
 import type {
@@ -33,6 +46,11 @@ import type {
 } from './failover-execution.repository'
 import type { FailoverSwitchAvailability } from './failover-execution.rules'
 import type { FailoverFacts } from './failover-execution.rules'
+import type {
+    FailoverTrafficCapability,
+    FailoverTrafficEndpointInput,
+    FailoverTrafficMode,
+} from './failover-execution.traffic'
 
 let sequence = 0
 
@@ -152,19 +170,18 @@ export function capabilityFailure(input: {
 }
 
 export type FakeSwitchBehavior = {
-    readonly availability?: () => Effect.Effect<FailoverSwitchAvailability>
-    readonly switchTraffic?: () => Effect.Effect<
-        FailoverSwitchResult,
-        FailoverCapabilityRefusal
-    >
-    readonly verifyTraffic?: () => Effect.Effect<
-        FailoverSwitchResult,
-        FailoverCapabilityRefusal
-    >
-    readonly rollbackTraffic?: () => Effect.Effect<
-        FailoverSwitchResult,
-        FailoverCapabilityRefusal
-    >
+    readonly availability?: (
+        input?: FailoverSwitchAvailabilityInput
+    ) => Effect.Effect<FailoverSwitchAvailability>
+    readonly switchTraffic?: (
+        input: unknown
+    ) => Effect.Effect<FailoverSwitchResult, FailoverCapabilityRefusal>
+    readonly verifyTraffic?: (
+        input: unknown
+    ) => Effect.Effect<FailoverSwitchResult, FailoverCapabilityRefusal>
+    readonly rollbackTraffic?: (
+        input: unknown
+    ) => Effect.Effect<FailoverSwitchResult, FailoverCapabilityRefusal>
 }
 
 export class FakeSwitchPort implements FailoverSwitchPortShape {
@@ -178,10 +195,13 @@ export class FakeSwitchPort implements FailoverSwitchPortShape {
         this.behavior = behavior
     }
 
-    availability(): ReturnType<FailoverSwitchPortShape['availability']> {
+    availability(
+        input?: FailoverSwitchAvailabilityInput
+    ): ReturnType<FailoverSwitchPortShape['availability']> {
         this.availabilityCalls += 1
         return (
-            this.behavior.availability?.() ?? Effect.succeed(switchAvailable())
+            this.behavior.availability?.(input) ??
+            Effect.succeed(switchAvailable())
         )
     }
 
@@ -190,7 +210,7 @@ export class FakeSwitchPort implements FailoverSwitchPortShape {
     ): ReturnType<FailoverSwitchPortShape['switchTraffic']> {
         this.switchCalls.push(input)
         return (
-            this.behavior.switchTraffic?.() ??
+            this.behavior.switchTraffic?.(input) ??
             Effect.succeed({ detail: 'Traffic switched to the target region.' })
         )
     }
@@ -200,7 +220,7 @@ export class FakeSwitchPort implements FailoverSwitchPortShape {
     ): ReturnType<FailoverSwitchPortShape['verifyTraffic']> {
         this.verifyCalls.push(input)
         return (
-            this.behavior.verifyTraffic?.() ??
+            this.behavior.verifyTraffic?.(input) ??
             Effect.succeed({ detail: 'Target traffic verified.' })
         )
     }
@@ -210,9 +230,357 @@ export class FakeSwitchPort implements FailoverSwitchPortShape {
     ): ReturnType<FailoverSwitchPortShape['rollbackTraffic']> {
         this.rollbackCalls.push(input)
         return (
-            this.behavior.rollbackTraffic?.() ??
+            this.behavior.rollbackTraffic?.(input) ??
             Effect.succeed({ detail: 'Traffic restored to the source region.' })
         )
+    }
+}
+
+export type FakeTrafficEndpointSpec = {
+    readonly kind?: 'dns' | 'edge'
+    readonly values: readonly string[]
+    readonly weight?: number
+}
+
+export type FakeTrafficTransportOptions = {
+    readonly mode?: FailoverTrafficMode
+    readonly targetWeight?: number
+    readonly dependency?: string
+    readonly detail?: string
+    readonly capability?: FailoverTrafficCapability
+    readonly endpoints?: Readonly<Record<string, FakeTrafficEndpointSpec>>
+    readonly routes?: readonly FailoverTrafficRoute[]
+    readonly onCapability?: () => Effect.Effect<FailoverTrafficCapability>
+    readonly onEndpoints?: (
+        input: FailoverTrafficEndpointInput
+    ) => Effect.Effect<FailoverTrafficEndpoints, FailoverCapabilityRefusal>
+    readonly onListRoutes?: () => Effect.Effect<
+        readonly FailoverTrafficRoute[],
+        FailoverCapabilityRefusal
+    >
+    readonly onCreateRoute?: (
+        route: NewFailoverTrafficRoute
+    ) => Effect.Effect<FailoverTrafficRoute, FailoverCapabilityRefusal>
+    readonly onUpdateRoute?: (
+        route: FailoverTrafficRoute,
+        update: { readonly weight: number | null }
+    ) => Effect.Effect<FailoverTrafficRoute, FailoverCapabilityRefusal>
+    readonly onDeleteRoute?: (
+        route: FailoverTrafficRoute
+    ) => Effect.Effect<void, FailoverCapabilityRefusal>
+}
+
+/**
+ * In-memory fake DNS/edge routing transport for tests: the switch adapter's
+ * real planner, idempotency, verification and restore logic runs over it.
+ */
+export class FakeTrafficTransport implements FailoverTrafficTransportShape {
+    routes: FailoverTrafficRoute[]
+    private options: FakeTrafficTransportOptions
+    private sequence = 0
+    calls = {
+        capability: 0,
+        endpoints: 0,
+        listRoutes: 0,
+        createRoute: 0,
+        updateRoute: 0,
+        deleteRoute: 0,
+    }
+
+    constructor(options: FakeTrafficTransportOptions = {}) {
+        this.options = options
+        this.routes = [...(options.routes ?? [])]
+    }
+
+    capability(): ReturnType<FailoverTrafficTransportShape['capability']> {
+        this.calls.capability += 1
+        if (this.options.onCapability !== undefined) {
+            return this.options.onCapability()
+        }
+        if (this.options.capability !== undefined) {
+            return Effect.succeed(this.options.capability)
+        }
+        return Effect.succeed({
+            available: true,
+            dependency: this.options.dependency ?? 'edge-traffic-control',
+            mode: this.options.mode ?? 'weighted',
+            targetWeight: this.options.targetWeight ?? 100,
+            detail:
+                this.options.detail ??
+                'Fake weighted DNS/edge traffic transport is available.',
+        } satisfies FailoverTrafficCapability)
+    }
+
+    endpoints(
+        input: FailoverTrafficEndpointInput
+    ): ReturnType<FailoverTrafficTransportShape['endpoints']> {
+        this.calls.endpoints += 1
+        if (this.options.onEndpoints !== undefined) {
+            return this.options.onEndpoints(input)
+        }
+        const from = this.endpointsFor(input.fromRegion)
+        const to = this.endpointsFor(input.toRegion)
+        if (from === null || to === null) {
+            const missing = from === null ? input.fromRegion : input.toRegion
+            return Effect.fail(
+                new FailoverCapabilityRefusal({
+                    code: 'region_no_traffic_endpoints',
+                    dependency: `region:${missing}`,
+                    reason: `Fake transport has no endpoints for region '${missing}'.`,
+                })
+            )
+        }
+        return Effect.succeed({ from, to })
+    }
+
+    private endpointsFor(region: string): FailoverTrafficEndpoint[] | null {
+        if (this.options.endpoints === undefined) {
+            return [
+                {
+                    region,
+                    kind: 'edge',
+                    value: `${region}-edge`,
+                    weight: this.options.targetWeight,
+                },
+            ]
+        }
+        const spec = this.options.endpoints[region]
+        if (spec === undefined) return null
+        return spec.values.map((value) => ({
+            region,
+            kind: spec.kind ?? 'edge',
+            value,
+            weight: spec.weight,
+        }))
+    }
+
+    listRoutes(): ReturnType<FailoverTrafficTransportShape['listRoutes']> {
+        this.calls.listRoutes += 1
+        if (this.options.onListRoutes !== undefined) {
+            return this.options.onListRoutes()
+        }
+        return Effect.succeed([...this.routes])
+    }
+
+    createRoute(
+        route: NewFailoverTrafficRoute
+    ): ReturnType<FailoverTrafficTransportShape['createRoute']> {
+        this.calls.createRoute += 1
+        if (this.options.onCreateRoute !== undefined) {
+            return this.options.onCreateRoute(route)
+        }
+        this.sequence += 1
+        const created: FailoverTrafficRoute = {
+            ...route,
+            id: route.id ?? `fake-route-${String(this.sequence)}`,
+        }
+        this.routes.push(created)
+        return Effect.succeed(created)
+    }
+
+    updateRoute(
+        route: FailoverTrafficRoute,
+        update: { readonly weight: number | null }
+    ): ReturnType<FailoverTrafficTransportShape['updateRoute']> {
+        this.calls.updateRoute += 1
+        if (this.options.onUpdateRoute !== undefined) {
+            return this.options.onUpdateRoute(route, update)
+        }
+        const index = this.routes.findIndex(
+            (candidate) => candidate.id === route.id
+        )
+        if (index < 0) {
+            return Effect.fail(
+                new FailoverCapabilityRefusal({
+                    code: 'traffic_route_missing',
+                    dependency: route.provider,
+                    reason: `Fake transport route '${route.id}' no longer exists.`,
+                })
+            )
+        }
+        const updated: FailoverTrafficRoute = {
+            ...route,
+            weight: update.weight,
+        }
+        this.routes[index] = updated
+        return Effect.succeed(updated)
+    }
+
+    deleteRoute(
+        route: FailoverTrafficRoute
+    ): ReturnType<FailoverTrafficTransportShape['deleteRoute']> {
+        this.calls.deleteRoute += 1
+        if (this.options.onDeleteRoute !== undefined) {
+            return this.options.onDeleteRoute(route)
+        }
+        this.routes = this.routes.filter(
+            (candidate) => candidate.id !== route.id
+        )
+        return Effect.void
+    }
+}
+
+export function fakeEdgeRoute(
+    over: Partial<FailoverTrafficRoute> = {}
+): FailoverTrafficRoute {
+    return {
+        id: over.id ?? 'route-eu-1',
+        kind: over.kind ?? 'edge',
+        provider: over.provider ?? 'edge-traffic',
+        accountId: over.accountId ?? null,
+        zoneId: over.zoneId ?? null,
+        name: over.name ?? 'app.example.com',
+        type: over.type ?? 'EDGE',
+        value: over.value ?? 'eu-1-edge',
+        weight: over.weight ?? null,
+        ttl: over.ttl,
+        proxied: over.proxied,
+        comment: over.comment,
+        tags: over.tags,
+    }
+}
+
+export function fakeDnsRoute(
+    over: Partial<FailoverTrafficRoute> = {}
+): FailoverTrafficRoute {
+    return {
+        id: over.id ?? 'dns-record-1',
+        kind: over.kind ?? 'dns',
+        provider: over.provider ?? 'cloudflare',
+        accountId: over.accountId ?? 'dns-account-1',
+        zoneId: over.zoneId ?? 'zone-1',
+        name: over.name ?? 'app.example.com',
+        type: over.type ?? 'A',
+        value: over.value ?? '198.51.100.10',
+        weight: over.weight ?? null,
+        ttl: over.ttl,
+        proxied: over.proxied,
+        comment: over.comment,
+        tags: over.tags,
+    }
+}
+
+export class FakeDnsProviderRegistry {
+    providerTypes: string[]
+    accounts = new Map<string, DnsProviderAccountRef[]>()
+    zones = new Map<string, DnsProviderZone[]>()
+    records = new Map<string, DnsProviderRecord[]>()
+    private sequence = 0
+
+    constructor(
+        input: {
+            readonly providerTypes?: readonly string[]
+            readonly accounts?: Readonly<
+                Record<string, readonly DnsProviderAccountRef[]>
+            >
+            readonly zones?: Readonly<
+                Record<string, readonly DnsProviderZone[]>
+            >
+            readonly records?: Readonly<
+                Record<string, readonly DnsProviderRecord[]>
+            >
+        } = {}
+    ) {
+        this.providerTypes = [...(input.providerTypes ?? ['cloudflare'])]
+        for (const [type, list] of Object.entries(input.accounts ?? {})) {
+            this.accounts.set(type, [...list])
+        }
+        for (const [key, list] of Object.entries(input.zones ?? {})) {
+            this.zones.set(key, [...list])
+        }
+        for (const [key, list] of Object.entries(input.records ?? {})) {
+            this.records.set(key, [...list])
+        }
+    }
+
+    private zoneKey(account: DnsProviderAccountRef, zoneId: string): string {
+        return `${account.providerId}|${zoneId}`
+    }
+
+    listProviderTypes(): Effect.Effect<string[]> {
+        return Effect.succeed([...this.providerTypes])
+    }
+
+    listAccounts(providerType: string): Effect.Effect<DnsProviderAccountRef[]> {
+        return Effect.succeed([...(this.accounts.get(providerType) ?? [])])
+    }
+
+    listZones(
+        account: DnsProviderAccountRef
+    ): Effect.Effect<DnsProviderZone[]> {
+        return Effect.succeed([...(this.zones.get(account.providerId) ?? [])])
+    }
+
+    findZoneForHostname(
+        account: DnsProviderAccountRef,
+        hostname: string
+    ): Effect.Effect<{ zoneId: string; zoneName: string } | null> {
+        const clean = hostname.toLowerCase().replace(/\.$/, '')
+        const zone = (this.zones.get(account.providerId) ?? []).find(
+            (candidate) =>
+                clean === candidate.name.toLowerCase() ||
+                clean.endsWith(`.${candidate.name.toLowerCase()}`)
+        )
+        return Effect.succeed(
+            zone === undefined ? null : { zoneId: zone.id, zoneName: zone.name }
+        )
+    }
+
+    listRecords(
+        account: DnsProviderAccountRef,
+        zoneId: string
+    ): Effect.Effect<DnsProviderRecord[]> {
+        return Effect.succeed([
+            ...(this.records.get(this.zoneKey(account, zoneId)) ?? []),
+        ])
+    }
+
+    createRecord(
+        account: DnsProviderAccountRef,
+        input: CreateDnsRecordInput
+    ): Effect.Effect<DnsProviderRecord, Error> {
+        if (
+            input.type !== 'A' &&
+            input.type !== 'AAAA' &&
+            input.type !== 'CNAME' &&
+            input.type !== 'TXT' &&
+            input.type !== 'NS'
+        ) {
+            return Effect.fail(
+                new Error(`Fake DNS registry does not support ${input.type}`)
+            )
+        }
+        this.sequence += 1
+        const record: DnsProviderRecord = {
+            id: `fake-dns-record-${String(this.sequence)}`,
+            zoneId: input.zoneId,
+            name: input.name,
+            type: input.type,
+            content: input.content,
+            ttl: input.ttl ?? 1,
+            proxied: input.proxied ?? false,
+            comment: input.comment ?? null,
+            tags: input.tags ?? [],
+        }
+        const key = this.zoneKey(account, input.zoneId)
+        const list = this.records.get(key) ?? []
+        list.push(record)
+        this.records.set(key, list)
+        return Effect.succeed(record)
+    }
+
+    deleteRecord(
+        account: DnsProviderAccountRef,
+        zoneId: string,
+        recordId: string
+    ): Effect.Effect<void> {
+        const key = this.zoneKey(account, zoneId)
+        const list = this.records.get(key) ?? []
+        this.records.set(
+            key,
+            list.filter((record) => record.id !== recordId)
+        )
+        return Effect.void
     }
 }
 

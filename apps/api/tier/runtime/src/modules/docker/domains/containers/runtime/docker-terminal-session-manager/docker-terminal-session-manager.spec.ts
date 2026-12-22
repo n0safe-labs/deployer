@@ -5,8 +5,8 @@ import {
     RuntimeInvalid,
     RuntimeNotFound,
 } from '../../../../../../core/runtime.errors'
-
 import { TERMINAL_SESSION_IDLE_TIMEOUT_MS } from '../container-runtime-helpers/container-runtime-helpers'
+
 import { TerminalSessionManager } from './docker-terminal-session-manager'
 
 import type { TerminalSession } from '../container-runtime-helpers/container-runtime-helpers'

@@ -4,6 +4,10 @@ import z from 'zod/v4'
 
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 import {
+    logsStreamEventSchema as runtimeLogsStreamEventSchema,
+    logsStreamQuerySchema as runtimeLogsStreamQuerySchema,
+} from '@deployer/runtime-contracts/modules/logs'
+import {
     runtimeLogLevelSchema,
     runtimeLogLineSchema,
     runtimeLogStreamSchema,
@@ -116,8 +120,38 @@ export const bffLogsExplorerContract = logsExplorerOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-export const bffLogsContract = oc
-    .meta(openapi({ tags: ['Logs'] }))
-    .router({ explore: bffLogsExplorerContract })
+/**
+ * The live tail's query: the runtime stream filters, with the BFF's visibility
+ * resolution input (`projectId` and optional `serviceIds`). The BFF resolves the
+ * service ids itself before delegating, exactly as the explorer does.
+ */
+export const logsStreamQuerySchema = runtimeLogsStreamQuerySchema
+    .omit({ serviceIds: true })
+    .extend({
+        /** Narrow to one project; absent means every project the caller can see. */
+        projectId: z.uuid().optional(),
+        /** Narrow to these services; absent means every visible service. */
+        serviceIds: z.array(z.uuid()).max(200).optional(),
+    })
+export type LogsStreamQuery = z.output<typeof logsStreamQuerySchema>
+
+export const logsStreamEventSchema = runtimeLogsStreamEventSchema
+export type LogsStreamEvent = z.output<typeof logsStreamEventSchema>
+
+const bffLogsStreamOps = standard.zod(logsStreamEventSchema, 'logsStream')
+
+export const bffLogsStreamContract = bffLogsStreamOps
+    .list()
+    .path('/logs/stream')
+    .summary('Follow logs across the services a caller can see')
+    .input((b) => b.query(logsStreamQuerySchema))
+    .output((b) => b.observable(logsStreamEventSchema))
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const bffLogsContract = oc.meta(openapi({ tags: ['Logs'] })).router({
+    explore: bffLogsExplorerContract,
+    stream: bffLogsStreamContract,
+})
 
 export type BffLogsContract = typeof bffLogsContract

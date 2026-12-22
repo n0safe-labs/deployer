@@ -3,15 +3,15 @@ import { randomUUID } from 'node:crypto'
 import { Context, Effect, Option } from 'effect'
 
 import {
-    processEngineErrorKind,
-    ProcessEnginePort,
-    type ProcessEnginePortShape,
-} from './runtime-app.g04.engine'
-import {
     RuntimeAppG03ConflictError,
     RuntimeAppG03UnavailableError,
     type RuntimeAppG03ServiceError,
 } from './runtime-app.g03.errors'
+import {
+    processEngineErrorKind,
+    ProcessEnginePort,
+    type ProcessEnginePortShape,
+} from './runtime-app.g04.engine'
 import {
     selectOrphanProcessContainers,
     type ProcessContainerSummary,
@@ -442,7 +442,8 @@ export class RuntimeAppGcService extends Context.Service<
                 if (pageRows.length === 0) break
                 pages += 1
                 rows.push(...pageRows)
-                const last = pageRows[pageRows.length - 1]!
+                const last = pageRows[pageRows.length - 1]
+                if (last === undefined) break
                 cursor = { createdAt: last.createdAt, id: last.id }
                 if (input.afterPage !== undefined) await input.afterPage()
                 if (pageRows.length < RUNTIME_APP_GC_ORPHAN_ROW_SCAN_LIMIT) {
@@ -1122,7 +1123,11 @@ export class RuntimeAppGcService extends Context.Service<
                         break
                     }
                     batches += 1
-                    const lastLease = leases[leases.length - 1]!
+                    const lastLease = leases[leases.length - 1]
+                    if (lastLease === undefined) {
+                        portEndedFull = false
+                        break
+                    }
                     portCursor = {
                         expiresAt: lastLease.expiresAt ?? now,
                         id: lastLease.id,

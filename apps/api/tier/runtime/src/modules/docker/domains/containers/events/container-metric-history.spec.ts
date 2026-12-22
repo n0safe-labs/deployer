@@ -1,7 +1,6 @@
+import { PgDialect } from 'drizzle-orm/pg-core'
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
-
-import { PgDialect } from 'drizzle-orm/pg-core'
 
 import { DockerEngine } from '@deployer/docker'
 

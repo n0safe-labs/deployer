@@ -10,8 +10,8 @@ import {
     type UserSession,
 } from '@deployer/shared/core/modules/auth/utils/auth-utils'
 
-import { SecretsProvidersController } from './secrets-providers.controller'
 import { SecretsProviders } from './secrets-provider.service'
+import { SecretsProvidersController } from './secrets-providers.controller'
 
 const SECRET_ID = '11111111-1111-4111-8111-111111111111'
 const REVEALED = {

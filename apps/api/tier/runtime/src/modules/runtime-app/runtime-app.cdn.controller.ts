@@ -12,6 +12,7 @@ import {
     runtimeCdnPurgeListQuerySchema,
 } from '@deployer/runtime-app-contracts/modules/cdn/index'
 
+import { RuntimeAppCdnPurgeService } from './runtime-app.cdn.service'
 import {
     G03_DELEGATED_REASON,
     authorizeG03Request,
@@ -24,7 +25,6 @@ import {
     mapRuntimeAppG03Error,
     type G03ErrorBuilders,
 } from './runtime-app.g03.errors'
-import { RuntimeAppCdnPurgeService } from './runtime-app.cdn.service'
 
 const CDN_READ_SCOPES = ['cdn.read'] as const satisfies readonly RuntimeScope[]
 const CDN_WRITE_SCOPES = [
@@ -118,7 +118,7 @@ export class RuntimeAppCdnPurgeController {
                 const builders = errors as unknown as G03ErrorBuilders
                 const service = yield* RuntimeAppCdnPurgeService
                 const parsed = runtimeCdnPurgeListQuerySchema.safeParse(
-                    queryOf(input ?? {}, {})
+                    queryOf(input, {})
                 )
                 if (!parsed.success) {
                     return yield* Effect.fail(
@@ -155,7 +155,7 @@ export class RuntimeAppCdnPurgeController {
                 const builders = errors as unknown as G03ErrorBuilders
                 const service = yield* RuntimeAppCdnPurgeService
                 const params = paramsOf<{ readonly purgeId?: string }>(
-                    input ?? {},
+                    input,
                     {}
                 )
                 return yield* service

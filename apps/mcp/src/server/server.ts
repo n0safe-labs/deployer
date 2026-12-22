@@ -1,10 +1,14 @@
-import { DeployerClient, isDeployerError } from '@deployer/sdk'
-
 import { isRecord } from '@n0safe-labs/type-guards'
+
+import { DeployerClient, isDeployerError } from '@deployer/sdk'
 
 import { BffClient } from '../client/bff-client'
 import { describeBffError, BffError } from '../lib/errors'
 import { PlanStore } from '../lib/plans'
+import { validateArguments } from '../lib/validate'
+import { tools, toolsByName } from '../tools/index'
+import { ToolExecutionError, ToolInputError } from '../tools/types'
+
 import {
     MCP_PROTOCOL_VERSION,
     MCP_SERVER_NAME,
@@ -18,9 +22,6 @@ import {
     resources,
     resourceTemplates,
 } from './resources'
-import { tools, toolsByName } from '../tools/index'
-import { ToolExecutionError, ToolInputError } from '../tools/types'
-import { validateArguments } from '../lib/validate'
 
 import type { FetchLike } from '../client/bff-client'
 import type { McpConfig } from '../config/config'
@@ -252,7 +253,7 @@ export class McpServer {
                 version: MCP_SERVER_VERSION,
             },
             instructions:
-                'Access the Deployer platform through the BFF. Read tools never change anything. The deployment and release-set writes are two-phase: call without approve for a plan, then call again with approve: true and the same planHash to execute exactly that action. The BFF and runtime still enforce access and production approval. Approval decisions are not exposed here: approve/reject stay in the dashboard. Use the deployer:// resources for read-only snapshots and the prompts for guided workflows.',
+                'Access the Deployer platform through the BFF. Read tools never change anything. Deployment, release-set and runtime POST/DELETE writes are two-phase AND need action-bound approval: call without approve for a plan, which asks the BFF to create a pending approval request and returns a planHash plus the exact approval binding; a different human must approve that exact action with their passkey in the dashboard. Only after they approve, call again with approve: true and the same planHash to consume the approval and execute once. approve: true alone never writes. Approval decisions are not exposed here: the MCP server has no approve/decide tool. The BFF and runtime still enforce access and production approval. Use the deployer:// resources for read-only snapshots and the prompts for guided workflows.',
         })
     }
 

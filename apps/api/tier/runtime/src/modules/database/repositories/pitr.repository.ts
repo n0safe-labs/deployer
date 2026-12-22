@@ -1,10 +1,14 @@
 import { randomUUID } from 'node:crypto'
 
 import { and, asc, desc, eq, inArray, ne, or, sql } from 'drizzle-orm'
-
 import { Context, Effect } from 'effect'
 
 import type { ManagedDatabase } from '@deployer/contracts-entities'
+import type {
+    DatabasePitrBaseBackup,
+    DatabasePitrRestorePoint,
+    DatabasePitrWalSegment,
+} from '@deployer/runtime-contracts'
 import { managedDatabases } from '@deployer/schema/global/runtime/managed-database'
 import {
     databaseBaseBackups,
@@ -12,11 +16,6 @@ import {
     databaseRestorePoints,
     databaseWalSegments,
 } from '@deployer/schema/global/runtime/managed-database'
-import type {
-    DatabasePitrBaseBackup,
-    DatabasePitrRestorePoint,
-    DatabasePitrWalSegment,
-} from '@deployer/runtime-contracts'
 
 import { RuntimeDb } from '../../../core/database/runtime-db'
 import { RuntimeConflict, RuntimeNotFound } from '../../../core/runtime.errors'

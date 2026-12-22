@@ -12,8 +12,8 @@ import {
 import { runtimeQuotaPolicyResolutionContract } from '@deployer/runtime-contracts'
 import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 
-import { authenticateRuntimeAppRequest } from './runtime-app.auth'
 import { RuntimeAppGovernanceService } from './runtime-app-governance.service'
+import { authenticateRuntimeAppRequest } from './runtime-app.auth'
 
 const DELEGATED =
     'the node agent signs the short-lived workload delegation assertion; this route verifies its signature, audience, expiry, request/trace binding, then resolves only that workload organization\u2019s quota policy'

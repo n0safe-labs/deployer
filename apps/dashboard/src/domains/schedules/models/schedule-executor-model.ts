@@ -22,7 +22,7 @@ export type ScheduleExecutorRefusalModel = {
 
 export type ScheduleExecutorMappingModel = {
     readonly id: string
-    readonly provider: ServiceSchedulePlacementProvider
+    readonly provider: BffScheduleExecutorMapping['provider']
     readonly providerLabel: string
     readonly status: BffScheduleExecutorMapping['status']
     readonly statusLabel: string
@@ -542,4 +542,87 @@ export function scheduleExecutorConfigDraftOf(
         datacenter: placement.datacenter ?? '',
         jobName: placement.jobName ?? '',
     }
+}
+
+export type ScheduleExecutorConfigureBody = {
+    provider: ScheduleExecutorConfigDraft['provider']
+    clusterId?: string
+    namespace?: string
+    datacenter?: string
+    jobName?: string
+    idempotencyKey: string
+}
+
+export type ScheduleExecutorUpdateBody = ScheduleExecutorConfigureBody & {
+    expectedRowVersion: number
+}
+
+export type ScheduleExecutorActionBody = {
+    provider: BffScheduleExecutorMapping['provider']
+    expectedRowVersion: number
+    idempotencyKey: string
+}
+
+export type ScheduleExecutorDeleteQuery = ScheduleExecutorActionBody
+
+function configFieldsOf(draft: ScheduleExecutorConfigDraft): {
+    provider: ScheduleExecutorConfigDraft['provider']
+    clusterId?: string
+    namespace?: string
+    datacenter?: string
+    jobName?: string
+} {
+    const clusterId = draft.clusterId.trim()
+    const namespace = draft.namespace.trim()
+    const datacenter = draft.datacenter.trim()
+    const jobName = draft.jobName.trim()
+    return {
+        provider: draft.provider,
+        ...(clusterId === '' ? {} : { clusterId }),
+        ...(namespace === '' ? {} : { namespace }),
+        ...(datacenter === '' ? {} : { datacenter }),
+        ...(jobName === '' ? {} : { jobName }),
+    }
+}
+
+/** Configure body: optional config fields are omitted when blank; provider follows the placement draft. */
+export function scheduleExecutorConfigureBody(
+    draft: ScheduleExecutorConfigDraft,
+    idempotencyKey: string
+): ScheduleExecutorConfigureBody {
+    return { ...configFieldsOf(draft), idempotencyKey }
+}
+
+/** Update body: provider/rowVersion always come from the executor mapping. */
+export function scheduleExecutorUpdateBody(
+    draft: ScheduleExecutorConfigDraft,
+    mapping: Pick<BffScheduleExecutorMapping, 'provider' | 'rowVersion'>,
+    idempotencyKey: string
+): ScheduleExecutorUpdateBody {
+    return {
+        ...configFieldsOf(draft),
+        provider: mapping.provider,
+        expectedRowVersion: mapping.rowVersion,
+        idempotencyKey,
+    }
+}
+
+/** Action body: provider/rowVersion come from the executor mapping. */
+export function scheduleExecutorActionBody(
+    mapping: Pick<BffScheduleExecutorMapping, 'provider' | 'rowVersion'>,
+    idempotencyKey: string
+): ScheduleExecutorActionBody {
+    return {
+        provider: mapping.provider,
+        expectedRowVersion: mapping.rowVersion,
+        idempotencyKey,
+    }
+}
+
+/** Delete query: provider/rowVersion come from the executor mapping. */
+export function scheduleExecutorDeleteQuery(
+    mapping: Pick<BffScheduleExecutorMapping, 'provider' | 'rowVersion'>,
+    idempotencyKey: string
+): ScheduleExecutorDeleteQuery {
+    return scheduleExecutorActionBody(mapping, idempotencyKey)
 }

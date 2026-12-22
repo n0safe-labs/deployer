@@ -1,9 +1,8 @@
-import { buildLogSecretGuard } from '@deployer/shared/core/modules/secrets/scan'
-
 import type {
     BuildLogLine,
     BuildLogLineStream,
 } from '@deployer/runtime-contracts/modules/builds'
+import { buildLogSecretGuard } from '@deployer/shared/core/modules/secrets/scan'
 
 import { redactSecrets } from '../../deployment/builders/build-output/build-output.log'
 

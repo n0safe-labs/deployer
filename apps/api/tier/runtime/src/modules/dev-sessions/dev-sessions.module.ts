@@ -24,10 +24,6 @@ import {
     RuntimeRunnerRegistry,
     type RuntimeRunnerRegistryShape,
 } from '../runners/runtime-runner-registry.service'
-import type {
-    DeploymentRuntimeRunner,
-    RuntimeExecutionResult,
-} from '../runners/runtime-runner.interface'
 
 import { DevSessionsController } from './controllers/dev-sessions.controller'
 import { generateDevSessionToken } from './dev-session-token'
@@ -47,18 +43,23 @@ import {
     systemDevSessionClock,
     type DevSessionWorkloadProvisionerShape,
 } from './dev-sessions.ports'
+import { createDockerDevSessionProbeShape } from './dev-sessions.probe'
 import {
     createRunnerDevSessionProvisioner,
     dockerEngineLogTail,
     dockerEngineStopWorkload,
 } from './dev-sessions.provisioner'
-import { createDockerDevSessionProbeShape } from './dev-sessions.probe'
 import { DevSessionRepositoryImpl } from './dev-sessions.repository'
 import {
     DeploymentDevSessionServiceResolver,
     type DevSessionDeploymentLookup,
 } from './dev-sessions.resolver'
 import { DevSessionsService } from './dev-sessions.service'
+
+import type {
+    DeploymentRuntimeRunner,
+    RuntimeExecutionResult,
+} from '../runners/runtime-runner.interface'
 
 /**
  * The bound runner the dev-session provisioner and probe share: the

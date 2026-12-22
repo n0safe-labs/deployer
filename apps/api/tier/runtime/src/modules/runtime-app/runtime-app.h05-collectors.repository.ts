@@ -169,10 +169,7 @@ export class RuntimeAppH05CollectorsRepository extends Context.Service<
                 startedAt: row.startedAt,
                 finishedAt: row.finishedAt,
                 status: row.status,
-                counts:
-                    typeof row.counts === 'object' && row.counts !== null
-                        ? (row.counts as Record<string, number>)
-                        : {},
+                counts: row.counts,
                 error: row.error,
                 refusalReason: row.refusalReason,
                 dependency: row.dependency,

@@ -33,22 +33,22 @@ export type RunbookActionExecution = {
 }
 
 export type RunbookHandlerRuntime = {
-    readonly restart: () => Effect.Effect<RunbookActionExecution, never, never>
+    readonly restart: () => Effect.Effect<RunbookActionExecution>
     readonly redeploy: (
         config: Readonly<Record<string, unknown>>
-    ) => Effect.Effect<RunbookActionExecution, never, never>
+    ) => Effect.Effect<RunbookActionExecution>
     readonly scale: (
         config: Readonly<Record<string, unknown>>
-    ) => Effect.Effect<RunbookActionExecution, never, never>
+    ) => Effect.Effect<RunbookActionExecution>
     readonly rollback: (
         config: Readonly<Record<string, unknown>>
-    ) => Effect.Effect<RunbookActionExecution, never, never>
+    ) => Effect.Effect<RunbookActionExecution>
     readonly runCommand: (
         config: Readonly<Record<string, unknown>>
-    ) => Effect.Effect<RunbookActionExecution, never, never>
+    ) => Effect.Effect<RunbookActionExecution>
     readonly webhook: (
         config: Readonly<Record<string, unknown>>
-    ) => Effect.Effect<RunbookActionExecution, never, never>
+    ) => Effect.Effect<RunbookActionExecution>
 }
 
 export type RunbookActionHandler = {
@@ -65,7 +65,7 @@ export type RunbookActionHandler = {
         readonly action: RunbookActionRow
         readonly config: Readonly<Record<string, unknown>>
         readonly runtime: RunbookHandlerRuntime
-    }) => Effect.Effect<RunbookActionExecution, never, never>
+    }) => Effect.Effect<RunbookActionExecution>
 }
 
 const failed = (
@@ -85,7 +85,7 @@ const legacyDefinition = (
     execute: (
         runtime: RunbookHandlerRuntime,
         config: Readonly<Record<string, unknown>>
-    ) => Effect.Effect<RunbookActionExecution, never, never>
+    ) => Effect.Effect<RunbookActionExecution>
 ): RunbookActionHandler => ({
     kind,
     normalizeConfig: (raw) => normalizeActionConfig(kind, raw),

@@ -25,8 +25,8 @@ import {
     ServiceVolumeBackupScheduleStore,
     type ServiceVolumeBackupScheduleStoreShape,
 } from './volume-backup-schedule.store'
-import { VolumeBackupService } from './volume-backup.service'
 import { isSafeVolumeName } from './volume-backup.rules'
+import { VolumeBackupService } from './volume-backup.service'
 
 export type VolumeBackupScheduleServiceShape = VolumeBackupScheduleServiceImpl
 

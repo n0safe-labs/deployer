@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
+import { approvalBindingFor } from '../lib/approval-binding'
 import { McpServer } from '../server/server'
 
 import type { FetchLike } from '../client/bff-client'
@@ -56,6 +57,8 @@ type BffOptions = {
     readonly environments?: unknown
     readonly releases?: Readonly<Record<string, unknown>>
     readonly post?: (body: Record<string, unknown>) => Response
+    readonly approvalAction?: (body: Record<string, unknown>) => Response
+    readonly requireAction?: (body: Record<string, unknown>) => Response
 }
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -94,10 +97,30 @@ function release(
 
 function bffHandler(options: BffOptions = {}) {
     return (url: URL, init: RequestInit): Response => {
-        if (init.method === 'POST') {
-            return options.post?.(bodyOf(init)) ?? jsonResponse({}, 500)
-        }
         const path = url.pathname
+        if (init.method === 'POST') {
+            const body = bodyOf(init)
+            if (path === '/approvals/action') {
+                return (
+                    options.approvalAction?.(body) ??
+                    jsonResponse(
+                        {
+                            id: 'appr-1',
+                            status: 'pending',
+                            ...body,
+                        },
+                        201
+                    )
+                )
+            }
+            if (path === '/approvals/require-action') {
+                return (
+                    options.requireAction?.(body) ??
+                    jsonResponse({ allowed: true })
+                )
+            }
+            return options.post?.(body) ?? jsonResponse({}, 500)
+        }
         if (path.endsWith('/environments')) {
             return jsonResponse(options.environments ?? { environments: [] })
         }
@@ -202,6 +225,28 @@ function postCalls(calls: readonly FetchCall[]): readonly FetchCall[] {
     return calls.filter((call) => call.init.method === 'POST')
 }
 
+function approvalActionPosts(
+    calls: readonly FetchCall[]
+): readonly FetchCall[] {
+    return postCalls(calls).filter(
+        (call) => call.url.pathname === '/approvals/action'
+    )
+}
+
+function requireActionPosts(calls: readonly FetchCall[]): readonly FetchCall[] {
+    return postCalls(calls).filter(
+        (call) => call.url.pathname === '/approvals/require-action'
+    )
+}
+
+function writePosts(calls: readonly FetchCall[]): readonly FetchCall[] {
+    return postCalls(calls).filter(
+        (call) =>
+            call.url.pathname !== '/approvals/action' &&
+            call.url.pathname !== '/approvals/require-action'
+    )
+}
+
 describe('write tools: plan and execute', () => {
     it('plans a trigger with reads only, then executes and reports approval parking', async () => {
         const { fetchImpl, calls } = recordingFetch(
@@ -253,8 +298,40 @@ describe('write tools: plan and execute', () => {
                 branch: 'main',
             },
         })
-        expect(postCalls(calls)).toHaveLength(0)
-        expect(calls.every((call) => call.init.method === 'GET')).toBe(true)
+        const binding = approvalBindingFor('deployments.trigger', {
+            serviceId: 's1',
+            environmentId: 'env-prod',
+            branch: 'main',
+        })
+        expect(plan.approval).toEqual({
+            actionType: 'mcp.deployments.trigger',
+            actionId: 's1',
+            resourceHash: binding.resourceHash,
+            actionHash: binding.actionHash,
+            requestId: 'appr-1',
+            status: 'pending',
+            approvalPath: '/inbox/approvals',
+        })
+        expect(String(plan.next)).toContain('different human')
+        expect(String(plan.next)).toContain('/inbox/approvals')
+        const planApprovalPosts = approvalActionPosts(calls)
+        expect(planApprovalPosts).toHaveLength(1)
+        expect(bodyOf(planApprovalPosts[0]?.init ?? {})).toEqual({
+            actionType: 'mcp.deployments.trigger',
+            actionId: 's1',
+            resourceHash: binding.resourceHash,
+            scope: { tool: 'deployments.trigger' },
+            reason: expect.stringContaining(
+                'MCP write plan: deployments.trigger — '
+            ),
+        })
+        expect(requireActionPosts(calls)).toHaveLength(0)
+        expect(writePosts(calls)).toHaveLength(0)
+        expect(
+            calls
+                .filter((call) => call.init.method !== 'POST')
+                .every((call) => call.init.method === 'GET')
+        ).toBe(true)
         expect(JSON.stringify(plan)).not.toContain(CONFIG.token)
 
         const planHash = plan.planHash
@@ -276,7 +353,15 @@ describe('write tools: plan and execute', () => {
             awaitingApproval: true,
             message: 'Waiting for a production approval.',
         })
-        const posts = postCalls(calls)
+        const requirePosts = requireActionPosts(calls)
+        expect(requirePosts).toHaveLength(1)
+        expect(bodyOf(requirePosts[0]?.init ?? {})).toEqual({
+            actionType: binding.actionType,
+            actionId: binding.actionId,
+            resourceHash: binding.resourceHash,
+            actionHash: binding.actionHash,
+        })
+        const posts = writePosts(calls)
         expect(posts).toHaveLength(1)
         expect(posts[0]?.url.pathname).toBe('/releases')
         expect(bodyOf(posts[0]?.init ?? {})).toEqual({
@@ -295,7 +380,8 @@ describe('write tools: plan and execute', () => {
         })
         expect(replay.isError).toBe(true)
         expect(errorText(replay)).toContain('No active write plan')
-        expect(postCalls(calls)).toHaveLength(1)
+        expect(requireActionPosts(calls)).toHaveLength(1)
+        expect(writePosts(calls)).toHaveLength(1)
     })
 
     it('returns a stable hash for the same action but keeps plans in memory only', async () => {
@@ -318,6 +404,7 @@ describe('write tools: plan and execute', () => {
             })
         )
         expect(first.planHash).toBe(second.planHash)
+        expect(first.approval).toEqual(second.approval)
         expect(first.planHash).not.toBe(
             structured(
                 await callTool(server, 'deployments.trigger', {
@@ -327,6 +414,7 @@ describe('write tools: plan and execute', () => {
                 })
             ).planHash
         )
+        expect(approvalActionPosts(calls)).toHaveLength(3)
 
         const anotherServer = createServer(fetchImpl)
         await initialize(anotherServer)
@@ -339,7 +427,8 @@ describe('write tools: plan and execute', () => {
         })
         expect(refused.isError).toBe(true)
         expect(errorText(refused)).toContain('No active write plan')
-        expect(postCalls(calls)).toHaveLength(0)
+        expect(requireActionPosts(calls)).toHaveLength(0)
+        expect(writePosts(calls)).toHaveLength(0)
     })
 
     it('refuses changed arguments with an old planHash before any write', async () => {
@@ -364,7 +453,9 @@ describe('write tools: plan and execute', () => {
 
         expect(changed.isError).toBe(true)
         expect(errorText(changed)).toContain('does not match')
-        expect(postCalls(calls)).toHaveLength(0)
+        expect(approvalActionPosts(calls)).toHaveLength(1)
+        expect(requireActionPosts(calls)).toHaveLength(0)
+        expect(writePosts(calls)).toHaveLength(0)
     })
 
     it('requires approve: true and a planHash to execute', async () => {
@@ -404,7 +495,8 @@ describe('write tools: plan and execute', () => {
         expect(unknown.isError).toBe(true)
         expect(errorText(unknown)).toContain('No active write plan')
 
-        expect(postCalls(calls)).toHaveLength(0)
+        expect(requireActionPosts(calls)).toHaveLength(0)
+        expect(writePosts(calls)).toHaveLength(0)
     })
 
     it('refuses an expired plan without writing', async () => {
@@ -432,7 +524,8 @@ describe('write tools: plan and execute', () => {
         })
         expect(expired.isError).toBe(true)
         expect(errorText(expired)).toContain('expired')
-        expect(postCalls(calls)).toHaveLength(0)
+        expect(requireActionPosts(calls)).toHaveLength(0)
+        expect(writePosts(calls)).toHaveLength(0)
     })
 })
 
@@ -470,7 +563,9 @@ describe('write tools: payloads', () => {
                 commitSha: 'abc1234',
             },
         })
-        expect(postCalls(calls)).toHaveLength(0)
+        expect(approvalActionPosts(calls)).toHaveLength(1)
+        expect(requireActionPosts(calls)).toHaveLength(0)
+        expect(writePosts(calls)).toHaveLength(0)
     })
 
     it('plans and executes a scale with the exact runtime payload', async () => {
@@ -507,7 +602,9 @@ describe('write tools: payloads', () => {
             path: '/services/s1/runtime/scale',
             body: { replicas: 5 },
         })
-        expect(postCalls(calls)).toHaveLength(0)
+        expect(approvalActionPosts(calls)).toHaveLength(1)
+        expect(requireActionPosts(calls)).toHaveLength(0)
+        expect(writePosts(calls)).toHaveLength(0)
 
         const executed = structured(
             await callTool(server, 'deployments.scale', {
@@ -523,7 +620,14 @@ describe('write tools: payloads', () => {
             replicas: 5,
             runningReplicas: 4,
         })
-        const posts = postCalls(calls)
+        const scaleBinding = approvalBindingFor('deployments.scale', {
+            serviceId: 's1',
+            replicas: 5,
+        })
+        expect(bodyOf(requireActionPosts(calls)[0]?.init ?? {})).toEqual(
+            scaleBinding
+        )
+        const posts = writePosts(calls)
         expect(posts).toHaveLength(1)
         expect(posts[0]?.url.pathname).toBe('/services/s1/runtime/scale')
         expect(bodyOf(posts[0]?.init ?? {})).toEqual({ replicas: 5 })
@@ -578,7 +682,9 @@ describe('write tools: payloads', () => {
             path: '/releases/run/r2/rollback',
             body: { targetId: 'r1', reason: 'bad release' },
         })
-        expect(postCalls(calls)).toHaveLength(0)
+        expect(approvalActionPosts(calls)).toHaveLength(1)
+        expect(requireActionPosts(calls)).toHaveLength(0)
+        expect(writePosts(calls)).toHaveLength(0)
 
         const executed = structured(
             await callTool(server, 'deployments.rollback', {
@@ -593,13 +699,186 @@ describe('write tools: payloads', () => {
             releaseId: 'r3',
             message: 'Rollback release queued.',
         })
-        const posts = postCalls(calls)
+        const rollbackBinding = approvalBindingFor('deployments.rollback', {
+            releaseId: 'r2',
+            targetId: 'r1',
+            reason: 'bad release',
+        })
+        expect(rollbackBinding.actionId).toBe('r2')
+        expect(bodyOf(requireActionPosts(calls)[0]?.init ?? {})).toEqual(
+            rollbackBinding
+        )
+        const posts = writePosts(calls)
         expect(posts).toHaveLength(1)
         expect(posts[0]?.url.pathname).toBe('/releases/run/r2/rollback')
         expect(bodyOf(posts[0]?.init ?? {})).toEqual({
             targetId: 'r1',
             reason: 'bad release',
         })
+    })
+})
+
+describe('write tools: action-bound approval', () => {
+    it('refuses execute until a different human approves, then executes once', async () => {
+        let allow = false
+        const { fetchImpl, calls } = recordingFetch(
+            bffHandler({
+                environments: ENVIRONMENTS,
+                post: () =>
+                    jsonResponse({
+                        serviceId: 's1',
+                        serviceName: 'api',
+                        replicas: 2,
+                        runningReplicas: 2,
+                    }),
+                requireAction: () =>
+                    allow
+                        ? jsonResponse({ allowed: true })
+                        : jsonResponse(
+                              {
+                                  code: 'approval_required',
+                                  message:
+                                      'approval_required: ask another admin to approve action',
+                              },
+                              403
+                          ),
+            })
+        )
+        const server = createServer(fetchImpl)
+        await initialize(server)
+
+        const plan = structured(
+            await callTool(server, 'deployments.scale', {
+                serviceId: 's1',
+                replicas: 2,
+            })
+        )
+        expect(writePosts(calls)).toHaveLength(0)
+        expect(requireActionPosts(calls)).toHaveLength(0)
+
+        const refused = await callTool(server, 'deployments.scale', {
+            serviceId: 's1',
+            replicas: 2,
+            approve: true,
+            planHash: plan.planHash,
+        })
+        expect(refused.isError).toBe(true)
+        expect(errorText(refused)).toContain('approval_required')
+        expect(errorText(refused)).toContain('different human')
+        expect(errorText(refused)).toContain('passkey')
+        expect(errorText(refused)).toContain('No write was made')
+        expect(writePosts(calls)).toHaveLength(0)
+        expect(requireActionPosts(calls)).toHaveLength(1)
+
+        allow = true
+        const executed = structured(
+            await callTool(server, 'deployments.scale', {
+                serviceId: 's1',
+                replicas: 2,
+                approve: true,
+                planHash: plan.planHash,
+            })
+        )
+        expect(executed.mode).toBe('executed')
+        expect(requireActionPosts(calls)).toHaveLength(2)
+        expect(writePosts(calls)).toHaveLength(1)
+        const binding = approvalBindingFor('deployments.scale', {
+            serviceId: 's1',
+            replicas: 2,
+        })
+        expect(bodyOf(requireActionPosts(calls)[1]?.init ?? {})).toEqual(
+            binding
+        )
+
+        const replay = await callTool(server, 'deployments.scale', {
+            serviceId: 's1',
+            replicas: 2,
+            approve: true,
+            planHash: plan.planHash,
+        })
+        expect(replay.isError).toBe(true)
+        expect(writePosts(calls)).toHaveLength(1)
+    })
+
+    it.each([
+        ['approval_required', 403],
+        ['approval_expired', 400],
+        ['approval_already_consumed', 409],
+        ['approval_policy_missing', 400],
+        ['forbidden', 403],
+    ] as const)(
+        'maps an %s refusal safely without writing or echoing secrets',
+        async (code, status) => {
+            const { fetchImpl, calls } = recordingFetch(
+                bffHandler({
+                    requireAction: () =>
+                        jsonResponse(
+                            {
+                                code,
+                                message: `${code}: Authorization: Bearer leaked-token-value; token=leaked-secret`,
+                            },
+                            status
+                        ),
+                })
+            )
+            const server = createServer(fetchImpl)
+            await initialize(server)
+
+            const plan = structured(
+                await callTool(server, 'deployments.scale', {
+                    serviceId: 's1',
+                    replicas: 1,
+                })
+            )
+            const result = await callTool(server, 'deployments.scale', {
+                serviceId: 's1',
+                replicas: 1,
+                approve: true,
+                planHash: plan.planHash,
+            })
+
+            expect(result.isError).toBe(true)
+            const text = errorText(result)
+            if (code !== 'forbidden') expect(text).toContain(code)
+            expect(text).toContain('No write was made')
+            expect(text).toContain('dashboard')
+            expect(text).not.toContain('leaked-token-value')
+            expect(text).not.toContain('leaked-secret')
+            expect(text).not.toContain(CONFIG.token)
+            expect(writePosts(calls)).toHaveLength(0)
+        }
+    )
+
+    it('refuses a plan when the BFF refuses the approval request', async () => {
+        const { fetchImpl, calls } = recordingFetch(
+            bffHandler({
+                approvalAction: () =>
+                    jsonResponse(
+                        {
+                            code: 'approval_policy_missing',
+                            message:
+                                'approval_policy_missing: token=leaked-secret',
+                        },
+                        400
+                    ),
+            })
+        )
+        const server = createServer(fetchImpl)
+        await initialize(server)
+
+        const result = await callTool(server, 'deployments.scale', {
+            serviceId: 's1',
+            replicas: 2,
+        })
+        expect(result.isError).toBe(true)
+        const text = errorText(result)
+        expect(text).toContain('approval_policy_missing')
+        expect(text).toContain('No plan was created')
+        expect(text).not.toContain('leaked-secret')
+        expect(text).not.toContain(CONFIG.token)
+        expect(approvalActionPosts(calls)).toHaveLength(1)
+        expect(requireActionPosts(calls)).toHaveLength(0)
+        expect(writePosts(calls)).toHaveLength(0)
     })
 })
 
@@ -661,7 +940,7 @@ describe('write tools: BFF failures and redaction', () => {
     })
 
     it('redacts credential-shaped target facts in a plan', async () => {
-        const { fetchImpl } = recordingFetch(
+        const { fetchImpl, calls } = recordingFetch(
             bffHandler({
                 service: {
                     project: { id: 'p1', name: 'Shop' },
@@ -686,6 +965,9 @@ describe('write tools: BFF failures and redaction', () => {
         expect(text).not.toContain('abcdefghijk')
         expect(text).not.toContain('super-secret')
         expect(text).toContain('[REDACTED]')
+        const approvalBody = bodyOf(approvalActionPosts(calls)[0]?.init ?? {})
+        expect(JSON.stringify(approvalBody)).not.toContain('abcdefghijk')
+        expect(JSON.stringify(approvalBody)).not.toContain('super-secret')
     })
 })
 
@@ -717,6 +999,15 @@ describe('write tools: advertised schemas', () => {
         )
         expect(names).not.toContain('releases.approve')
         expect(names).not.toContain('releases.reject')
+        expect(names).not.toContain('approvals.decide')
+        expect(names).not.toContain('approvals.approve')
+        expect(names).not.toContain('approvals.reject')
+        expect(names).not.toContain('approvals.requireAction')
+        expect(names).toContain('approvals.list')
+        expect(
+            listed.tools.find((tool) => tool.name === 'approvals.list')
+                ?.annotations.readOnlyHint
+        ).toBe(true)
 
         const trigger = listed.tools.find(
             (tool) => tool.name === 'deployments.trigger'

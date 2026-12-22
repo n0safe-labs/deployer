@@ -54,6 +54,7 @@ export const scheduleExecutorRefusalCodeSchema = z.enum([
     'ownership_conflict',
     'source_unavailable',
     'workload_unavailable',
+    'service_draft',
     'invalid_config',
 ])
 export type ScheduleExecutorRefusalCode = z.output<

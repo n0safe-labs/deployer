@@ -42,6 +42,7 @@ import { BuildServersModule } from './modules/build-servers/build-servers.module
 import { BuildsModule } from './modules/builds/builds.module'
 import { CdnModule } from './modules/cdn/cdn.module'
 import { ChatopsModule } from './modules/chatops/chatops.module'
+import { ClusterSetupModule } from './modules/cluster-setup/cluster-setup.module'
 import { BffCommentsModule } from './modules/comments/comments.module'
 import { ConfigModule } from './modules/config/config.module'
 import { ConfigRepoModule } from './modules/config-repo/config-repo.module'
@@ -62,6 +63,7 @@ import { EnvironmentPauseModule } from './modules/environment-pause/environment-
 import { FailoverExecutionModule } from './modules/failover-execution/failover-execution.module'
 import { FlagsModule } from './modules/flags/flags.module'
 import { FleetModule } from './modules/fleet/fleet.module'
+import { GameDayDrillsModule } from './modules/game-day-drills/game-day-drills.module'
 import { GroupAccessModule } from './modules/group-access/group-access.module'
 import { GroupsModule } from './modules/groups/groups.module'
 import { PlatformHealthModule } from './modules/health/platform-health.module'
@@ -100,7 +102,9 @@ import { RuntimeAppGovernanceModule } from './modules/runtime-app/runtime-app-go
 import { RuntimeAppWorkloadCredentialsModule } from './modules/runtime-app/runtime-app-workload-credentials.module'
 import { RuntimeAppModule } from './modules/runtime-app/runtime-app.module'
 import { SavedViewsModule } from './modules/saved-views/saved-views.module'
+import { ScheduleExecutorsModule } from './modules/schedule-executors/schedule-executors.module'
 import { SchedulesModule } from './modules/schedules/schedules.module'
+import { SchemaCompatibilityModule } from './modules/schema-compatibility/schema-compatibility.module'
 import { SearchModule } from './modules/search/search.module'
 import { SecretRotationModule } from './modules/secret-rotation/secret-rotation.module'
 import { SecretsProvidersModule } from './modules/secrets-providers/secrets-providers.module'
@@ -111,19 +115,18 @@ import { ServiceRuntimeModule } from './modules/service-runtime/service-runtime.
 import { ServicesModule } from './modules/services/services.module'
 import { SettingsModule } from './modules/settings/settings.module'
 import { SetupModule } from './modules/setup/setup.module'
+import { StacksModule } from './modules/stacks/stacks.module'
+import { StatusDomainsModule } from './modules/status-domains/status-domains.module'
 import { StatusPageModule } from './modules/status-page/status-page.module'
 import { StorageBucketsModule } from './modules/storage-buckets/storage-buckets.module'
 import { SystemModule } from './modules/system/system.module'
 import { TemplateModule } from './modules/template/template.module'
+import { TracesModule } from './modules/traces/traces.module'
 import { UpgradeModule } from './modules/upgrade/upgrade.module'
 import { UploadsModule } from './modules/uploads/uploads.module'
 import { UsageModule } from './modules/usage/usage.module'
 import { WebhooksModule } from './modules/webhooks/webhooks.module'
 import { WorkloadIdentityModule } from './modules/workload-identity/workload-identity.module'
-import { StacksModule } from './modules/stacks/stacks.module'
-import { TracesModule } from './modules/traces/traces.module'
-import { StatusDomainsModule } from './modules/status-domains/status-domains.module'
-import { ScheduleExecutorsModule } from './modules/schedule-executors/schedule-executors.module'
 
 // The setup wizard's backend reads and writes sealed columns through this
 // process, and its `onModuleInit` queries run before any later hook could
@@ -329,6 +332,9 @@ export class BffModule extends createModuleContext({
         InboundWebhooksModule,
         AcmeHttp01Module,
         FailoverExecutionModule,
+        ClusterSetupModule,
+        SchemaCompatibilityModule,
+        GameDayDrillsModule,
         NodeTelemetryModule,
         ScheduleExecutorsModule,
         RegistryMutationsModule,

@@ -4,8 +4,8 @@ import {
     EffectHost,
 } from '@deployer/nest-effect'
 import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
-import { CoreDockerModule } from '@deployer/shared/core/modules/docker/docker.module'
 import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
+import { CoreDockerModule } from '@deployer/shared/core/modules/docker/docker.module'
 import { ServiceClientModule } from '@deployer/shared/server'
 
 import { RuntimeDb } from '../../../core/database/runtime-db'
@@ -13,12 +13,12 @@ import { RuntimeDb } from '../../../core/database/runtime-db'
 import { SecretRotationController } from './controllers/secret-rotation.controller'
 import { SecretRotationRepository } from './repositories/secret-rotation.repository'
 import { SecretRotationEngine } from './services/secret-rotation-engine.service'
-import { SecretRotationNotifier } from './services/secret-rotation.notifier'
 import {
     SECRET_ROTATION_LOOP,
     SecretRotationScheduler,
     startSecretRotationScheduler,
 } from './services/secret-rotation-scheduler.service'
+import { SecretRotationNotifier } from './services/secret-rotation.notifier'
 import { SecretRotationService } from './services/secret-rotation.service'
 import { ApiKeyRotationTarget } from './targets/api-key-rotation.target'
 import { EnvironmentVariableRotationTarget } from './targets/environment-variable-rotation.target'

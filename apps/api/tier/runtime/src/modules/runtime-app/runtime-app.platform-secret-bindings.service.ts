@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 
 import { Context, Effect } from 'effect'
 
+import type { WorkloadAssertionClaims } from '@deployer/runtime-app-contracts'
 import {
     platformSecretSealedReference,
     type RuntimePlatformSecretBindingsList,
@@ -9,10 +10,14 @@ import {
     type RuntimeSecretBindingResolve,
     type RuntimeSecretBindingResolveInput,
 } from '@deployer/runtime-app-contracts/modules/platform-secret-bindings/index'
-import type { WorkloadAssertionClaims } from '@deployer/runtime-app-contracts'
 import type { RuntimeAppAuditEventInsert } from '@deployer/schema/global/runtime/runtime-app-audit'
 import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 
+import {
+    RuntimeAppPlatformSecretBindingsRepository,
+    type RuntimeAppPlatformSecretBindingsRepositoryShape,
+    type RuntimePlatformSecretBindingRecord,
+} from './runtime-app.platform-secret-bindings.repository'
 import {
     bindingLookupKey,
     bindingMatchesClaims,
@@ -24,12 +29,6 @@ import {
     toPlatformSecretBindingView,
     type RuntimePlatformSecretBindingCursor,
 } from './runtime-app.platform-secret-bindings.rules'
-import {
-    RuntimeAppPlatformSecretBindingsRepository,
-    type RuntimeAppPlatformSecretBindingsRepositoryShape,
-    type RuntimePlatformSecretBindingRecord,
-    type RuntimePlatformSecretBindingSummaryRecord,
-} from './runtime-app.platform-secret-bindings.repository'
 import { grantMatchesSecretRef } from './runtime-app.secrets.rules'
 import {
     RuntimeAppStepUpError,
@@ -224,7 +223,7 @@ export class RuntimeAppPlatformSecretBindingsService extends Context.Service<
                         )
                     }
                 }
-                const limit = query.limit ?? 20
+                const limit = query.limit
                 const rows = yield* attemptStore(() =>
                     repository.listBindings(claims, {
                         limit: limit + 1,
@@ -309,14 +308,15 @@ export class RuntimeAppPlatformSecretBindingsService extends Context.Service<
 
                 let binding: RuntimePlatformSecretBindingRecord | null = null
                 if (input.bindingId !== undefined) {
+                    const bindingId = input.bindingId
                     binding = yield* attemptStore(() =>
-                        repository.findBindingById(claims, input.bindingId!)
+                        repository.findBindingById(claims, bindingId)
                     )
                 } else {
                     const key = bindingLookupKey(input.ref ?? '')
                     if (key !== null) {
                         binding = yield* attemptStore(() =>
-                            repository.findBindingByKey(claims, key)
+                            repository.findBindingByKey(claims, key, now)
                         )
                     }
                 }
@@ -408,11 +408,9 @@ export class RuntimeAppPlatformSecretBindingsService extends Context.Service<
                         )
                     )
                 }
+                const grantId = binding.grantId
                 const grant = yield* attemptStore(() =>
-                    repository.findGrantById(
-                        binding.grantId!,
-                        claims.organizationId
-                    )
+                    repository.findGrantById(grantId, claims.organizationId)
                 )
                 if (grant === null) {
                     return yield* fail(
@@ -463,14 +461,14 @@ export class RuntimeAppPlatformSecretBindingsService extends Context.Service<
 
                 const platformSecret = yield* attemptStore(() =>
                     repository.findPlatformSecretById(
-                        binding!.platformSecretId,
+                        binding.platformSecretId,
                         claims.organizationId
                     )
                 )
                 if (platformSecret === null) {
                     return yield* fail(
                         'denied',
-                        binding!.id,
+                        binding.id,
                         new RuntimeAppPlatformSecretBindingsError(
                             412,
                             'FAILED_PRECONDITION',
@@ -483,10 +481,10 @@ export class RuntimeAppPlatformSecretBindingsService extends Context.Service<
                         )
                     )
                 }
-                if (platformSecret.key !== binding!.platformSecretKey) {
+                if (platformSecret.key !== binding.platformSecretKey) {
                     return yield* fail(
                         'denied',
-                        binding!.id,
+                        binding.id,
                         new RuntimeAppPlatformSecretBindingsError(
                             412,
                             'FAILED_PRECONDITION',
@@ -508,7 +506,7 @@ export class RuntimeAppPlatformSecretBindingsService extends Context.Service<
                 ) {
                     return yield* fail(
                         'denied',
-                        binding!.id,
+                        binding.id,
                         new RuntimeAppPlatformSecretBindingsError(
                             403,
                             'PERMISSION_DENIED',
@@ -519,11 +517,11 @@ export class RuntimeAppPlatformSecretBindingsService extends Context.Service<
                 }
 
                 let targetVersion: number
-                if (binding!.versionMode === 'pinned') {
-                    if (binding!.pinnedVersion === null) {
+                if (binding.versionMode === 'pinned') {
+                    if (binding.pinnedVersion === null) {
                         return yield* fail(
                             'denied',
-                            binding!.id,
+                            binding.id,
                             new RuntimeAppPlatformSecretBindingsError(
                                 412,
                                 'FAILED_PRECONDITION',
@@ -538,18 +536,18 @@ export class RuntimeAppPlatformSecretBindingsService extends Context.Service<
                         )
                     }
                     if (
-                        platformSecret.currentVersion !== binding!.pinnedVersion
+                        platformSecret.currentVersion !== binding.pinnedVersion
                     ) {
                         return yield* fail(
                             'denied',
-                            binding!.id,
+                            binding.id,
                             new RuntimeAppPlatformSecretBindingsError(
                                 412,
                                 'FAILED_PRECONDITION',
                                 'platform_secret_rotated',
                                 'Platform secret rotated past the pinned version',
                                 {
-                                    pinnedVersion: binding!.pinnedVersion,
+                                    pinnedVersion: binding.pinnedVersion,
                                     currentVersion:
                                         platformSecret.currentVersion,
                                     dependency: BINDING_DEPENDENCY,
@@ -559,7 +557,7 @@ export class RuntimeAppPlatformSecretBindingsService extends Context.Service<
                             )
                         )
                     }
-                    targetVersion = binding!.pinnedVersion
+                    targetVersion = binding.pinnedVersion
                 } else {
                     targetVersion = platformSecret.currentVersion
                 }
@@ -573,7 +571,7 @@ export class RuntimeAppPlatformSecretBindingsService extends Context.Service<
                 if (version === null) {
                     return yield* fail(
                         'denied',
-                        binding!.id,
+                        binding.id,
                         new RuntimeAppPlatformSecretBindingsError(
                             412,
                             'FAILED_PRECONDITION',
@@ -589,7 +587,7 @@ export class RuntimeAppPlatformSecretBindingsService extends Context.Service<
                 if (version.status !== 'active') {
                     return yield* fail(
                         'denied',
-                        binding!.id,
+                        binding.id,
                         new RuntimeAppPlatformSecretBindingsError(
                             412,
                             'FAILED_PRECONDITION',
@@ -606,7 +604,7 @@ export class RuntimeAppPlatformSecretBindingsService extends Context.Service<
                 if (!isPlatformSecretKind(version.kind)) {
                     return yield* fail(
                         'denied',
-                        binding!.id,
+                        binding.id,
                         new RuntimeAppPlatformSecretBindingsError(
                             412,
                             'FAILED_PRECONDITION',
@@ -622,17 +620,17 @@ export class RuntimeAppPlatformSecretBindingsService extends Context.Service<
                 }
                 const expectedReference = platformSecretSealedReference({
                     platformSecretId: platformSecret.id,
-                    platformSecretKey: binding!.platformSecretKey,
-                    versionMode: binding!.versionMode,
+                    platformSecretKey: binding.platformSecretKey,
+                    versionMode: binding.versionMode,
                     pinnedVersion:
-                        binding!.versionMode === 'pinned'
-                            ? binding!.pinnedVersion
+                        binding.versionMode === 'pinned'
+                            ? binding.pinnedVersion
                             : null,
                 })
-                if (binding!.sealedReference !== expectedReference) {
+                if (binding.sealedReference !== expectedReference) {
                     return yield* fail(
                         'denied',
-                        binding!.id,
+                        binding.id,
                         new RuntimeAppPlatformSecretBindingsError(
                             412,
                             'FAILED_PRECONDITION',
@@ -648,7 +646,7 @@ export class RuntimeAppPlatformSecretBindingsService extends Context.Service<
                 }
 
                 const ref = publicPlatformSecretBindingRef(
-                    binding!.platformSecretKey
+                    binding.platformSecretKey
                 )
                 const leaseId = randomUUID()
                 const leaseExpiresAt = new Date(
@@ -667,7 +665,7 @@ export class RuntimeAppPlatformSecretBindingsService extends Context.Service<
                         secretRef: ref,
                         secretKind: 'platform_secret',
                         secretVersion: version.version,
-                        bindingId: binding!.id,
+                        bindingId: binding.id,
                         action: 'read',
                         status: 'used',
                         issuedAt: now,
@@ -686,11 +684,11 @@ export class RuntimeAppPlatformSecretBindingsService extends Context.Service<
                     repository.recordAudit(
                         bindingAuditEvent(claims, now, {
                             outcome: 'allowed',
-                            resourceId: binding!.id,
+                            resourceId: binding.id,
                             leaseId,
                             metadata: {
                                 platformSecretId: platformSecret.id,
-                                platformSecretKey: binding!.platformSecretKey,
+                                platformSecretKey: binding.platformSecretKey,
                                 version: version.version,
                                 versionId: version.id,
                             },
@@ -698,12 +696,12 @@ export class RuntimeAppPlatformSecretBindingsService extends Context.Service<
                     )
                 )
                 return {
-                    bindingId: binding!.id,
+                    bindingId: binding.id,
                     ref,
                     secretKind: version.kind,
                     value: version.value,
                     platformSecretId: platformSecret.id,
-                    platformSecretKey: binding!.platformSecretKey,
+                    platformSecretKey: binding.platformSecretKey,
                     version: version.version,
                     versionId: version.id,
                     lease: {

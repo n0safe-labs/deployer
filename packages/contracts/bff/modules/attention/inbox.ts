@@ -478,6 +478,90 @@ export const inboxApprovalDecideContract = inboxDecisionOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+// ── Action-bound approval routes used by MCP and other automation clients ───
+
+export const inboxApprovalActionInputSchema = z.object({
+    actionType: z.string().trim().min(1).max(128),
+    actionId: z.string().trim().min(1).max(512),
+    resourceHash: z.string().trim().min(1).max(256),
+    permission: z.string().min(3).optional(),
+    scope: z.record(z.string(), z.unknown()).optional(),
+    reason: z.string().trim().min(5).max(2000),
+    ttlSec: z.coerce.number().int().min(60).max(86_400).optional(),
+    requiredApprovals: z.coerce.number().int().min(1).max(3).optional(),
+})
+export type InboxApprovalActionInput = z.output<
+    typeof inboxApprovalActionInputSchema
+>
+
+export const inboxApprovalActionSchema = z.object({
+    id: z.string(),
+    permission: z.string(),
+    requesterId: z.string(),
+    requesterName: z.string().nullable(),
+    via: z.string().nullable(),
+    scope: z.record(z.string(), z.unknown()),
+    actionHash: z.string(),
+    actionType: z.string().nullable(),
+    actionId: z.string().nullable(),
+    resourceHash: z.string().nullable(),
+    reason: z.string(),
+    requiredApprovals: z.number().int(),
+    status: z.enum(['pending', 'approved', 'denied', 'expired', 'consumed']),
+    ttlSec: z.number().int(),
+    expiresAt: z.string(),
+    consumedAt: z.string().nullable(),
+    createdAt: z.string(),
+    approvals: z.number().int(),
+})
+export type InboxApprovalAction = z.output<typeof inboxApprovalActionSchema>
+
+const inboxApprovalActionOps = standard.zod(
+    inboxApprovalActionSchema,
+    'inboxApprovalAction'
+)
+
+/** Create a pending action-bound approval request for the signed-in caller. */
+export const inboxApprovalRequestActionContract = inboxApprovalActionOps
+    .create()
+    .path('/approvals/action')
+    .input((b) => b.body(inboxApprovalActionInputSchema))
+    .output(inboxApprovalActionSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const inboxApprovalRequireActionInputSchema = z.object({
+    actionType: z.string().trim().min(1).max(128),
+    actionId: z.string().trim().min(1).max(512),
+    resourceHash: z.string().trim().min(1).max(256),
+    actionHash: z.string().min(16).optional(),
+    permission: z.string().min(3).optional(),
+})
+export type InboxApprovalRequireActionInput = z.output<
+    typeof inboxApprovalRequireActionInputSchema
+>
+
+export const inboxApprovalRequireActionSchema = z.object({
+    allowed: z.literal(true),
+})
+export type InboxApprovalRequireAction = z.output<
+    typeof inboxApprovalRequireActionSchema
+>
+
+const inboxRequireActionOps = standard.zod(
+    inboxApprovalRequireActionSchema,
+    'inboxApprovalRequireAction'
+)
+
+/** Consume an approved, unexpired, action-bound approval for the signed-in caller. */
+export const inboxApprovalRequireActionContract = inboxRequireActionOps
+    .create()
+    .path('/approvals/require-action')
+    .input((b) => b.body(inboxApprovalRequireActionInputSchema))
+    .output(inboxApprovalRequireActionSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 // ── Incidents ───────────────────────────────────────────────────────────────
 
 export const inboxIncidentStateSchema = z.enum(['open', 'resolved'])
@@ -1112,6 +1196,8 @@ export const inboxContract = oc.router({
     attentionSnooze: inboxAttentionSnoozeContract,
     approvalList: inboxApprovalListContract,
     approvalDecide: inboxApprovalDecideContract,
+    approvalRequestAction: inboxApprovalRequestActionContract,
+    approvalRequireAction: inboxApprovalRequireActionContract,
     incidentList: inboxIncidentListContract,
     incidentGet: inboxIncidentGetContract,
     incidentAck: inboxIncidentAckContract,

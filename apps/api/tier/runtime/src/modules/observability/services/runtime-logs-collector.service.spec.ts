@@ -5,11 +5,12 @@ import { DockerEngine } from '@deployer/docker'
 
 import { RuntimeLogsRepositoryPort } from '../logs.ports'
 import { RuntimeLogDrainSink } from '../runtime-log-drain.sink'
+
 import { RuntimeLogRetention } from './runtime-log-retention.service'
 import { RuntimeLogsCollector } from './runtime-logs-collector.service'
 
-import type { ParsedRuntimeLog } from '../logs.parse'
 import type { LogDrainRecord } from '../../deployment/log-drains/log-drain/log-drain.types'
+import type { ParsedRuntimeLog } from '../logs.parse'
 import type { RuntimeLogsRepositoryShape } from '../logs.ports'
 
 const NOW = new Date('2026-12-15T12:00:00.000Z')
@@ -30,18 +31,14 @@ function setup(
     options: { sinkThrows?: boolean; nodeId?: () => string | null } = {}
 ) {
     const insertedFingerprints = new Set<string>()
-    const insertLogsNew = vi.fn(
-        async (
-            lines: readonly ParsedRuntimeLog[]
-        ): Promise<ParsedRuntimeLog[]> => {
-            const fresh = lines.filter((line) => {
-                if (insertedFingerprints.has(line.fingerprint)) return false
-                insertedFingerprints.add(line.fingerprint)
-                return true
-            })
-            return fresh
-        }
-    )
+    const insertLogsNew = vi.fn((lines: readonly ParsedRuntimeLog[]) => {
+        const fresh = lines.filter((line) => {
+            if (insertedFingerprints.has(line.fingerprint)) return false
+            insertedFingerprints.add(line.fingerprint)
+            return true
+        })
+        return Promise.resolve(fresh)
+    })
     const repository: RuntimeLogsRepositoryShape = {
         page: vi.fn(),
         explore: vi.fn(),

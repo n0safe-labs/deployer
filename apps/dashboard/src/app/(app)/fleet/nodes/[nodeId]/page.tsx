@@ -31,6 +31,7 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { NodeFactsPanel } from '@/domains/fleet/components/node-facts-panel'
+import { NodeTelemetryPanel } from '@/domains/fleet/components/node-telemetry-panel'
 import { useDeleteAllocation, useFleetNode } from '@/domains/fleet/hooks'
 import {
     formatCpu,
@@ -647,13 +648,18 @@ export default function FleetNodePage() {
                 </Panel>
             </div>
 
-            {registered && data.hardware != null && data.capacity != null ? (
-                <NodeFactsPanel
-                    labels={node.labels}
-                    hardware={data.hardware}
-                    capacity={data.capacity}
-                />
-            ) : null}
+            <div className="grid items-start gap-6 xl:grid-cols-2">
+                {registered &&
+                data.hardware != null &&
+                data.capacity != null ? (
+                    <NodeFactsPanel
+                        labels={node.labels}
+                        hardware={data.hardware}
+                        capacity={data.capacity}
+                    />
+                ) : null}
+                <NodeTelemetryPanel nodeId={nodeId} />
+            </div>
 
             {registered ? (
                 <NodeResourcesPanel node={node} detail={data} />

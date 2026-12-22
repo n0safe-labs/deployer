@@ -24,9 +24,7 @@ import {
 import {
     evaluateFeatureFlag,
     type FeatureFlagCandidate,
-    type FeatureFlagKind,
     type FeatureFlagRow,
-    type FeatureFlagValue,
 } from '@deployer/schema/global/platform/feature-flag'
 import type { RuntimeCapabilityPolicyRow } from '@deployer/schema/global/runtime/capability-policy'
 
@@ -38,6 +36,7 @@ const REDACTED_KEY_PATTERN = /^(redacted|sealed)$/i
 const ENV_MAP_KEY_PATTERN = /environmentvariables$/i
 const ISO_DATETIME_PATTERN =
     /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/
+// eslint-disable-next-line no-control-regex -- reject control characters in runtime config values
 const CONTROL_CHAR_PATTERN = /[\u0000-\u001f\u007f]/
 
 export type RuntimeAppNotFoundReason = string
@@ -88,7 +87,7 @@ function stableValue(value: unknown): unknown {
 
 /** Deterministic JSON for hashes and value comparison (object keys sorted). */
 export function canonicalJson(value: unknown): string {
-    return JSON.stringify(stableValue(value)) ?? 'null'
+    return JSON.stringify(stableValue(value))
 }
 
 export function sha256Hex(value: string): string {
@@ -132,7 +131,12 @@ export function deepRedact(value: unknown, prefix = ''): DeepRedactResult {
     const walk = (entry: unknown, path: string): unknown => {
         if (Array.isArray(entry)) {
             return entry.map((item, index) =>
-                walk(item, path === '' ? `[${index}]` : `${path}[${index}]`)
+                walk(
+                    item,
+                    path === ''
+                        ? `[${String(index)}]`
+                        : `${path}[${String(index)}]`
+                )
             )
         }
         if (!isRecord(entry)) return entry
@@ -262,7 +266,7 @@ export function buildConfigSnapshot(
     const putEnv = (key: string, value: string): void => {
         if (isSecretLikeKey(key)) {
             redacted.add(key)
-            delete env[key]
+            Reflect.deleteProperty(env, key)
             return
         }
         env[key] = value
@@ -299,26 +303,27 @@ export function buildConfigSnapshot(
     }
 
     const applyRow = (row: EnvironmentValueRowInput): void => {
-        if (typeof row?.key !== 'string') return
+        if (typeof row.key !== 'string') return
         if (row.isPreview === true) return
         if (row.isSecret === true || isSecretLikeKey(row.key)) {
             redacted.add(row.key)
-            delete env[row.key]
+            Reflect.deleteProperty(env, row.key)
             return
         }
         if (typeof row.value === 'string') putEnv(row.key, row.value)
     }
 
-    const environmentRows: EnvironmentValueRowInput[] = Array.isArray(
-        input.environmentValues
+    const environmentValues = input.environmentValues
+    const environmentRows: EnvironmentValueRowInput[] = isRecord(
+        environmentValues
     )
-        ? input.environmentValues
-        : isRecord(input.environmentValues)
-          ? Object.entries(input.environmentValues).map(([key, value]) => ({
-                key,
-                value: typeof value === 'string' ? value : String(value ?? ''),
-                serviceId: null,
-            }))
+        ? Object.entries(environmentValues).map(([key, value]) => ({
+              key,
+              value,
+              serviceId: null,
+          }))
+        : Array.isArray(environmentValues)
+          ? environmentValues.map((row: EnvironmentValueRowInput) => row)
           : []
 
     // Environment layer first, then service-scoped rows so the service wins.
@@ -333,7 +338,7 @@ export function buildConfigSnapshot(
         for (const key of Object.keys(manifest.environmentVariables)) {
             if (isSecretLikeKey(key)) {
                 redacted.add(key)
-                delete env[key]
+                Reflect.deleteProperty(env, key)
                 continue
             }
             if (!Object.hasOwn(env, key)) redacted.add(key)
@@ -343,7 +348,7 @@ export function buildConfigSnapshot(
     const sortedEnv = Object.fromEntries(
         Object.keys(env)
             .sort()
-            .map((key) => [key, env[key] as string])
+            .map((key) => [key, env[key] ?? ''])
     )
 
     return runtimeConfigSnapshotSchema.parse({
@@ -447,10 +452,7 @@ function rowAppliesToClaims(
     row: RuntimeFlagRowInput,
     claims: WorkloadAssertionClaims
 ): boolean {
-    if (
-        row.organizationId !== undefined &&
-        row.organizationId !== claims.organizationId
-    ) {
+    if (row.organizationId !== claims.organizationId) {
         return false
     }
     switch (row.scopeKind) {
@@ -490,8 +492,8 @@ export function toFeatureFlagCandidate(
     return {
         id: row.id,
         key: row.key,
-        kind: row.kind as FeatureFlagKind,
-        value: row.value as FeatureFlagValue,
+        kind: row.kind,
+        value: row.value,
         enabled: row.enabled,
         scopeKind: row.scopeKind,
         scopeRef: scopeRefOf(row),
@@ -510,10 +512,10 @@ function toFlagSnapshotEntry(
     return {
         id: row.id,
         key: row.key,
-        name: row.name ?? row.key,
-        description: row.description ?? '',
-        kind: row.kind as RuntimeFlagSnapshotEntry['kind'],
-        value: row.value as RuntimeFlagSnapshotEntry['value'],
+        name: row.name,
+        description: row.description,
+        kind: row.kind,
+        value: row.value,
         enabled: row.enabled,
         scopeKind: row.scopeKind,
         scopeRef: scopeRefOf(row),
@@ -600,7 +602,7 @@ export function evaluateFlags(
     const evaluation = evaluateFeatureFlag(
         candidates,
         context,
-        input.input.fallback as FeatureFlagValue,
+        input.input.fallback,
         input.input.key
     )
     return runtimeFlagEvaluationSchema.parse(evaluation)
@@ -658,9 +660,7 @@ export function effectivePolicy(
 ): ReturnType<typeof domainAppPolicySchema.parse> {
     const { claims } = input
     const orgRows = input.rows.filter(
-        (row) =>
-            row.organizationId === undefined ||
-            row.organizationId === claims.organizationId
+        (row) => row.organizationId === claims.organizationId
     )
     const pickHighest = (
         predicate: (row: RuntimeCapabilityPolicyRowInput) => boolean
@@ -786,8 +786,8 @@ export function diffConfigKeys(
     next: ConfigWatchLike
 ): string[] {
     const changed = new Set<string>()
-    const previousEnv = previous.env ?? {}
-    const nextEnv = next.env ?? {}
+    const previousEnv = previous.env
+    const nextEnv = next.env
     for (const key of new Set([
         ...Object.keys(previousEnv),
         ...Object.keys(nextEnv),
@@ -801,8 +801,8 @@ export function diffConfigKeys(
         }
     }
 
-    const previousSettings = flattenSettings(previous.settings ?? {})
-    const nextSettings = flattenSettings(next.settings ?? {})
+    const previousSettings = flattenSettings(previous.settings)
+    const nextSettings = flattenSettings(next.settings)
     for (const path of new Set([
         ...previousSettings.keys(),
         ...nextSettings.keys(),
@@ -817,8 +817,8 @@ export function diffConfigKeys(
         }
     }
 
-    const previousRedacted = new Set(previous.redactedKeys ?? [])
-    const nextRedacted = new Set(next.redactedKeys ?? [])
+    const previousRedacted = new Set(previous.redactedKeys)
+    const nextRedacted = new Set(next.redactedKeys)
     for (const key of new Set([...previousRedacted, ...nextRedacted])) {
         if (
             previousRedacted.has(key) !== nextRedacted.has(key) ||
@@ -836,8 +836,8 @@ export function initialConfigChangedKeys(
 ): string[] {
     return [
         ...new Set([
-            ...Object.keys(snapshot.env ?? {}),
-            ...settingLeafKeys(snapshot.settings ?? {}),
+            ...Object.keys(snapshot.env),
+            ...settingLeafKeys(snapshot.settings),
         ]),
     ].sort()
 }
@@ -859,15 +859,15 @@ export function diffFlagKeys(
         flags: readonly RuntimeFlagSnapshotEntry[]
     ): Map<string, RuntimeFlagSnapshotEntry[]> => {
         const map = new Map<string, RuntimeFlagSnapshotEntry[]>()
-        for (const flag of flags ?? []) {
+        for (const flag of flags) {
             const list = map.get(flag.key)
             if (list === undefined) map.set(flag.key, [flag])
             else list.push(flag)
         }
         return map
     }
-    const left = byKey(previous.flags ?? [])
-    const right = byKey(next.flags ?? [])
+    const left = byKey(previous.flags)
+    const right = byKey(next.flags)
     const changed: string[] = []
     for (const key of new Set([...left.keys(), ...right.keys()])) {
         const leftEntries = left.get(key)

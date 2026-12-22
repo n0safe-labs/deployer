@@ -8,7 +8,6 @@ import type {
     RuntimeAppHostnameAddInput,
     RuntimeAppHostnameRemove,
     RuntimeAppHostnameRequest,
-    RuntimeAppHostnameRequestStatus,
     RuntimeAppHostnameVerify,
     RuntimeAppUrls,
     RuntimeAppUrl,
@@ -34,6 +33,7 @@ import {
     HostnameDnsResolver,
     RuntimeAppHostnameRoutePort,
     type HostnameRouteRefusal,
+    type RuntimeAppHostnameRouteRequirements,
 } from './runtime-app.network.hostname-port'
 import {
     RuntimeAppNetworkRepository,
@@ -75,6 +75,7 @@ export type RuntimeAppNetworkServiceRequirements =
     | RuntimeAppNetworkRepository
     | HostnameDnsResolver
     | RuntimeAppHostnameRoutePort
+    | RuntimeAppHostnameRouteRequirements
 
 export type RuntimeAppNetworkServiceShape = {
     readonly listUrls: (
@@ -108,10 +109,6 @@ export type RuntimeAppNetworkServiceShape = {
         RuntimeAppG03ServiceError,
         RuntimeAppNetworkServiceRequirements
     >
-}
-
-type RouteRefusalMetadata = {
-    readonly message?: string
 }
 
 function attemptStore<T>(
@@ -171,9 +168,8 @@ function routeRefusalMessage(
     row: RuntimeAppHostnameRow,
     refusal: Pick<HostnameRouteRefusal, 'code' | 'dependency' | 'manualPath'>
 ): string {
-    const stored = (row.metadata as Record<string, unknown> | null)?.[
-        'routeRefusalMessage'
-    ]
+    const stored = (row.metadata as Record<string, unknown> | null)
+        ?.routeRefusalMessage
     if (typeof stored === 'string' && stored.trim() !== '') {
         return stored
     }
@@ -205,7 +201,7 @@ export function hostnameRequestView(
         host: row.host,
         pathPrefix: row.pathPrefix,
         scheme: row.scheme,
-        status: row.status as RuntimeAppHostnameRequestStatus,
+        status: row.status,
         verification: {
             method: row.verificationMethod,
             recordName: row.verificationRecordName,
@@ -291,11 +287,11 @@ function lanesByHostOf(
     const lanes = new Map<string, Set<string>>()
     for (const publication of publications) {
         const routers = recordOf(
-            recordOf(recordOf(publication.document)?.['http'])?.['routers']
+            recordOf(recordOf(publication.document)?.http)?.routers
         )
         if (routers === null) continue
         for (const router of Object.values(routers)) {
-            const rule = recordOf(router)?.['rule']
+            const rule = recordOf(router)?.rule
             if (typeof rule !== 'string') continue
             HOST_PATTERN.lastIndex = 0
             let match: RegExpExecArray | null
@@ -484,7 +480,7 @@ function sourceStatusOf(
                 'Verify the platform database connection and retry the request',
             reason:
                 errorReason ??
-                sourceErrors['runtime_store_unavailable'] ??
+                sourceErrors.runtime_store_unavailable ??
                 'source_unavailable',
         }
     }
@@ -1032,7 +1028,7 @@ export class RuntimeAppNetworkService extends Context.Service<
                     ? verifiedMapping.verificationToken
                     : `deployer-verify-${randomBytes(16).toString('hex')}-${host}`
                 const recordName = existingVerified
-                    ? `${'_deployer-verify'}.${verifiedMapping.domain}`
+                    ? `_deployer-verify.${verifiedMapping.domain}`
                     : verificationRecordNameFor(host)
                 const verifiedAt = existingVerified
                     ? (verifiedMapping.verifiedAt ?? now)

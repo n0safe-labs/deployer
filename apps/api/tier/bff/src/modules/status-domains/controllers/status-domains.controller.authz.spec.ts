@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { auditModules } from '@deployer/shared/server'
 
+import { StatusDomainsRoutingController } from './status-domains-routing.controller'
 import { StatusDomainsController } from './status-domains.controller'
 
 /**
@@ -14,6 +15,10 @@ const mounted = {
             {
                 instance: new StatusDomainsController(),
                 metatype: StatusDomainsController,
+            },
+            {
+                instance: new StatusDomainsRoutingController(),
+                metatype: StatusDomainsRoutingController,
             },
         ],
     },
@@ -39,12 +44,16 @@ describe('StatusDomainsController access declarations', () => {
             'requestCertificate',
             'installCertificate',
             'history',
+            'routeBinding',
+            'publishRoute',
+            'renewCertificate',
+            'rollbackCertificate',
         ]) {
             expect(
                 audit.declared.some((path) => path.includes(method)),
                 `missing declared access for ${method}`
             ).toBe(true)
         }
-        expect(audit.declared.length).toBeGreaterThanOrEqual(9)
+        expect(audit.declared.length).toBeGreaterThanOrEqual(13)
     })
 })

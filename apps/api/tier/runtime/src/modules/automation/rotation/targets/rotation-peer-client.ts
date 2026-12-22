@@ -1,10 +1,10 @@
 import { Effect } from 'effect'
 
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 import {
     signSystemActorClaim,
     SYSTEM_ACTOR_HEADER,
 } from '@deployer/shared/core/modules/auth/system-actor/system-actor'
-import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 import { ACTIVE_ORGANIZATION_HEADER } from '@deployer/shared/core/modules/tenant/tenant-context'
 import { ServiceClient } from '@deployer/shared/server'
 

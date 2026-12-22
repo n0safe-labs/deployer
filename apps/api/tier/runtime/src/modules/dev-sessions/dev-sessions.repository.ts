@@ -17,13 +17,14 @@ import {
 import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/database/services/global-database.service'
 
 import { DevSessionInvalid, DevSessionRefused } from './dev-sessions.errors'
-import type { DevSessionRepositoryShape } from './dev-sessions.ports'
 import {
     DEV_SESSION_LIVE_STATES,
     type DevSessionLedgerEvent,
     type DevSessionRecord,
     type ServiceEnvironmentCapability,
 } from './dev-sessions.types'
+
+import type { DevSessionRepositoryShape } from './dev-sessions.ports'
 
 /**
  * Postgres-backed dev-session repository over the three D04 tables

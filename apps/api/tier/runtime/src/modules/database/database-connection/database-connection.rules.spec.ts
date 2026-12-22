@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-    buildDatabaseConnectionHelper,
-    shellQuote,
-} from './database-connection.rules'
-import {
     databaseConnectionString,
     databaseConnectionTemplate,
 } from '../managed-database/managed-database.rules'
+
+import {
+    buildDatabaseConnectionHelper,
+    shellQuote,
+} from './database-connection.rules'
 
 const INPUT = {
     host: 'db-acme-orders',

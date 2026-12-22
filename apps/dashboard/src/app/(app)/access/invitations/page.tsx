@@ -29,6 +29,11 @@ import {
     useRevokeInvitation,
 } from '@/domains/access/hooks'
 import { ACCESS_SECURITY_COPY } from '@/domains/access/models/security-actions-copy'
+import {
+    LIST_WINDOW_SIZE,
+    listWindow,
+} from '@/domains/access/models/list-window'
+import { LIST_WINDOW_COPY } from '@/domains/access/models/list-window-copy'
 import { daysUntil } from '@/domains/access-extras/model'
 import { param } from '@/lib/url-state/search-params/search-params'
 import { useUrlState } from '@/lib/url-state/use-search-param'
@@ -113,6 +118,7 @@ export default function InvitationsPage() {
         emailReason: string | null
     } | null>(null)
     const [details, setDetails] = useState<AccessInvitation | null>(null)
+    const [limit, setLimit] = useState(LIST_WINDOW_SIZE)
     const revoke = useRevokeInvitation(() => {
         setTarget(null)
     })
@@ -135,7 +141,7 @@ export default function InvitationsPage() {
     const canInvite = caps.can('user:create')
     const now = new Date()
 
-    const rows = useMemo(() => {
+    const allRows = useMemo(() => {
         const needle = state.q.trim().toLowerCase()
         const filtered = (data?.items ?? []).filter(
             (row) =>
@@ -147,6 +153,8 @@ export default function InvitationsPage() {
         )
         return sortInvitations(filtered, state.sort)
     }, [data, state.q, state.status, state.sort])
+    const view = listWindow(allRows, limit)
+    const rows = view.rows
 
     const total = data?.items.length ?? 0
     const filtering = state.q.trim() !== '' || state.status !== 'all'
@@ -311,14 +319,28 @@ export default function InvitationsPage() {
                 }
                 footer={
                     total > 0 ? (
-                        <p className="text-muted-foreground px-4 py-3 text-sm">
-                            Showing{' '}
-                            {rows.length === total
-                                ? `all ${String(total)}`
-                                : `${String(rows.length)} of ${String(total)}`}{' '}
-                            invitations. This read is not paginated; the link is
-                            shown once when you create an invitation.
-                        </p>
+                        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                            <p className="text-muted-foreground text-sm">
+                                Showing{' '}
+                                {rows.length === total
+                                    ? `all ${String(total)}`
+                                    : `${String(rows.length)} of ${String(total)}`}{' '}
+                                invitations. This read is not paginated; the
+                                link is shown once when you create an
+                                invitation.
+                            </p>
+                            {view.hasMore ? (
+                                <Button
+                                    size="sm"
+                                    variant="secondary"
+                                    onClick={() => {
+                                        setLimit(view.nextLimit)
+                                    }}
+                                >
+                                    {LIST_WINDOW_COPY.showMore}
+                                </Button>
+                            ) : null}
+                        </div>
                     ) : undefined
                 }
                 rowActions={(row) => [

@@ -1,27 +1,26 @@
 'use client'
 
-import { monitorsOrpc } from './client'
+import { orpc } from '@/lib/orpc'
 
 /**
  * Flat alias record for every `monitors.*` procedure.
  *
- * Wired through the domain client above; the primary can replace the aliases
- * with `orpc.monitors.*` after adding `monitorsContract` to
- * `packages/contracts/bff/index.ts` and regenerating the BFF snapshot/SDK.
+ * All procedures live under the composed bff `monitors` namespace and are
+ * consumed by the `/monitoring/heartbeats` screen.
  */
 export const heartbeatMonitorEndpoints = {
-    list: monitorsOrpc.list,
-    get: monitorsOrpc.get,
-    create: monitorsOrpc.create,
-    update: monitorsOrpc.update,
-    delete: monitorsOrpc.delete,
-    pause: monitorsOrpc.pause,
-    resume: monitorsOrpc.resume,
-    revoke: monitorsOrpc.revoke,
-    rotateToken: monitorsOrpc.rotateToken,
-    history: monitorsOrpc.history,
-    timeline: monitorsOrpc.timeline,
-    status: monitorsOrpc.status,
+    list: orpc.monitors.list,
+    get: orpc.monitors.get,
+    create: orpc.monitors.create,
+    update: orpc.monitors.update,
+    delete: orpc.monitors.delete,
+    pause: orpc.monitors.pause,
+    resume: orpc.monitors.resume,
+    revoke: orpc.monitors.revoke,
+    rotateToken: orpc.monitors.rotateToken,
+    history: orpc.monitors.history,
+    timeline: orpc.monitors.timeline,
+    status: orpc.monitors.status,
 } as const
 
 export type HeartbeatMonitorEndpoints = typeof heartbeatMonitorEndpoints

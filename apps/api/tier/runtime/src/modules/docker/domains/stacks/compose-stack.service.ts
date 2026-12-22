@@ -5,16 +5,6 @@ import { Context, Effect, Result } from 'effect'
 import { CurrentActor } from '@n0safe-labs/effect-core'
 
 import type { ProjectRole } from '@deployer/auth'
-import {
-    ProjectAccessRepository,
-    type ProjectAccessQueryFailed,
-} from '@deployer/shared/core/modules/project/repositories/project-access.repository'
-import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
-import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
-import type {
-    ProjectAccessDenied,
-    ProjectNotFound,
-} from '@deployer/shared/core/modules/project/services/project-access.service'
 import type {
     ComposeStack,
     ComposeStackActionBody,
@@ -33,6 +23,20 @@ import type {
     ComposeStackStatusResult,
     ComposeStackUpdateBody,
 } from '@deployer/runtime-contracts/modules/docker/stacks/schemas'
+import type {
+    ComposeStackList,
+    ComposeStackListQuery,
+} from '@deployer/runtime-contracts/modules/docker/stacks/schemas'
+import {
+    ProjectAccessRepository,
+    type ProjectAccessQueryFailed,
+} from '@deployer/shared/core/modules/project/repositories/project-access.repository'
+import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
+import type {
+    ProjectAccessDenied,
+    ProjectNotFound,
+} from '@deployer/shared/core/modules/project/services/project-access.service'
+import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 
 import {
     RuntimeConflict,
@@ -40,6 +44,7 @@ import {
     RuntimeInvalid,
     RuntimeNotFound,
 } from '../../../../core/runtime.errors'
+
 import { ComposeStackRuntimePort } from './compose-stack.adapter'
 import {
     COMPOSE_GIT_SYNC_MANUAL_PATH,
@@ -69,11 +74,6 @@ import type {
     ComposeStackStoreRequirements,
     ComposeStackStoreShape,
 } from './compose-stack.store'
-
-import type {
-    ComposeStackList,
-    ComposeStackListQuery,
-} from '@deployer/runtime-contracts/modules/docker/stacks/schemas'
 
 const READ_ROLES: readonly ProjectRole[] = [
     'owner',
@@ -1047,18 +1047,17 @@ export class ComposeStackService extends Context.Service<
                         errorMessage: error.reason,
                         finishedAt,
                     })
-                    const restored =
-                        (yield* store.updateStack(
-                            organizationId,
-                            stackId,
-                            startedStack.rowVersion,
-                            {
-                                status: stack.status,
-                                lastError: error.reason,
-                                lastOperationId: operation.id,
-                                updatedBy: label,
-                            }
-                        )) ?? startedStack
+                    yield* store.updateStack(
+                        organizationId,
+                        stackId,
+                        startedStack.rowVersion,
+                        {
+                            status: stack.status,
+                            lastError: error.reason,
+                            lastOperationId: operation.id,
+                            updatedBy: label,
+                        }
+                    )
                     if (error._tag === 'ComposeStackOwnershipConflict') {
                         return yield* Effect.fail(error)
                     }
@@ -1213,18 +1212,18 @@ export class ComposeStackService extends Context.Service<
                     stackId
                 )
                 yield* this.assertProject(stack.projectId, actor.id, READ_ROLES)
+                const operationId = query.operationId
                 const operation =
-                    query.operationId === undefined
+                    operationId === undefined
                         ? null
                         : yield* store
-                              .getOperation(organizationId, query.operationId)
+                              .getOperation(organizationId, operationId)
                               .pipe(
                                   Effect.flatMap((found) =>
-                                      found === null ||
-                                      found.stackId !== stackId
+                                      found?.stackId !== stackId
                                           ? Effect.fail(
                                                 new RuntimeNotFound({
-                                                    reason: `Compose stack operation ${query.operationId} not found`,
+                                                    reason: `Compose stack operation ${operationId} not found`,
                                                 })
                                             )
                                           : Effect.succeed(found)

@@ -44,6 +44,12 @@ import { countsOf } from '../core/state'
 import { useTree } from '../core/store'
 
 import { groupHref, serviceHref } from './path-crumbs'
+import {
+    scrollTopForRow,
+    TREE_VIRTUALIZE_ABOVE,
+    TREE_VIEWPORT_HEIGHT,
+    treeRowWindow,
+} from './tree-window/window'
 
 import type { GroupNode, ServiceNode, TreeState } from '../core/types'
 
@@ -264,6 +270,8 @@ export function TreeBrowser({ onNewGroup }: { onNewGroup?: () => void }) {
     const [query, setQuery] = useState('')
     const [open, setOpen] = useState<ReadonlySet<string> | null>(null)
     const [active, setActive] = useState<string | null>(null)
+    const [scrollTop, setScrollTop] = useState(0)
+    const [viewportHeight, setViewportHeight] = useState(TREE_VIEWPORT_HEIGHT)
     const listRef = useRef<HTMLUListElement>(null)
 
     // Until the person opens or closes something, the first two levels are open.
@@ -287,9 +295,21 @@ export function TreeBrowser({ onNewGroup }: { onNewGroup?: () => void }) {
         () => flatten(state, expanded, filter),
         [state, expanded, filter]
     )
-    const tabbable = rows.some((row) => row.key === active)
+    const virtualized = rows.length > TREE_VIRTUALIZE_ABOVE
+    const visibleWindow = virtualized
+        ? treeRowWindow({
+              count: rows.length,
+              scrollTop,
+              viewportHeight,
+          })
+        : null
+    const visibleRows =
+        visibleWindow === null
+            ? rows
+            : rows.slice(visibleWindow.start, visibleWindow.end)
+    const tabbable = visibleRows.some((row) => row.key === active)
         ? active
-        : (rows[0]?.key ?? null)
+        : (visibleRows[0]?.key ?? null)
 
     const toggle = (id: string) => {
         const next = new Set(expanded)
@@ -300,11 +320,35 @@ export function TreeBrowser({ onNewGroup }: { onNewGroup?: () => void }) {
 
     const focusRow = (key: string) => {
         setActive(key)
-        requestAnimationFrame(() => {
-            listRef.current
-                ?.querySelector<HTMLElement>(`[data-row="${CSS.escape(key)}"]`)
-                ?.focus()
-        })
+        const index = rows.findIndex((row) => row.key === key)
+        const list = listRef.current
+        if (virtualized && index >= 0 && list !== null) {
+            const next = scrollTopForRow({
+                index,
+                count: rows.length,
+                viewportHeight,
+                currentScrollTop: list.scrollTop,
+            })
+            if (next !== list.scrollTop) {
+                list.scrollTop = next
+                setScrollTop(next)
+            }
+        }
+        let attempts = 6
+        const reveal = () => {
+            const target = listRef.current?.querySelector<HTMLElement>(
+                `[data-row="${CSS.escape(key)}"]`
+            )
+            if (target !== null && target !== undefined) {
+                target.focus()
+                return
+            }
+            if (attempts > 0) {
+                attempts -= 1
+                requestAnimationFrame(reveal)
+            }
+        }
+        requestAnimationFrame(reveal)
     }
 
     const hrefOf = (row: Row): Route => {
@@ -453,8 +497,45 @@ export function TreeBrowser({ onNewGroup }: { onNewGroup?: () => void }) {
                     }
                 />
             ) : (
-                <ul ref={listRef} role="tree" aria-label="Groups and services">
-                    {rows.map((row, index) => {
+                <ul
+                    ref={listRef}
+                    role="tree"
+                    aria-label="Groups and services"
+                    className={
+                        visibleWindow === null
+                            ? undefined
+                            : 'max-h-[70dvh] overflow-auto'
+                    }
+                    onScroll={
+                        visibleWindow === null
+                            ? undefined
+                            : (event) => {
+                                  const element = event.currentTarget
+                                  setScrollTop(element.scrollTop)
+                                  const height = element.clientHeight
+                                  if (
+                                      height > 0 &&
+                                      Math.abs(height - viewportHeight) > 1
+                                  ) {
+                                      setViewportHeight(height)
+                                  }
+                              }
+                    }
+                    style={
+                        visibleWindow === null
+                            ? undefined
+                            : {
+                                  height: `${String(visibleWindow.totalHeight)}px`,
+                                  paddingTop: `${String(visibleWindow.top)}px`,
+                                  paddingBottom: `${String(visibleWindow.bottom)}px`,
+                              }
+                    }
+                >
+                    {visibleRows.map((row, localIndex) => {
+                        const index =
+                            visibleWindow === null
+                                ? localIndex
+                                : visibleWindow.start + localIndex
                         const group = row.group
                         const service = row.service
                         const name = group?.name ?? service?.name ?? ''
@@ -480,7 +561,7 @@ export function TreeBrowser({ onNewGroup }: { onNewGroup?: () => void }) {
                                     onKeyDown(event, row, index)
                                 }}
                                 className={cn(
-                                    'group/row hover:bg-muted focus-visible:bg-muted relative flex min-h-11 items-center gap-2 py-1 pr-3 focus-visible:-outline-offset-2',
+                                    'group/row hover:bg-muted focus-visible:bg-muted relative flex h-11 items-center gap-2 py-1 pr-3 focus-visible:-outline-offset-2',
                                     matched && 'bg-live-soft/40'
                                 )}
                                 style={{

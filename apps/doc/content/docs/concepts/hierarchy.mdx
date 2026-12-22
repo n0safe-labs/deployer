@@ -61,19 +61,19 @@ A GitHub connection, a DNS provider, a registry and Stripe are all declared on a
 
 The reserved root group `_internal` holds the services that run Deployer itself. It is hidden by default so day-to-day screens stay about your own work.
 
-<DocCallout tone="info" title="Today">
-    Today's screens show one level of groups, called projects, each with its
-    services and its environments. Shared services are shown beside them, and
-    the platform's own services sit in a hidden project. Deeper nesting is the
-    model, not yet the screens.
+<DocCallout tone="info" title="Available today">
+    Groups nest up to eight levels, addressed by path. Services live anywhere in
+    the tree, shared services are ordinary services exposed to an ancestor, and
+    the platform's own services sit in the hidden `_internal` root group. See
+    [Groups and settings](/docs/concepts/groups-and-settings).
 </DocCallout>
 
-<DocCallout tone="warning" title="Planned: regions and clusters">
-    Where copies run will become a placement setting: regions, clouds, clusters
-    and node pools declared on a group, then chosen by environments and
-    services. It is what copies in several regions with failover, and running
-    inside a customer's own cloud account, will need. Until it exists, an
-    environment is the lowest place you can see.
+<DocCallout tone="info" title="Placement: regions and clusters">
+    Placement is a settings section carried by groups: regions are chosen on a
+    group and inherited below, and clusters (Swarm, Kubernetes, Nomad) are
+    registered under Settings → Kubernetes or Fleet provisioning. Dedicated
+    build servers are available under Settings → Build servers. Node pools and
+    full bring-your-own-cloud placement remain limited.
 </DocCallout>
 
 ## Next

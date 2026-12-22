@@ -15,13 +15,15 @@ import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 import { BucketCredentialIssuerPort } from '../deployment/storage/buckets/bucket-credential-issuer.port'
 import { ObjectStorageConfigPort } from '../deployment/storage/buckets/object-storage-config.port'
 import { StorageBucketService } from '../deployment/storage/buckets/storage-bucket.service'
+
 import {
     RuntimeAppG03Repository,
     type RuntimeAppG03RepositoryShape,
 } from './runtime-app.g03.repository'
-import type { WorkloadStorageSource } from './runtime-app.g03.rules'
 import { RuntimeAppStorageController } from './runtime-app.storage.controller'
 import { RuntimeAppStorageService } from './runtime-app.storage.service'
+
+import type { WorkloadStorageSource } from './runtime-app.g03.rules'
 
 const SECRET = 'test-platform-secret'
 const NOW_SECONDS = Math.floor(Date.now() / 1000)
@@ -106,11 +108,14 @@ function makeContext(options: {
 }) {
     const audits: unknown[] = []
     const repository: RuntimeAppG03RepositoryShape = {
-        workloadStorageSource: async () =>
-            options.source === undefined ? source() : options.source,
-        findProjectBucket: async (input) =>
-            input.projectId === baseInput.projectId &&
-            input.bucketRef === 'app-bucket'
+        workloadStorageSource: async () => {
+            await Promise.resolve()
+            return options.source === undefined ? source() : options.source
+        },
+        findProjectBucket: async (input) => {
+            await Promise.resolve()
+            return input.projectId === baseInput.projectId &&
+                input.bucketRef === 'app-bucket'
                 ? {
                       id: BUCKET_ID,
                       projectId: baseInput.projectId,
@@ -122,16 +127,33 @@ function makeContext(options: {
                       forcePathStyle: true,
                       status: 'ready',
                   }
-                : null,
-        countAllowedPresigns: async () => options.countAllowed ?? 0,
+                : null
+        },
+        countAllowedPresigns: async () => {
+            await Promise.resolve()
+            return options.countAllowed ?? 0
+        },
         recordAudit: async (event) => {
+            await Promise.resolve()
             if (options.recordAuditFails === true) throw new Error('audit down')
             audits.push(event)
         },
-        activeLeasesForWorkloadBucket: async () => [],
-        markLeaseStatus: async () => undefined,
-        insertLease: async () => ({ id: BUCKET_ID }),
-        managedDatabasesForWorkload: async () => [],
+        activeLeasesForWorkloadBucket: async () => {
+            await Promise.resolve()
+            return []
+        },
+        markLeaseStatus: async () => {
+            await Promise.resolve()
+            return undefined
+        },
+        insertLease: async () => {
+            await Promise.resolve()
+            return { id: BUCKET_ID }
+        },
+        managedDatabasesForWorkload: async () => {
+            await Promise.resolve()
+            return []
+        },
     }
     const buckets = options.buckets ?? {
         presignGet: vi.fn(() =>
@@ -152,8 +174,9 @@ function makeContext(options: {
         ),
     }
     const issuer = {
-        issueBucketCredentials: vi.fn(async () =>
-            options.issuerOk === false
+        issueBucketCredentials: vi.fn(async () => {
+            await Promise.resolve()
+            return options.issuerOk === false
                 ? {
                       ok: false as const,
                       unsupported: true as const,
@@ -171,12 +194,15 @@ function makeContext(options: {
                           ).toISOString(),
                       },
                   }
-        ),
-        revokeBucketCredentials: vi.fn(async () => ({
-            ok: true,
-            unsupported: false,
-            reason: '',
-        })),
+        }),
+        revokeBucketCredentials: vi.fn(async () => {
+            await Promise.resolve()
+            return {
+                ok: true,
+                unsupported: false,
+                reason: '',
+            }
+        }),
     }
     const headers = new Headers()
     if (options.token !== undefined) {
@@ -266,7 +292,7 @@ describe('RuntimeAppStorageController', () => {
             makeContext({
                 token: token({ scopes: ['storage.write'] }),
             }).context
-        ).catch((error) => error)
+        ).catch((error: unknown) => error)
         expect(missingScope).toMatchObject({
             code: 'PERMISSION_DENIED',
             data: {

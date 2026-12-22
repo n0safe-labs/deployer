@@ -3,12 +3,6 @@ import { describe, expect, it, vi } from 'vitest'
 
 import type { DockerEngineShape } from '@deployer/docker'
 
-import type {
-    DeploymentRuntimeRunner,
-    RuntimeExecutionInput,
-    RuntimeExecutionResult,
-} from '../runners/runtime-runner.interface'
-
 import {
     DevSessionProvisioningFailed,
     DevSessionRefused,
@@ -27,6 +21,11 @@ import {
     type ProvisionDevWorkloadInput,
 } from './dev-sessions.ports'
 import {
+    createDevSessionRunnerProbeShape,
+    createSelectedDevSessionRunnerProbeShape,
+    probeRunnerDevSessionCapability,
+} from './dev-sessions.probe'
+import {
     assertCanDeployBeforeDispatch,
     bindDeploymentRunner,
     buildDevSessionRuntimeExecutionInput,
@@ -35,13 +34,14 @@ import {
     dockerEngineLogTail,
     dockerEngineStopWorkload,
 } from './dev-sessions.provisioner'
-import {
-    createDevSessionRunnerProbeShape,
-    createSelectedDevSessionRunnerProbeShape,
-    probeRunnerDevSessionCapability,
-} from './dev-sessions.probe'
 import { DevSessionsService } from './dev-sessions.service'
+
 import type { ServiceEnvironmentCapability } from './dev-sessions.types'
+import type {
+    DeploymentRuntimeRunner,
+    RuntimeExecutionInput,
+    RuntimeExecutionResult,
+} from '../runners/runtime-runner.interface'
 
 const T0 = new Date('2026-01-01T00:00:00.000Z')
 const SERVICE_ID = '11111111-1111-4111-8111-111111111111'

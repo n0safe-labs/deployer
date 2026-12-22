@@ -10,7 +10,7 @@ The Deployer API is one BFF surface. This page is generated from the same
 `bffContract` the BFF mounts and the SDK types against, so it cannot list a
 route the process does not serve.
 
-**1259 operations across 96 namespaces.**
+**1303 operations across 102 namespaces.**
 
 Machine-readable document: `/openapi.json`
 
@@ -27,6 +27,7 @@ Machine-readable document: `/openapi.json`
 - [`audit`](/docs/reference/api/audit) — 22 operations
 - [`auditStream`](/docs/reference/api/auditStream) — 11 operations
 - [`auth`](/docs/reference/api/auth) — 4 operations
+- [`backupDestinations`](/docs/reference/api/backupDestinations) — 8 operations
 - [`backups`](/docs/reference/api/backups) — 10 operations
 - [`billing`](/docs/reference/api/billing) — 48 operations
 - [`board`](/docs/reference/api/board) — 1 operations
@@ -35,12 +36,13 @@ Machine-readable document: `/openapi.json`
 - [`buildServers`](/docs/reference/api/buildServers) — 4 operations
 - [`cdn`](/docs/reference/api/cdn) — 8 operations
 - [`chatops`](/docs/reference/api/chatops) — 5 operations
+- [`clusterSetup`](/docs/reference/api/clusterSetup) — 7 operations
 - [`comments`](/docs/reference/api/comments) — 5 operations
 - [`config`](/docs/reference/api/config) — 5 operations
 - [`configRepo`](/docs/reference/api/configRepo) — 13 operations
 - [`connectors`](/docs/reference/api/connectors) — 8 operations
 - [`containers`](/docs/reference/api/containers) — 17 operations
-- [`databases`](/docs/reference/api/databases) — 59 operations
+- [`databases`](/docs/reference/api/databases) — 65 operations
 - [`declarative`](/docs/reference/api/declarative) — 15 operations
 - [`devSessions`](/docs/reference/api/devSessions) — 6 operations
 - [`diagnostics`](/docs/reference/api/diagnostics) — 5 operations
@@ -57,15 +59,16 @@ Machine-readable document: `/openapi.json`
 - [`groupAccess`](/docs/reference/api/groupAccess) — 5 operations
 - [`groups`](/docs/reference/api/groups) — 23 operations
 - [`health`](/docs/reference/api/health) — 1 operations
+- [`heartbeatNotifications`](/docs/reference/api/heartbeatNotifications) — 2 operations
 - [`i18n`](/docs/reference/api/i18n) — 2 operations
 - [`identitySso`](/docs/reference/api/identitySso) — 22 operations
 - [`inboundWebhooks`](/docs/reference/api/inboundWebhooks) — 11 operations
-- [`inbox`](/docs/reference/api/inbox) — 25 operations
+- [`inbox`](/docs/reference/api/inbox) — 27 operations
 - [`ingress`](/docs/reference/api/ingress) — 25 operations
 - [`integrations`](/docs/reference/api/integrations) — 37 operations
 - [`kubernetes`](/docs/reference/api/kubernetes) — 5 operations
 - [`logDrains`](/docs/reference/api/logDrains) — 8 operations
-- [`logs`](/docs/reference/api/logs) — 1 operations
+- [`logs`](/docs/reference/api/logs) — 2 operations
 - [`maintenance`](/docs/reference/api/maintenance) — 2 operations
 - [`mesh`](/docs/reference/api/mesh) — 5 operations
 - [`metering`](/docs/reference/api/metering) — 2 operations
@@ -89,8 +92,10 @@ Machine-readable document: `/openapi.json`
 - [`runbooks`](/docs/reference/api/runbooks) — 13 operations
 - [`runtimeApp`](/docs/reference/api/runtimeApp) — 26 operations
 - [`runtimeAppGovernance`](/docs/reference/api/runtimeAppGovernance) — 20 operations
+- [`safeFaultDrills`](/docs/reference/api/safeFaultDrills) — 7 operations
 - [`savedViews`](/docs/reference/api/savedViews) — 11 operations
 - [`scheduleExecutors`](/docs/reference/api/scheduleExecutors) — 9 operations
+- [`schemaCompatibility`](/docs/reference/api/schemaCompatibility) — 7 operations
 - [`search`](/docs/reference/api/search) — 1 operations
 - [`secretRotation`](/docs/reference/api/secretRotation) — 10 operations
 - [`secretsProviders`](/docs/reference/api/secretsProviders) — 16 operations
@@ -102,6 +107,7 @@ Machine-readable document: `/openapi.json`
 - [`settings`](/docs/reference/api/settings) — 18 operations
 - [`stacks`](/docs/reference/api/stacks) — 12 operations
 - [`statusDomains`](/docs/reference/api/statusDomains) — 9 operations
+- [`statusDomainsRouting`](/docs/reference/api/statusDomainsRouting) — 4 operations
 - [`statusPage`](/docs/reference/api/statusPage) — 13 operations
 - [`statusPageAdmin`](/docs/reference/api/statusPageAdmin) — 7 operations
 - [`storage`](/docs/reference/api/storage) — 6 operations
@@ -291,6 +297,19 @@ Machine-readable document: `/openapi.json`
 | `auth.resetPassword` | `POST` | `/auth/reset-password` | Create a new authResetPassword | Auth |
 | `auth.session` | `GET` | `/auth/session` | List authSessions |  |
 
+## backupDestinations
+
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `backupDestinations.create` | `POST` | `/backup-destinations` | Create a managed backup destination |  |
+| `backupDestinations.delete` | `DELETE` | `/backup-destinations/{id}` | Delete a managed backup destination |  |
+| `backupDestinations.get` | `GET` | `/backup-destinations/{id}` | Read one managed backup destination (no credentials) |  |
+| `backupDestinations.list` | `GET` | `/backup-destinations` | List managed backup destinations (no credentials) |  |
+| `backupDestinations.scheduleDestination` | `GET` | `/backups/schedule/destination` | Read the platform backup schedule destination binding |  |
+| `backupDestinations.setScheduleDestination` | `POST` | `/backups/schedule/destination` | Bind or clear the platform backup schedule destination |  |
+| `backupDestinations.test` | `POST` | `/backup-destinations/{id}/test` | Test a managed backup destination with its real adapter |  |
+| `backupDestinations.update` | `PATCH` | `/backup-destinations/{id}` | Update a managed backup destination |  |
+
 ## backups
 
 | Procedure | Method | Path | Summary | Tags |
@@ -424,6 +443,18 @@ Machine-readable document: `/openapi.json`
 | `chatops.connectionUpdate` | `PUT` | `/chatops/connections/{id}` | Update a ChatOps connection |  |
 | `chatops.invocationsList` | `GET` | `/chatops/invocations` | ChatOps invocation audit rows |  |
 
+## clusterSetup
+
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `clusterSetup.getSpec` | `GET` | `/fleet/cluster-setup/spec` | List bffClusterSetupSpecRevisions | Cluster setup |
+| `clusterSetup.issueJoinCode` | `POST` | `/fleet/cluster-setup/join-codes` | Create a new bffClusterSetupIssuedJoinCode | Cluster setup |
+| `clusterSetup.listRevisions` | `GET` | `/fleet/cluster-setup/revisions` | List bffClusterSetupSpecRevisionLists | Cluster setup |
+| `clusterSetup.previewJoinCode` | `POST` | `/fleet/cluster-setup/join-codes/preview` | Create a new bffClusterSetupJoinCodePreview | Cluster setup |
+| `clusterSetup.redeemJoinCode` | `POST` | `/fleet/cluster-setup/join-codes/redeem` | Create a new bffClusterSetupRedeemJoinCodeResult | Cluster setup |
+| `clusterSetup.reviseSpec` | `POST` | `/fleet/cluster-setup/spec` | Create a new bffClusterSetupSpecRevision | Cluster setup |
+| `clusterSetup.revokeJoinCode` | `POST` | `/fleet/cluster-setup/join-codes/revoke` | Create a new bffClusterSetupJoinCodeCapability | Cluster setup |
+
 ## comments
 
 | Procedure | Method | Path | Summary | Tags |
@@ -536,6 +567,12 @@ Machine-readable document: `/openapi.json`
 | `databases.importExecutionList` | `GET` | `/databases/{id}/imports` | List databaseImportExecutionLists | Databases |
 | `databases.importExecutionStream` | `GET` | `/databases/{id}/imports/{executionId}/stream` | List databaseImportExecutions | Databases |
 | `databases.list` | `GET` | `/databases` | List managedDatabases | Databases |
+| `databases.nonDockerDelete` | `DELETE` | `/databases/{id}/non-docker` | Delete managedDatabaseRuntimeOperation | Databases |
+| `databases.nonDockerProvision` | `POST` | `/databases/{id}/non-docker/provision` | Create a new managedDatabaseRuntimeOperation | Databases |
+| `databases.nonDockerReconcile` | `POST` | `/databases/{id}/non-docker/reconcile` | Create a new managedDatabaseRuntimeOperation | Databases |
+| `databases.nonDockerResources` | `GET` | `/databases/non-docker/resources` | List managedDatabaseNonDockerResourceLists | Databases |
+| `databases.nonDockerStatus` | `GET` | `/databases/{id}/non-docker/status` | Get managedDatabaseRuntimeOperation by id | Databases |
+| `databases.nonDockerUpdate` | `POST` | `/databases/{id}/non-docker/update` | Create a new managedDatabaseRuntimeOperation | Databases |
 | `databases.operation` | `GET` | `/databases/{id}/operations/{operationId}` | Get databaseOperation by id | Databases |
 | `databases.operations` | `GET` | `/databases/{id}/operations` | List databaseOperations | Databases |
 | `databases.pitrBaseBackup` | `POST` | `/databases/{id}/pitr/base` | Create a new databasePitrBaseBackup | Databases |
@@ -798,6 +835,13 @@ Machine-readable document: `/openapi.json`
 | --- | --- | --- | --- | --- |
 | `health.status` | `GET` | `/health/status` | List platformStatuss |  |
 
+## heartbeatNotifications
+
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `heartbeatNotifications.listDeliveries` | `GET` | `/monitors/{id}/notifications` | List heartbeatNotificationDeliveriess |  |
+| `heartbeatNotifications.testSend` | `POST` | `/monitors/{id}/notifications/test` | Create a new heartbeatNotificationTestSend |  |
+
 ## i18n
 
 | Procedure | Method | Path | Summary | Tags |
@@ -854,6 +898,8 @@ Machine-readable document: `/openapi.json`
 | --- | --- | --- | --- | --- |
 | `inbox.approvalDecide` | `POST` | `/inbox/approvals/{id}/decide` | Create a new inboxApprovalDecision |  |
 | `inbox.approvalList` | `GET` | `/inbox/approvals` | List inboxApprovals |  |
+| `inbox.approvalRequestAction` | `POST` | `/approvals/action` | Create a new inboxApprovalAction |  |
+| `inbox.approvalRequireAction` | `POST` | `/approvals/require-action` | Create a new inboxApprovalRequireAction |  |
 | `inbox.attentionAssign` | `POST` | `/inbox/attention/assign` | Create a new inboxAttentionAssign |  |
 | `inbox.attentionList` | `GET` | `/inbox/attention` | List inboxAttentions |  |
 | `inbox.attentionSnooze` | `POST` | `/inbox/attention/snooze` | Create a new inboxAttentionSnooze |  |
@@ -978,6 +1024,7 @@ Machine-readable document: `/openapi.json`
 | Procedure | Method | Path | Summary | Tags |
 | --- | --- | --- | --- | --- |
 | `logs.explore` | `GET` | `/logs/explore` | Read logs across the services a caller can see | Logs |
+| `logs.stream` | `GET` | `/logs/stream` | Follow logs across the services a caller can see | Logs |
 
 ## maintenance
 
@@ -1446,6 +1493,18 @@ Machine-readable document: `/openapi.json`
 | `runtimeAppGovernance.quotaPolicies.list` | `GET` | `/runtime-app/governance/quota-policies` | List bffRuntimeGovernanceQuotaLists |  |
 | `runtimeAppGovernance.quotaPolicies.update` | `PATCH` | `/runtime-app/governance/quota-policies/{id}` | Partially update bffRuntimeGovernanceQuota |  |
 
+## safeFaultDrills
+
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `safeFaultDrills.abort` | `POST` | `/fleet/safe-fault-drills/drills/abort` | Create a new bffSafeFaultDrill | Safe-fault game day drills |
+| `safeFaultDrills.catalogue` | `GET` | `/fleet/safe-fault-drills/catalogue` | List bffSafeFaultDrillCatalogues | Safe-fault game day drills |
+| `safeFaultDrills.create` | `POST` | `/fleet/safe-fault-drills/drills` | Create a new bffSafeFaultDrill | Safe-fault game day drills |
+| `safeFaultDrills.get` | `GET` | `/fleet/safe-fault-drills/drills/get` | List bffSafeFaultDrills | Safe-fault game day drills |
+| `safeFaultDrills.list` | `GET` | `/fleet/safe-fault-drills/drills` | List bffSafeFaultDrillLists | Safe-fault game day drills |
+| `safeFaultDrills.report` | `GET` | `/fleet/safe-fault-drills/drills/report` | List bffSafeFaultDrillReports | Safe-fault game day drills |
+| `safeFaultDrills.start` | `POST` | `/fleet/safe-fault-drills/drills/start` | Create a new bffSafeFaultDrill | Safe-fault game day drills |
+
 ## savedViews
 
 | Procedure | Method | Path | Summary | Tags |
@@ -1475,6 +1534,18 @@ Machine-readable document: `/openapi.json`
 | `scheduleExecutors.sync` | `POST` | `/services/{serviceId}/schedules/{scheduleId}/executor/sync` | Create a new bffScheduleExecutorMutation | Schedule executors, Schedule executors |
 | `scheduleExecutors.trigger` | `POST` | `/services/{serviceId}/schedules/{scheduleId}/executor/trigger` | Create a new bffScheduleExecutorMutation | Schedule executors, Schedule executors |
 | `scheduleExecutors.update` | `PATCH` | `/services/{serviceId}/schedules/{scheduleId}/executor/mapping` | Partially update bffScheduleExecutorMutation | Schedule executors, Schedule executors |
+
+## schemaCompatibility
+
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `schemaCompatibility.schemaCompatibilityCheckJoin` | `POST` | `/fleet/schema-compatibility/check-join` | Create a new bffSchemaCompatibilityVerdict | Schema compatibility |
+| `schemaCompatibility.schemaCompatibilityCheckReadiness` | `POST` | `/fleet/schema-compatibility/check-readiness` | Create a new bffSchemaCompatibilityReadiness | Schema compatibility |
+| `schemaCompatibility.schemaCompatibilityCheckUpgrade` | `POST` | `/fleet/schema-compatibility/check-upgrade` | Create a new bffSchemaCompatibilityVerdict | Schema compatibility |
+| `schemaCompatibility.schemaCompatibilityMatrix` | `GET` | `/fleet/schema-compatibility/matrix` | List bffSchemaCompatibilityMatrixs | Schema compatibility |
+| `schemaCompatibility.schemaCompatibilityRecomputeConsensus` | `POST` | `/fleet/schema-compatibility/consensus/recompute` | Create a new bffSchemaCompatibilityConsensusState | Schema compatibility |
+| `schemaCompatibility.schemaCompatibilityReport` | `POST` | `/fleet/schema-compatibility/report` | Create a new bffSchemaCompatibilityNodeVersion | Schema compatibility |
+| `schemaCompatibility.schemaCompatibilityStatus` | `GET` | `/fleet/schema-compatibility/status` | List bffSchemaCompatibilityStatuss | Schema compatibility |
 
 ## search
 
@@ -1692,6 +1763,15 @@ Machine-readable document: `/openapi.json`
 | `statusDomains.requestCertificate` | `POST` | `/status-domains/{domainId}/certificate/request` | Request TLS certificate issuance for a verified domain |  |
 | `statusDomains.status` | `GET` | `/status-domains/{domainId}/status` | Read a custom domain’s verification and certificate status |  |
 | `statusDomains.verify` | `POST` | `/status-domains/{domainId}/verify` | Verify custom domain DNS ownership |  |
+
+## statusDomainsRouting
+
+| Procedure | Method | Path | Summary | Tags |
+| --- | --- | --- | --- | --- |
+| `statusDomainsRouting.publishRoute` | `POST` | `/status-domains/{domainId}/route/publish` | Publish the ingress route and TLS lane for a verified active domain |  |
+| `statusDomainsRouting.renewCertificate` | `POST` | `/status-domains/{domainId}/certificate/renew` | Renew a custom domain certificate inside its renewal window |  |
+| `statusDomainsRouting.rollbackCertificate` | `POST` | `/status-domains/{domainId}/certificate/rollback` | Restore the previous certificate metadata version |  |
+| `statusDomainsRouting.routeBinding` | `GET` | `/status-domains/{domainId}/route` | Read the persisted route/TLS-lane binding of a custom domain |  |
 
 ## statusPage
 

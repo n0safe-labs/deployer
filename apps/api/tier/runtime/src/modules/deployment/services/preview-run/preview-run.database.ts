@@ -42,12 +42,12 @@ import {
 import { RuntimeInvalid } from '../../../../core/runtime.errors'
 import { DatabaseBackupDestinationNotConfigured } from '../../../database/backup/backup-destination.error'
 import { openBackup } from '../../../database/backup/backup.rules'
-import { requireDatabaseBackupRoot } from '../../../database/services/database-backup.service'
 import {
     databaseConnectionString,
     managedDatabaseServiceName,
 } from '../../../database/managed-database/managed-database.rules'
 import { ManagedDatabaseStore } from '../../../database/repositories/managed-database.repository'
+import { requireDatabaseBackupRoot } from '../../../database/services/database-backup.service'
 import { ManagedDatabaseService } from '../../../database/services/managed-database/managed-database.service'
 
 import {

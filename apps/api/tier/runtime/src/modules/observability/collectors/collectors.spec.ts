@@ -1,5 +1,5 @@
 import { Context, Effect } from 'effect'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
 import type { NewRuntimeLogRow } from '@deployer/schema/global/runtime/logs'
 import type { NewServiceMetricSampleRow } from '@deployer/schema/global/runtime/metric-sample'
@@ -18,14 +18,6 @@ import {
     type CollectorStateRecord,
 } from './collectors.repository'
 import {
-    RuntimeCollectorsService,
-    type CollectorTickOutcome,
-} from './collectors.service'
-import {
-    RuntimeMetricCollectorsWorker,
-    type RuntimeMetricCollectorsWorkerTickResult,
-} from './collectors.worker'
-import {
     COLLECTOR_DEPENDENCY_MISSING,
     COLLECTOR_LEASE_CONFLICT,
     collectorLogFingerprint,
@@ -41,6 +33,14 @@ import {
     resolveRuntimeCollectorsConfig,
     tenantLabelsOf,
 } from './collectors.rules'
+import {
+    RuntimeCollectorsService,
+    type CollectorTickOutcome,
+} from './collectors.service'
+import {
+    RuntimeMetricCollectorsWorker,
+    type RuntimeMetricCollectorsWorkerTickResult,
+} from './collectors.worker'
 
 const NOW = new Date('2026-12-15T12:00:00.000Z')
 const SERVICE = '11111111-1111-4111-8111-111111111111'
@@ -84,8 +84,8 @@ class MemoryCollectorRepository implements CollectorRepositoryShape {
               ] as const)
         const created: CollectorStateRecord = {
             collectorId: collectorId as CollectorStateRecord['collectorId'],
-            provider: provider as CollectorStateRecord['provider'],
-            kind: kind as CollectorStateRecord['kind'],
+            provider: provider,
+            kind: kind,
             enabled: true,
             leaseOwner: null,
             leaseExpiresAt: null,
@@ -104,27 +104,27 @@ class MemoryCollectorRepository implements CollectorRepositoryShape {
         return created
     }
 
-    async listStates(): Promise<CollectorStateRecord[]> {
-        return [...this.states.values()]
+    listStates(): Promise<CollectorStateRecord[]> {
+        return Promise.resolve([...this.states.values()])
     }
 
-    async getState(collectorId: string): Promise<CollectorStateRecord> {
-        return this.stateOf(collectorId)
+    getState(collectorId: string): Promise<CollectorStateRecord> {
+        return Promise.resolve(this.stateOf(collectorId))
     }
 
-    async latestRun(collectorId: string): Promise<CollectorRunRecord | null> {
-        return (
+    latestRun(collectorId: string): Promise<CollectorRunRecord | null> {
+        return Promise.resolve(
             [...this.runs]
                 .reverse()
                 .find((run) => run.collectorId === collectorId) ?? null
         )
     }
 
-    async listLatestRuns(): Promise<CollectorRunRecord[]> {
-        return [...this.runs].reverse()
+    listLatestRuns(): Promise<CollectorRunRecord[]> {
+        return Promise.resolve([...this.runs].reverse())
     }
 
-    async claimLease(input: {
+    claimLease(input: {
         collectorId: string
         owner: string
         now: Date
@@ -136,33 +136,33 @@ class MemoryCollectorRepository implements CollectorRepositoryShape {
             state.leaseExpiresAt !== null &&
             state.leaseExpiresAt.getTime() > input.now.getTime()
         ) {
-            return false
+            return Promise.resolve(false)
         }
         this.states.set(input.collectorId, {
             ...state,
             leaseOwner: input.owner,
             leaseExpiresAt: new Date(input.now.getTime() + input.leaseMs),
         })
-        return true
+        return Promise.resolve(true)
     }
 
-    async releaseLease(input: {
+    releaseLease(input: {
         collectorId: string
         owner: string
         now: Date
     }): Promise<boolean> {
         const state = this.stateOf(input.collectorId)
-        if (state.leaseOwner !== input.owner) return false
+        if (state.leaseOwner !== input.owner) return Promise.resolve(false)
         this.states.set(input.collectorId, {
             ...state,
             leaseOwner: null,
             leaseExpiresAt: null,
             updatedAt: input.now,
         })
-        return true
+        return Promise.resolve(true)
     }
 
-    async beginRun(input: {
+    beginRun(input: {
         collectorId: string
         owner: string
         startedAt: Date
@@ -173,10 +173,10 @@ class MemoryCollectorRepository implements CollectorRepositoryShape {
             lastStartedAt: input.startedAt,
             updatedAt: input.startedAt,
         })
-        return true
+        return Promise.resolve(true)
     }
 
-    async saveCursor(input: {
+    saveCursor(input: {
         collectorId: string
         owner: string
         cursor: Record<string, unknown>
@@ -189,10 +189,10 @@ class MemoryCollectorRepository implements CollectorRepositoryShape {
             checkpoint: input.cursor,
             updatedAt: input.now,
         })
-        return true
+        return Promise.resolve(true)
     }
 
-    async finishRun(input: CollectorRunFinish): Promise<CollectorRunRecord> {
+    finishRun(input: CollectorRunFinish): Promise<CollectorRunRecord> {
         const row: CollectorRunRecord = {
             id: `run-${String(this.runs.length + 1)}`,
             collectorId: input.collectorId,
@@ -230,14 +230,14 @@ class MemoryCollectorRepository implements CollectorRepositoryShape {
             manualPath: refused ? (input.manualPath ?? null) : null,
             updatedAt: input.finishedAt,
         })
-        return row
+        return Promise.resolve(row)
     }
 
-    async resolveServiceTenant(serviceId: string) {
-        return this.services.get(serviceId) ?? null
+    resolveServiceTenant(serviceId: string) {
+        return Promise.resolve(this.services.get(serviceId) ?? null)
     }
 
-    async insertLogs(rows: readonly NewRuntimeLogRow[]): Promise<number> {
+    insertLogs(rows: readonly NewRuntimeLogRow[]): Promise<number> {
         this.insertLogsCalls += 1
         const seen = new Set(this.logs.map((row) => row.fingerprint))
         let inserted = 0
@@ -247,28 +247,27 @@ class MemoryCollectorRepository implements CollectorRepositoryShape {
             this.logs.push(row)
             inserted += 1
         }
-        return inserted
+        return Promise.resolve(inserted)
     }
 
-    async insertMetricSamples(
+    insertMetricSamples(
         rows: readonly NewServiceMetricSampleRow[]
     ): Promise<number> {
         this.insertMetricsCalls += 1
         const seen = new Set(
             this.metrics.map(
-                (row) =>
-                    `${String(row.seriesKey)}\u0000${row.observedAt.toISOString()}`
+                (row) => `${row.seriesKey}\u0000${row.observedAt.toISOString()}`
             )
         )
         let inserted = 0
         for (const row of rows) {
-            const key = `${String(row.seriesKey)}\u0000${row.observedAt.toISOString()}`
+            const key = `${row.seriesKey}\u0000${row.observedAt.toISOString()}`
             if (seen.has(key)) continue
             seen.add(key)
             this.metrics.push(row)
             inserted += 1
         }
-        return inserted
+        return Promise.resolve(inserted)
     }
 }
 

@@ -7,6 +7,7 @@ import type {
     RuntimeDatabaseStatus,
     WorkloadAssertionClaims,
 } from '@deployer/runtime-app-contracts'
+import type { RuntimeDatabaseCredentialLease } from '@deployer/runtime-app-contracts'
 import { services } from '@deployer/schema/global/project/deployment'
 import { deployments } from '@deployer/schema/global/runtime/deployment'
 import { managedDatabases } from '@deployer/schema/global/runtime/managed-database'
@@ -15,8 +16,6 @@ import {
     type RuntimeAppDatabaseCredentialLeaseRow,
 } from '@deployer/schema/global/runtime/runtime-app-database-credential-leases'
 import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/database/services/global-database.service'
-
-import type { RuntimeDatabaseCredentialLease } from '@deployer/runtime-app-contracts'
 
 import { databaseHostForRow } from './runtime-app.g03.rules'
 
@@ -233,7 +232,7 @@ export class RuntimeDatabaseCredentialRepositoryImpl implements RuntimeDatabaseC
                 )
             )
         const count = rows[0]?.count
-        return typeof count === 'number' ? count : Number(count ?? 0)
+        return count ?? 0
     }
 
     async nextGeneration(
@@ -254,8 +253,7 @@ export class RuntimeDatabaseCredentialRepositoryImpl implements RuntimeDatabaseC
                     )
                 )
             )
-        const max = rows[0]?.max
-        const value = typeof max === 'number' ? max : Number(max ?? 0)
+        const value = rows[0]?.max ?? 0
         return value + 1
     }
 
@@ -495,7 +493,7 @@ export class RuntimeDatabaseCredentialRepositoryImpl implements RuntimeDatabaseC
                         ),
                         lt(runtimeAppDatabaseCredentialLeases.id, cursor.id)
                     )
-                )!
+                ) ?? sql`false`
             )
         }
         if (input.status !== undefined) {

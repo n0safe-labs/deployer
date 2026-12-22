@@ -67,8 +67,14 @@ function dockerPort(
     overrides: Partial<DockerAccessLogPort> = {}
 ): DockerAccessLogPort {
     return {
-        listContainers: async () => [],
-        readContainerLogs: async () => '',
+        listContainers: async () => {
+            await Promise.resolve()
+            return []
+        },
+        readContainerLogs: async () => {
+            await Promise.resolve()
+            return ''
+        },
         ...overrides,
     }
 }
@@ -100,11 +106,20 @@ describe('H05 access-log adapters', () => {
         }
         const adapter = createTraefikAccessLogAdapter({
             docker: dockerPort({
-                listContainers: async () => [ingress],
-                inspectContainer: async () => ({
-                    Args: ['--accesslog=true', '--accesslog.format=json'],
-                }),
-                readContainerLogs: async () => `${TRAEFIK_LINE}\nINFO started`,
+                listContainers: async () => {
+                    await Promise.resolve()
+                    return [ingress]
+                },
+                inspectContainer: async () => {
+                    await Promise.resolve()
+                    return {
+                        Args: ['--accesslog=true', '--accesslog.format=json'],
+                    }
+                },
+                readContainerLogs: async () => {
+                    await Promise.resolve()
+                    return `${TRAEFIK_LINE}\nINFO started`
+                },
             }),
         })
         const success = await collection(adapter)
@@ -121,10 +136,16 @@ describe('H05 access-log adapters', () => {
         const disabled = await collection(
             createTraefikAccessLogAdapter({
                 docker: dockerPort({
-                    listContainers: async () => [ingress],
-                    inspectContainer: async () => ({
-                        Args: ['--accesslog=false'],
-                    }),
+                    listContainers: async () => {
+                        await Promise.resolve()
+                        return [ingress]
+                    },
+                    inspectContainer: async () => {
+                        await Promise.resolve()
+                        return {
+                            Args: ['--accesslog=false'],
+                        }
+                    },
                 }),
             })
         )
@@ -164,11 +185,14 @@ describe('H05 access-log adapters', () => {
         }
         const adapter = createDockerAccessLogAdapter({
             docker: dockerPort({
-                listContainers: async (input) =>
-                    input.labels?.includes('deployer.access_log=true')
+                listContainers: async (input) => {
+                    await Promise.resolve()
+                    return input.labels?.includes('deployer.access_log=true')
                         ? [container, second]
-                        : [],
+                        : []
+                },
                 readContainerLogs: async (id) => {
+                    await Promise.resolve()
                     if (id === 'c2') throw new Error('read failed')
                     return combined
                 },
@@ -185,7 +209,10 @@ describe('H05 access-log adapters', () => {
         const failed = await collection(
             createDockerAccessLogAdapter({
                 docker: dockerPort({
-                    listContainers: async () => [container],
+                    listContainers: async () => {
+                        await Promise.resolve()
+                        return [container]
+                    },
                     readContainerLogs: () => Promise.reject(new Error('down')),
                 }),
             })
@@ -215,16 +242,20 @@ describe('H05 access-log adapters', () => {
             routeBaseUrl: null,
         }
         const runtime: KubernetesAccessLogRuntime = {
-            resolve: async () => ({
-                ok: true,
-                config,
-                namespace: 'deployer',
-            }),
-            listPods: async () => [
-                { name: 'ingress-1' },
-                { name: 'ingress-2' },
-            ],
+            resolve: async () => {
+                await Promise.resolve()
+                return {
+                    ok: true,
+                    config,
+                    namespace: 'deployer',
+                }
+            },
+            listPods: async () => {
+                await Promise.resolve()
+                return [{ name: 'ingress-1' }, { name: 'ingress-2' }]
+            },
             getPodLogs: async (_config, _namespace, pod) => {
+                await Promise.resolve()
                 if (pod === 'ingress-2') throw new Error('pod gone')
                 return TRAEFIK_LINE
             },
@@ -242,12 +273,15 @@ describe('H05 access-log adapters', () => {
             createKubernetesAccessLogAdapter({
                 runtime: {
                     ...runtime,
-                    resolve: async () => ({
-                        ok: false,
-                        reason: 'kubernetes_namespace_unconfigured',
-                        dependency: 'kubernetes-namespace',
-                        manualPath: 'Set namespace',
-                    }),
+                    resolve: async () => {
+                        await Promise.resolve()
+                        return {
+                            ok: false,
+                            reason: 'kubernetes_namespace_unconfigured',
+                            dependency: 'kubernetes-namespace',
+                            manualPath: 'Set namespace',
+                        }
+                    },
                 },
             })
         )
@@ -277,8 +311,14 @@ describe('H05 access-log adapters', () => {
         })
         const liveOk = await liveKubernetesAccessLogRuntime({
             env: {},
-            fetchImpl: async () => new Response('ok'),
-            readFileImpl: async () => null,
+            fetchImpl: async () => {
+                await Promise.resolve()
+                return new Response('ok')
+            },
+            readFileImpl: async () => {
+                await Promise.resolve()
+                return null
+            },
         }).resolve({
             env: {
                 RUNTIME_ACCESS_LOG_KUBERNETES_NAMESPACE: 'deployer',
@@ -292,21 +332,28 @@ describe('H05 access-log adapters', () => {
 
     it('collects Nomad allocations and reports missing Nomad config/token refusals', async () => {
         const runtime: NomadAccessLogRuntime = {
-            resolve: async () => ({
-                ok: true,
-                config: {
-                    address: 'http://nomad:4646',
-                    token: 'token',
-                    namespace: null,
-                    datacenter: 'dc1',
-                    routeBaseUrl: null,
-                },
-            }),
-            listAllocations: async () => [
-                { id: 'alloc-1', task: 'ingress' },
-                { id: 'alloc-2', task: 'ingress' },
-            ],
+            resolve: async () => {
+                await Promise.resolve()
+                return {
+                    ok: true,
+                    config: {
+                        address: 'http://nomad:4646',
+                        token: 'token',
+                        namespace: null,
+                        datacenter: 'dc1',
+                        routeBaseUrl: null,
+                    },
+                }
+            },
+            listAllocations: async () => {
+                await Promise.resolve()
+                return [
+                    { id: 'alloc-1', task: 'ingress' },
+                    { id: 'alloc-2', task: 'ingress' },
+                ]
+            },
             logs: async (_config, id) => {
+                await Promise.resolve()
                 if (id === 'alloc-2') throw new Error('alloc gone')
                 return TRAEFIK_LINE
             },
@@ -336,6 +383,7 @@ describe('H05 access-log adapters', () => {
         })
         const fetched = liveNomadAccessLogRuntime({
             fetchImpl: async (input) => {
+                await Promise.resolve()
                 if (input.includes('/v1/jobs')) {
                     return new Response(JSON.stringify([{ ID: 'ingress' }]))
                 }
@@ -394,10 +442,12 @@ class FakeSourceRepository implements RuntimeAccessLogRepositoryShape {
     async insertEvents(
         events: readonly ReturnType<typeof accessLogEventToInsert>[]
     ): Promise<number> {
+        await Promise.resolve()
         this.inserts.push(...events)
         return this.duplicateAll ? 0 : events.length
     }
     async listSourceStates() {
+        await Promise.resolve()
         return [...this.states.values()].map((state) => ({
             source: state.source,
             enabled: state.enabled,
@@ -414,6 +464,7 @@ class FakeSourceRepository implements RuntimeAccessLogRepositoryShape {
         }))
     }
     async getSourceState(source: AccessLogSource) {
+        await Promise.resolve()
         const state = this.states.get(source)
         if (state === undefined) return null
         return {
@@ -435,17 +486,21 @@ class FakeSourceRepository implements RuntimeAccessLogRepositoryShape {
         readonly source: AccessLogSource
         readonly owner: string
     }) {
+        await Promise.resolve()
         if (this.leases.has(input.source)) return false
         this.leases.set(input.source, input.owner)
         return true
     }
     async releaseSourceLease(input: { readonly source: AccessLogSource }) {
+        await Promise.resolve()
         this.leases.delete(input.source)
     }
     async saveSourceState(input: RuntimeAccessLogSourceStateSave) {
+        await Promise.resolve()
         this.states.set(input.source, input)
     }
     async insertSourceRun(input: RuntimeAccessLogSourceRunInsert) {
+        await Promise.resolve()
         this.runs.push(input)
         return {
             ...input,
@@ -454,6 +509,7 @@ class FakeSourceRepository implements RuntimeAccessLogRepositoryShape {
         }
     }
     async countEventsBySource() {
+        await Promise.resolve()
         return {}
     }
 }
@@ -464,7 +520,10 @@ function fakeAdapter(
 ): AccessLogSourceAdapter {
     return {
         source,
-        collectOnce: async () => result,
+        collectOnce: async () => {
+            await Promise.resolve()
+            return result
+        },
     }
 }
 
@@ -522,14 +581,20 @@ describe('H05 access-log collector service/worker', () => {
         const repo = new FakeSourceRepository()
         const event = await createTraefikAccessLogAdapter({
             docker: dockerPort({
-                listContainers: async () => [
-                    {
-                        id: 't1',
-                        image: 'traefik',
-                        labels: { 'deployer.platform.role': 'ingress' },
-                    },
-                ],
-                readContainerLogs: async () => TRAEFIK_LINE,
+                listContainers: async () => {
+                    await Promise.resolve()
+                    return [
+                        {
+                            id: 't1',
+                            image: 'traefik',
+                            labels: { 'deployer.platform.role': 'ingress' },
+                        },
+                    ]
+                },
+                readContainerLogs: async () => {
+                    await Promise.resolve()
+                    return TRAEFIK_LINE
+                },
             }),
         }).collectOnce({
             now: NOW,
@@ -777,6 +842,7 @@ class FakeQueryRepository implements RuntimeAppAccessLogRepositoryShape {
         }
     ) {}
     async ownedHosts() {
+        await Promise.resolve()
         return this.state.ownedHosts
     }
     private matches(
@@ -800,10 +866,12 @@ class FakeQueryRepository implements RuntimeAppAccessLogRepositoryShape {
         )
     }
     async countEvents(filters: RuntimeAppAccessLogFilters) {
+        await Promise.resolve()
         return this.state.rows.filter((row) => this.matches(row, filters))
             .length
     }
     async listEvents(filters: RuntimeAppAccessLogFilters, limit: number) {
+        await Promise.resolve()
         return this.state.rows
             .filter((row) => this.matches(row, filters))
             .sort(
@@ -814,9 +882,11 @@ class FakeQueryRepository implements RuntimeAppAccessLogRepositoryShape {
             .slice(0, limit)
     }
     async listSourceStates() {
+        await Promise.resolve()
         return this.state.states ?? []
     }
     async countEventsBySource() {
+        await Promise.resolve()
         return this.state.counts ?? {}
     }
 }

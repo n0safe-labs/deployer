@@ -3,13 +3,13 @@ import { randomUUID } from 'node:crypto'
 import { and, desc, eq, isNull, lte, or, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { databaseOperations } from '@deployer/schema/global/runtime/database-operation'
 import {
     databaseOperationErrorCodeSchema,
     type DatabaseOperation,
     type DatabaseOperationErrorCode,
     type DatabaseOperationKind,
 } from '@deployer/runtime-contracts'
+import { databaseOperations } from '@deployer/schema/global/runtime/database-operation'
 
 import { RuntimeDb } from '../../../core/database/runtime-db'
 import { RuntimeConflict, RuntimeNotFound } from '../../../core/runtime.errors'
@@ -603,7 +603,7 @@ export class DatabaseOperationStoreImpl {
                             )
                             .returning(operationColumns),
                     ])
-                    return updated ?? []
+                    return updated
                 })
                 return rows.map(toDatabaseOperation)
             })

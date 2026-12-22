@@ -40,9 +40,10 @@ Changing one never touches another. Moving a repository from GitHub to GitLab ke
 
 Each of the three can also be set as a default on a group, so every service below starts with it: the source and its trigger, the builder and where it builds, and the runner's engine, health probe and security.
 
-<DocCallout tone="warning" title="Planned">
-    Defaults set on a group will arrive with settings that flow down the tree.
-    Until then, each service sets its own. See [Groups and
+<DocCallout tone="info" title="Available">
+    Defaults set on a group are available through cascading settings, and
+    blueprints are stored per group, so every service below starts with them
+    unless it overrides them. See [Groups and
     settings](/docs/concepts/groups-and-settings).
 </DocCallout>
 

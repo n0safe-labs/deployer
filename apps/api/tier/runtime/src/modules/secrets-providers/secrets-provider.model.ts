@@ -1,11 +1,6 @@
 import z from 'zod/v4'
 
 import {
-    decryptSecret,
-    encryptSecret,
-    isSealedValue,
-} from '@deployer/schema/codecs/codec-registry'
-import {
     infisicalSecretsProviderConfigSchema,
     parseSecretsProviderUrl,
     secretsProviderCaProblem,
@@ -23,6 +18,11 @@ import {
     type VaultSecretsProviderConfig,
     type VaultSecretsProviderView,
 } from '@deployer/runtime-contracts/modules/secrets-providers'
+import {
+    decryptSecret,
+    encryptSecret,
+    isSealedValue,
+} from '@deployer/schema/codecs/codec-registry'
 
 /**
  * FEAT-143 — the stored provider document and its redacted view.

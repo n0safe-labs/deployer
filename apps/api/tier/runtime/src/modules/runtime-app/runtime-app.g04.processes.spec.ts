@@ -22,13 +22,36 @@ import {
 import {
     G04_TEST_IMAGE,
     G04_TEST_IMAGE_DIGEST,
+    makeFakeCosignEnforcePort,
+    makeFakeEgressDefaultDenyPort,
     makeFakeEngine,
+    makeFakeProcessApprovalPort,
     makeMemoryG04Repository,
     testClaims,
     type FakeEngine,
     type MemoryG04Repository,
 } from './runtime-app.g04.test-helpers'
 import { RuntimeAppPortLeasesService } from './runtime-app.port-leases.service'
+import {
+    RUNTIME_APP_PROCESS_APPROVAL_DEPENDENCY,
+    RUNTIME_APP_PROCESS_CREATE_ACTION,
+    RUNTIME_APP_PROCESS_CREATE_PERMISSION,
+    RUNTIME_APP_PROCESS_EXEC_ACTION,
+    RUNTIME_APP_PROCESS_EXEC_PERMISSION,
+    RuntimeAppProcessApprovalPort,
+    processCreateResourceHash,
+    processExecResourceHash,
+    type RuntimeAppProcessApprovalPortShape,
+    type RuntimeAppProcessApprovalResult,
+} from './runtime-app.process-approval.port'
+import {
+    RuntimeAppCosignEnforcePort,
+    type RuntimeAppCosignEnforcePortShape,
+} from './runtime-app.process-cosign.port'
+import {
+    RuntimeAppEgressDefaultDenyPort,
+    type RuntimeAppEgressDefaultDenyPortShape,
+} from './runtime-app.process-egress.port'
 import {
     RuntimeAppProcessesService,
     type ProcessLogStreamItem,
@@ -54,8 +77,15 @@ type Harness = {
     >
 }
 
+type PortOverrides = {
+    readonly cosign?: RuntimeAppCosignEnforcePortShape
+    readonly egress?: RuntimeAppEgressDefaultDenyPortShape
+    readonly approval?: RuntimeAppProcessApprovalPortShape
+}
+
 function makeHarness(
-    configOverrides: Partial<RuntimeAppG04ConfigShape> = {}
+    configOverrides: Partial<RuntimeAppG04ConfigShape> = {},
+    portOverrides: PortOverrides = {}
 ): Harness {
     const repo = makeMemoryG04Repository()
     const engine = makeFakeEngine()
@@ -67,10 +97,17 @@ function makeHarness(
         now: () => now,
         ...configOverrides,
     }
+    const cosign = portOverrides.cosign ?? makeFakeCosignEnforcePort().shape
+    const egress = portOverrides.egress ?? makeFakeEgressDefaultDenyPort().shape
+    const approval =
+        portOverrides.approval ?? makeFakeProcessApprovalPort().shape
     const context = Context.empty().pipe(
         Context.add(RuntimeAppG04Repository, repo),
         Context.add(ProcessEnginePort, engine),
-        Context.add(RuntimeAppG04Config, config)
+        Context.add(RuntimeAppG04Config, config),
+        Context.add(RuntimeAppCosignEnforcePort, cosign),
+        Context.add(RuntimeAppEgressDefaultDenyPort, egress),
+        Context.add(RuntimeAppProcessApprovalPort, approval)
     )
     const service = new RuntimeAppProcessesService.live({ now: () => now })
     const portLeases = new RuntimeAppPortLeasesService.live({
@@ -78,7 +115,7 @@ function makeHarness(
     })
     const provide = <A, E>(effect: Effect.Effect<A, E, unknown>) =>
         Effect.runPromise(
-            (effect as Effect.Effect<A, E, never>).pipe(
+            (effect as Effect.Effect<A, E>).pipe(
                 Effect.provide(context as never)
             )
         )
@@ -264,9 +301,7 @@ describe('G04 processes service', () => {
         expect(quota.ok).toBe(false)
         if (!quota.ok) {
             expect(quota.error).toBeInstanceOf(RuntimeAppG03QuotaExceededError)
-            expect(
-                (quota.error as RuntimeAppG03QuotaExceededError).reason
-            ).toBe('quota_exceeded')
+            expect(quota.error.reason).toBe('quota_exceeded')
         }
 
         const rateHarness = makeHarness()
@@ -291,9 +326,7 @@ describe('G04 processes service', () => {
         expect(rate.ok).toBe(false)
         if (!rate.ok) {
             expect(rate.error).toBeInstanceOf(RuntimeAppG03QuotaExceededError)
-            expect((rate.error as RuntimeAppG03QuotaExceededError).reason).toBe(
-                'rate_limit_exceeded'
-            )
+            expect(rate.error.reason).toBe('rate_limit_exceeded')
         }
 
         const killHarness = makeHarness()
@@ -317,14 +350,20 @@ describe('G04 processes service', () => {
         expect(kill.ok).toBe(false)
         if (!kill.ok) {
             expect(kill.error).toBeInstanceOf(RuntimeAppG03PreconditionError)
-            expect((kill.error as RuntimeAppG03PreconditionError).reason).toBe(
-                'kill_switch_enabled'
-            )
+            expect(kill.error.reason).toBe('kill_switch_enabled')
         }
     })
 
     it('typed-refuses missing hardening dependencies and engine outages', async () => {
-        const noCosign = makeHarness({ cosignEnforceAvailable: false })
+        const noCosign = makeHarness(
+            { cosignEnforceAvailable: true },
+            {
+                cosign: makeFakeCosignEnforcePort({
+                    available: false,
+                    reason: 'cosign is not installed on this node',
+                }).shape,
+            }
+        )
         const cosign = await noCosign.runExit(
             noCosign.service.createProcess(claims, {
                 name: 'worker',
@@ -335,12 +374,25 @@ describe('G04 processes service', () => {
         expect(cosign.ok).toBe(false)
         if (!cosign.ok) {
             expect(cosign.error).toBeInstanceOf(RuntimeAppG03PreconditionError)
-            expect(
-                (cosign.error as RuntimeAppG03PreconditionError).details
-            ).toMatchObject({ dependency: 'cosign-enforce' })
+            expect(cosign.error.reason).toBe('cosign_enforce_unavailable')
+            expect(cosign.error.details).toMatchObject({
+                dependency: 'cosign-enforce',
+                manualPath: expect.stringContaining('Operator → Images'),
+            })
         }
+        expect(noCosign.repo.state.processes).toHaveLength(0)
+        expect(noCosign.engine.containers.size).toBe(0)
 
-        const noEgress = makeHarness({ egressDefaultDenyAvailable: false })
+        const noEgress = makeHarness(
+            { egressDefaultDenyAvailable: true },
+            {
+                egress: makeFakeEgressDefaultDenyPort({
+                    enforced: false,
+                    reason: 'node agent egress status reported pending',
+                    chain: 'DEPLOYER-EG-00000000',
+                }).shape,
+            }
+        )
         const egress = await noEgress.runExit(
             noEgress.service.createProcess(claims, {
                 name: 'worker',
@@ -350,13 +402,14 @@ describe('G04 processes service', () => {
         )
         expect(egress.ok).toBe(false)
         if (!egress.ok) {
-            expect(
-                (egress.error as RuntimeAppG03PreconditionError).reason
-            ).toBe('egress_default_deny_unavailable')
-            expect(
-                (egress.error as RuntimeAppG03PreconditionError).details
-            ).toMatchObject({ dependency: 'egress-default-deny' })
+            expect(egress.error.reason).toBe('egress_default_deny_unavailable')
+            expect(egress.error.details).toMatchObject({
+                dependency: 'egress-default-deny',
+                manualPath: expect.stringContaining('NODE_AGENT_SOCKET'),
+            })
         }
+        expect(noEgress.repo.state.processes).toHaveLength(0)
+        expect(noEgress.engine.containers.size).toBe(0)
 
         const noPolicy = makeHarness({ imagePolicyAvailable: false })
         const policy = await noPolicy.runExit(
@@ -368,9 +421,7 @@ describe('G04 processes service', () => {
         )
         expect(policy.ok).toBe(false)
         if (!policy.ok) {
-            expect(
-                (policy.error as RuntimeAppG03PreconditionError).reason
-            ).toBe('image_policy_unavailable')
+            expect(policy.error.reason).toBe('image_policy_unavailable')
         }
 
         const engineDown = makeHarness()
@@ -385,9 +436,7 @@ describe('G04 processes service', () => {
         expect(down.ok).toBe(false)
         if (!down.ok) {
             expect(down.error).toBeInstanceOf(RuntimeAppG03UnavailableError)
-            expect((down.error as RuntimeAppG03UnavailableError).reason).toBe(
-                'engine_unavailable'
-            )
+            expect(down.error.reason).toBe('engine_unavailable')
         }
         expect(engineDown.repo.state.processes[0]?.status).toBe('failed')
     })
@@ -405,9 +454,7 @@ describe('G04 processes service', () => {
         expect(result.ok).toBe(false)
         if (!result.ok) {
             expect(result.error).toBeInstanceOf(RuntimeAppG03ForbiddenError)
-            expect((result.error as RuntimeAppG03ForbiddenError).reason).toBe(
-                'ownership_mismatch'
-            )
+            expect(result.error.reason).toBe('ownership_mismatch')
         }
     })
 
@@ -510,12 +557,14 @@ describe('G04 processes service', () => {
         )
         expect(disabled.ok).toBe(false)
         if (!disabled.ok) {
-            expect(
-                (disabled.error as RuntimeAppG03PreconditionError).reason
-            ).toBe('exec_disabled')
+            expect(disabled.error.reason).toBe('exec_disabled')
         }
 
-        h.repo.state.policies.set(key, {
+        const approvalHarness = makeHarness()
+        const approvedProcess = await createProcess(approvalHarness, {
+            name: 'worker-approval',
+        })
+        approvalHarness.repo.state.policies.set(key, {
             maxChildren: 8,
             createRateLimitPerMinute: 10,
             killSwitch: false,
@@ -525,20 +574,207 @@ describe('G04 processes service', () => {
             maxCpuNano: 1_000_000_000,
             maxMemoryBytes: 536_870_912,
         })
-        const approval = await h.runExit(
-            h.service.execProcess(claims, {
-                processId: created.id,
+        const approved = await approvalHarness.run(
+            approvalHarness.service.execProcess(claims, {
+                processId: approvedProcess.id,
+                command: ['id'],
+            })
+        )
+        expect(approved.exitCode).toBe(0)
+
+        const approvalRequired: RuntimeAppProcessApprovalResult = {
+            allowed: false,
+            reason: 'approval_required',
+            message:
+                'approval_required: ask another admin to approve this action',
+        }
+        const deniedApproval = makeFakeProcessApprovalPort((input) =>
+            input.actionType === RUNTIME_APP_PROCESS_CREATE_ACTION
+                ? { allowed: true }
+                : approvalRequired
+        )
+        const deniedHarness = makeHarness(
+            {},
+            { approval: deniedApproval.shape }
+        )
+        const deniedProcess = await createProcess(deniedHarness, {
+            name: 'worker-denied',
+        })
+        const execBefore = deniedHarness.engine.calls.filter(
+            (call) => call === 'execProcess'
+        ).length
+        const approval = await deniedHarness.runExit(
+            deniedHarness.service.execProcess(claims, {
+                processId: deniedProcess.id,
                 command: ['id'],
             })
         )
         expect(approval.ok).toBe(false)
         if (!approval.ok) {
-            const error = approval.error as RuntimeAppG03PreconditionError
-            expect(error.reason).toBe('exec_approval_required')
+            const error = approval.error
+            expect(error.reason).toBe('approval_required')
             expect(error.details).toMatchObject({
-                dependency: 'approval-workflow',
+                dependency: RUNTIME_APP_PROCESS_APPROVAL_DEPENDENCY,
+                actionType: RUNTIME_APP_PROCESS_EXEC_ACTION,
+                actionId: deniedProcess.id,
+                resourceHash: processExecResourceHash({
+                    claims,
+                    processId: deniedProcess.id,
+                    command: ['id'],
+                    timeoutMs: 10_000,
+                    maxOutputBytes: 65_536,
+                }),
             })
         }
+        expect(
+            deniedHarness.engine.calls.filter((call) => call === 'execProcess')
+                .length
+        ).toBe(execBefore)
+        expect(deniedHarness.repo.state.audits).toContainEqual(
+            expect.objectContaining({
+                action: 'processes.exec',
+                outcome: 'denied',
+                reason: 'approval_required',
+            })
+        )
+        const execApprovalCall = deniedApproval.calls.find(
+            (call) => call.actionType === RUNTIME_APP_PROCESS_EXEC_ACTION
+        )
+        expect(execApprovalCall).toMatchObject({
+            requesterId: claims.sub,
+            actionType: RUNTIME_APP_PROCESS_EXEC_ACTION,
+            actionId: deniedProcess.id,
+            permission: RUNTIME_APP_PROCESS_EXEC_PERMISSION,
+            resourceHash: processExecResourceHash({
+                claims,
+                processId: deniedProcess.id,
+                command: ['id'],
+                timeoutMs: 10_000,
+                maxOutputBytes: 65_536,
+            }),
+        })
+    })
+
+    it('requires action-bound approval for create with exact binding and refuses without side effects', async () => {
+        const approval = makeFakeProcessApprovalPort((input) => {
+            if (input.actionType === RUNTIME_APP_PROCESS_CREATE_ACTION) {
+                return {
+                    allowed: false,
+                    reason: 'approval_required',
+                    message:
+                        'approval_required: ask another admin to approve this action',
+                }
+            }
+            return { allowed: true }
+        })
+        const h = makeHarness({}, { approval: approval.shape })
+        const result = await h.runExit(
+            h.service.createProcess(claims, {
+                name: 'worker',
+                image: G04_TEST_IMAGE,
+                command: ['node', 'worker.js'],
+            })
+        )
+        expect(result.ok).toBe(false)
+        const expectedHash = processCreateResourceHash({
+            claims,
+            name: 'worker',
+            image: G04_TEST_IMAGE,
+            command: ['node', 'worker.js'],
+            ttlSeconds: 3600,
+        })
+        if (!result.ok) {
+            const error = result.error
+            expect(error.reason).toBe('approval_required')
+            expect(error.details).toMatchObject({
+                dependency: RUNTIME_APP_PROCESS_APPROVAL_DEPENDENCY,
+                actionType: RUNTIME_APP_PROCESS_CREATE_ACTION,
+                actionId: 'worker',
+                resourceHash: expectedHash,
+            })
+        }
+        expect(approval.calls).toEqual([
+            {
+                requesterId: claims.sub,
+                actionType: RUNTIME_APP_PROCESS_CREATE_ACTION,
+                actionId: 'worker',
+                resourceHash: expectedHash,
+                permission: RUNTIME_APP_PROCESS_CREATE_PERMISSION,
+            },
+        ])
+        expect(h.repo.state.processes).toHaveLength(0)
+        expect(h.engine.createInputs).toHaveLength(0)
+        expect(h.repo.state.audits).toContainEqual(
+            expect.objectContaining({
+                action: 'processes.create',
+                outcome: 'denied',
+                reason: 'approval_required',
+            })
+        )
+
+        const allowedApproval = makeFakeProcessApprovalPort()
+        const allowedHarness = makeHarness(
+            {},
+            { approval: allowedApproval.shape }
+        )
+        const created = await createProcess(allowedHarness)
+        expect(created.name).toBe('worker')
+        expect(allowedApproval.calls[0]).toMatchObject({
+            requesterId: claims.sub,
+            actionType: RUNTIME_APP_PROCESS_CREATE_ACTION,
+            actionId: 'worker',
+            permission: RUNTIME_APP_PROCESS_CREATE_PERMISSION,
+            resourceHash: processCreateResourceHash({
+                claims,
+                name: 'worker',
+                image: G04_TEST_IMAGE,
+                command: ['node', 'worker.js'],
+                ttlSeconds: 3600,
+            }),
+        })
+    })
+
+    it('gates on real capability ports instead of env booleans', async () => {
+        const cosign = makeFakeCosignEnforcePort()
+        const egress = makeFakeEgressDefaultDenyPort()
+        const h = makeHarness(
+            {
+                cosignEnforceAvailable: false,
+                egressDefaultDenyAvailable: false,
+            },
+            { cosign: cosign.shape, egress: egress.shape }
+        )
+        const created = await createProcess(h)
+        expect(created.id).toBeTruthy()
+        expect(cosign.probeCalls()).toBeGreaterThan(0)
+        expect(egress.calls.length).toBeGreaterThan(0)
+        expect(egress.calls[0]).toMatchObject({ sub: claims.sub })
+
+        const unavailable = makeHarness(
+            {
+                cosignEnforceAvailable: true,
+                egressDefaultDenyAvailable: true,
+            },
+            {
+                cosign: makeFakeCosignEnforcePort({
+                    available: false,
+                    reason: 'cosign is not installed on this node',
+                }).shape,
+            }
+        )
+        const refused = await unavailable.runExit(
+            unavailable.service.createProcess(claims, {
+                name: 'worker',
+                image: G04_TEST_IMAGE,
+                command: ['node', 'worker.js'],
+            })
+        )
+        expect(refused.ok).toBe(false)
+        if (!refused.ok) {
+            expect(refused.error.reason).toBe('cosign_enforce_unavailable')
+        }
+        expect(unavailable.repo.state.processes).toHaveLength(0)
+        expect(unavailable.engine.createInputs).toHaveLength(0)
     })
 
     it('streams redacted logs with cursor resume and cancellation cleanup', async () => {
@@ -602,9 +838,7 @@ describe('G04 processes service', () => {
         )
         expect(invalid.ok).toBe(false)
         if (!invalid.ok) {
-            expect(
-                (invalid.error as RuntimeAppG03InvalidArgumentError).reason
-            ).toBe('invalid_cursor')
+            expect(invalid.error.reason).toBe('invalid_cursor')
         }
 
         const cancellable = await h.run(
@@ -654,9 +888,7 @@ describe('G04 processes service', () => {
         )
         expect(denied.ok).toBe(false)
         if (!denied.ok) {
-            expect(
-                (denied.error as RuntimeAppG03PreconditionError).reason
-            ).toBe('command_not_allowed')
+            expect(denied.error.reason).toBe('command_not_allowed')
         }
 
         h.repo.state.workloadImage = null
@@ -665,9 +897,7 @@ describe('G04 processes service', () => {
         )
         expect(noImage.ok).toBe(false)
         if (!noImage.ok) {
-            expect(
-                (noImage.error as RuntimeAppG03PreconditionError).reason
-            ).toBe('image_unavailable')
+            expect(noImage.error.reason).toBe('image_unavailable')
         }
         h.repo.state.workloadImage = {
             containerImage: G04_TEST_IMAGE,
@@ -693,13 +923,6 @@ describe('G04 processes service', () => {
 
         // TTL expiry on a still-pending task.
         const expiredTaskId = '77777777-7777-4777-8777-777777777777'
-        const base = {
-            ...task,
-            taskId: expiredTaskId,
-            status: 'pending' as const,
-            expiresAt: new Date(NOW.getTime() - 1000).toISOString(),
-        }
-        void base
         const taskRow = h.repo.state.tasks[0]!
         h.repo.state.tasks.push({
             ...taskRow,
@@ -740,9 +963,7 @@ describe('G04 port leases service', () => {
         expect(duplicate.ok).toBe(false)
         if (!duplicate.ok) {
             expect(duplicate.error).toBeInstanceOf(RuntimeAppG03ConflictError)
-            expect((duplicate.error as RuntimeAppG03ConflictError).reason).toBe(
-                'port_lease_conflict'
-            )
+            expect(duplicate.error.reason).toBe('port_lease_conflict')
         }
 
         h.engine.occupiedPorts.add('node_a:9090:udp')
@@ -755,9 +976,7 @@ describe('G04 port leases service', () => {
         )
         expect(nodeConflict.ok).toBe(false)
         if (!nodeConflict.ok) {
-            expect(
-                (nodeConflict.error as RuntimeAppG03ConflictError).reason
-            ).toBe('node_port_conflict')
+            expect(nodeConflict.error.reason).toBe('node_port_conflict')
         }
 
         const released = await h.run(

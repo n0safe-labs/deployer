@@ -6,7 +6,7 @@ import {
 } from '@deployer/shared/core/modules/database/services/global-database.service'
 
 import { LogDrainDispatcher } from '../deployment/log-drains/log-drain/log-drain.dispatcher'
-import { RuntimeAppH05AccessLogSourcesController } from './runtime-app.h05-access-log.controller'
+
 import {
     RuntimeAccessLogAdapters,
     createAccessLogAdapters,
@@ -15,6 +15,7 @@ import {
     liveNomadAccessLogRuntime,
     type DockerAccessLogPort,
 } from './runtime-app.h05-access-log.adapters'
+import { RuntimeAppH05AccessLogSourcesController } from './runtime-app.h05-access-log.controller'
 import { RuntimeAccessLogRepository } from './runtime-app.h05-access-log.repository'
 import {
     RuntimeAccessLogDrainPort,

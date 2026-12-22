@@ -369,7 +369,7 @@
         {
             "file": "apps/api/tier/node-agent/src/network/doors/docker-engine/docker-engine.ts",
             "hash": "01e2571cc9f99ee1d4d2f4c08a6a523a1de49f9e4516a99b62f22f532bbe2b74",
-            "line": 316
+            "line": 324
         },
         {
             "file": "apps/api/tier/node-agent/src/network/wireguard/wireguard.service.ts",
@@ -394,7 +394,7 @@
         {
             "file": "apps/api/tier/orchestrator/src/modules/setup-engine/services/setup-run.service.ts",
             "hash": "9845da609c192dd05b0c0be12906f04b4afc8723c6b65ca1612c7d380e2cc1c3",
-            "line": 697
+            "line": 696
         },
         {
             "file": "apps/api/tier/project/src/modules/project/project-effects.ts",
@@ -437,26 +437,6 @@
             "line": 261
         },
         {
-            "file": "apps/api/tier/runtime/src/modules/database/services/database-backup.service.ts",
-            "hash": "f47be1378f6eaea59347e87397fd85ebf4ac8e716e3e0c11e3b201986d301179",
-            "line": 730
-        },
-        {
-            "file": "apps/api/tier/runtime/src/modules/database/services/platform-db-backup/platform-db-backup.service.ts",
-            "hash": "e4c4e5806ba68ee68842e6c9bb97dab9ce29a0c1ed1d177db4c14554ca2779e5",
-            "line": 1582
-        },
-        {
-            "file": "apps/api/tier/runtime/src/modules/database/services/platform-db-backup/platform-db-backup.service.ts",
-            "hash": "8ece6cfd3c23a4ccce72ca33d4a78125cb431d57106568cca168174407c0efbd",
-            "line": 1607
-        },
-        {
-            "file": "apps/api/tier/runtime/src/modules/database/services/platform-db-backup/platform-db-backup.service.ts",
-            "hash": "2a740a19cbf8bf7c54c5c708e7a4e1dacae70002caba5f30057b934e8aa97a70",
-            "line": 1742
-        },
-        {
             "file": "apps/api/tier/runtime/src/modules/deployment/builders/registry-publisher/registry-publisher.ts",
             "hash": "6a4a4caef8948fb9fddefebd26c23d99a5c9b851a1016f598014d0249bc1ce3d",
             "line": 313
@@ -469,47 +449,47 @@
         {
             "file": "apps/api/tier/runtime/src/modules/deployment/services/deployment-image-auto-update/deployment-image-auto-update.service.ts",
             "hash": "69800022cc78ea03d45f1d2b4731131a06b9e6d417c39da3434ba2df6eafc425",
-            "line": 267
+            "line": 266
         },
         {
             "file": "apps/api/tier/runtime/src/modules/deployment/services/deployment-image-auto-update/deployment-image-auto-update.service.ts",
             "hash": "84bde53c5fa55664b160a2e248c16481f074ec49c46dc8e2e5dfca53a309ddc5",
-            "line": 317
+            "line": 316
         },
         {
             "file": "apps/api/tier/runtime/src/modules/deployment/services/deployment-image-auto-update/deployment-image-auto-update.service.ts",
             "hash": "84bde53c5fa55664b160a2e248c16481f074ec49c46dc8e2e5dfca53a309ddc5",
-            "line": 433
+            "line": 432
         },
         {
             "file": "apps/api/tier/runtime/src/modules/deployment/services/deployment-image-auto-update/deployment-image-auto-update.service.ts",
             "hash": "8e68bf865b248b677db62b9b72d648b07ad379838ffd7faeebebf6f48a3afb7e",
-            "line": 492
+            "line": 491
         },
         {
             "file": "apps/api/tier/runtime/src/modules/deployment/services/deployment-image-auto-update/deployment-image-auto-update.service.ts",
             "hash": "23076df56ab862d0e1c3a3d8f9149f6d72e48d3832f81c5f4bad931b3aae7cf0",
-            "line": 507
+            "line": 506
         },
         {
             "file": "apps/api/tier/runtime/src/modules/deployment/services/deployment-image-auto-update/deployment-image-auto-update.service.ts",
             "hash": "4d438642e8d31968819958abccfff058dc4c78f78a652a25d7059e5449afd348",
-            "line": 656
+            "line": 655
         },
         {
             "file": "apps/api/tier/runtime/src/modules/deployment/services/deployment-image-auto-update/deployment-image-auto-update.service.ts",
             "hash": "2f2258a958014c9053fe545247153887fb04b85457fb7c7b4ac152b80ea8de55",
-            "line": 706
+            "line": 705
         },
         {
             "file": "apps/api/tier/runtime/src/modules/deployment/services/deployment-image-auto-update/deployment-image-auto-update.service.ts",
             "hash": "9758e7b4bec6524924bbe37ad44c38e7cbb754dbbeff7c3cc86a13cbd1d36402",
-            "line": 748
+            "line": 747
         },
         {
             "file": "apps/api/tier/runtime/src/modules/deployment/services/deployment-image-auto-update/deployment-image-auto-update.service.ts",
             "hash": "f7999bf5b7dd4b9905b0152493df35a986517cb0c59cb5ccfff2d61257ac3e38",
-            "line": 781
+            "line": 780
         },
         {
             "file": "apps/api/tier/runtime/src/modules/deployment/services/registry-image-digest/registry-image-digest.service.ts",
@@ -599,12 +579,12 @@
         {
             "file": "apps/api/tier/runtime/src/modules/runners/kubernetes/kubernetes-cluster-config.ts",
             "hash": "5ae0f53c376b93da2de9e7afe5d2a078dc22c0221252a9f9135151ed631a5abd",
-            "line": 278
+            "line": 279
         },
         {
             "file": "apps/api/tier/runtime/src/modules/runners/kubernetes/kubernetes-cluster-config.ts",
             "hash": "0ab508240f3ec6bebf93bdf1d2f174262ef45c0b33bfeaf46b188b049da862bd",
-            "line": 287
+            "line": 288
         },
         {
             "file": "apps/cli/src/client/credential-store.ts",

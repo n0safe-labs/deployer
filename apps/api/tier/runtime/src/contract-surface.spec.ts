@@ -4,7 +4,9 @@ import path from 'node:path'
 import { oc } from '@orpc/contract'
 import { describe, expect, it } from 'vitest'
 
+import { runtimeDomainAppContract } from '@deployer/runtime-app-contracts'
 import {
+    buildSandboxContract,
     buildServerContract,
     buildsContract,
     databaseContract,
@@ -19,6 +21,7 @@ import {
     logsContract,
     meteringContract,
     platformDbBackupContract,
+    platformPitrContract,
     previewGatewayStateContract,
     previewGatewayWakeContract,
     projectRegistryContract,
@@ -29,20 +32,21 @@ import {
     cdnContract,
     dockerContract,
     observabilityContract,
+    releaseSafetyContract,
     scheduleContract,
     scheduleExecutorsContract,
     serviceVolumeContract,
 } from '@deployer/runtime-contracts'
-import { composeStacksContract } from '@deployer/runtime-contracts/modules/docker/stacks/contracts'
-import { runtimeDomainAppContract } from '@deployer/runtime-app-contracts'
+import { backupDestinationAdapterContract } from '@deployer/runtime-contracts/modules/backup-destinations'
 import { databaseBranchContract } from '@deployer/runtime-contracts/modules/database/branching'
+import { composeStacksContract } from '@deployer/runtime-contracts/modules/docker/stacks/contracts'
 import { requestsContract } from '@deployer/runtime-contracts/modules/requests'
 import {
     platformSecretsContract,
     secretsProviderContract,
 } from '@deployer/runtime-contracts/modules/secrets-providers'
-import { storageBucketContract } from '@deployer/runtime-contracts/modules/storage-buckets'
 import { storageProductContract } from '@deployer/runtime-contracts/modules/storage'
+import { storageBucketContract } from '@deployer/runtime-contracts/modules/storage-buckets'
 import { webhookContract } from '@deployer/runtime-contracts/modules/webhooks'
 import {
     collectControllerRoutes,
@@ -57,6 +61,7 @@ import {
  * composed here and why the gap list shrinks in both directions.
  */
 const contract = oc.router({
+    buildSandbox: buildSandboxContract,
     buildServers: buildServerContract,
     builds: buildsContract,
     devSessions: devSessionsContract,
@@ -79,6 +84,9 @@ const contract = oc.router({
     deploymentPeer: deploymentPeerContract,
     serviceVolumes: serviceVolumeContract,
     backups: platformDbBackupContract,
+    platformPitr: platformPitrContract,
+    releaseSafety: releaseSafetyContract,
+    backupDestinationAdapters: backupDestinationAdapterContract,
     previewGatewayState: previewGatewayStateContract,
     previewGatewayWake: previewGatewayWakeContract,
     settingsImpact: runtimeImpactContract,

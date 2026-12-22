@@ -17,6 +17,7 @@ import {
     createInternalOrpcModule,
 } from '@deployer/shared/server'
 
+import { CanaryUpgradeModule } from './modules/canary-upgrade/canary-upgrade.module'
 import { OrchestratorDomainModule } from './modules/orchestrator/orchestrator.module'
 import { SetupClusterModule } from './modules/setup-cluster/cluster.module'
 import { SetupEngineModule } from './modules/setup-engine/setup-engine.module'
@@ -97,5 +98,6 @@ export class OrchestratorServiceModule extends createModuleContext({
         // registered during the transition.
         SetupEngineModule,
         OrchestratorDomainModule,
+        CanaryUpgradeModule,
     ],
 }) {}

@@ -80,7 +80,7 @@ services:
             MESH_WIREGUARD_PORT: '51820'
             NODE_AGENT_DOOR_IMAGE: ${DEPLOYER_DOOR_IMAGE:-nginx:1.27-alpine}
             NODE_AGENT_VERSION: ${NODE_AGENT_IMAGE:-deployer-svc-node-agent:dev}
-            NODE_AGENT_RUNTIME_ENABLED: ${NODE_AGENT_RUNTIME_ENABLED:-false}
+            NODE_AGENT_RUNTIME_ENABLED: ${NODE_AGENT_RUNTIME_ENABLED:-true}
             NODE_AGENT_RUNTIME_SOCKET: ${NODE_AGENT_RUNTIME_SOCKET:-/run/deployer-runtime/runtime.sock}
             NODE_AGENT_RUNTIME_VOLUME: ${NODE_AGENT_RUNTIME_VOLUME:-deployer-node-runtime}
             # No `NODE_AGENT_SANDBOX`: it is the marker the PLATFORM compares to decide

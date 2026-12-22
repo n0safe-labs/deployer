@@ -3,6 +3,10 @@ import { randomBytes } from 'node:crypto'
 import { Context, Effect, Option } from 'effect'
 
 import type {
+    StatusDomainRouteBindingRead,
+    StatusDomainRouteBindingView,
+} from '@deployer/bff-contracts/modules/status-domains/routing'
+import type {
     StatusDomain,
     StatusDomainAddInput,
     StatusDomainHistory,
@@ -13,6 +17,7 @@ import type {
 } from '@deployer/bff-contracts/modules/status-domains/status-domains'
 import type { GroupTreeView } from '@deployer/project-contracts'
 import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import { statusPageRouteName } from '@deployer/shared/core/modules/platform-ingress/services/platform-routes-source/platform-routes-source.service'
 import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 
 import { ProjectReadsPort } from '@/clients/service-clients.clients.port'
@@ -28,20 +33,31 @@ import {
     StatusDomainHostnameTakenError,
     StatusDomainNotFoundError,
     StatusDomainNotVerifiedError,
+    StatusDomainPageInactiveError,
     StatusDomainPageUnavailableError,
     StatusDomainRecordRefusedError,
+    StatusDomainRenewalNotDueError,
+    StatusDomainRollbackImpossibleError,
     StatusDomainRootNotFoundError,
+    StatusDomainRoutePublishError,
     StatusDomainStaleError,
 } from '../status-domains.errors'
 import {
     AcmeCertificateSolverPort,
     DomainResolverPort,
+    StatusDomainRoutePort,
     type AcmeCertificateSolverResult,
     type DomainResolverLookup,
     type StatusDomainPageRecord,
     type StatusDomainPatch,
+    type StatusDomainCertificateVersionRecord,
     type StatusDomainRecord,
     type StatusDomainRepositoryShape,
+    type StatusDomainRouteBindingRecord,
+    type StatusDomainRoutePublishResult,
+    type StatusDomainRoutePublishServices,
+    type StatusDomainRouteRefusal,
+    type StatusDomainRouteWithdrawResult,
     type StatusDomainVerificationRecord,
     StatusDomainRepositoryPort,
 } from '../status-domains.port'
@@ -54,6 +70,7 @@ import {
     statusDomainChallengeName,
     statusDomainChallengeToken,
     statusDomainNextRenewalAt,
+    statusDomainRenewalDue,
     validateStatusDomainCertificateMetadata,
     type CertificateValidation,
     type StatusDomainCertificateMetadata,
@@ -68,6 +85,14 @@ import type { PlatformAuditRepository } from '../../platform-audit/repositories/
 
 const MANUAL_CERTIFICATE_MANUAL_PATH =
     'Install a CA-issued public certificate chain in Status page → Custom domains. The PEM must contain at least one CERTIFICATE block, cover this hostname in a DNS subjectAltName, not be expired, and contain no private key.'
+
+const ROUTE_PUBLISH_MANUAL_PATH =
+    'Enable the public lane in Network → Ingress & edge, confirm the status page has a web target, then publish the custom domain route again.'
+
+const ROUTE_PORT_DEPENDENCY = 'status-domain-route-publisher'
+
+const ROLLBACK_MANUAL_PATH =
+    'Install a CA-issued certificate chain manually in Status page → Custom domains; only a previously stored, still-valid certificate metadata version can be restored.'
 
 const STATUS_PAGE_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 
@@ -99,6 +124,10 @@ type AuditEvent = {
         | 'status-domain.remove'
         | 'status-domain.certificate.request'
         | 'status-domain.certificate.install'
+        | 'status-domain.certificate.renew'
+        | 'status-domain.certificate.rollback'
+        | 'status-domain.route.publish'
+        | 'status-domain.route.withdraw'
     readonly resourceId: string
     readonly hostname: string
     readonly summary: string
@@ -185,6 +214,59 @@ function toVerificationAttempt(
         dependency: record.dependency,
         error: record.error,
         detail: record.detail,
+    }
+}
+
+function toRouteBindingView(
+    record: StatusDomainRouteBindingRecord
+): StatusDomainRouteBindingView {
+    return {
+        domainId: record.domainId,
+        hostname: record.hostname,
+        routeName: record.routeName,
+        status: record.status,
+        provider: record.provider,
+        routeRef: record.routeRef,
+        target:
+            record.target === null
+                ? null
+                : record.target.kind === 'container'
+                  ? {
+                        kind: 'container',
+                        name: record.target.name,
+                        port: record.target.port,
+                    }
+                  : record.target.kind === 'url'
+                    ? { kind: 'url', url: record.target.url }
+                    : { kind: 'api' },
+        tlsLane: record.tlsLane,
+        tlsMode: record.tlsMode,
+        refusal:
+            record.refusal === null
+                ? null
+                : {
+                      code: record.refusal.code,
+                      dependency: record.refusal.dependency,
+                      manualPath: record.refusal.manualPath,
+                      message: record.refusal.message,
+                  },
+        publishedAt: iso(record.publishedAt),
+        withdrawnAt: iso(record.withdrawnAt),
+        updatedAt: record.updatedAt.toISOString(),
+    }
+}
+
+function toCertificateVersionMetadata(
+    version: StatusDomainCertificateVersionRecord
+): StatusDomainCertificateMetadata {
+    return {
+        subject: version.subject,
+        issuer: version.issuer,
+        serial: version.serial,
+        fingerprintSha256: version.fingerprintSha256,
+        notBefore: version.notBefore,
+        notAfter: version.notAfter,
+        sans: [...version.sans],
     }
 }
 
@@ -287,6 +369,7 @@ export type StatusDomainsServiceShape = {
         unknown,
         | ProjectReadsPort
         | StatusDomainRepositoryPort
+        | StatusDomainRoutePublishServices
         | PlatformAuditService
         | PlatformAuditRepository
         | DatabasePort
@@ -299,6 +382,7 @@ export type StatusDomainsServiceShape = {
         unknown,
         | ProjectReadsPort
         | StatusDomainRepositoryPort
+        | StatusDomainRoutePublishServices
         | DomainResolverPort
         | PlatformAuditService
         | PlatformAuditRepository
@@ -321,6 +405,55 @@ export type StatusDomainsServiceShape = {
             readonly rootId: string
             readonly domainId: string
             readonly certificatePem: string
+        },
+        actor: StatusDomainActor
+    ) => Effect.Effect<
+        StatusDomain,
+        unknown,
+        | ProjectReadsPort
+        | StatusDomainRepositoryPort
+        | PlatformAuditService
+        | PlatformAuditRepository
+        | DatabasePort
+    >
+    readonly routeBinding: (input: {
+        readonly rootId: string
+        readonly domainId: string
+    }) => Effect.Effect<
+        StatusDomainRouteBindingRead,
+        unknown,
+        ProjectReadsPort | StatusDomainRepositoryPort | DatabasePort
+    >
+    readonly publishRoute: (
+        input: { readonly rootId: string; readonly domainId: string },
+        actor: StatusDomainActor
+    ) => Effect.Effect<
+        StatusDomainRouteBindingView,
+        unknown,
+        | ProjectReadsPort
+        | StatusDomainRepositoryPort
+        | StatusDomainRoutePublishServices
+        | PlatformAuditService
+        | PlatformAuditRepository
+        | DatabasePort
+    >
+    readonly renewCertificate: (
+        input: { readonly rootId: string; readonly domainId: string },
+        actor: StatusDomainActor
+    ) => Effect.Effect<
+        StatusDomain,
+        unknown,
+        | ProjectReadsPort
+        | StatusDomainRepositoryPort
+        | PlatformAuditService
+        | PlatformAuditRepository
+        | DatabasePort
+    >
+    readonly rollbackCertificate: (
+        input: {
+            readonly rootId: string
+            readonly domainId: string
+            readonly toVersionId?: string
         },
         actor: StatusDomainActor
     ) => Effect.Effect<
@@ -373,6 +506,291 @@ class StatusDomainsServiceImpl implements StatusDomainsServiceShape {
                     event.status,
                     event.changedKeys
                 ),
+            })
+        })
+    }
+
+    /** Resolve the injected ACME solver, or the honest unavailable result. */
+    private solveCertificate(
+        domain: StatusDomainRecord
+    ): Effect.Effect<AcmeCertificateSolverResult> {
+        return Effect.gen(function* () {
+            const solverOption = yield* Effect.serviceOption(
+                AcmeCertificateSolverPort
+            )
+            if (Option.isNone(solverOption)) {
+                return {
+                    status: 'unavailable',
+                    dependency: ACME_SOLVER_DEPENDENCY,
+                    manualPath: ACME_SOLVER_MANUAL_PATH,
+                }
+            }
+            return yield* solverOption.value
+                .requestCertificate({
+                    domainId: domain.id,
+                    hostname: domain.hostname,
+                    challengeName: domain.challengeName,
+                    challengeToken: domain.challengeToken,
+                })
+                .pipe(
+                    Effect.catch((error) =>
+                        Effect.succeed<AcmeCertificateSolverResult>({
+                            status: 'failed',
+                            detail: boundStatusDomainError(
+                                error instanceof Error
+                                    ? error.message
+                                    : 'ACME solver call failed',
+                                500
+                            ),
+                        })
+                    )
+                )
+        })
+    }
+
+    private recordRouteRefusal(
+        domain: StatusDomainRecord,
+        organizationId: string,
+        refusal: StatusDomainRouteRefusal,
+        actor: StatusDomainActor,
+        summaryPrefix: string
+    ): Effect.Effect<
+        StatusDomainRouteBindingRecord,
+        unknown,
+        | StatusDomainRepositoryPort
+        | PlatformAuditService
+        | PlatformAuditRepository
+        | DatabasePort
+    > {
+        return Effect.gen({ self: this }, function* () {
+            const repository = yield* StatusDomainRepositoryPort
+            const now = this.now()
+            const binding = yield* repository.upsertRouteBinding({
+                domainId: domain.id,
+                organizationId,
+                hostname: domain.hostname,
+                routeName: statusPageRouteName(domain.hostname),
+                provider: 'platform-routes',
+                routeRef: null,
+                target: null,
+                tlsLane: null,
+                tlsMode: null,
+                status: 'refused',
+                refusal,
+                publishedAt: null,
+                withdrawnAt: null,
+                updatedAt: now,
+            })
+            yield* this.recordAudit(actor, {
+                action: 'status-domain.route.publish',
+                resourceId: domain.id,
+                hostname: domain.hostname,
+                summary: `${summaryPrefix} route publish refused for ${domain.hostname}: ${refusal.code} (${refusal.dependency})`,
+                method: 'POST',
+                path: `/status-domains/${domain.id}/route/publish`,
+                changedKeys: ['routeStatus'],
+                status: 424,
+            })
+            return binding
+        })
+    }
+
+    private attemptRoutePublish(
+        domain: StatusDomainRecord,
+        organizationId: string,
+        pageSlug: string,
+        actor: StatusDomainActor
+    ): Effect.Effect<
+        | {
+              readonly ok: true
+              readonly binding: StatusDomainRouteBindingRecord
+          }
+        | {
+              readonly ok: false
+              readonly binding: StatusDomainRouteBindingRecord
+              readonly refusal: StatusDomainRouteRefusal
+          },
+        unknown,
+        | StatusDomainRepositoryPort
+        | StatusDomainRoutePublishServices
+        | PlatformAuditService
+        | PlatformAuditRepository
+        | DatabasePort
+    > {
+        return Effect.gen({ self: this }, function* () {
+            const repository = yield* StatusDomainRepositoryPort
+            const portOption = yield* Effect.serviceOption(
+                StatusDomainRoutePort
+            )
+            let result: StatusDomainRoutePublishResult
+            if (Option.isNone(portOption)) {
+                result = {
+                    ok: false,
+                    code: 'route_publish_failed',
+                    dependency: ROUTE_PORT_DEPENDENCY,
+                    manualPath: ROUTE_PUBLISH_MANUAL_PATH,
+                    message:
+                        'No status-domain route publisher is wired in this deployment.',
+                }
+            } else {
+                result = yield* portOption.value
+                    .publishRoute({
+                        domainId: domain.id,
+                        hostname: domain.hostname,
+                        pageSlug,
+                    })
+                    .pipe(
+                        Effect.catch((error) =>
+                            Effect.succeed<StatusDomainRoutePublishResult>({
+                                ok: false,
+                                code: 'route_publish_failed',
+                                dependency: ROUTE_PORT_DEPENDENCY,
+                                manualPath: ROUTE_PUBLISH_MANUAL_PATH,
+                                message: boundStatusDomainError(
+                                    error instanceof Error
+                                        ? error.message
+                                        : 'route publisher call failed',
+                                    500
+                                ),
+                            })
+                        )
+                    )
+            }
+            const now = this.now()
+            if (result.ok) {
+                const binding = yield* repository.upsertRouteBinding({
+                    domainId: domain.id,
+                    organizationId,
+                    hostname: domain.hostname,
+                    routeName: statusPageRouteName(domain.hostname),
+                    provider: boundStatusDomainError(result.provider, 120),
+                    routeRef: boundStatusDomainError(result.routeRef, 200),
+                    target: result.target,
+                    tlsLane: result.tlsLane,
+                    tlsMode: result.tlsMode,
+                    status: 'published',
+                    refusal: null,
+                    publishedAt: now,
+                    withdrawnAt: null,
+                    updatedAt: now,
+                })
+                yield* this.recordAudit(actor, {
+                    action: 'status-domain.route.publish',
+                    resourceId: domain.id,
+                    hostname: domain.hostname,
+                    summary: `Published route for ${domain.hostname} on ${result.tlsLane} (${result.tlsMode})`,
+                    method: 'POST',
+                    path: `/status-domains/${domain.id}/route/publish`,
+                    changedKeys: ['routeStatus', 'tlsLane'],
+                    status: 200,
+                })
+                return { ok: true as const, binding }
+            }
+            const refusal: StatusDomainRouteRefusal = {
+                code: boundStatusDomainError(result.code, 120),
+                dependency: boundStatusDomainError(result.dependency, 200),
+                manualPath: boundStatusDomainError(result.manualPath, 500),
+                message: boundStatusDomainError(result.message, 1000),
+            }
+            const binding = yield* this.recordRouteRefusal(
+                domain,
+                organizationId,
+                refusal,
+                actor,
+                'Certificate domain'
+            )
+            return { ok: false as const, binding, refusal }
+        })
+    }
+
+    private withdrawRoute(
+        domain: StatusDomainRecord,
+        actor: StatusDomainActor
+    ): Effect.Effect<
+        void,
+        unknown,
+        | StatusDomainRepositoryPort
+        | StatusDomainRoutePublishServices
+        | PlatformAuditService
+        | PlatformAuditRepository
+        | DatabasePort
+    > {
+        return Effect.gen({ self: this }, function* () {
+            const repository = yield* StatusDomainRepositoryPort
+            const existing = yield* repository.findRouteBinding(domain.id)
+            if (existing === null) return
+            const now = this.now()
+            const portOption = yield* Effect.serviceOption(
+                StatusDomainRoutePort
+            )
+            let result: StatusDomainRouteWithdrawResult = { ok: true }
+            if (Option.isSome(portOption)) {
+                result = yield* portOption.value
+                    .withdrawRoute({
+                        domainId: domain.id,
+                        hostname: domain.hostname,
+                        provider: existing.provider,
+                        routeRef: existing.routeRef,
+                    })
+                    .pipe(
+                        Effect.catch((error) =>
+                            Effect.succeed<StatusDomainRouteWithdrawResult>({
+                                ok: false,
+                                code: 'route_withdraw_failed',
+                                dependency: 'platform-routes',
+                                manualPath: ROUTE_PUBLISH_MANUAL_PATH,
+                                message: boundStatusDomainError(
+                                    error instanceof Error
+                                        ? error.message
+                                        : 'route withdraw call failed',
+                                    500
+                                ),
+                            })
+                        )
+                    )
+            }
+            if (result.ok) {
+                yield* repository.upsertRouteBinding({
+                    ...existing,
+                    status: 'withdrawn',
+                    refusal: null,
+                    withdrawnAt: now,
+                    updatedAt: now,
+                })
+                yield* this.recordAudit(actor, {
+                    action: 'status-domain.route.withdraw',
+                    resourceId: domain.id,
+                    hostname: domain.hostname,
+                    summary: `Withdrew route for ${domain.hostname}`,
+                    method: 'POST',
+                    path: `/status-domains/${domain.id}/route/withdraw`,
+                    changedKeys: ['routeStatus'],
+                    status: 200,
+                })
+                return
+            }
+            const refusal: StatusDomainRouteRefusal = {
+                code: boundStatusDomainError(result.code, 120),
+                dependency: boundStatusDomainError(result.dependency, 200),
+                manualPath: boundStatusDomainError(result.manualPath, 500),
+                message: boundStatusDomainError(result.message, 1000),
+            }
+            yield* repository.upsertRouteBinding({
+                ...existing,
+                status: 'refused',
+                refusal,
+                withdrawnAt: now,
+                updatedAt: now,
+            })
+            yield* this.recordAudit(actor, {
+                action: 'status-domain.route.withdraw',
+                resourceId: domain.id,
+                hostname: domain.hostname,
+                summary: `Route withdraw refused for ${domain.hostname}: ${refusal.code} (${refusal.dependency})`,
+                method: 'POST',
+                path: `/status-domains/${domain.id}/route/withdraw`,
+                changedKeys: ['routeStatus'],
+                status: 424,
             })
         })
     }
@@ -591,6 +1009,7 @@ class StatusDomainsServiceImpl implements StatusDomainsServiceShape {
         return Effect.gen({ self: this }, function* () {
             const { domain, organizationId, repository } =
                 yield* this.requireDomainForRoot(input)
+            yield* this.withdrawRoute(domain, actor)
             const deleted = yield* repository.deleteDomain({
                 domainId: domain.id,
                 organizationId,
@@ -719,6 +1138,26 @@ class StatusDomainsServiceImpl implements StatusDomainsServiceShape {
                     changedKeys: ['verificationStatus', 'lastVerifiedAt'],
                     status: 200,
                 })
+                // Auto-publish when the route publisher is wired and the page is
+                // live; a refusal is persisted honestly but never turns a real
+                // DNS verification into a failure. Explicit publishRoute retries.
+                const routePort = yield* Effect.serviceOption(
+                    StatusDomainRoutePort
+                )
+                if (Option.isSome(routePort)) {
+                    const page = yield* repository.findStatusPageState(
+                        recorded.domain.statusPageId,
+                        organizationId
+                    )
+                    if (page?.isEnabled === true) {
+                        yield* this.attemptRoutePublish(
+                            recorded.domain,
+                            organizationId,
+                            page.slug,
+                            actor
+                        )
+                    }
+                }
                 return {
                     domain: toStatusDomainView(recorded.domain, now),
                     attempt: toVerificationAttempt(recorded.attempt),
@@ -735,6 +1174,7 @@ class StatusDomainsServiceImpl implements StatusDomainsServiceShape {
                 changedKeys: ['verificationStatus'],
                 status: 200,
             })
+            yield* this.withdrawRoute(recorded.domain, actor)
 
             if (outcome === 'dns_unavailable') {
                 return yield* new StatusDomainDnsUnavailableError({
@@ -791,38 +1231,7 @@ class StatusDomainsServiceImpl implements StatusDomainsServiceShape {
                 })
             }
 
-            const solverOption = yield* Effect.serviceOption(
-                AcmeCertificateSolverPort
-            )
-            let result: AcmeCertificateSolverResult
-            if (Option.isNone(solverOption)) {
-                result = {
-                    status: 'unavailable',
-                    dependency: ACME_SOLVER_DEPENDENCY,
-                    manualPath: ACME_SOLVER_MANUAL_PATH,
-                }
-            } else {
-                result = yield* solverOption.value
-                    .requestCertificate({
-                        domainId: domain.id,
-                        hostname: domain.hostname,
-                        challengeName: domain.challengeName,
-                        challengeToken: domain.challengeToken,
-                    })
-                    .pipe(
-                        Effect.catch((error) =>
-                            Effect.succeed<AcmeCertificateSolverResult>({
-                                status: 'failed',
-                                detail: boundStatusDomainError(
-                                    error instanceof Error
-                                        ? error.message
-                                        : 'ACME solver call failed',
-                                    500
-                                ),
-                            })
-                        )
-                    )
-            }
+            const result = yield* this.solveCertificate(domain)
 
             const finishFailure = (patch: StatusDomainPatch) =>
                 repository.updateDomain({
@@ -969,9 +1378,28 @@ class StatusDomainsServiceImpl implements StatusDomainsServiceShape {
                     manualPath: ACME_SOLVER_MANUAL_PATH,
                 })
             }
-            const issued = yield* finishFailure({
+            const issuedPatch = {
                 ...certificatePatch(validation.metadata, now),
                 tlsRequestedAt: requested.tlsRequestedAt ?? now,
+                updatedBy: actor.userId,
+            }
+            const issued = yield* repository.recordCertificateVersion({
+                domainId: domain.id,
+                organizationId,
+                statusPageId: domain.statusPageId,
+                expectedRowVersion: requested.rowVersion,
+                patch: issuedPatch,
+                source: 'acme',
+                certificate: {
+                    ...validation.metadata,
+                    nextRenewalAt: statusDomainNextRenewalAt(
+                        validation.metadata.notAfter
+                    ),
+                },
+                requestedAt: requested.tlsRequestedAt ?? now,
+                issuedAt: now,
+                createdBy: actor.userId,
+                at: now,
             })
             if (issued === null) {
                 return yield* new StatusDomainStaleError({
@@ -988,7 +1416,7 @@ class StatusDomainsServiceImpl implements StatusDomainsServiceShape {
                 changedKeys: ['tlsStatus'],
                 status: 200,
             })
-            return toStatusDomainView(issued, now)
+            return toStatusDomainView(issued.domain, now)
         })
     }
 
@@ -1051,7 +1479,7 @@ class StatusDomainsServiceImpl implements StatusDomainsServiceShape {
                     manualPath: MANUAL_CERTIFICATE_MANUAL_PATH,
                 })
             }
-            const updated = yield* repository.updateDomain({
+            const updated = yield* repository.recordCertificateVersion({
                 domainId: domain.id,
                 organizationId,
                 statusPageId: domain.statusPageId,
@@ -1061,6 +1489,17 @@ class StatusDomainsServiceImpl implements StatusDomainsServiceShape {
                     tlsRequestedAt: domain.tlsRequestedAt ?? now,
                     updatedBy: actor.userId,
                 },
+                source: 'manual',
+                certificate: {
+                    ...validation.metadata,
+                    nextRenewalAt: statusDomainNextRenewalAt(
+                        validation.metadata.notAfter
+                    ),
+                },
+                requestedAt: domain.tlsRequestedAt ?? now,
+                issuedAt: now,
+                createdBy: actor.userId,
+                at: now,
             })
             if (updated === null) {
                 return yield* new StatusDomainStaleError({
@@ -1077,7 +1516,479 @@ class StatusDomainsServiceImpl implements StatusDomainsServiceShape {
                 changedKeys: ['tlsStatus', 'certificate'],
                 status: 200,
             })
-            return toStatusDomainView(updated, now)
+            return toStatusDomainView(updated.domain, now)
+        })
+    }
+
+    routeBinding(input: {
+        readonly rootId: string
+        readonly domainId: string
+    }): ReturnType<StatusDomainsServiceShape['routeBinding']> {
+        return Effect.gen({ self: this }, function* () {
+            const { domain, repository } =
+                yield* this.requireDomainForRoot(input)
+            const binding = yield* repository.findRouteBinding(domain.id)
+            return {
+                binding: binding === null ? null : toRouteBindingView(binding),
+                generatedAt: this.now().toISOString(),
+            }
+        })
+    }
+
+    publishRoute(
+        input: { readonly rootId: string; readonly domainId: string },
+        actor: StatusDomainActor
+    ): ReturnType<StatusDomainsServiceShape['publishRoute']> {
+        return Effect.gen({ self: this }, function* () {
+            const { domain, organizationId, repository } =
+                yield* this.requireDomainForRoot(input)
+            if (domain.verificationStatus !== 'verified' || !domain.isActive) {
+                const manualPath = `Verify DNS ownership for ${domain.hostname} first, then publish its route.`
+                yield* this.recordRouteRefusal(
+                    domain,
+                    organizationId,
+                    {
+                        code: 'domain_not_verified',
+                        dependency: 'dns',
+                        manualPath,
+                        message: `Ownership of ${domain.hostname} is not verified.`,
+                    },
+                    actor,
+                    'Unverified domain'
+                )
+                return yield* new StatusDomainNotVerifiedError({
+                    hostname: domain.hostname,
+                    manualPath,
+                })
+            }
+            const page = yield* repository.findStatusPageState(
+                domain.statusPageId,
+                organizationId
+            )
+            if (!page?.isEnabled) {
+                const manualPath =
+                    'Publish the status page in Status page → Publishing, then publish the custom domain route again.'
+                yield* this.recordRouteRefusal(
+                    domain,
+                    organizationId,
+                    {
+                        code: 'status_page_inactive',
+                        dependency: 'status-page',
+                        manualPath,
+                        message:
+                            'The status page behind this custom domain is not published.',
+                    },
+                    actor,
+                    'Inactive page'
+                )
+                return yield* new StatusDomainPageInactiveError({
+                    hostname: domain.hostname,
+                    pageId: domain.statusPageId,
+                    manualPath,
+                })
+            }
+            const claimed = yield* repository.updateDomain({
+                domainId: domain.id,
+                organizationId,
+                statusPageId: domain.statusPageId,
+                expectedRowVersion: domain.rowVersion,
+                patch: { updatedBy: actor.userId },
+            })
+            if (claimed === null) {
+                return yield* new StatusDomainStaleError({
+                    domainId: domain.id,
+                })
+            }
+            const attempted = yield* this.attemptRoutePublish(
+                claimed,
+                organizationId,
+                page.slug,
+                actor
+            )
+            if (!attempted.ok) {
+                return yield* new StatusDomainRoutePublishError({
+                    hostname: domain.hostname,
+                    dependency: attempted.refusal.dependency,
+                    manualPath: attempted.refusal.manualPath,
+                    reason: attempted.refusal.message,
+                })
+            }
+            return toRouteBindingView(attempted.binding)
+        })
+    }
+
+    renewCertificate(
+        input: { readonly rootId: string; readonly domainId: string },
+        actor: StatusDomainActor
+    ): ReturnType<StatusDomainsServiceShape['renewCertificate']> {
+        return Effect.gen({ self: this }, function* () {
+            const { domain, organizationId, repository } =
+                yield* this.requireDomainForRoot(input)
+            if (domain.verificationStatus !== 'verified' || !domain.isActive) {
+                return yield* new StatusDomainNotVerifiedError({
+                    hostname: domain.hostname,
+                    manualPath: `Verify DNS ownership for ${domain.hostname} first, then renew its certificate.`,
+                })
+            }
+            const now = this.now()
+            const due = statusDomainRenewalDue({
+                tlsStatus: domain.tlsStatus,
+                certificateNotAfter: domain.certificateNotAfter,
+                tlsNextRenewalAt: domain.tlsNextRenewalAt,
+                now,
+            })
+            if (!due.due) {
+                const reason =
+                    due.reason === 'no_certificate'
+                        ? 'No issued certificate exists yet; request a certificate first.'
+                        : 'The certificate is not inside its renewal window.'
+                yield* this.recordAudit(actor, {
+                    action: 'status-domain.certificate.renew',
+                    resourceId: domain.id,
+                    hostname: domain.hostname,
+                    summary: `Certificate renewal refused for ${domain.hostname}: renewal_not_due`,
+                    method: 'POST',
+                    path: `/status-domains/${domain.id}/certificate/renew`,
+                    changedKeys: [],
+                    status: 409,
+                })
+                return yield* new StatusDomainRenewalNotDueError({
+                    hostname: domain.hostname,
+                    tlsStatus: domain.tlsStatus,
+                    nextRenewalAt: iso(due.nextRenewalAt),
+                    reason,
+                })
+            }
+            const requested = yield* repository.updateDomain({
+                domainId: domain.id,
+                organizationId,
+                statusPageId: domain.statusPageId,
+                expectedRowVersion: domain.rowVersion,
+                patch: {
+                    tlsStatus: 'requested',
+                    tlsRequestedAt: domain.tlsRequestedAt ?? now,
+                    tlsLastError: null,
+                    updatedBy: actor.userId,
+                },
+            })
+            if (requested === null) {
+                return yield* new StatusDomainStaleError({
+                    domainId: domain.id,
+                })
+            }
+            const result = yield* this.solveCertificate(requested)
+            const finishFailure = (patch: StatusDomainPatch) =>
+                repository.updateDomain({
+                    domainId: domain.id,
+                    organizationId,
+                    statusPageId: domain.statusPageId,
+                    expectedRowVersion: requested.rowVersion,
+                    patch: { ...patch, updatedBy: actor.userId },
+                })
+            const auditPath = `/status-domains/${domain.id}/certificate/renew`
+
+            if (result.status === 'unavailable') {
+                const dependency = boundStatusDomainError(
+                    result.dependency,
+                    120
+                )
+                const manualPath = boundStatusDomainError(
+                    result.manualPath,
+                    500
+                )
+                const failed = yield* finishFailure({
+                    tlsStatus: 'failed',
+                    tlsLastError: boundStatusDomainError(
+                        `acme_solver_unavailable: ${dependency}; manual path: ${manualPath}`
+                    ),
+                })
+                if (failed === null) {
+                    return yield* new StatusDomainStaleError({
+                        domainId: domain.id,
+                    })
+                }
+                yield* this.recordAudit(actor, {
+                    action: 'status-domain.certificate.renew',
+                    resourceId: domain.id,
+                    hostname: domain.hostname,
+                    summary: `Certificate renewal refused for ${domain.hostname}: acme_solver_unavailable`,
+                    method: 'POST',
+                    path: auditPath,
+                    changedKeys: ['tlsStatus'],
+                    status: 424,
+                })
+                return yield* new StatusDomainAcmeSolverUnavailableError({
+                    hostname: domain.hostname,
+                    dependency,
+                    manualPath,
+                })
+            }
+
+            if (result.status === 'failed') {
+                const reason = boundStatusDomainError(result.detail, 500)
+                const failed = yield* finishFailure({
+                    tlsStatus: 'failed',
+                    tlsLastError: boundStatusDomainError(
+                        `certificate_failed: ${reason}`
+                    ),
+                })
+                if (failed === null) {
+                    return yield* new StatusDomainStaleError({
+                        domainId: domain.id,
+                    })
+                }
+                yield* this.recordAudit(actor, {
+                    action: 'status-domain.certificate.renew',
+                    resourceId: domain.id,
+                    hostname: domain.hostname,
+                    summary: `Certificate renewal failed for ${domain.hostname}: certificate_failed`,
+                    method: 'POST',
+                    path: auditPath,
+                    changedKeys: ['tlsStatus'],
+                    status: 502,
+                })
+                return yield* new StatusDomainCertificateFailedError({
+                    hostname: domain.hostname,
+                    dependency: ACME_SOLVER_DEPENDENCY,
+                    manualPath: ACME_SOLVER_MANUAL_PATH,
+                    reason,
+                })
+            }
+
+            if (result.status === 'pending') {
+                const detail =
+                    result.detail === null
+                        ? null
+                        : boundStatusDomainError(result.detail, 1000)
+                const pending = yield* finishFailure({
+                    tlsStatus: 'pending',
+                    tlsLastError: detail,
+                })
+                if (pending === null) {
+                    return yield* new StatusDomainStaleError({
+                        domainId: domain.id,
+                    })
+                }
+                yield* this.recordAudit(actor, {
+                    action: 'status-domain.certificate.renew',
+                    resourceId: domain.id,
+                    hostname: domain.hostname,
+                    summary: `Certificate renewal pending for ${domain.hostname}`,
+                    method: 'POST',
+                    path: auditPath,
+                    changedKeys: ['tlsStatus'],
+                    status: 200,
+                })
+                return toStatusDomainView(pending, now)
+            }
+
+            const validation: CertificateValidation =
+                'certificatePem' in result
+                    ? parseStatusDomainCertificatePem(
+                          result.certificatePem,
+                          domain.hostname,
+                          now
+                      )
+                    : validateStatusDomainCertificateMetadata(
+                          result.certificate,
+                          domain.hostname,
+                          now
+                      )
+            if (!validation.ok) {
+                const failed = yield* finishFailure({
+                    tlsStatus: 'failed',
+                    tlsLastError: boundStatusDomainError(
+                        `${validation.code}: ${validation.reason}`
+                    ),
+                })
+                if (failed === null) {
+                    return yield* new StatusDomainStaleError({
+                        domainId: domain.id,
+                    })
+                }
+                yield* this.recordAudit(actor, {
+                    action: 'status-domain.certificate.renew',
+                    resourceId: domain.id,
+                    hostname: domain.hostname,
+                    summary: `Certificate renewal rejected for ${domain.hostname}: ${validation.code}`,
+                    method: 'POST',
+                    path: auditPath,
+                    changedKeys: ['tlsStatus'],
+                    status: 400,
+                })
+                return yield* new StatusDomainCertificateInvalidError({
+                    hostname: domain.hostname,
+                    code: validation.code,
+                    reason: boundStatusDomainError(validation.reason, 500),
+                    manualPath: ACME_SOLVER_MANUAL_PATH,
+                })
+            }
+            const renewed = yield* repository.recordCertificateVersion({
+                domainId: domain.id,
+                organizationId,
+                statusPageId: domain.statusPageId,
+                expectedRowVersion: requested.rowVersion,
+                patch: {
+                    ...certificatePatch(validation.metadata, now),
+                    tlsRequestedAt: requested.tlsRequestedAt ?? now,
+                    updatedBy: actor.userId,
+                },
+                source: 'acme',
+                certificate: {
+                    ...validation.metadata,
+                    nextRenewalAt: statusDomainNextRenewalAt(
+                        validation.metadata.notAfter
+                    ),
+                },
+                requestedAt: requested.tlsRequestedAt ?? now,
+                issuedAt: now,
+                createdBy: actor.userId,
+                at: now,
+            })
+            if (renewed === null) {
+                return yield* new StatusDomainStaleError({
+                    domainId: domain.id,
+                })
+            }
+            yield* this.recordAudit(actor, {
+                action: 'status-domain.certificate.renew',
+                resourceId: domain.id,
+                hostname: domain.hostname,
+                summary: `Renewed TLS certificate for ${domain.hostname} (version ${String(renewed.version.version)})`,
+                method: 'POST',
+                path: auditPath,
+                changedKeys: ['tlsStatus', 'certificate'],
+                status: 200,
+            })
+            return toStatusDomainView(renewed.domain, now)
+        })
+    }
+
+    rollbackCertificate(
+        input: {
+            readonly rootId: string
+            readonly domainId: string
+            readonly toVersionId?: string
+        },
+        actor: StatusDomainActor
+    ): ReturnType<StatusDomainsServiceShape['rollbackCertificate']> {
+        return Effect.gen({ self: this }, function* () {
+            const { domain, organizationId, repository } =
+                yield* this.requireDomainForRoot(input)
+            if (domain.verificationStatus !== 'verified' || !domain.isActive) {
+                return yield* new StatusDomainNotVerifiedError({
+                    hostname: domain.hostname,
+                    manualPath: `Verify DNS ownership for ${domain.hostname} first, then roll back its certificate.`,
+                })
+            }
+            const now = this.now()
+            const versions = yield* repository.listCertificateVersions(
+                domain.id
+            )
+            const refuse = (reason: string) =>
+                Effect.gen({ self: this }, function* () {
+                    yield* this.recordAudit(actor, {
+                        action: 'status-domain.certificate.rollback',
+                        resourceId: domain.id,
+                        hostname: domain.hostname,
+                        summary: `Certificate rollback refused for ${domain.hostname}: rollback_impossible (${reason})`,
+                        method: 'POST',
+                        path: `/status-domains/${domain.id}/certificate/rollback`,
+                        changedKeys: [],
+                        status: 409,
+                    })
+                    return yield* new StatusDomainRollbackImpossibleError({
+                        hostname: domain.hostname,
+                        reason,
+                        manualPath: ROLLBACK_MANUAL_PATH,
+                    })
+                })
+
+            let target: StatusDomainCertificateVersionRecord
+            if (input.toVersionId !== undefined) {
+                const found =
+                    versions.find(
+                        (candidate) => candidate.id === input.toVersionId
+                    ) ?? null
+                if (found === null) {
+                    return yield* refuse('target_version_not_found')
+                }
+                if (
+                    found.status === 'active' &&
+                    domain.certificateFingerprintSha256 ===
+                        found.fingerprintSha256
+                ) {
+                    // Idempotent retry of an already-applied rollback.
+                    return toStatusDomainView(domain, now)
+                }
+                if (found.status === 'revoked') {
+                    return yield* refuse('target_version_revoked')
+                }
+                target = found
+            } else {
+                const previous =
+                    versions.find(
+                        (candidate) => candidate.status === 'superseded'
+                    ) ?? null
+                if (previous === null) {
+                    return yield* refuse('no_previous_certificate')
+                }
+                target = previous
+            }
+
+            const validation = validateStatusDomainCertificateMetadata(
+                toCertificateVersionMetadata(target),
+                domain.hostname,
+                now
+            )
+            if (!validation.ok) {
+                return yield* refuse(
+                    validation.code === 'certificate_expired'
+                        ? 'previous_certificate_expired'
+                        : 'previous_certificate_invalid'
+                )
+            }
+            const activated = yield* repository.activateCertificateVersion({
+                domainId: domain.id,
+                organizationId,
+                statusPageId: domain.statusPageId,
+                expectedRowVersion: domain.rowVersion,
+                versionId: target.id,
+                patch: {
+                    tlsStatus: 'issued',
+                    certificateSubject: target.subject,
+                    certificateIssuer: target.issuer,
+                    certificateSerial: target.serial,
+                    certificateFingerprintSha256: target.fingerprintSha256,
+                    certificateNotBefore: target.notBefore,
+                    certificateNotAfter: target.notAfter,
+                    certificateSans: [...target.sans],
+                    tlsLastError: null,
+                    tlsRequestedAt: target.requestedAt ?? domain.tlsRequestedAt,
+                    tlsIssuedAt: target.issuedAt,
+                    tlsNextRenewalAt:
+                        target.nextRenewalAt ??
+                        statusDomainNextRenewalAt(target.notAfter),
+                    updatedBy: actor.userId,
+                },
+                at: now,
+            })
+            if (activated === null) {
+                return yield* new StatusDomainStaleError({
+                    domainId: domain.id,
+                })
+            }
+            yield* this.recordAudit(actor, {
+                action: 'status-domain.certificate.rollback',
+                resourceId: domain.id,
+                hostname: domain.hostname,
+                summary: `Rolled back TLS certificate for ${domain.hostname} to version ${String(activated.version.version)}`,
+                method: 'POST',
+                path: `/status-domains/${domain.id}/certificate/rollback`,
+                changedKeys: ['tlsStatus', 'certificate'],
+                status: 200,
+            })
+            return toStatusDomainView(activated.domain, now)
         })
     }
 }

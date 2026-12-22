@@ -6,7 +6,8 @@
       "enum": [
         "secret.resolve",
         "secret.bind",
-        "secret.reveal"
+        "secret.reveal",
+        "secret.write"
       ],
       "type": "string"
     },

@@ -11,13 +11,13 @@ import {
     RuntimeDb,
 } from '../../../../core/database/runtime-db'
 import {
+    DeploymentRefused,
     RuntimeForbidden,
     RuntimeInvalid,
     RuntimeNotFound,
 } from '../../../../core/runtime.errors'
-
+import { SERVICE_DRAFT_REASON } from '../../rules/service-draft.guard'
 import { DeployHookTriggerSource } from '../deploy-hook-trigger.source'
-import { DeployHookService, type DeployHookResult } from './deploy-hook.service'
 import { DeploymentEventTriggerService } from '../deployment-event-trigger/deployment-event-trigger.service'
 import {
     DeploymentTriggerRegistry,
@@ -32,6 +32,8 @@ import {
     DeploymentTriggerEventStore,
     type DeploymentTriggerEventStoreRequirements,
 } from '../trigger-event/trigger-event.store'
+
+import { DeployHookService, type DeployHookResult } from './deploy-hook.service'
 
 type Ports = {
     lookup: { findServiceDeployHook: ReturnType<typeof vi.fn> }
@@ -92,11 +94,12 @@ describe('DeployHookService', () => {
             clientKey: '203.0.113.7',
         })
 
-    const rows = (hash: string | null) => ({
+    const rows = (hash: string | null, state?: string) => ({
         id: serviceId,
         projectId: 'project-1',
         isActive: true,
         deployHookTokenHash: hash,
+        ...(state === undefined ? {} : { state }),
     })
 
     beforeEach(() => {
@@ -157,6 +160,21 @@ describe('DeployHookService', () => {
         await expect(run(call({ token: null }), ports)).rejects.toBeInstanceOf(
             RuntimeForbidden
         )
+    })
+
+    it('refuses a draft service with typed service_draft and never dispatches', async () => {
+        ports.lookup.findServiceDeployHook.mockResolvedValue(
+            rows(hashDeployHookToken(token), 'draft')
+        )
+
+        const error = await run(call({}), ports).catch(
+            (failure: unknown) => failure
+        )
+
+        expect(error).toBeInstanceOf(DeploymentRefused)
+        expect((error as DeploymentRefused).code).toBe('service_draft')
+        expect((error as DeploymentRefused).reason).toBe(SERVICE_DRAFT_REASON)
+        expect(ports.trigger.dispatchAs).not.toHaveBeenCalled()
     })
 
     it('answers not-found for a service that does not exist', async () => {

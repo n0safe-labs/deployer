@@ -29,13 +29,14 @@ import {
     clampJobBatchLimit,
     computeJobBackoffMs,
 } from './runtime-app.jobs.rules'
-import { RuntimeAppProcessPolicyRepository } from './runtime-app.process-policy.repository'
-import type { RuntimeAppProcessPolicyRepositoryShape } from './runtime-app.process-policy.repository'
 import { RuntimeAppJobsService } from './runtime-app.jobs.service'
 import {
     RuntimeAppJobsWorker,
     type RuntimeAppJobsWorkerConfig,
 } from './runtime-app.jobs.worker'
+import { RuntimeAppProcessPolicyRepository } from './runtime-app.process-policy.repository'
+
+import type { RuntimeAppProcessPolicyRepositoryShape } from './runtime-app.process-policy.repository'
 
 export const JOBS_TEST_NOW = new Date('2026-01-05T00:00:00.000Z')
 export const JOBS_TEST_IMAGE_NAME = 'registry.example/app'
@@ -84,7 +85,8 @@ export function makeStrictJobsRepository(): StrictJobsRepository {
         patch: Partial<RuntimeJobAttemptRecord>
     ): void => {
         for (let index = 0; index < attempts.length; index += 1) {
-            const row = attempts[index]!
+            const row = attempts[index]
+            if (row === undefined) continue
             if (
                 row.jobId === jobId &&
                 (attemptNumber === null ||
@@ -100,6 +102,7 @@ export function makeStrictJobsRepository(): StrictJobsRepository {
         ...base,
         attempts,
         async markOpenAttempts(jobId, patch) {
+            await Promise.resolve()
             markAttemptsForJob(jobId, null, {
                 status: patch.status,
                 finishedAt: patch.finishedAt,
@@ -107,6 +110,7 @@ export function makeStrictJobsRepository(): StrictJobsRepository {
             })
         },
         async claimNextJob(input) {
+            await Promise.resolve()
             const candidates = base.state.jobs
                 .filter(
                     (row) =>
@@ -154,6 +158,7 @@ export function makeStrictJobsRepository(): StrictJobsRepository {
             return next
         },
         async heartbeatJob(input) {
+            await Promise.resolve()
             const index = base.state.jobs.findIndex(
                 (row) =>
                     row.id === input.jobId &&
@@ -163,7 +168,8 @@ export function makeStrictJobsRepository(): StrictJobsRepository {
                     row.leaseExpiresAt.getTime() > input.now.getTime()
             )
             if (index < 0) return null
-            const job = base.state.jobs[index]!
+            const job = base.state.jobs[index]
+            if (job === undefined) return null
             const leaseExpiresAt = new Date(input.now.getTime() + input.leaseMs)
             const next: RuntimeJobRecord = {
                 ...job,
@@ -180,6 +186,7 @@ export function makeStrictJobsRepository(): StrictJobsRepository {
             return next
         },
         async completeJob(input) {
+            await Promise.resolve()
             const index = base.state.jobs.findIndex(
                 (row) =>
                     row.id === input.jobId &&
@@ -189,7 +196,8 @@ export function makeStrictJobsRepository(): StrictJobsRepository {
                     row.leaseExpiresAt.getTime() > input.now.getTime()
             )
             if (index < 0) return null
-            const job = base.state.jobs[index]!
+            const job = base.state.jobs[index]
+            if (job === undefined) return null
             const next: RuntimeJobRecord = {
                 ...job,
                 status: 'completed',
@@ -209,6 +217,7 @@ export function makeStrictJobsRepository(): StrictJobsRepository {
             return next
         },
         async failJob(input) {
+            await Promise.resolve()
             const index = base.state.jobs.findIndex(
                 (row) =>
                     row.id === input.jobId &&
@@ -218,7 +227,8 @@ export function makeStrictJobsRepository(): StrictJobsRepository {
                     row.leaseExpiresAt.getTime() > input.now.getTime()
             )
             if (index < 0) return null
-            const job = base.state.jobs[index]!
+            const job = base.state.jobs[index]
+            if (job === undefined) return null
             const retry =
                 input.permanent !== true && job.attempts < job.maxAttempts
             const runAt = retry
@@ -254,6 +264,7 @@ export function makeStrictJobsRepository(): StrictJobsRepository {
             return next
         },
         async recoverExpiredLeases(now, options = {}) {
+            await Promise.resolve()
             const limit = clampJobBatchLimit(
                 options.limit,
                 RUNTIME_APP_JOBS_RECOVER_LIMIT_DEFAULT
@@ -311,6 +322,7 @@ export function makeStrictJobsRepository(): StrictJobsRepository {
             return recovered
         },
         async expireJobs(now, limitInput) {
+            await Promise.resolve()
             const limit = clampJobBatchLimit(
                 limitInput,
                 RUNTIME_APP_JOBS_RECOVER_LIMIT_DEFAULT
@@ -347,6 +359,7 @@ export function makeStrictJobsRepository(): StrictJobsRepository {
             return expired
         },
         async updateJobIfStatus(input) {
+            await Promise.resolve()
             if (input.allowedStatuses.length === 0) return null
             const index = base.state.jobs.findIndex(
                 (row) =>
@@ -357,8 +370,10 @@ export function makeStrictJobsRepository(): StrictJobsRepository {
                         row.expiresAt.getTime() <= input.expiresAtLte.getTime())
             )
             if (index < 0) return null
+            const current = base.state.jobs[index]
+            if (current === undefined) return null
             const next: RuntimeJobRecord = {
-                ...base.state.jobs[index]!,
+                ...current,
                 ...input.patch,
                 updatedAt: input.patch.updatedAt ?? new Date(),
             }
@@ -367,6 +382,7 @@ export function makeStrictJobsRepository(): StrictJobsRepository {
             return next
         },
         async cancelJobIfActive(input) {
+            await Promise.resolve()
             const index = base.state.jobs.findIndex(
                 (row) =>
                     row.id === input.jobId &&
@@ -374,7 +390,8 @@ export function makeStrictJobsRepository(): StrictJobsRepository {
                     (row.status === 'queued' || row.status === 'leased')
             )
             if (index < 0) return null
-            const row = base.state.jobs[index]!
+            const row = base.state.jobs[index]
+            if (row === undefined) return null
             const next: RuntimeJobRecord = {
                 ...row,
                 status: 'cancelled',
@@ -393,6 +410,7 @@ export function makeStrictJobsRepository(): StrictJobsRepository {
             return next
         },
         async expireJobIfDue(input) {
+            await Promise.resolve()
             const index = base.state.jobs.findIndex(
                 (row) =>
                     row.id === input.jobId &&
@@ -400,7 +418,8 @@ export function makeStrictJobsRepository(): StrictJobsRepository {
                     row.expiresAt.getTime() <= input.now.getTime()
             )
             if (index < 0) return null
-            const row = base.state.jobs[index]!
+            const row = base.state.jobs[index]
+            if (row === undefined) return null
             const next: RuntimeJobRecord = {
                 ...row,
                 status: 'failed',
@@ -566,7 +585,7 @@ export function makeWorkerHarness(options: WorkerHarnessOptions = {}) {
     }
     const provide = <A, E>(effect: Effect.Effect<A, E, unknown>) =>
         Effect.runPromise(
-            (effect as Effect.Effect<A, E, never>).pipe(
+            (effect as Effect.Effect<A, E>).pipe(
                 Effect.provide(context as never)
             )
         )

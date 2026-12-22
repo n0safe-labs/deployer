@@ -158,7 +158,16 @@ class MemoryRepository {
 
     readRetentionPolicy(): Promise<StoredRequestRetentionPolicy | null> {
         if (this.policyError !== undefined) {
-            return Promise.reject(this.policyError)
+            const cause = this.policyError
+            return Promise.reject(
+                cause instanceof Error
+                    ? cause
+                    : new Error(
+                          typeof cause === 'string'
+                              ? cause
+                              : 'policy table unavailable'
+                      )
+            )
         }
         return Promise.resolve(this.policy)
     }

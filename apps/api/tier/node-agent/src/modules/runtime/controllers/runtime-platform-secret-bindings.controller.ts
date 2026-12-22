@@ -186,7 +186,8 @@ export class RuntimePlatformSecretBindingsController {
                     )
                 }
                 const requiredScope: RuntimeScope =
-                    parsed.data.action === 'secret.bind'
+                    parsed.data.action === 'secret.bind' ||
+                    parsed.data.action === 'secret.write'
                         ? 'secrets.write'
                         : PLATFORM_SECRET_BINDING_READ_SCOPE
                 yield* gateRuntime(context, errors, requiredScope)

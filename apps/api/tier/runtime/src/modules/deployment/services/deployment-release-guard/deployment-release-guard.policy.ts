@@ -5,9 +5,9 @@ import {
     type ReleaseGuardSource,
 } from '@deployer/shared/core/modules/notifications/index'
 
+import type { DeploymentRefusalCode } from '../../../../core/runtime.errors'
 import type { DeploymentBreakGlassAuditEvent } from '../deployment-approval/deployment-approval.policy'
 import type { FreezePolicyDecision } from '../deployment-freeze/deployment-freeze.policy'
-import type { DeploymentRefusalCode } from '../../../../core/runtime.errors'
 
 /**
  * The two release holds, merged for one deployment attempt.

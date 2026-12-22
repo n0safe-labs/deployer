@@ -1,7 +1,7 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { EffectHost, type EffectHostShape } from '@deployer/nest-effect'
+import type { EffectHostShape } from '@deployer/nest-effect'
 
 import { RuntimeAppG03UnavailableError } from './runtime-app.g03.errors'
 import { RuntimeAppWebhookPublicController } from './runtime-app.webhooks.public.controller'
@@ -220,5 +220,3 @@ describe('RuntimeAppWebhookPublicController', () => {
         expect(JSON.stringify(result)).not.toContain('internal secret detail')
     })
 })
-
-void EffectHost

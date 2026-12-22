@@ -21,6 +21,7 @@ import type {
 } from '@deployer/shared/core/modules/domain/services/domain-routing/domain-routing.service'
 import type { EgressServiceShape } from '@deployer/shared/core/modules/egress/egress.service'
 import type { OperatorWebhookNotifierShape } from '@deployer/shared/core/modules/notifications/operator-webhook/operator-webhook.notifier'
+import { attempt } from '@deployer/shared/core/utils/effects'
 
 import { DatabasePreDeploySnapshotService } from '@/modules/database/services/database-pre-deploy-snapshot.service'
 import type { PreDeployDatabaseSnapshot } from '@/modules/database/services/database-pre-deploy-snapshot.service'
@@ -40,7 +41,6 @@ import type {
     ServiceHealthCheckConfig,
 } from '@/modules/runners/runtime-runner.interface'
 
-import { attempt } from '@deployer/shared/core/utils/effects'
 import {
     RuntimeInvalid,
     RuntimeNotFound,
@@ -60,7 +60,6 @@ import {
     deploymentStorageBindingSchema,
     type DeploymentStorageBinding,
 } from '../../storage/base/storage-provider.interface'
-
 import { DeploymentCommand } from '../deployment-command/deployment-command.service'
 import {
     evaluateSecurityScan,
@@ -68,9 +67,16 @@ import {
     skippedSecurityScan,
 } from '../deployment-security-scan/deployment-security-scan.policy'
 import {
-    createDeploymentCredentialPlacementResolver,
-    type DeploymentManifestPlacementRepository,
-} from '../workload-token/deployment-credential-placement.resolver'
+    applyDeploymentRuntimeDoor,
+    resolveDeploymentRuntimeDoorTarget,
+    summarizeDeploymentRuntimeDoorOutcome,
+    type DeploymentRuntimeDoorApplyOutcome,
+} from '../runtime-door-provisioning/deployment-runtime-door.lifecycle'
+import { createDeploymentCredentialPlacementResolver } from '../workload-token/deployment-credential-placement.resolver'
+import {
+    WorkloadCredentialTargetError,
+    WorkloadTokenFileError,
+} from '../workload-token/workload-credential-lifecycle.errors'
 import {
     createDeploymentWorkloadCredentialLifecycleService,
     type IssueLifecycleWorkloadCredentialInput,
@@ -81,19 +87,15 @@ import {
     WorkloadTokenFileService,
     workloadTokenHostDirectory,
 } from '../workload-token/workload-token-file.service'
-import {
-    WorkloadCredentialTargetError,
-    WorkloadTokenFileError,
-} from '../workload-token/workload-credential-lifecycle.errors'
 import { WorkloadCredentialSyncError } from '../workload-token/workload-token.errors'
-import type { WorkloadTokenServiceShape } from '../workload-token/workload-token.service'
 
+import type { DeploymentEventService } from '../../events/deployment-event.service'
 import type {
     DeploymentImageScanPortShape,
     DeploymentImageScanResult,
     DeploymentRepositoryPort,
 } from '../../ports/deployment.ports'
-import type { DeploymentEventService } from '../../events/deployment-event.service'
+import type { WorkloadTokenServiceShape } from '../workload-token/workload-token.service'
 
 type RuntimeConvergenceSource = 'runtimeRunnerOptions' | 'default'
 
@@ -131,7 +133,7 @@ function defaultWorkloadTokenBaseDir(): string {
     // eslint-disable-next-line turbo/no-undeclared-env-vars -- runtime token host mount, not a build input
     const configured = process.env.DEPLOYER_RUNTIME_TOKEN_DIR?.trim()
     if (configured !== undefined && configured.length > 0) return configured
-    // eslint-disable-next-line turbo/no-undeclared-env-vars -- workspace mount fallback, not a build input
+
     const workspace = process.env.WORKSPACE_DIR?.trim()
     return workspace !== undefined && workspace.length > 0
         ? join(workspace, 'runtime-tokens')
@@ -153,7 +155,7 @@ function parseTokenFileOwner(
         }
         return value
     }
-    // eslint-disable-next-line turbo/no-undeclared-env-vars -- runtime token ownership, not a build input
+
     const raw = process.env[envName]?.trim()
     if (raw === undefined || raw.length === 0) return fallback
     if (!/^\d+$/.test(raw)) {
@@ -248,8 +250,7 @@ export class DeploymentExecutionWorkflowImpl {
         const resolveCredentialPlacement =
             workloadCredentialOptions.resolveCredentialPlacement ??
             createDeploymentCredentialPlacementResolver({
-                deploymentRepository: this
-                    .deploymentRepository as DeploymentManifestPlacementRepository,
+                deploymentRepository: this.deploymentRepository,
                 host: this.host,
             })
         this.resolveCredentialPlacement = resolveCredentialPlacement
@@ -1414,7 +1415,7 @@ export class DeploymentExecutionWorkflowImpl {
         /** Rollback only: the deployment whose artifact is replayed. */
         targetDeploymentId?: string | null | undefined
         /** The worker's build result; only read for `build`. */
-        result?: Record<string, unknown> | undefined
+        result?: Record<string, unknown>
         /**
          * The job's context: the recorded storage binding a replay restores. DEPLOY-023: it carries
          * environment REFERENCES, so the values arrive separately.
@@ -2124,17 +2125,10 @@ export class DeploymentExecutionWorkflowImpl {
                     updateMonitorMs: runtimeRunnerOptions?.updateMonitorMs,
                     updateMaxFailureRatio:
                         runtimeRunnerOptions?.updateMaxFailureRatio,
-                    ...(runtimeRunnerOptions?.mounts === undefined &&
-                    resolvedExecutor.tokenFileMount === null
-                        ? {}
-                        : {
-                              mounts: [
-                                  ...(runtimeRunnerOptions?.mounts ?? []),
-                                  ...(resolvedExecutor.tokenFileMount === null
-                                      ? []
-                                      : [resolvedExecutor.tokenFileMount]),
-                              ],
-                          }),
+                    mounts: [
+                        ...(runtimeRunnerOptions?.mounts ?? []),
+                        resolvedExecutor.tokenFileMount,
+                    ],
                     ...(runtimeRunnerOptions?.portMappings === undefined
                         ? {}
                         : { portMappings: runtimeRunnerOptions.portMappings }),
@@ -2375,6 +2369,78 @@ export class DeploymentExecutionWorkflowImpl {
                 })
             }
 
+            const runtimeDoorTarget =
+                mode.kind === 'deploy'
+                    ? resolveDeploymentRuntimeDoorTarget({
+                          runnerKind: runtimeRunnerKind,
+                          runtimeRunnerOptions: runtimeRunnerOptions ?? null,
+                      })
+                    : null
+            let runtimeDoorOutcome: DeploymentRuntimeDoorApplyOutcome | null =
+                null
+            if (runtimeDoorTarget !== null) {
+                runtimeDoorOutcome = await this.host.run(
+                    applyDeploymentRuntimeDoor({
+                        target: runtimeDoorTarget,
+                        organizationId:
+                            (deployment as { organizationId?: string | null })
+                                .organizationId ?? null,
+                        projectId: projectId ?? null,
+                        serviceId: deployment.serviceId,
+                        deploymentId,
+                        environment: deployment.environment,
+                        actorId:
+                            typeof deployment.triggeredBy === 'string'
+                                ? deployment.triggeredBy
+                                : null,
+                        image:
+                            artifact.containerImage ??
+                            runtimeExecutionInput.deployment
+                                .deploymentContainerImage ??
+                            deployment.containerImage ??
+                            '',
+                        replicas:
+                            runtimeExecutionInput.deployment.replicas ??
+                            runtimeRunnerOptions?.replicas ??
+                            1,
+                        servicePort:
+                            runtimeExecutionInput.deployment.servicePort ??
+                            runtimeExecutionInput.healthCheck.port ??
+                            null,
+                        network:
+                            runtimeExecutionInput.deployment.network ?? null,
+                        deploymentName:
+                            runtimeRunnerOptions?.runner === 'kubernetes'
+                                ? (runtimeRunnerOptions.kubernetes
+                                      ?.deploymentName ?? null)
+                                : null,
+                    })
+                )
+                const refusedDoor = [
+                    runtimeDoorOutcome.runtimeDoorProvision,
+                    runtimeDoorOutcome.runtimeDoorReconcile,
+                ].find((result) => result !== null && !result.ok)
+                if (refusedDoor !== undefined && refusedDoor !== null) {
+                    await this.appendLog(deploymentId, {
+                        level: 'warn',
+                        message: `Runtime-door provisioning refused (${refusedDoor.refusalCode ?? 'refused'}): ${refusedDoor.reason ?? 'no reason recorded'}`,
+                        phase: 'deploying',
+                        step: 'runtime_door',
+                        stage: 'container_lifecycle',
+                        correlationId:
+                            observability?.correlationId ?? deploymentId,
+                        traceId: observability?.traceId,
+                        spanId: observability?.spanId,
+                        metadata: {
+                            provider: runtimeDoorTarget.provider,
+                            refusalCode: refusedDoor.refusalCode,
+                            dependency: refusedDoor.dependency,
+                            manualPath: refusedDoor.manualPath,
+                            structured: true,
+                        },
+                    })
+                }
+            }
             rolloutStarted = true
             const runtimeResult =
                 await this.executeRuntimeWithDeployRetryPolicy(
@@ -2514,6 +2580,14 @@ export class DeploymentExecutionWorkflowImpl {
                     ? {}
                     : { routeTarget: runtimeResult.routeTarget }),
                 healthGate: runtimeResult.healthGate,
+                ...(runtimeDoorOutcome === null
+                    ? {}
+                    : {
+                          runtimeDoorProvisioning:
+                              summarizeDeploymentRuntimeDoorOutcome(
+                                  runtimeDoorOutcome
+                              ),
+                      }),
                 convergencePolicy: {
                     ...convergenceResolution.config,
                     source: convergenceResolution.source,
@@ -3330,7 +3404,7 @@ export class DeploymentExecutionWorkflowImpl {
             environment: string | null
             environmentId: string | null
         },
-        result: Record<string, unknown> | undefined = undefined
+        result?: Record<string, unknown>
     ) {
         const startupCommand =
             customRunCommand ?? runtimeRunnerOptions?.startupCommand

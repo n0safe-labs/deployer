@@ -7,6 +7,12 @@ import {
     type StatusPageCustomDomainRow,
     type StatusPageDomainVerificationRow,
 } from '@deployer/schema/global/platform/status-custom-domain'
+import {
+    statusPageDomainCertificateVersions,
+    statusPageDomainRouteBindings,
+    type StatusPageDomainCertificateVersionRow,
+    type StatusPageDomainRouteBindingRow,
+} from '@deployer/schema/global/platform/status-domain-routing'
 import { statusPages } from '@deployer/schema/global/platform/status-page'
 import {
     DatabasePort,
@@ -14,12 +20,19 @@ import {
 } from '@deployer/shared/core/modules/database/storage'
 
 import {
+    type ActivateStatusDomainCertificateVersionInput,
+    type NewStatusDomainCertificateVersionInput,
     type NewStatusDomainInput,
     type NewStatusDomainVerificationInput,
+    type StatusDomainCertificateVersionRecord,
     type StatusDomainPageRecord,
+    type StatusDomainPageState,
     type StatusDomainPatch,
     type StatusDomainRecord,
     type StatusDomainRepositoryShape,
+    type StatusDomainRouteBindingInput,
+    type StatusDomainRouteBindingRecord,
+    type StatusDomainRouteTarget,
     type StatusDomainVerificationRecord,
 } from '../status-domains.port'
 
@@ -64,6 +77,106 @@ const toDomain = (row: StatusPageCustomDomainRow): StatusDomainRecord => ({
     updatedBy: row.updatedBy,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
+})
+
+function targetOfBinding(
+    row: StatusPageDomainRouteBindingRow
+): StatusDomainRouteTarget | null {
+    switch (row.targetKind) {
+        case 'api':
+            return { kind: 'api' }
+        case 'container': {
+            const name = row.targetName?.trim() ?? ''
+            if (name === '' || row.targetPort === null) return null
+            return { kind: 'container', name, port: row.targetPort }
+        }
+        case 'url':
+            return row.targetUrl === null
+                ? null
+                : { kind: 'url', url: row.targetUrl }
+        default:
+            return null
+    }
+}
+
+const toRouteBinding = (
+    row: StatusPageDomainRouteBindingRow
+): StatusDomainRouteBindingRecord => ({
+    id: row.id,
+    domainId: row.domainId,
+    organizationId: row.organizationId,
+    hostname: row.hostname,
+    routeName: row.routeName,
+    provider: row.provider,
+    routeRef: row.routeRef,
+    target: targetOfBinding(row),
+    tlsLane: row.tlsLane,
+    tlsMode: row.tlsMode,
+    status: row.status,
+    refusal:
+        row.refusalCode === null
+            ? null
+            : {
+                  code: row.refusalCode,
+                  dependency: row.refusalDependency ?? 'unknown',
+                  manualPath: row.refusalManualPath ?? '',
+                  message: row.refusalMessage ?? '',
+              },
+    publishedAt: row.publishedAt,
+    withdrawnAt: row.withdrawnAt,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+})
+
+function routeBindingValues(input: StatusDomainRouteBindingInput) {
+    return {
+        domainId: input.domainId,
+        organizationId: input.organizationId,
+        hostname: input.hostname,
+        routeName: input.routeName,
+        provider: input.provider,
+        routeRef: input.routeRef,
+        targetKind: input.target?.kind ?? null,
+        targetName:
+            input.target?.kind === 'container' ? input.target.name : null,
+        targetPort:
+            input.target?.kind === 'container' ? input.target.port : null,
+        targetUrl: input.target?.kind === 'url' ? input.target.url : null,
+        tlsLane: input.tlsLane,
+        tlsMode: input.tlsMode,
+        status: input.status,
+        refusalCode: input.refusal?.code ?? null,
+        refusalDependency: input.refusal?.dependency ?? null,
+        refusalManualPath: input.refusal?.manualPath ?? null,
+        refusalMessage: input.refusal?.message ?? null,
+        publishedAt: input.publishedAt,
+        withdrawnAt: input.withdrawnAt,
+        updatedAt: input.updatedAt,
+    }
+}
+
+const toCertificateVersion = (
+    row: StatusPageDomainCertificateVersionRow
+): StatusDomainCertificateVersionRecord => ({
+    id: row.id,
+    domainId: row.domainId,
+    organizationId: row.organizationId,
+    version: row.version,
+    status: row.status,
+    source: row.source,
+    subject: row.subject,
+    issuer: row.issuer,
+    serial: row.serial,
+    fingerprintSha256: row.fingerprintSha256,
+    notBefore: row.notBefore,
+    notAfter: row.notAfter,
+    sans: row.sans,
+    nextRenewalAt: row.nextRenewalAt,
+    requestedAt: row.requestedAt,
+    issuedAt: row.issuedAt,
+    createdBy: row.createdBy,
+    supersededAt: row.supersededAt,
+    createdAt: row.createdAt,
 })
 
 const toVerification = (
@@ -491,6 +604,345 @@ class StatusDomainRepositoryImpl implements StatusDomainRepositoryShape {
                     .limit(limit)
             )
             return rows.map(toVerification)
+        })
+    }
+
+    findStatusPageState(
+        statusPageId: string,
+        organizationId: string
+    ): ReturnType<StatusDomainRepositoryShape['findStatusPageState']> {
+        return Effect.gen(function* () {
+            const database = yield* DatabasePort
+            const [row] = yield* storage(database, (db) =>
+                db
+                    .select({
+                        id: statusPages.id,
+                        slug: statusPages.slug,
+                        isEnabled: statusPages.isEnabled,
+                    })
+                    .from(statusPages)
+                    .where(
+                        and(
+                            eq(statusPages.id, statusPageId),
+                            eq(statusPages.organizationId, organizationId)
+                        )
+                    )
+                    .limit(1)
+            )
+            if (row === undefined) return null
+            const state: StatusDomainPageState = {
+                id: row.id,
+                slug: row.slug,
+                isEnabled: row.isEnabled,
+            }
+            return state
+        })
+    }
+
+    findRouteBinding(
+        domainId: string
+    ): ReturnType<StatusDomainRepositoryShape['findRouteBinding']> {
+        return Effect.gen(function* () {
+            const database = yield* DatabasePort
+            const [row] = yield* storage(database, (db) =>
+                db
+                    .select()
+                    .from(statusPageDomainRouteBindings)
+                    .where(eq(statusPageDomainRouteBindings.domainId, domainId))
+                    .limit(1)
+            )
+            return row === undefined ? null : toRouteBinding(row)
+        })
+    }
+
+    upsertRouteBinding(
+        input: StatusDomainRouteBindingInput
+    ): ReturnType<StatusDomainRepositoryShape['upsertRouteBinding']> {
+        return Effect.gen(function* () {
+            const database = yield* DatabasePort
+            const values = routeBindingValues(input)
+            const [row] = yield* storage(database, (db) =>
+                db
+                    .insert(statusPageDomainRouteBindings)
+                    .values(values)
+                    .onConflictDoUpdate({
+                        target: statusPageDomainRouteBindings.domainId,
+                        set: {
+                            organizationId: values.organizationId,
+                            hostname: values.hostname,
+                            routeName: values.routeName,
+                            provider: values.provider,
+                            routeRef: values.routeRef,
+                            targetKind: values.targetKind,
+                            targetName: values.targetName,
+                            targetPort: values.targetPort,
+                            targetUrl: values.targetUrl,
+                            tlsLane: values.tlsLane,
+                            tlsMode: values.tlsMode,
+                            status: values.status,
+                            refusalCode: values.refusalCode,
+                            refusalDependency: values.refusalDependency,
+                            refusalManualPath: values.refusalManualPath,
+                            refusalMessage: values.refusalMessage,
+                            publishedAt: values.publishedAt,
+                            withdrawnAt: values.withdrawnAt,
+                            updatedAt: values.updatedAt,
+                        },
+                    })
+                    .returning()
+            )
+            if (row === undefined) {
+                throw new Error(
+                    'status domain route binding upsert returned no row'
+                )
+            }
+            return toRouteBinding(row)
+        })
+    }
+
+    listCertificateVersions(
+        domainId: string
+    ): ReturnType<StatusDomainRepositoryShape['listCertificateVersions']> {
+        return Effect.gen(function* () {
+            const database = yield* DatabasePort
+            const rows = yield* storage(database, (db) =>
+                db
+                    .select()
+                    .from(statusPageDomainCertificateVersions)
+                    .where(
+                        eq(
+                            statusPageDomainCertificateVersions.domainId,
+                            domainId
+                        )
+                    )
+                    .orderBy(desc(statusPageDomainCertificateVersions.version))
+            )
+            return rows.map(toCertificateVersion)
+        })
+    }
+
+    recordCertificateVersion(
+        input: NewStatusDomainCertificateVersionInput
+    ): ReturnType<StatusDomainRepositoryShape['recordCertificateVersion']> {
+        return Effect.gen(function* () {
+            const database = yield* DatabasePort
+            return yield* storage(database, (db) =>
+                db.transaction(async (tx) => {
+                    const [domainRow] = await tx
+                        .update(statusPageCustomDomains)
+                        .set(patchSet(input.patch))
+                        .where(
+                            and(
+                                eq(statusPageCustomDomains.id, input.domainId),
+                                eq(
+                                    statusPageCustomDomains.organizationId,
+                                    input.organizationId
+                                ),
+                                eq(
+                                    statusPageCustomDomains.statusPageId,
+                                    input.statusPageId
+                                ),
+                                eq(
+                                    statusPageCustomDomains.rowVersion,
+                                    input.expectedRowVersion
+                                )
+                            )
+                        )
+                        .returning()
+                    if (domainRow === undefined) return null
+
+                    const [active] = await tx
+                        .select()
+                        .from(statusPageDomainCertificateVersions)
+                        .where(
+                            and(
+                                eq(
+                                    statusPageDomainCertificateVersions.domainId,
+                                    input.domainId
+                                ),
+                                eq(
+                                    statusPageDomainCertificateVersions.status,
+                                    'active'
+                                )
+                            )
+                        )
+                        .limit(1)
+                    // Idempotent retry: the same certificate is already the active
+                    // version; keep history unchanged and return it.
+                    if (active !== undefined) {
+                        if (
+                            active.fingerprintSha256 ===
+                                input.certificate.fingerprintSha256 &&
+                            active.serial === input.certificate.serial &&
+                            active.notAfter.getTime() ===
+                                input.certificate.notAfter.getTime()
+                        ) {
+                            return {
+                                domain: toDomain(domainRow),
+                                version: toCertificateVersion(active),
+                            }
+                        }
+                    }
+                    if (active !== undefined) {
+                        await tx
+                            .update(statusPageDomainCertificateVersions)
+                            .set({
+                                status: 'superseded',
+                                supersededAt: input.at,
+                            })
+                            .where(
+                                eq(
+                                    statusPageDomainCertificateVersions.id,
+                                    active.id
+                                )
+                            )
+                    }
+                    const [latest] = await tx
+                        .select({
+                            version:
+                                statusPageDomainCertificateVersions.version,
+                        })
+                        .from(statusPageDomainCertificateVersions)
+                        .where(
+                            eq(
+                                statusPageDomainCertificateVersions.domainId,
+                                input.domainId
+                            )
+                        )
+                        .orderBy(
+                            desc(statusPageDomainCertificateVersions.version)
+                        )
+                        .limit(1)
+                    const [inserted] = await tx
+                        .insert(statusPageDomainCertificateVersions)
+                        .values({
+                            domainId: input.domainId,
+                            organizationId: input.organizationId,
+                            version: (latest?.version ?? 0) + 1,
+                            status: 'active',
+                            source: input.source,
+                            subject: input.certificate.subject,
+                            issuer: input.certificate.issuer,
+                            serial: input.certificate.serial,
+                            fingerprintSha256:
+                                input.certificate.fingerprintSha256,
+                            notBefore: input.certificate.notBefore,
+                            notAfter: input.certificate.notAfter,
+                            sans: [...input.certificate.sans],
+                            nextRenewalAt: input.certificate.nextRenewalAt,
+                            requestedAt: input.requestedAt,
+                            issuedAt: input.issuedAt,
+                            createdBy: input.createdBy,
+                            supersededAt: null,
+                            createdAt: input.at,
+                        })
+                        .returning()
+                    if (inserted === undefined) {
+                        throw new Error(
+                            'status domain certificate version insert returned no row'
+                        )
+                    }
+                    return {
+                        domain: toDomain(domainRow),
+                        version: toCertificateVersion(inserted),
+                    }
+                })
+            )
+        })
+    }
+
+    activateCertificateVersion(
+        input: ActivateStatusDomainCertificateVersionInput
+    ): ReturnType<StatusDomainRepositoryShape['activateCertificateVersion']> {
+        return Effect.gen(function* () {
+            const database = yield* DatabasePort
+            return yield* storage(database, (db) =>
+                db.transaction(async (tx) => {
+                    const [target] = await tx
+                        .select()
+                        .from(statusPageDomainCertificateVersions)
+                        .where(
+                            and(
+                                eq(
+                                    statusPageDomainCertificateVersions.id,
+                                    input.versionId
+                                ),
+                                eq(
+                                    statusPageDomainCertificateVersions.domainId,
+                                    input.domainId
+                                ),
+                                eq(
+                                    statusPageDomainCertificateVersions.organizationId,
+                                    input.organizationId
+                                )
+                            )
+                        )
+                        .limit(1)
+                    if (target === undefined) return null
+                    const [domainRow] = await tx
+                        .update(statusPageCustomDomains)
+                        .set(patchSet(input.patch))
+                        .where(
+                            and(
+                                eq(statusPageCustomDomains.id, input.domainId),
+                                eq(
+                                    statusPageCustomDomains.organizationId,
+                                    input.organizationId
+                                ),
+                                eq(
+                                    statusPageCustomDomains.statusPageId,
+                                    input.statusPageId
+                                ),
+                                eq(
+                                    statusPageCustomDomains.rowVersion,
+                                    input.expectedRowVersion
+                                )
+                            )
+                        )
+                        .returning()
+                    if (domainRow === undefined) return null
+                    if (target.status === 'active') {
+                        return {
+                            domain: toDomain(domainRow),
+                            version: toCertificateVersion(target),
+                        }
+                    }
+                    await tx
+                        .update(statusPageDomainCertificateVersions)
+                        .set({ status: 'superseded', supersededAt: input.at })
+                        .where(
+                            and(
+                                eq(
+                                    statusPageDomainCertificateVersions.domainId,
+                                    input.domainId
+                                ),
+                                eq(
+                                    statusPageDomainCertificateVersions.status,
+                                    'active'
+                                )
+                            )
+                        )
+                    const [activated] = await tx
+                        .update(statusPageDomainCertificateVersions)
+                        .set({ status: 'active', supersededAt: null })
+                        .where(
+                            eq(
+                                statusPageDomainCertificateVersions.id,
+                                target.id
+                            )
+                        )
+                        .returning()
+                    if (activated === undefined) {
+                        throw new Error(
+                            'status domain certificate version activation returned no row'
+                        )
+                    }
+                    return {
+                        domain: toDomain(domainRow),
+                        version: toCertificateVersion(activated),
+                    }
+                })
+            )
         })
     }
 }

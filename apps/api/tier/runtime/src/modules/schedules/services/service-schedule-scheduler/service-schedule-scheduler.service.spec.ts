@@ -11,10 +11,10 @@ import {
     type ScheduleTickInput,
     type ServiceScheduleRun,
 } from '../../repositories/service-schedule.repository'
-
 import { ServiceScheduleRunner } from '../service-schedule-runner/service-schedule-runner.service'
-import { ServiceScheduleScheduler } from './service-schedule-scheduler.service'
 import { ServiceScheduleWakeup } from '../service-schedule-wakeup.service'
+
+import { ServiceScheduleScheduler } from './service-schedule-scheduler.service'
 
 const MINUTE = 60_000
 /** Mirrors the scheduler's bounded safety wake. */
@@ -685,6 +685,34 @@ describe('ServiceScheduleScheduler — event-driven clock', () => {
                 schedule: schedule({ pausedAt: new Date(START - MINUTE) }),
                 lastRunAt: null,
                 running: [],
+            },
+        ])
+
+        await Effect.runPromise(
+            Effect.provide(
+                Effect.gen(function* () {
+                    yield* TestClock.setTime(START)
+                    yield* provide(
+                        new ServiceScheduleScheduler.live().runCycle(),
+                        h
+                    )
+                }),
+                TestClock.layer()
+            )
+        )
+
+        expect(h.starts).toEqual([])
+        expect(h.skips).toEqual([])
+    })
+
+    it('never fires or records a draft service schedule even if the repository returns it', async () => {
+        const h = harness()
+        h.setInputs([
+            {
+                schedule: schedule(),
+                lastRunAt: null,
+                running: [],
+                serviceState: 'draft',
             },
         ])
 

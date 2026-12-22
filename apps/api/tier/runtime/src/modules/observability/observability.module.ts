@@ -9,24 +9,19 @@ import { CoreDockerModule } from '@deployer/shared/core/modules/docker/docker.mo
 import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project-core.module'
 
 import { RuntimeDb } from '../../core/database/runtime-db'
+import { DeploymentDomainModule } from '../deployment/deployment.module'
+import { LogDrainDispatcher } from '../deployment/log-drains/log-drain/log-drain.dispatcher'
+import { DeploymentRepositoryPort } from '../deployment/ports/deployment.ports'
+import { DeploymentRepository } from '../deployment/repositories/deployment.repository'
 import { DockerContainersModule } from '../docker/domains/containers/docker-containers.module'
 import {
     NODE_AGENT,
     type NodeAgent,
 } from '../docker/domains/containers/mesh/docker-node-mesh'
-import { DeploymentDomainModule } from '../deployment/deployment.module'
-import { LogDrainDispatcher } from '../deployment/log-drains/log-drain/log-drain.dispatcher'
-import { DeploymentRepositoryPort } from '../deployment/ports/deployment.ports'
-import { DeploymentRepository } from '../deployment/repositories/deployment.repository'
-import { KubernetesClusterRepository } from '../runners/kubernetes/registry/kubernetes-cluster.repository'
 import { KubernetesClusterRegistry } from '../runners/kubernetes/registry/kubernetes-cluster-registry.service'
+import { KubernetesClusterRepository } from '../runners/kubernetes/registry/kubernetes-cluster.repository'
 import { RunnerEnvPort } from '../runners/runners.ports'
 
-import { ObservabilityController } from './controllers/observability.controller'
-import { LogSearchController } from './log-search/log-search.controller'
-import { LogSearchRepository } from './log-search/log-search.repository'
-import { LogSearchService } from './log-search/log-search.service'
-import { CollectorRepository } from './collectors/collectors.repository'
 import {
     KubernetesCollectorAdapter,
     NomadCollectorAdapter,
@@ -35,18 +30,23 @@ import {
     RUNTIME_COLLECTORS_PROVIDERS,
     RUNTIME_METRIC_HISTORY_PROVIDERS,
 } from './collectors/collectors.providers'
+import { CollectorRepository } from './collectors/collectors.repository'
 import { RuntimeCollectorsService } from './collectors/collectors.service'
+import { RuntimeMetricCollectorsWorker } from './collectors/collectors.worker'
+import { ObservabilityController } from './controllers/observability.controller'
+import { LogSearchController } from './log-search/log-search.controller'
+import { LogSearchRepository } from './log-search/log-search.repository'
+import { LogSearchService } from './log-search/log-search.service'
+import { RuntimeLogsRepositoryPort } from './logs.ports'
+import { MetricHistoryWorker } from './metric-history.worker'
 import { MetricHistoryController } from './metrics-history/metric-history.controller'
 import { MetricHistoryService } from './metrics-history/metric-history.service'
-import { RuntimeLogsRepositoryPort } from './logs.ports'
 import { RuntimeLogsRepository } from './repositories/runtime-logs.repository'
 import {
     RuntimeLogDrainSink,
     type RuntimeLogDrainSinkShape,
 } from './runtime-log-drain.sink'
 import { ObservabilityScrapeService } from './services/observability-scrape.service'
-import { MetricHistoryWorker } from './metric-history.worker'
-import { RuntimeMetricCollectorsWorker } from './collectors/collectors.worker'
 import { RuntimeLogRetention } from './services/runtime-log-retention.service'
 import { RuntimeLogsCollector } from './services/runtime-logs-collector.service'
 import { RuntimeLogsReadService } from './services/runtime-logs-read.service'

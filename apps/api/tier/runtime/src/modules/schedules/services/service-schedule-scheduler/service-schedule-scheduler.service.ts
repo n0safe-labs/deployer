@@ -9,12 +9,12 @@ import { EffectHost, type EffectHostShape } from '@deployer/nest-effect'
 import { ControlPlaneLeaderService } from '@deployer/shared/core/modules/database/services/control-plane-leader.service'
 import { LocalNodeConfig } from '@deployer/shared/core/modules/node-state/local-node-config.service'
 
+import { isServiceDraft } from '../../../deployment/rules/service-draft.guard'
 import {
     ServiceScheduleRepository,
     type ScheduleTickInput,
     type ServiceScheduleRepositoryRequirements,
 } from '../../repositories/service-schedule.repository'
-
 import { ServiceScheduleRunner } from '../service-schedule-runner/service-schedule-runner.service'
 import {
     ServiceScheduleWakeup,
@@ -325,7 +325,9 @@ export class ServiceScheduleScheduler extends Context.Service<
                 // filters, so a peer that paused between the read and the plan cannot race
                 // this decision; `resume` rings the doorbell so the clock looks again.
                 const inputs = read.inputs.filter(
-                    (input) => input.schedule.pausedAt === null
+                    (input) =>
+                        input.schedule.pausedAt === null &&
+                        !isServiceDraft(input.serviceState)
                 )
                 const active = nodeConfigured && leader
 

@@ -10,8 +10,9 @@ import {
     type UserSession,
 } from '@deployer/shared/core/modules/auth/utils/auth-utils'
 
-import { SecretRotationController } from './secret-rotation.controller'
 import { SecretRotationService } from '../services/secret-rotation.service'
+
+import { SecretRotationController } from './secret-rotation.controller'
 
 const LEASE_ID = '22222222-2222-4222-8222-222222222222'
 const REVEALED = {

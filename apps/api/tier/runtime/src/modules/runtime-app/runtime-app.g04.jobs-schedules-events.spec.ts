@@ -3,6 +3,9 @@ import { describe, expect, it } from 'vitest'
 
 import { encodeRuntimeEventCursor } from '@deployer/runtime-app-contracts'
 
+import { RuntimeAppEventsService } from './runtime-app.events.service'
+import { RuntimeAppG04Config } from './runtime-app.g04.config'
+import { ProcessEnginePort } from './runtime-app.g04.engine'
 import {
     RuntimeAppG03ConflictError,
     RuntimeAppG03InvalidArgumentError,
@@ -10,14 +13,12 @@ import {
     RuntimeAppG03PreconditionError,
     RuntimeAppG04PayloadTooLargeError,
 } from './runtime-app.g04.errors'
-import { RuntimeAppG04Config } from './runtime-app.g04.config'
 import { RuntimeAppG04Repository } from './runtime-app.g04.repository'
 import {
     DEFAULT_G04_CONFIG,
     type RuntimeAppG04ConfigShape,
 } from './runtime-app.g04.rules'
 import {
-    G04_TEST_IMAGE,
     G04_TEST_IMAGE_DIGEST,
     makeFakeEngine,
     makeMemoryG04Repository,
@@ -25,8 +26,6 @@ import {
     type FakeEngine,
     type MemoryG04Repository,
 } from './runtime-app.g04.test-helpers'
-import { ProcessEnginePort } from './runtime-app.g04.engine'
-import { RuntimeAppEventsService } from './runtime-app.events.service'
 import { RuntimeAppJobsService } from './runtime-app.jobs.service'
 import { RuntimeAppSchedulesService } from './runtime-app.schedules.service'
 
@@ -54,7 +53,7 @@ function makeHarness(configOverrides: Partial<RuntimeAppG04ConfigShape> = {}) {
     const events = new RuntimeAppEventsService.live({ now: () => now })
     const provide = <A, E>(effect: Effect.Effect<A, E, unknown>) =>
         Effect.runPromise(
-            (effect as Effect.Effect<A, E, never>).pipe(
+            (effect as Effect.Effect<A, E>).pipe(
                 Effect.provide(context as never)
             )
         )
@@ -132,7 +131,7 @@ describe('G04 jobs service', () => {
                 jobInput({ name: 'second', ttlSeconds: 120 })
             )
         )
-        const page1 = await h.run(h.jobs.list(claims, { limit: 1 } as never))
+        const page1 = await h.run(h.jobs.list(claims, { limit: 1 }))
         expect(page1.jobs).toHaveLength(1)
         expect(page1.truncated).toBe(true)
         expect(page1.nextCursor).not.toBeNull()
@@ -140,7 +139,7 @@ describe('G04 jobs service', () => {
             h.jobs.list(claims, {
                 limit: 1,
                 cursor: page1.nextCursor!,
-            } as never)
+            })
         )
         expect(page2.jobs).toHaveLength(1)
         expect(page2.jobs[0]!.id).not.toBe(page1.jobs[0]!.id)
@@ -154,7 +153,7 @@ describe('G04 jobs service', () => {
         if (!foreign.ok) {
             expect(foreign.error).toBeInstanceOf(RuntimeAppG03NotFoundError)
         }
-        const foreignList = await h.run(h.jobs.list(other, {} as never))
+        const foreignList = await h.run(h.jobs.list(other, {}))
         expect(foreignList.jobs).toHaveLength(0)
 
         const cancelled = await h.run(h.jobs.cancel(claims, created.id))
@@ -356,9 +355,7 @@ describe('G04 schedules service', () => {
             expect(invalid.error).toBeInstanceOf(
                 RuntimeAppG03InvalidArgumentError
             )
-            expect(
-                (invalid.error as RuntimeAppG03InvalidArgumentError).reason
-            ).toBe('invalid_schedule_expression')
+            expect(invalid.error.reason).toBe('invalid_schedule_expression')
         }
         const badTz = await h.runExit(
             h.schedules.create(
@@ -368,18 +365,14 @@ describe('G04 schedules service', () => {
         )
         expect(badTz.ok).toBe(false)
         if (!badTz.ok) {
-            expect(
-                (badTz.error as RuntimeAppG03InvalidArgumentError).reason
-            ).toBe('invalid_timezone')
+            expect(badTz.error.reason).toBe('invalid_timezone')
         }
         const duplicate = await h.runExit(
             h.schedules.create(claims, scheduleInput())
         )
         expect(duplicate.ok).toBe(false)
         if (!duplicate.ok) {
-            expect((duplicate.error as RuntimeAppG03ConflictError).reason).toBe(
-                'name_conflict'
-            )
+            expect(duplicate.error.reason).toBe('name_conflict')
         }
 
         const listed = await h.run(h.schedules.list(claims))
@@ -402,9 +395,7 @@ describe('G04 schedules service', () => {
         )
         expect(conflict.ok).toBe(false)
         if (!conflict.ok) {
-            expect((conflict.error as RuntimeAppG03ConflictError).reason).toBe(
-                'row_version_conflict'
-            )
+            expect(conflict.error.reason).toBe('row_version_conflict')
         }
         const updated = await h.run(
             h.schedules.update(claims, created.id, {
@@ -499,7 +490,7 @@ describe('G04 schedules service', () => {
         const refused = await h.runExit(h.schedules.runNow(claims, k8s.id, {}))
         expect(refused.ok).toBe(false)
         if (!refused.ok) {
-            const error = refused.error as RuntimeAppG03PreconditionError
+            const error = refused.error
             expect(error.reason).toBe('placement_unsupported')
             expect(error.details).toMatchObject({
                 dependency: 'kubernetes schedule executor',
@@ -729,9 +720,7 @@ describe('G04 events service', () => {
         )
         expect(invalid.ok).toBe(false)
         if (!invalid.ok) {
-            expect(
-                (invalid.error as RuntimeAppG03InvalidArgumentError).reason
-            ).toBe('invalid_cursor')
+            expect(invalid.error.reason).toBe('invalid_cursor')
         }
         const oldCursor = encodeRuntimeEventCursor({
             sequence: '1',
@@ -742,9 +731,7 @@ describe('G04 events service', () => {
         )
         expect(expired.ok).toBe(false)
         if (!expired.ok) {
-            expect(
-                (expired.error as RuntimeAppG03PreconditionError).reason
-            ).toBe('cursor_expired')
+            expect(expired.error.reason).toBe('cursor_expired')
         }
 
         const other = testClaims({

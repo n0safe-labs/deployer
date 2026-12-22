@@ -4,16 +4,25 @@ import { Cause, Context, Effect, Schedule } from 'effect'
 
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+import type {
+    NotificationDispatcher,
+    NotificationRepository,
+} from '@deployer/shared/core/modules/notifications/index'
 
 import {
     HeartbeatNotificationPort,
     normalizeHeartbeatNotificationOutcome,
     type HeartbeatNotificationEvent,
     type HeartbeatNotificationOutcome,
+    type HeartbeatNotificationPortRequirements,
     type HeartbeatNotificationPortShape,
 } from '../heartbeat-notification.port'
 import { HeartbeatMonitorRepository } from '../repositories/heartbeat-monitor.repository'
 import { evaluateHeartbeatState } from '../rules/heartbeat.rules'
+
+import type { PlatformAuditRepository } from '../../platform-audit/repositories/platform-audit.repository'
+import type { PlatformAuditService } from '../../platform-audit/services/platform-audit.service'
+import type { HeartbeatNotificationLedgerRepository } from '../repositories/heartbeat-notification.repository'
 
 /** How often the BFF evaluator scans active heartbeat monitors. */
 export const HEARTBEAT_EVALUATOR_INTERVAL_MS = 30_000
@@ -28,7 +37,14 @@ export type HeartbeatEvaluatorOptions = {
 }
 
 export type HeartbeatEvaluatorRequirements =
-    HeartbeatMonitorRepository | HeartbeatNotificationPort | DatabasePort
+    | HeartbeatMonitorRepository
+    | HeartbeatNotificationPort
+    | HeartbeatNotificationLedgerRepository
+    | NotificationRepository
+    | NotificationDispatcher
+    | PlatformAuditService
+    | PlatformAuditRepository
+    | DatabasePort
 
 export type HeartbeatEvaluatorTickResult = {
     /** True when this replica acquired the singleton lease and evaluated. */
@@ -61,7 +77,11 @@ function causeText(cause: unknown): string {
 function notifySafely(
     port: HeartbeatNotificationPortShape,
     event: HeartbeatNotificationEvent
-): Effect.Effect<HeartbeatNotificationOutcome> {
+): Effect.Effect<
+    HeartbeatNotificationOutcome,
+    never,
+    HeartbeatNotificationPortRequirements
+> {
     return port.notify(event).pipe(
         Effect.catchCause((cause) =>
             Effect.succeed(
@@ -232,6 +252,7 @@ export class HeartbeatEvaluatorService extends Context.Service<
                             transitions += 1
                             if (applied.eventId === null) continue
                             const outcome = yield* notifySafely(notifications, {
+                                eventId: applied.eventId,
                                 monitorId: monitor.id,
                                 organizationId: monitor.organizationId,
                                 name: monitor.name,
@@ -245,6 +266,7 @@ export class HeartbeatEvaluatorService extends Context.Service<
                                     monitor.expectedIntervalSeconds,
                                 graceSeconds: monitor.graceSeconds,
                                 lastPingAt: monitor.lastPingAt,
+                                source: 'heartbeat-evaluator',
                             })
                             yield* repository
                                 .attachNotificationOutcome(

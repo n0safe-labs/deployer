@@ -43,22 +43,27 @@ type FakeState = {
     inserted: unknown[]
     failInsert?: boolean
     failAudit?: boolean
-    pruned: Array<{ cutoff: Date; limit: number }>
+    pruned: { cutoff: Date; limit: number }[]
 }
 function fakeRepository(state: FakeState): TraceStoreRepositoryShape {
     return {
-        insertSpans: async (spans) => {
-            if (state.failInsert === true) throw new Error('db down')
+        insertSpans: (spans) => {
+            if (state.failInsert === true) {
+                return Promise.reject(new Error('db down'))
+            }
             state.inserted.push(...spans)
-            return spans.length
+            return Promise.resolve(spans.length)
         },
-        insertAudit: async (audit) => {
-            if (state.failAudit === true) throw new Error('audit down')
+        insertAudit: (audit) => {
+            if (state.failAudit === true) {
+                return Promise.reject(new Error('audit down'))
+            }
             state.audits.push(audit)
+            return Promise.resolve()
         },
-        pruneOlderThan: async (cutoff, limit) => {
+        pruneOlderThan: (cutoff, limit) => {
             state.pruned.push({ cutoff, limit })
-            return { spans: 3, audits: 2 }
+            return Promise.resolve({ spans: 3, audits: 2 })
         },
     }
 }

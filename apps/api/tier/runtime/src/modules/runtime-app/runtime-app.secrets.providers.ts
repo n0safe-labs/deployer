@@ -3,12 +3,12 @@ import {
     type GlobalDatabaseServiceShape,
 } from '@deployer/shared/core/modules/database/services/global-database.service'
 
-import { RuntimeAppSecretsController } from './runtime-app.secrets.controller'
-import { RuntimeAppSecretsRepository } from './runtime-app.secrets.repository'
-import { RuntimeAppSecretsService } from './runtime-app.secrets.service'
 import { RuntimeSecretWriteController } from './runtime-app.secret-write.controller'
 import { RuntimeSecretWriteRepository } from './runtime-app.secret-write.repository'
 import { RuntimeSecretWriteService } from './runtime-app.secret-write.service'
+import { RuntimeAppSecretsController } from './runtime-app.secrets.controller'
+import { RuntimeAppSecretsRepository } from './runtime-app.secrets.repository'
+import { RuntimeAppSecretsService } from './runtime-app.secrets.service'
 
 export const RUNTIME_APP_SECRETS_CONTROLLERS = [
     RuntimeAppSecretsController,

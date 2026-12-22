@@ -55,6 +55,18 @@ import {
     runtimeEnabled,
 } from '../config/node-agent.env'
 import {
+    EngineBrokerStore,
+    openEngineBrokerStore,
+} from '../local/engine-broker-store/engine-broker-store'
+import {
+    ExecSessionStore,
+    openExecSessionStore,
+} from '../local/exec-session-store/exec-session-store'
+import {
+    openRuntimeAdminJobStore,
+    RuntimeAdminJobStore,
+} from '../local/runtime-admin-job-store/runtime-admin-job-store'
+import {
     openRuntimeGovernanceStore,
     RuntimeGovernanceStore,
 } from '../local/runtime-audit-store/runtime-audit-store'
@@ -62,8 +74,13 @@ import {
     openRuntimeGatewayStore,
     RuntimeGatewayStore,
 } from '../local/runtime-audit-store/runtime-gateway-store'
+import { EngineBrokerController } from '../modules/engine-broker/engine-broker.controller'
+import { EngineBroker } from '../modules/engine-broker/engine-broker.service'
+import { ExecSessionController } from '../modules/exec-sessions/controllers/exec-session.controller'
+import { ExecSessionService } from '../modules/exec-sessions/services/exec-session.service'
 import { NodeState } from '../modules/node/services/node-state/node-state.service'
 import { RuntimeAccessLogController } from '../modules/runtime/controllers/runtime-access-log.controller'
+import { RuntimeAdminJobController } from '../modules/runtime/controllers/runtime-admin-job.controller'
 import { RuntimeAuditAdminController } from '../modules/runtime/controllers/runtime-audit-admin.controller'
 import { RuntimeAppDatabaseCredentialsController } from '../modules/runtime/controllers/runtime-database-credentials.controller'
 import { RuntimeH04Controller } from '../modules/runtime/controllers/runtime-h04.controller'
@@ -88,6 +105,7 @@ import {
 import { RuntimeGatewayService } from '../modules/runtime/gateway/runtime-gateway.service'
 import { RuntimeModule } from '../modules/runtime/runtime.module'
 import { RuntimeAccessLogService } from '../modules/runtime/services/runtime-access-log.service'
+import { RuntimeAdminJobService } from '../modules/runtime/services/runtime-admin-job.service'
 import { RuntimeAuditService } from '../modules/runtime/services/runtime-audit.service'
 import { RuntimeConfigService } from '../modules/runtime/services/runtime-config.service'
 import { RuntimeContextBuilder } from '../modules/runtime/services/runtime-context-builder.service'
@@ -144,6 +162,11 @@ import {
 import { RuntimeUsageService } from '../modules/runtime/services/runtime-usage.service'
 import { RuntimeVolumeBackupsService } from '../modules/runtime/services/runtime-volume-backups.service'
 import { RuntimeVolumeSnapshotsService } from '../modules/runtime/services/runtime-volume-snapshots.service'
+import {
+    DockerEngine,
+    DockerSocket,
+    SocketDockerEngine,
+} from '../network/doors/docker-engine/docker-engine'
 import { RuntimeTraceRegistry } from '../observability/runtime-trace'
 
 import type { AnyRouter } from '@orpc/server'
@@ -212,7 +235,12 @@ export const RUNTIME_ROUTER = Symbol('node-agent-runtime:router')
  */
 @Module({
     imports: [RuntimeModule],
-    controllers: [RuntimeAuditAdminController],
+    controllers: [
+        RuntimeAuditAdminController,
+        RuntimeAdminJobController,
+        ExecSessionController,
+        EngineBrokerController,
+    ],
     providers: [
         // Module-scoped duplication is intentional: `NodeAgentTransportModule`
         // provides its own `effectHostProvider()` in its module too, and both
@@ -434,6 +462,67 @@ export const RUNTIME_ROUTER = Symbol('node-agent-runtime:router')
             provide: RuntimeDiscoveryHealth,
             useFactory: (): RuntimeDiscoveryHealth['Service'] =>
                 new RuntimeDiscoveryHealth.live(),
+        },
+        {
+            provide: RuntimeAdminJobStore,
+            inject: [ConfigService],
+            useFactory: (
+                config: ConfigService<NodeAgentEnv, true>
+            ): Promise<RuntimeAdminJobStore['Service']> =>
+                openRuntimeAdminJobStore(
+                    resolveDataDir({
+                        NODE_AGENT_DATA_DIR: config.get('NODE_AGENT_DATA_DIR', {
+                            infer: true,
+                        }),
+                    })
+                ),
+        },
+        {
+            provide: EngineBrokerStore,
+            inject: [ConfigService],
+            useFactory: (
+                config: ConfigService<NodeAgentEnv, true>
+            ): Promise<EngineBrokerStore['Service']> =>
+                openEngineBrokerStore(
+                    resolveDataDir({
+                        NODE_AGENT_DATA_DIR: config.get('NODE_AGENT_DATA_DIR', {
+                            infer: true,
+                        }),
+                    })
+                ),
+        },
+        {
+            provide: EngineBroker,
+            useFactory: () => new EngineBroker.live(),
+        },
+        {
+            provide: DockerEngine,
+            useFactory: () =>
+                SocketDockerEngine.live(new DockerSocket.live().socketPath),
+        },
+        {
+            provide: RuntimeAdminJobService,
+            useFactory: (): RuntimeAdminJobService['Service'] =>
+                new RuntimeAdminJobService.live(),
+        },
+        {
+            provide: ExecSessionStore,
+            inject: [ConfigService],
+            useFactory: (
+                config: ConfigService<NodeAgentEnv, true>
+            ): Promise<ExecSessionStore['Service']> =>
+                openExecSessionStore(
+                    resolveDataDir({
+                        NODE_AGENT_DATA_DIR: config.get('NODE_AGENT_DATA_DIR', {
+                            infer: true,
+                        }),
+                    })
+                ),
+        },
+        {
+            provide: ExecSessionService,
+            useFactory: (): ExecSessionService['Service'] =>
+                new ExecSessionService.live(),
         },
         {
             provide: RuntimeAuditService,

@@ -125,6 +125,21 @@ describe('SocketDockerEngine', () => {
         })
     })
 
+    it('waits for a container and maps its status code, or null when absent', async () => {
+        docker.client.getContainer.mockReturnValueOnce({
+            wait: vi.fn().mockResolvedValue({ StatusCode: 137 }),
+        })
+        docker.client.getContainer.mockReturnValueOnce({
+            wait: vi.fn().mockResolvedValue({}),
+        })
+        await expect(
+            run(engine().waitContainer?.('abc') ?? Effect.succeed(null))
+        ).resolves.toBe(137)
+        await expect(
+            run(engine().waitContainer?.('abc') ?? Effect.succeed(0))
+        ).resolves.toBeNull()
+    })
+
     it('answers existence from the engine, and false on a 404', async () => {
         docker.client.getImage.mockReturnValueOnce({
             inspect: vi.fn().mockResolvedValue({}),

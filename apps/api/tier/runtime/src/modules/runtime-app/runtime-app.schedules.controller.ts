@@ -11,7 +11,6 @@ import {
 import {
     G03_DELEGATED_REASON,
     authorizeG03Request,
-    bodyOf,
     paramsOf,
     queryOf,
 } from './runtime-app.g03.controller-helpers'
@@ -80,7 +79,7 @@ export class RuntimeAppSchedulesController {
                     { scheduleId: '' }
                 )
                 return yield* service
-                    .get(claims, params.scheduleId ?? '')
+                    .get(claims, params.scheduleId)
                     .pipe(
                         Effect.mapError((error) =>
                             mapRuntimeAppG04Error(error, claims, builders)
@@ -130,7 +129,7 @@ export class RuntimeAppSchedulesController {
                 )
                 const body = bodyFieldsOf(input)
                 return yield* service
-                    .update(claims, params.scheduleId ?? '', body)
+                    .update(claims, params.scheduleId, body)
                     .pipe(
                         Effect.mapError((error) =>
                             mapRuntimeAppG04Error(error, claims, builders)
@@ -156,7 +155,7 @@ export class RuntimeAppSchedulesController {
                     { scheduleId: '' }
                 )
                 return yield* service
-                    .delete(claims, params.scheduleId ?? '')
+                    .delete(claims, params.scheduleId)
                     .pipe(
                         Effect.mapError((error) =>
                             mapRuntimeAppG04Error(error, claims, builders)
@@ -183,7 +182,7 @@ export class RuntimeAppSchedulesController {
                 )
                 const body = bodyFieldsOf(input)
                 return yield* service
-                    .pause(claims, params.scheduleId ?? '', body ?? {})
+                    .pause(claims, params.scheduleId, body)
                     .pipe(
                         Effect.mapError((error) =>
                             mapRuntimeAppG04Error(error, claims, builders)
@@ -210,7 +209,7 @@ export class RuntimeAppSchedulesController {
                 )
                 const body = bodyFieldsOf(input)
                 return yield* service
-                    .resume(claims, params.scheduleId ?? '', body ?? {})
+                    .resume(claims, params.scheduleId, body)
                     .pipe(
                         Effect.mapError((error) =>
                             mapRuntimeAppG04Error(error, claims, builders)
@@ -237,7 +236,7 @@ export class RuntimeAppSchedulesController {
                 )
                 const body = bodyFieldsOf(input)
                 return yield* service
-                    .runNow(claims, params.scheduleId ?? '', body ?? {})
+                    .runNow(claims, params.scheduleId, body)
                     .pipe(
                         Effect.mapError((error) =>
                             mapRuntimeAppG04Error(error, claims, builders)
@@ -264,10 +263,10 @@ export class RuntimeAppSchedulesController {
                 )
                 const query = queryOf(
                     input as never as { query?: Record<string, unknown> },
-                    {} as Record<string, unknown>
+                    {}
                 )
                 return yield* service
-                    .runs(claims, params.scheduleId ?? '', query)
+                    .runs(claims, params.scheduleId, query)
                     .pipe(
                         Effect.mapError((error) =>
                             mapRuntimeAppG04Error(error, claims, builders)
@@ -295,7 +294,7 @@ export class RuntimeAppSchedulesController {
                     { scheduleId: '', runId: '' }
                 )
                 return yield* service
-                    .getRun(claims, params.scheduleId ?? '', params.runId ?? '')
+                    .getRun(claims, params.scheduleId, params.runId)
                     .pipe(
                         Effect.mapError((error) =>
                             mapRuntimeAppG04Error(error, claims, builders)

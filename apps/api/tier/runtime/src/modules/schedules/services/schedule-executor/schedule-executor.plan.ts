@@ -1,5 +1,4 @@
 import { platformOverlayForPrefix } from '@deployer/docker'
-
 import type { SchedulePlacement } from '@deployer/schema/global/runtime/schedule'
 
 import { resolveContainerImage } from '../../../runners/base/container-image.guard'
@@ -433,7 +432,7 @@ export function buildScheduleContainerPlan(input: {
                 reason: 'nomad placement requires datacenter before this schedule can run',
             }
         }
-        const namespace = placement.namespace?.trim() || null
+        const namespace = placement.namespace?.trim() ?? null
         const jobBase = sanitizeNomadJobName(placement.jobName ?? baseName)
         const jobs = steps.map((step, index) => {
             const name = sanitizeNomadJobName(

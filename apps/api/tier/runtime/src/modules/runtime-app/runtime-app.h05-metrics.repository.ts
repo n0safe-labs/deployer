@@ -1,7 +1,11 @@
-import { and, asc, desc, eq, gt, gte, lte, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gte, lte, sql } from 'drizzle-orm'
 import { Context } from 'effect'
 
 import type { WorkloadAssertionClaims } from '@deployer/runtime-app-contracts'
+import {
+    serviceMetricSamples,
+    type ServiceMetricSampleRow,
+} from '@deployer/schema/global/runtime/metric-sample'
 import { runtimeAppAuditEvents } from '@deployer/schema/global/runtime/runtime-app-audit'
 import {
     runtimeAppMetricEmitRequests,
@@ -9,10 +13,6 @@ import {
     type RuntimeAppMetricEmitRequestRow,
     type RuntimeAppScrapeConfigRow,
 } from '@deployer/schema/global/runtime/runtime-app-h05-metrics'
-import {
-    serviceMetricSamples,
-    type ServiceMetricSampleRow,
-} from '@deployer/schema/global/runtime/metric-sample'
 import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/database/services/global-database.service'
 
 import {
@@ -276,9 +276,7 @@ export class RuntimeH05MetricsRepository extends Context.Service<
                     )
                 )
             const row = rows[0]
-            return typeof row?.count === 'number'
-                ? row.count
-                : Number(row?.count ?? 0)
+            return row?.count ?? 0
         }
 
         async sumEmitPointsSince(
@@ -304,9 +302,7 @@ export class RuntimeH05MetricsRepository extends Context.Service<
                     )
                 )
             const row = rows[0]
-            return typeof row?.points === 'number'
-                ? row.points
-                : Number(row?.points ?? 0)
+            return row?.points ?? 0
         }
 
         async streamMetricSamples(

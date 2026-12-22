@@ -12,10 +12,9 @@ import { Context, Effect, Schedule } from 'effect'
 import type { DockerodeServiceSummary } from '@deployer/contracts-entities'
 import { DockerEngine } from '@deployer/docker'
 import type { EffectHostShape } from '@deployer/nest-effect'
-
 import { attempt } from '@deployer/shared/core/utils/effects'
-import { DeploymentRepositoryPort } from '../../ports/deployment.ports'
 
+import { DeploymentRepositoryPort } from '../../ports/deployment.ports'
 import {
     selectOrphans,
     toManagedResource,

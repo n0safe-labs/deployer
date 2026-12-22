@@ -412,6 +412,48 @@ class DatabasesServiceImpl {
         })
     }
 
+    nonDockerProvision(input: DatabaseInput<'nonDockerProvision'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.nonDockerProvision(input)
+        })
+    }
+
+    nonDockerUpdate(input: DatabaseInput<'nonDockerUpdate'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.nonDockerUpdate(input)
+        })
+    }
+
+    nonDockerDelete(input: DatabaseInput<'nonDockerDelete'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.nonDockerDelete(input)
+        })
+    }
+
+    nonDockerReconcile(input: DatabaseInput<'nonDockerReconcile'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.nonDockerReconcile(input)
+        })
+    }
+
+    nonDockerStatus(input: DatabaseInput<'nonDockerStatus'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.nonDockerStatus(input)
+        })
+    }
+
+    nonDockerResources(input: DatabaseInput<'nonDockerResources'>) {
+        return Effect.gen(function* () {
+            const runtime = yield* databaseClient()
+            return yield* runtime.nonDockerResources(input)
+        })
+    }
+
     haStatus(input: DatabaseInput<'haStatus'>) {
         return Effect.gen(function* () {
             const runtime = yield* databaseClient()

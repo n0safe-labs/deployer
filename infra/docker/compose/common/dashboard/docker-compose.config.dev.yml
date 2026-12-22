@@ -42,6 +42,7 @@ services:
             # Browser-side: bff's public hostname, routed by Traefik. Deliberately NOT the shared
             # `NEXT_PUBLIC_API_URL`: that one names the old BFF and the old app still reads it.
             NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://api.deployer.localhost}
+            NEXT_PUBLIC_DOC_URL: ${NEXT_PUBLIC_DOC_URL:-http://localhost:${NEXT_PUBLIC_DOC_PORT:-3020}}
             # "Open in the previous dashboard" buttons on sections not yet ported.
             NEXT_PUBLIC_LEGACY_DASHBOARD_URL: ${NEXT_PUBLIC_APP_URL:-http://web.deployer.localhost}
             # Dev HMR cross-origin allowlist. No deployment domain belongs here: `next.config.ts`

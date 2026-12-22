@@ -1,4 +1,4 @@
-import { and, desc, eq } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, isNotNull } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import { services } from '@deployer/schema/global/project/deployment'
@@ -122,6 +122,10 @@ export type ManagedDatabaseNonDockerRepositoryShape = {
     readonly listResources: (input: {
         readonly organizationId: string
         readonly managedDatabaseId?: string | undefined
+    }) => Promise<ManagedDatabaseRuntimeResourceRecord[]>
+    /** Least-recently-updated live resources for the bounded reconcile worker. */
+    readonly listReconcileCandidates: (input: {
+        readonly limit: number
     }) => Promise<ManagedDatabaseRuntimeResourceRecord[]>
 }
 
@@ -330,7 +334,7 @@ export class ManagedDatabaseNonDockerRepositoryImpl implements ManagedDatabaseNo
                         manualPath: input.manualPath ?? null,
                         error: input.error ?? null,
                         lastOperationId: input.lastOperationId ?? null,
-                        metadata: input.metadata ?? existing.metadata ?? {},
+                        metadata: input.metadata ?? existing.metadata,
                         updatedAt: input.now,
                     })
                     .where(
@@ -439,6 +443,27 @@ export class ManagedDatabaseNonDockerRepositoryImpl implements ManagedDatabaseNo
             .where(and(...conditions))
             .orderBy(desc(managedDatabaseRuntimeResources.updatedAt))
             .limit(200)
+    }
+
+    async listReconcileCandidates(input: {
+        readonly limit: number
+    }): Promise<ManagedDatabaseRuntimeResourceRecord[]> {
+        const limit = Math.max(1, Math.min(200, Math.trunc(input.limit)))
+        return this.databaseService.db
+            .select()
+            .from(managedDatabaseRuntimeResources)
+            .where(
+                and(
+                    inArray(managedDatabaseRuntimeResources.status, [
+                        'active',
+                        'provisioning',
+                        'failed',
+                    ]),
+                    isNotNull(managedDatabaseRuntimeResources.lastOperationId)
+                )
+            )
+            .orderBy(asc(managedDatabaseRuntimeResources.updatedAt))
+            .limit(limit)
     }
 }
 

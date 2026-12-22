@@ -1,13 +1,13 @@
 import { Effect, Logger } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
+import type { PlatformSecretShape } from '@deployer/shared/core/modules/auth/orpc/secrets'
 import { verifySystemActorClaim } from '@deployer/shared/core/modules/auth/system-actor/system-actor'
+import type { ServiceClientShape } from '@deployer/shared/server'
 
 import { ProjectActivityClient } from './project-activity.client'
 
 import type { ProjectActivityClientShape } from './project-activity.client'
-import type { PlatformSecretShape } from '@deployer/shared/core/modules/auth/orpc/secrets'
-import type { ServiceClientShape } from '@deployer/shared/server'
 
 const PROJECT_ID = '11111111-1111-4111-8111-111111111111'
 const INPUT = {

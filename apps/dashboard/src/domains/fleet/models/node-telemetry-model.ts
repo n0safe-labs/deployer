@@ -115,6 +115,20 @@ export interface NodeTelemetryReadView {
 
 export type NodeTelemetryPanelStateName = 'unknown' | 'stale' | 'fresh'
 
+export type NodeTelemetryTone = 'live' | 'fault' | 'idle'
+
+/**
+ * Status tone for a panel state: only a fresh snapshot is live; stale is a
+ * fault-toned warning and unknown is idle. Unknown and stale are never live.
+ */
+export function nodeTelemetryTone(
+    state: NodeTelemetryPanelStateName
+): NodeTelemetryTone {
+    if (state === 'fresh') return 'live'
+    if (state === 'stale') return 'fault'
+    return 'idle'
+}
+
 export interface NodeTelemetryFactRow {
     key: string
     label: string

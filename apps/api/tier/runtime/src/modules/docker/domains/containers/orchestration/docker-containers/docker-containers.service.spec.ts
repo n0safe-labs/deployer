@@ -10,12 +10,12 @@ import {
 } from '../../../../../../core/database/runtime-db'
 import { DockerContainerLinks } from '../../../../repositories/containers/links/docker-container-links/docker-container-links'
 import { DockerContainerLinksLookup } from '../../../../repositories/containers/links/docker-container-links-lookup.repository'
-
 import {
     ContainersLocalPort,
     ContainersMeshPort,
     DockerContainerResolution,
 } from '../docker-container-resolution/docker-container-resolution'
+
 import { DockerContainers } from './docker-containers.service'
 
 /**

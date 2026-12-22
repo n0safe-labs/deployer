@@ -1,5 +1,5 @@
-import { Context } from 'effect'
 import { and, desc, eq, isNull, or, sql } from 'drizzle-orm'
+import { Context } from 'effect'
 
 import {
     runtimeAppAuditEvents,
@@ -14,7 +14,6 @@ import {
     type RuntimeAppPeerKeyInsert,
     type RuntimeAppPeerKeyRow,
     type RuntimeAppPeerKeyStatus,
-    type RuntimeAppPeerRevocationInsert,
 } from '@deployer/schema/global/runtime/runtime-app-peer'
 import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/database/services/global-database.service'
 

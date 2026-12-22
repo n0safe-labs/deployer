@@ -30,7 +30,6 @@ import {
     maskQueueJobForRead,
     referencedQueueJobPayload,
 } from '../../services/environment-references/environment-references'
-
 import {
     DeploymentJobConflict,
     type DeploymentJobLedgerShape,
@@ -42,11 +41,11 @@ import {
     resolveProjectConcurrencyLimit,
     type ProjectConcurrencySnapshot,
 } from '../deployment-queue-concurrency/deployment-queue-concurrency'
-import type { DeploymentRetryPolicyRecord } from '../deployment-queue-policy/deployment-retry-policy.service'
 import { resolveDeploymentRetryPolicyFrom } from '../deployment-queue-policy/deployment-queue-policy'
 import { InMemoryDeploymentJobLedger } from '../repositories/in-memory-deployment-job-ledger'
 
 import type { DeploymentQueueEventService } from '../deployment-queue-event.service'
+import type { DeploymentRetryPolicyRecord } from '../deployment-queue-policy/deployment-retry-policy.service'
 import type {
     DeploymentQueueRepositoryShape,
     QueueListFilters,

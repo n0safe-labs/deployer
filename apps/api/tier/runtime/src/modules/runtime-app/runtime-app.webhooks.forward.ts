@@ -13,7 +13,6 @@ import {
     RUNTIME_APP_WEBHOOK_FORWARD_REJECTED_CODE,
     RUNTIME_APP_WEBHOOK_FORWARD_TIMEOUT_CODE,
     RUNTIME_APP_WEBHOOK_FORWARD_UNAVAILABLE_CODE,
-    RUNTIME_APP_WEBHOOK_SIGNATURE_HEADER,
     resolveForwardAppPath,
     resolveForwardAppPort,
     resolveForwardUrlTemplate,
@@ -152,13 +151,13 @@ function extractContainerIp(
     if (networks === null) return null
     const preferredName = `deployer-svc-${serviceId}`
     const preferred = recordOf(networks[preferredName])
-    const preferredIp = preferred?.['IPAddress']
+    const preferredIp = preferred?.IPAddress
     if (typeof preferredIp === 'string' && preferredIp.trim() !== '') {
         return preferredIp.trim()
     }
     for (const candidate of Object.values(networks)) {
         const network = recordOf(candidate)
-        const address = network?.['IPAddress']
+        const address = network?.IPAddress
         if (typeof address === 'string' && address.trim() !== '') {
             return address.trim()
         }
@@ -370,7 +369,9 @@ export class WebhookForwardLive implements RuntimeAppWebhookForwardPortShape {
             Math.min(60_000, Math.floor(input.timeoutMs || 1))
         )
         const controller = new AbortController()
-        const timer = setTimeout(() => controller.abort(), timeoutMs)
+        const timer = setTimeout(() => {
+            controller.abort()
+        }, timeoutMs)
         const headers: Record<string, string> = {}
         for (const [key, value] of Object.entries(input.headers)) {
             const lower = key.toLowerCase()

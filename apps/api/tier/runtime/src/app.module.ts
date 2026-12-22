@@ -21,28 +21,30 @@ import {
 } from '@deployer/shared/server'
 
 import { RuntimeDatabaseModule } from './core/database/database.module'
+import { AutomationModule } from './modules/automation/automation.module'
+import { BuildSandboxModule } from './modules/build-sandbox/build-sandbox.module'
 import { BuildServersModule } from './modules/build-servers/build-servers.module'
 import { BuildsModule } from './modules/builds/builds.module'
+import { CdnModule } from './modules/cdn/cdn.module'
 import { DatabaseDomainModule } from './modules/database/database.module'
-import { StorageProductModule } from './modules/storage/storage-product.module'
 import { ContainerLinkModule } from './modules/deployment/container-link.module'
 import { DeploymentDomainModule } from './modules/deployment/deployment.module'
 import { DevSessionsModule } from './modules/dev-sessions/dev-sessions.module'
-import { AutomationModule } from './modules/automation/automation.module'
-import { CdnModule } from './modules/cdn/cdn.module'
-import { EdgeModule } from './modules/edge/edge.module'
 import { DockerDomainModule } from './modules/docker/docker.module'
+import { EdgeModule } from './modules/edge/edge.module'
 import { MeteringModule } from './modules/metering/metering.module'
 import { ObservabilityModule } from './modules/observability/observability.module'
+import { SloRollbackModule } from './modules/observability/slo-rollback/slo-rollback.module'
 import { RegistryDomainModule } from './modules/registry/registry.module'
 import { RequestsModule } from './modules/requests/requests.module'
 import { RuntimeAppGovernanceModule } from './modules/runtime-app/runtime-app-governance.module'
 import { RuntimeAppRouteModule } from './modules/runtime-app/runtime-app.module'
+import { ScheduleExecutorsModule } from './modules/schedule-executors/schedule-executors.module'
 import { SchedulesModule } from './modules/schedules/schedules.module'
 import { SecretsProvidersModule } from './modules/secrets-providers/secrets-providers.module'
-import { WebhooksModule } from './modules/webhooks/webhooks.module'
+import { StorageProductModule } from './modules/storage/storage-product.module'
 import { TraceStoreModule } from './modules/trace-store/trace-store.module'
-import { ScheduleExecutorsModule } from './modules/schedule-executors/schedule-executors.module'
+import { WebhooksModule } from './modules/webhooks/webhooks.module'
 
 // Module-load, not a lifecycle hook: the column codecs run at QUERY time and the
 // first query can happen during bootstrap — before any `onModuleInit`.
@@ -125,6 +127,7 @@ export class RuntimeServiceModule extends createModuleContext({
         // container facade in its own injector and cannot see a provider declared by `DeploymentDomainModule`.
         ContainerLinkModule,
 
+        BuildSandboxModule,
         BuildServersModule,
         BuildsModule,
         DeploymentDomainModule,
@@ -134,6 +137,7 @@ export class RuntimeServiceModule extends createModuleContext({
         DatabaseDomainModule,
         StorageProductModule,
         ObservabilityModule,
+        SloRollbackModule,
         RequestsModule,
         RuntimeAppRouteModule,
         RuntimeAppGovernanceModule,

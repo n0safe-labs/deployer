@@ -108,11 +108,9 @@ export class SnapshotWatchIterator<TEvent> implements AsyncIterableIterator<
 
     async next(): Promise<IteratorResult<SnapshotWatchItem<TEvent>>> {
         for (;;) {
-            if (this.queue.length > 0) {
-                return {
-                    value: this.queue.shift() as SnapshotWatchItem<TEvent>,
-                    done: false,
-                }
+            const value = this.queue.shift()
+            if (value !== undefined) {
+                return { value, done: false }
             }
             if (this.closed) {
                 await this.dispose()
@@ -174,11 +172,13 @@ export class SnapshotWatchHub {
                 closed: false,
                 lastBroadcastSequence: 0,
             }
-            this.channels.set(channelKey, channel as WatchChannel<unknown>)
+            this.channels.set(channelKey, channel)
         }
         const activeChannel = channel
 
-        let iterator: SnapshotWatchIterator<TEvent> | null = null
+        const iteratorHolder: {
+            iterator: SnapshotWatchIterator<TEvent> | null
+        } = { iterator: null }
         try {
             await enqueueChannel(activeChannel, async () => {
                 if (activeChannel.closed) {
@@ -227,15 +227,15 @@ export class SnapshotWatchHub {
                     }
                 }
 
-                let subscriber: SnapshotWatchIterator<TEvent> | null = null
-                subscriber = new SnapshotWatchIterator<TEvent>(async () => {
-                    await this.removeSubscriber(
-                        channelKey,
-                        activeChannel,
-                        subscriber as SnapshotWatchIterator<TEvent>
-                    )
-                })
-                iterator = subscriber
+                const subscriber: SnapshotWatchIterator<TEvent> =
+                    new SnapshotWatchIterator<TEvent>(async () => {
+                        await this.removeSubscriber(
+                            channelKey,
+                            activeChannel,
+                            subscriber
+                        )
+                    })
+                iteratorHolder.iterator = subscriber
                 activeChannel.subscribers.add(subscriber)
                 for (const item of postponed) subscriber.push(item)
 
@@ -261,10 +261,10 @@ export class SnapshotWatchHub {
             throw error
         }
 
-        if (iterator === null) {
+        if (iteratorHolder.iterator === null) {
             throw new Error('Snapshot watch iterator was not created')
         }
-        return iterator
+        return iteratorHolder.iterator
     }
 
     /** Close every channel and listener (tests / shutdown). */
@@ -296,7 +296,7 @@ export class SnapshotWatchHub {
         }
     }
 
-    private scheduleSync<TEvent>(channel: WatchChannel<TEvent>): void {
+    scheduleSync<TEvent>(channel: WatchChannel<TEvent>): void {
         void enqueueChannel(channel, async () => {
             if (channel.closed) return
             try {
@@ -362,9 +362,9 @@ async function attachListener<TEvent>(
     if (channel.listen === undefined) return
     const close = await channel.listen(() => {
         if (!channel.listenerAttached || channel.closed) return
-        hub['scheduleSync'](channel)
+        hub.scheduleSync(channel)
     })
-    channel.listenerClose = close ?? null
+    channel.listenerClose = close
     channel.listenerAttached = true
 }
 

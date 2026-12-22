@@ -3,14 +3,24 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { Effect } from 'effect'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+    afterEach,
+    beforeEach,
+    describe,
+    expect,
+    it,
+    vi,
+    type Mock,
+} from 'vitest'
 
 import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 
 import { RuntimeDb } from '../../../../core/database/runtime-db'
 import { DatabasePreDeploySnapshotService } from '../../../database/services/database-pre-deploy-snapshot.service'
-import { buildWorkloadToken } from '../workload-token/workload-token'
+import { RunnerEnvPort } from '../../../runners/runners.ports'
+import { RuntimeDoorProvisioningService } from '../runtime-door-provisioning/runtime-door-provisioning.service'
 import { WorkloadCredentialTargetError } from '../workload-token/workload-credential-lifecycle.errors'
+import { buildWorkloadToken } from '../workload-token/workload-token'
 import { WorkloadCredentialSyncError } from '../workload-token/workload-token.errors'
 
 import {
@@ -25,7 +35,7 @@ describe('DeploymentExecutionWorkflow', () => {
     let deploymentRepository: {
         findById: ReturnType<typeof vi.fn>
         findLatestSuccessfulDeployment: ReturnType<typeof vi.fn>
-        findDeploymentManifest: ReturnType<typeof vi.fn>
+        findDeploymentManifest: Mock<(deploymentId: string) => Promise<unknown>>
         getServiceProjectId: ReturnType<typeof vi.fn>
         getRuntimeConfigurationSeed: ReturnType<typeof vi.fn>
         getProjectStorageBytes: ReturnType<typeof vi.fn>
@@ -94,6 +104,15 @@ describe('DeploymentExecutionWorkflow', () => {
     let imageScan: { scanImage: ReturnType<typeof vi.fn> }
     let preDeploySnapshot: { snapshotBeforeDeploy: ReturnType<typeof vi.fn> }
     let workloadTokenService: WorkloadTokenServiceShape
+    let runtimeDoorProvisioningService: {
+        provisionRuntimeDoor: ReturnType<typeof vi.fn>
+        reconcileRuntimeDoor: ReturnType<typeof vi.fn>
+        applyDeployment: ReturnType<typeof vi.fn>
+        reconcileDeployment: ReturnType<typeof vi.fn>
+        deleteDeployment: ReturnType<typeof vi.fn>
+        getDeploymentResources: ReturnType<typeof vi.fn>
+    }
+    let runtimeDoorEnv: { get: ReturnType<typeof vi.fn> }
     let tokenRootDir: string
     let tokenFileBaseDir: string
     let clusterNodeRows: Record<string, unknown>[]
@@ -102,9 +121,7 @@ describe('DeploymentExecutionWorkflow', () => {
     ) => typeof service
 
     afterEach(async () => {
-        if (tokenRootDir !== undefined) {
-            await rm(tokenRootDir, { recursive: true, force: true })
-        }
+        await rm(tokenRootDir, { recursive: true, force: true })
     })
 
     beforeEach(async () => {
@@ -112,7 +129,7 @@ describe('DeploymentExecutionWorkflow', () => {
         tokenFileBaseDir = tokenRootDir
         clusterNodeRows = []
         workloadTokenService = {
-            issueForDeployment: async (input) => {
+            issueForDeployment: (input) => {
                 const built = buildWorkloadToken(
                     'test-platform-secret',
                     {
@@ -147,7 +164,7 @@ describe('DeploymentExecutionWorkflow', () => {
                     overlapExpiresAt: null,
                     revokedAt: null,
                 }
-                return {
+                return Promise.resolve({
                     token: built.token,
                     credential,
                     snapshot: {
@@ -155,38 +172,86 @@ describe('DeploymentExecutionWorkflow', () => {
                         syncedAt: Date.now(),
                         credentials: [credential],
                     },
-                }
+                })
             },
-            revokeCredential: async () => ({
-                credential: {
-                    credentialId: 'workload-credential-1',
-                    tokenHash: 'a'.repeat(64),
-                    organizationId: 'org-1',
-                    projectId: 'project-1',
-                    workloadId: 'service-1:production',
-                    serviceId: 'service-1',
-                    deploymentId: 'deployment-1',
-                    environment: 'production',
-                    nodeId: 'node-a',
-                    scopes: ['identity', 'discovery', 'logs.read'],
-                    status: 'revoked' as const,
-                    generation: 1,
-                    issuedAt: 0,
-                    expiresAt: 0,
-                    rotatedFrom: null,
-                    overlapExpiresAt: null,
-                    revokedAt: Date.now(),
-                },
-                snapshot: {
-                    nodeId: 'node-a',
-                    syncedAt: Date.now(),
-                    credentials: [],
-                },
-            }),
+            revokeCredential: () =>
+                Promise.resolve({
+                    credential: {
+                        credentialId: 'workload-credential-1',
+                        tokenHash: 'a'.repeat(64),
+                        organizationId: 'org-1',
+                        projectId: 'project-1',
+                        workloadId: 'service-1:production',
+                        serviceId: 'service-1',
+                        deploymentId: 'deployment-1',
+                        environment: 'production',
+                        nodeId: 'node-a',
+                        scopes: ['identity', 'discovery', 'logs.read'],
+                        status: 'revoked' as const,
+                        generation: 1,
+                        issuedAt: 0,
+                        expiresAt: 0,
+                        rotatedFrom: null,
+                        overlapExpiresAt: null,
+                        revokedAt: Date.now(),
+                    },
+                    snapshot: {
+                        nodeId: 'node-a',
+                        syncedAt: Date.now(),
+                        credentials: [],
+                    },
+                }),
         }
         operatorNotifier = { notify: vi.fn().mockResolvedValue(undefined) }
         preDeploySnapshot = {
             snapshotBeforeDeploy: vi.fn(() => Effect.succeed(null)),
+        }
+        const runtimeDoorSuccess = {
+            ok: true,
+            status: 'succeeded',
+            operation: null,
+            resources: [],
+            refusalCode: null,
+            dependency: null,
+            manualPath: null,
+            reason: null,
+            idempotentReplay: false,
+            persisted: true,
+        }
+        runtimeDoorProvisioningService = {
+            provisionRuntimeDoor: vi.fn(() =>
+                Effect.succeed({
+                    ok: true,
+                    status: 'succeeded',
+                    resources: [],
+                    refusalCode: null,
+                    dependency: null,
+                    manualPath: null,
+                    reason: null,
+                })
+            ),
+            reconcileRuntimeDoor: vi.fn(() =>
+                Effect.succeed({
+                    ok: true,
+                    status: 'succeeded',
+                    resources: [],
+                    refusalCode: null,
+                    dependency: null,
+                    manualPath: null,
+                    reason: null,
+                })
+            ),
+            applyDeployment: vi.fn(() => Effect.succeed(runtimeDoorSuccess)),
+            reconcileDeployment: vi.fn(() =>
+                Effect.succeed(runtimeDoorSuccess)
+            ),
+            deleteDeployment: vi.fn(() => Effect.succeed(runtimeDoorSuccess)),
+            getDeploymentResources: vi.fn(() => Effect.succeed([])),
+        }
+        runtimeDoorEnv = {
+            get: vi.fn((key: string) =>
+                key === 'NODE_AGENT_RUNTIME_ENABLED' ? 'true' : ''
+            ),
         }
         imageScan = {
             scanImage: vi.fn().mockResolvedValue({
@@ -247,7 +312,9 @@ describe('DeploymentExecutionWorkflow', () => {
                 healthCheckUrl: null,
             }),
             findLatestSuccessfulDeployment: vi.fn().mockResolvedValue(null),
-            findDeploymentManifest: vi.fn().mockResolvedValue(null),
+            findDeploymentManifest: vi
+                .fn<(deploymentId: string) => Promise<unknown>>()
+                .mockResolvedValue(null),
             getServiceProjectId: vi.fn().mockResolvedValue('project-1'),
             getRuntimeConfigurationSeed: vi.fn().mockResolvedValue(null),
             getProjectStorageBytes: vi.fn().mockResolvedValue(null),
@@ -332,7 +399,7 @@ describe('DeploymentExecutionWorkflow', () => {
                         fn({
                             select: () => ({
                                 from: () => ({
-                                    where: async () => clusterNodeRows,
+                                    where: () => clusterNodeRows,
                                 }),
                             }),
                         }),
@@ -373,6 +440,14 @@ describe('DeploymentExecutionWorkflow', () => {
                                 Effect.provideService(
                                     RuntimeDb,
                                     fakeRuntimeDb as never
+                                ),
+                                Effect.provideService(
+                                    RuntimeDoorProvisioningService,
+                                    runtimeDoorProvisioningService as never
+                                ),
+                                Effect.provideService(
+                                    RunnerEnvPort,
+                                    runtimeDoorEnv as never
                                 )
                             )
                         ),
@@ -1367,7 +1442,9 @@ describe('DeploymentExecutionWorkflow', () => {
     })
 
     it('keeps explicit result target and placement ids over persisted placement', async () => {
-        const resolvePlacement = vi.fn(async () => ['node-persisted'])
+        const resolvePlacement = vi.fn(() =>
+            Promise.resolve(['node-persisted'])
+        )
         service = buildService({ resolveCredentialPlacement: resolvePlacement })
         deploymentRepository.findDeploymentManifest.mockResolvedValue({
             manifest: {
@@ -1405,7 +1482,9 @@ describe('DeploymentExecutionWorkflow', () => {
     })
 
     it('keeps explicit target ids over placement resolution', async () => {
-        const resolvePlacement = vi.fn(async () => ['node-persisted'])
+        const resolvePlacement = vi.fn(() =>
+            Promise.resolve(['node-persisted'])
+        )
         service = buildService({ resolveCredentialPlacement: resolvePlacement })
         const issueCalls: unknown[] = []
         const original = workloadTokenService.issueForDeployment
@@ -1628,7 +1707,7 @@ describe('DeploymentExecutionWorkflow', () => {
     })
 
     it('fails the deployment with the typed sync error when target sync is unavailable', async () => {
-        workloadTokenService.issueForDeployment = async () => {
+        workloadTokenService.issueForDeployment = () => {
             throw new WorkloadCredentialSyncError({
                 reason: 'node node-a (admin socket /run/admin.sock): connection refused',
             })
@@ -2973,6 +3052,262 @@ describe('DeploymentExecutionWorkflow', () => {
             ).not.toHaveBeenCalled()
             expect(deploymentCommand.run).not.toHaveBeenCalled()
             expect(runtimeRunnerRegistryService.execute).not.toHaveBeenCalled()
+        })
+    })
+
+    describe('Kubernetes/Nomad runtime-door provisioning lifecycle', () => {
+        const kubernetesDeploymentRow = {
+            id: 'deployment-1',
+            organizationId: 'org-1',
+            serviceId: 'service-1',
+            triggeredBy: 'user-1',
+            environment: 'production',
+            domainUrl: null,
+            metadata: {},
+            buildStartedAt: null,
+            deployStartedAt: null,
+            containerName: null,
+            containerImage: null,
+            healthCheckUrl: null,
+            releaseManifest: {
+                effectiveConfig: {
+                    port: 3000,
+                    network: {
+                        egress: {
+                            mode: 'static',
+                            staticDestinations: ['10.0.0.0/24'],
+                            dnsResolvers: ['10.0.0.2'],
+                        },
+                    },
+                },
+            },
+        }
+        const doorOk = {
+            ok: true,
+            status: 'succeeded',
+            resources: [],
+            refusalCode: null,
+            dependency: null,
+            manualPath: null,
+            reason: null,
+        }
+
+        it('applies and reconciles policy-only provisioning for kubernetes without skipping the runner', async () => {
+            deploymentRepository.findById.mockResolvedValue(
+                kubernetesDeploymentRow
+            )
+            await service.persistBuildExecutionResult('deployment-1', {
+                runtimeRunner: 'kubernetes',
+                containerImage: 'ghcr.io/acme/web:1',
+                runtimeRunnerOptions: {
+                    runner: 'kubernetes',
+                    replicas: 2,
+                    kubernetes: {
+                        clusterId: '11111111-1111-4111-8111-111111111111',
+                        namespace: 'team-a',
+                    },
+                },
+            })
+
+            expect(
+                runtimeDoorProvisioningService.provisionRuntimeDoor
+            ).toHaveBeenCalledWith({
+                provider: 'kubernetes',
+                clusterId: '11111111-1111-4111-8111-111111111111',
+                namespace: 'team-a',
+            })
+            expect(
+                runtimeDoorProvisioningService.applyDeployment
+            ).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    provider: 'kubernetes',
+                    clusterId: '11111111-1111-4111-8111-111111111111',
+                    namespace: 'team-a',
+                    includeWorkload: false,
+                    idempotencyKey:
+                        'deployment-runtime-door:deployment-1:apply',
+                    selectorLabels: {
+                        'app.kubernetes.io/name':
+                            'deployer-service-1-production',
+                        'app.kubernetes.io/instance':
+                            'deployer-service-1-production',
+                    },
+                    scope: expect.objectContaining({
+                        organizationId: 'org-1',
+                        projectId: 'project-1',
+                        deploymentId: 'deployment-1',
+                    }),
+                    deployment: expect.objectContaining({
+                        image: 'ghcr.io/acme/web:1',
+                        replicas: 2,
+                        podDisruptionBudget: true,
+                        networkPolicy: {
+                            egress: {
+                                mode: 'static',
+                                staticDestinations: ['10.0.0.0/24'],
+                                dnsResolvers: ['10.0.0.2'],
+                            },
+                        },
+                    }),
+                })
+            )
+            expect(
+                runtimeDoorProvisioningService.reconcileDeployment
+            ).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    idempotencyKey:
+                        'deployment-runtime-door:deployment-1:reconcile',
+                })
+            )
+            expect(
+                runtimeDoorProvisioningService.reconcileRuntimeDoor
+            ).toHaveBeenCalledWith({
+                provider: 'kubernetes',
+                clusterId: '11111111-1111-4111-8111-111111111111',
+                namespace: 'team-a',
+            })
+            expect(runtimeRunnerRegistryService.execute).toHaveBeenCalledWith(
+                'kubernetes',
+                expect.anything()
+            )
+            expect(
+                deploymentRepository.persistBuildArtifacts
+            ).toHaveBeenCalledWith(
+                'deployment-1',
+                expect.objectContaining({
+                    metadata: expect.objectContaining({
+                        runtimeDoorProvisioning: expect.objectContaining({
+                            provider: 'kubernetes',
+                            runtimeTransportEnabled: true,
+                        }),
+                    }),
+                })
+            )
+        })
+
+        it('fails the attempt honestly when runtime-door apply is refused and never starts the runner', async () => {
+            deploymentRepository.findById.mockResolvedValue(
+                kubernetesDeploymentRow
+            )
+            runtimeDoorProvisioningService.applyDeployment.mockReturnValue(
+                Effect.succeed({
+                    ok: false,
+                    status: 'refused',
+                    operation: null,
+                    resources: [],
+                    refusalCode: 'ownership_conflict',
+                    dependency: null,
+                    manualPath: 'manual: cleanup foreign policy',
+                    reason: 'foreign deployment owns the policy',
+                    idempotentReplay: false,
+                    persisted: true,
+                })
+            )
+
+            await expect(
+                service.persistBuildExecutionResult('deployment-1', {
+                    runtimeRunner: 'kubernetes',
+                    containerImage: 'ghcr.io/acme/web:1',
+                    runtimeRunnerOptions: {
+                        runner: 'kubernetes',
+                        kubernetes: {
+                            clusterId: '11111111-1111-4111-8111-111111111111',
+                            namespace: 'team-a',
+                        },
+                    },
+                })
+            ).rejects.toThrow(/ownership_conflict/)
+
+            expect(runtimeRunnerRegistryService.execute).not.toHaveBeenCalled()
+            expect(deploymentRepository.updateStatus).toHaveBeenCalledWith(
+                'deployment-1',
+                'failed',
+                expect.anything()
+            )
+        })
+
+        it('persists the Nomad host-volume refusal as a warning while completing policy reconciliation', async () => {
+            deploymentRepository.findById.mockResolvedValue({
+                ...kubernetesDeploymentRow,
+                releaseManifest: { effectiveConfig: { port: 3000 } },
+            })
+            const refusedDoor = {
+                ...doorOk,
+                ok: false,
+                status: 'refused',
+                refusalCode: 'nomad_host_volume_unavailable',
+                dependency: 'NOMAD_RUNTIME_HOST_VOLUME',
+                manualPath: 'manual: register host volume',
+                reason: 'Nomad cannot create host volumes',
+            }
+            runtimeDoorProvisioningService.provisionRuntimeDoor.mockReturnValue(
+                Effect.succeed(refusedDoor)
+            )
+            runtimeDoorProvisioningService.reconcileRuntimeDoor.mockReturnValue(
+                Effect.succeed(refusedDoor)
+            )
+
+            await service.persistBuildExecutionResult('deployment-1', {
+                runtimeRunner: 'nomad',
+                containerImage: 'ghcr.io/acme/web:1',
+                runtimeRunnerOptions: {
+                    runner: 'nomad',
+                    nomad: {
+                        nomadNamespace: 'batch',
+                        datacenter: 'dc1',
+                    },
+                },
+            })
+
+            expect(
+                runtimeDoorProvisioningService.applyDeployment
+            ).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    provider: 'nomad',
+                    namespace: 'batch',
+                    datacenter: 'dc1',
+                    includeWorkload: false,
+                })
+            )
+            expect(
+                runtimeDoorProvisioningService.reconcileDeployment
+            ).toHaveBeenCalled()
+            expect(deploymentRepository.insertLog).toHaveBeenCalledWith(
+                'deployment-1',
+                expect.objectContaining({
+                    level: 'warn',
+                    step: 'runtime_door',
+                    metadata: expect.objectContaining({
+                        provider: 'nomad',
+                        refusalCode: 'nomad_host_volume_unavailable',
+                    }),
+                })
+            )
+            expect(runtimeRunnerRegistryService.execute).toHaveBeenCalledWith(
+                'nomad',
+                expect.anything()
+            )
+        })
+
+        it('never invokes runtime-door provisioning for docker, swarm or compose', async () => {
+            for (const runnerKind of ['docker', 'swarm', 'docker_compose']) {
+                await service.persistBuildExecutionResult('deployment-1', {
+                    runtimeRunner: runnerKind,
+                    containerImage: 'nginx:alpine',
+                })
+            }
+            expect(
+                runtimeDoorProvisioningService.provisionRuntimeDoor
+            ).not.toHaveBeenCalled()
+            expect(
+                runtimeDoorProvisioningService.applyDeployment
+            ).not.toHaveBeenCalled()
+            expect(
+                runtimeDoorProvisioningService.reconcileDeployment
+            ).not.toHaveBeenCalled()
+            expect(
+                runtimeDoorProvisioningService.reconcileRuntimeDoor
+            ).not.toHaveBeenCalled()
         })
     })
 })

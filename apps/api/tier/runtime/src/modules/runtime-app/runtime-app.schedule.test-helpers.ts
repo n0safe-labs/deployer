@@ -172,39 +172,41 @@ export function makeScheduleHarness(options: ScheduleHarnessOptions = {}) {
         listExternalScheduleRuns?: (input: {
             readonly limit: number
         }) => Promise<
-            Array<{
+            {
                 schedule: RuntimeScheduleRecord
                 run: RuntimeScheduleRunRecord
-            }>
+            }[]
         >
     }
-    repoWithExternalList.listExternalScheduleRuns = async ({ limit }) =>
-        repo.state.scheduleRuns
-            .filter(
-                (run) =>
-                    run.status === 'enqueued' &&
-                    run.externalProvider !== null &&
-                    run.externalProvider !== undefined
-            )
-            .sort(
-                (left, right) =>
-                    left.updatedAt.getTime() - right.updatedAt.getTime() ||
-                    left.id.localeCompare(right.id)
-            )
-            .slice(0, limit)
-            .flatMap((run) => {
-                const schedule = repo.state.schedules.find(
-                    (row) => row.id === run.scheduleId
+    repoWithExternalList.listExternalScheduleRuns = ({ limit }) =>
+        Promise.resolve(
+            repo.state.scheduleRuns
+                .filter(
+                    (run) =>
+                        run.status === 'enqueued' &&
+                        run.externalProvider !== null &&
+                        run.externalProvider !== undefined
                 )
-                return schedule === undefined ? [] : [{ schedule, run }]
-            })
+                .sort(
+                    (left, right) =>
+                        left.updatedAt.getTime() - right.updatedAt.getTime() ||
+                        left.id.localeCompare(right.id)
+                )
+                .slice(0, limit)
+                .flatMap((run) => {
+                    const schedule = repo.state.schedules.find(
+                        (row) => row.id === run.scheduleId
+                    )
+                    return schedule === undefined ? [] : [{ schedule, run }]
+                })
+        )
     if (options.recordImageClaims) {
-        const original = repo.workloadImage.bind(repo)
+        const original = repo.workloadImage
         ;(
             repo as unknown as {
                 workloadImage: typeof repo.workloadImage
             }
-        ).workloadImage = async (claims) => {
+        ).workloadImage = (claims) => {
             imageClaims.push(claims)
             return original(claims)
         }
@@ -228,11 +230,11 @@ export function makeScheduleHarness(options: ScheduleHarnessOptions = {}) {
     if (options.executorPort !== undefined) {
         context = context.pipe(
             Context.add(RuntimeAppScheduleExecutorPort, options.executorPort)
-        ) as never
+        )
     }
     const provide = <A, E>(effect: Effect.Effect<A, E, unknown>) =>
         Effect.runPromise(
-            (effect as Effect.Effect<A, E, never>).pipe(
+            (effect as Effect.Effect<A, E>).pipe(
                 Effect.provide(context as never)
             )
         )

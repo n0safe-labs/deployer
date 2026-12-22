@@ -6,9 +6,10 @@ import { describe, expect, it, vi } from 'vitest'
 import type { EffectHostShape } from '@deployer/nest-effect'
 
 import { DockerRuntimeActivities } from '../../repositories/runtime/docker-runtime-activities'
-import type { DockerActivityRetentionPolicy } from '../../repositories/runtime/docker-runtime-activities.store'
 
 import { startDockerRuntimeActivityRetentionScheduler } from './docker-runtime-activity-retention.scheduler'
+
+import type { DockerActivityRetentionPolicy } from '../../repositories/runtime/docker-runtime-activities.store'
 
 async function runSchedulerTick(
     policy: DockerActivityRetentionPolicy,
@@ -40,7 +41,7 @@ async function runSchedulerTick(
 
     await Effect.runPromise(
         Effect.gen(function* () {
-            const fiber = yield* Effect.forkChild(program!)
+            const fiber = yield* Effect.forkChild(program)
             yield* TestClock.adjust('1 millis')
             yield* Fiber.interrupt(fiber)
         }).pipe(

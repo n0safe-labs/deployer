@@ -73,6 +73,16 @@ export class IncidentPostmortemStateError extends domainError(
     }
 }
 
+/** An approval operation could not be reached or the platform secret is missing. */
+export class InboxApprovalRefusedError extends domainError(
+    'InboxApprovalRefusedError',
+    'forbidden'
+)<{ readonly reason: string }>() {
+    override publicMessage(): string {
+        return this.reason
+    }
+}
+
 /** A write broke a field rule (too long, empty where required). */
 export class IncidentPostmortemInvalidError extends domainError(
     'IncidentPostmortemInvalidError',

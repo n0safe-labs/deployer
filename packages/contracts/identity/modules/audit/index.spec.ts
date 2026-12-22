@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest'
 import {
     auditContract,
     auditFiltersSchema,
+    auditOrgFeedContract,
+    auditOrgFeedQuerySchema,
     auditRetentionEnforceContract,
     authAuditEventRowSchema,
 } from './index'
@@ -42,6 +44,7 @@ describe('identity audit contract', () => {
         const row = authAuditEventRowSchema.parse({
             id: 1,
             action: 'sign-in',
+            organizationId: null,
             actorId: null,
             targetId: null,
             result: 'success',
@@ -54,9 +57,60 @@ describe('identity audit contract', () => {
             createdAt: '2026-12-01T00:00:00.000Z',
         })
         expect(row).toMatchObject({
+            organizationId: null,
             correlationId: null,
             requestId: null,
             traceparent: null,
+        })
+    })
+
+    it('parses the org feed query with cursor defaults and bounds', () => {
+        const parsed = auditOrgFeedQuerySchema.parse({
+            organizationId: ' org-1 ',
+            afterId: '42',
+            actionPrefix: 'access-',
+            outcome: 'refused',
+            from: '2026-11-01T00:00:00.000Z',
+            to: '2026-11-30T23:59:59.000Z',
+        })
+        expect(parsed).toMatchObject({
+            organizationId: 'org-1',
+            afterId: 42,
+            limit: 100,
+            actionPrefix: 'access-',
+            outcome: 'refused',
+        })
+        expect(auditOrgFeedQuerySchema.parse({}).limit).toBe(100)
+        expect(auditOrgFeedQuerySchema.safeParse({ afterId: -1 }).success).toBe(
+            false
+        )
+        expect(auditOrgFeedQuerySchema.safeParse({ limit: 501 }).success).toBe(
+            false
+        )
+        expect(
+            auditOrgFeedQuerySchema.safeParse({ organizationId: '../other' })
+                .success
+        ).toBe(false)
+        expect(
+            auditOrgFeedQuerySchema.safeParse({
+                from: '2026-11-30T00:00:00.000Z',
+                to: '2026-11-01T00:00:00.000Z',
+            }).success
+        ).toBe(false)
+    })
+
+    it('exposes the GET /audit/org-feed contract in the audit router', () => {
+        expect(auditContract.orgFeed).toBeDefined()
+        const meta = (
+            auditOrgFeedContract as unknown as {
+                '~orpc': {
+                    meta: { '~openapi': { method: string; path: string } }
+                }
+            }
+        )['~orpc'].meta['~openapi']
+        expect(meta).toMatchObject({
+            method: 'GET',
+            path: '/audit/org-feed',
         })
     })
 

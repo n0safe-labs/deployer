@@ -884,7 +884,7 @@ FAILED_PRECONDITION` (`reason: "unsupported"`); platform-managed secret
   `secrets.*` remain typed (`code`/`reason`) and never echo secret values.
 - `secrets.write` (`POST /api/v1/secrets/write`, scope `secrets.write`)
   accepts strict `{ name }` matching `^[A-Za-z][A-Za-z0-9._-]{0,127}$`,
-  `value` 1..65536 bytes, `expectedVersion?` positive int, and returns
+  `value` 1..65536 bytes, `expectedVersion?` positive int, `stepUpProof?`, and returns
   `{ ref: "app-secret:<name>", name, version, sizeBytes, status: "active",
 createdAt, rotatedAt: null }`; the write response never contains the value.
   Invalid bodies answer `400 INVALID_ARGUMENT`
@@ -918,7 +918,7 @@ INVALID_ARGUMENT` (`invalid_resolve_input`), and missing/invalid step-up proof
   is refused with `412 FAILED_PRECONDITION` (`step_up_required`) without
   disclosing the secret; resolved values are redacted from logs/audit.
 - `stepUp.issue` (`POST /api/v1/secrets/step-up`, scope `secrets.read`)
-  accepts strict `{ action: "secret.resolve"|"secret.bind"|"secret.reveal",
+  accepts strict `{ action: "secret.resolve"|"secret.bind"|"secret.reveal"|"secret.write",
 resourceRef }` (ref <= 300 chars) and returns `{ proof, proofId, nonce,
 action, resourceRef, issuedAt, expiresAt }` with a short bounded TTL. Invalid
   bodies answer `400 INVALID_ARGUMENT` (`invalid_step_up_input`). Platform
@@ -1449,7 +1449,7 @@ createdAt, updatedAt }`. `sidecars.list` (`GET /api/v1/sidecars`, scope
 quota: { maxSidecars, active }, generatedAt }`. `sidecars.create` (`POST
 /api/v1/sidecars`, scope `sidecars.manage`, mutation) requires a strict body
 with digest-pinned `image` (`repo@sha256:<64 hex>`), non-empty `command`, and
-optional `name`, `parentProcessId`, `env`, `envRefs`, `ports`, `volumes`,
+optional `name`, `parentProcessId`, `env`, `envRefs`, `envRefProofs`, `ports`, `volumes`,
 `resources`, `hardening`, `readiness`, `restartPolicy` (`no|on_failure|always`
 default `no`), `ttlSeconds` (60..86400 default 3600). Hardening cannot weaken
 the workload policy (privileged, root UID, additive capabilities,

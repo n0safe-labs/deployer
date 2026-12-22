@@ -71,6 +71,11 @@ export type EdgeIngressPlan = {
     /** Empty for an edge that reaches Traefik over the overlay (every tunnel). */
     publishedPorts: readonly EdgePublishedPort[]
     /**
+     * When set, only members carrying this node label may publish the inbound
+     * ports (a BYO gateway member fronts traffic for NATed nodes).
+     */
+    publishOnlyOn?: { readonly label: string; readonly value: string }
+    /**
      * Who serves HTTPS for public routes:
      *   edge   the provider terminates TLS; Traefik serves plain HTTP behind it
      *   acme   Traefik obtains certificates on `public-tls`

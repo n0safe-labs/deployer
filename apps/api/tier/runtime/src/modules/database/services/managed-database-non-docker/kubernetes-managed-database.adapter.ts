@@ -15,7 +15,6 @@ import {
     type ManagedDatabaseNonDockerDatabase,
     type ManagedDatabaseRuntimeAdapter,
     type ManagedDatabaseRuntimeApplyResult,
-    type ManagedDatabaseRuntimeDeleteResult,
 } from './managed-database-non-docker.rules'
 
 export type KubernetesManagedDatabaseFetch = (
@@ -154,8 +153,7 @@ class KubernetesManagedDatabaseAdapterImpl implements ManagedDatabaseRuntimeAdap
                 null
             const clusterId = input.clusterId ?? options.clusterId
             const hasDirectConfig =
-                (options.apiUrl ?? env['KUBERNETES_API_URL'] ?? '').trim() !==
-                ''
+                (options.apiUrl ?? env.KUBERNETES_API_URL ?? '').trim() !== ''
             if (clusterId !== undefined && clusterId.trim() !== '') {
                 const registry = options.clusterRegistry
                 if (registry === undefined) {
@@ -170,19 +168,15 @@ class KubernetesManagedDatabaseAdapterImpl implements ManagedDatabaseRuntimeAdap
                     try: async (signal) => {
                         signal.throwIfAborted()
                         const resolved = registry.resolve(clusterId)
+                        const candidate: unknown = resolved
                         if (
-                            typeof resolved === 'object' &&
-                            resolved !== null &&
-                            typeof (resolved as { pipe?: unknown }).pipe ===
+                            typeof candidate === 'object' &&
+                            candidate !== null &&
+                            typeof (candidate as { pipe?: unknown }).pipe ===
                                 'function' &&
                             !(resolved instanceof Promise)
                         ) {
-                            return await Effect.runPromise(
-                                resolved as Effect.Effect<
-                                    KubernetesManagedDatabaseClusterConfig,
-                                    unknown
-                                >
-                            )
+                            return await Effect.runPromise(resolved)
                         }
                         return await (resolved as Promise<KubernetesManagedDatabaseClusterConfig>)
                     },
@@ -196,23 +190,20 @@ class KubernetesManagedDatabaseAdapterImpl implements ManagedDatabaseRuntimeAdap
                 options.clusterRegistry !== undefined &&
                 !hasDirectConfig
             ) {
+                const registry = options.clusterRegistry
                 clusterConfig = yield* Effect.tryPromise({
                     try: async (signal) => {
                         signal.throwIfAborted()
-                        const resolved = options.clusterRegistry!.resolve()
+                        const resolved = registry.resolve()
+                        const candidate: unknown = resolved
                         if (
-                            typeof resolved === 'object' &&
-                            resolved !== null &&
-                            typeof (resolved as { pipe?: unknown }).pipe ===
+                            typeof candidate === 'object' &&
+                            candidate !== null &&
+                            typeof (candidate as { pipe?: unknown }).pipe ===
                                 'function' &&
                             !(resolved instanceof Promise)
                         ) {
-                            return await Effect.runPromise(
-                                resolved as Effect.Effect<
-                                    KubernetesManagedDatabaseClusterConfig,
-                                    unknown
-                                >
-                            )
+                            return await Effect.runPromise(resolved)
                         }
                         return await (resolved as Promise<KubernetesManagedDatabaseClusterConfig>)
                     },
@@ -226,7 +217,7 @@ class KubernetesManagedDatabaseAdapterImpl implements ManagedDatabaseRuntimeAdap
             const apiUrl = (
                 options.apiUrl ??
                 clusterConfig?.apiUrl ??
-                env['KUBERNETES_API_URL'] ??
+                env.KUBERNETES_API_URL ??
                 ''
             ).trim()
             if (apiUrl === '') {
@@ -259,7 +250,7 @@ class KubernetesManagedDatabaseAdapterImpl implements ManagedDatabaseRuntimeAdap
             const token = (
                 options.token ??
                 clusterConfig?.token ??
-                env['KUBERNETES_TOKEN'] ??
+                env.KUBERNETES_TOKEN ??
                 ''
             ).trim()
             if (token === '') {
@@ -273,7 +264,7 @@ class KubernetesManagedDatabaseAdapterImpl implements ManagedDatabaseRuntimeAdap
             const storageClass = (
                 options.storageClass ??
                 clusterConfig?.storageClass ??
-                env['KUBERNETES_STORAGE_CLASS'] ??
+                env.KUBERNETES_STORAGE_CLASS ??
                 ''
             ).trim()
             if (storageClass === '') {
@@ -287,7 +278,7 @@ class KubernetesManagedDatabaseAdapterImpl implements ManagedDatabaseRuntimeAdap
             const configuredNamespace =
                 options.namespace ??
                 clusterConfig?.namespace ??
-                env['KUBERNETES_NAMESPACE'] ??
+                env.KUBERNETES_NAMESPACE ??
                 'default'
             const namespace = yield* Effect.try({
                 try: () =>
@@ -308,8 +299,8 @@ class KubernetesManagedDatabaseAdapterImpl implements ManagedDatabaseRuntimeAdap
             const caCert =
                 options.caCert ??
                 clusterConfig?.caCert ??
-                (env['KUBERNETES_CA_FILE'] !== undefined &&
-                env['KUBERNETES_CA_FILE'].trim() !== ''
+                (env.KUBERNETES_CA_FILE !== undefined &&
+                env.KUBERNETES_CA_FILE.trim() !== ''
                     ? null
                     : null)
             return {
@@ -476,8 +467,7 @@ class KubernetesManagedDatabaseAdapterImpl implements ManagedDatabaseRuntimeAdap
     private applyAll(
         database: ManagedDatabaseNonDockerDatabase,
         clusterId: string | undefined,
-        requestedNamespace: string | undefined,
-        operation: 'provision' | 'update'
+        requestedNamespace: string | undefined
     ): Effect.Effect<
         ManagedDatabaseRuntimeApplyResult,
         | ManagedDatabaseRuntimeDependencyError
@@ -500,7 +490,7 @@ class KubernetesManagedDatabaseAdapterImpl implements ManagedDatabaseRuntimeAdap
                 serviceId: database.serviceId,
                 managedDatabaseId: database.id,
             })
-            const secretBody = yield* this.applyResource({
+            yield* this.applyResource({
                 config,
                 path: this.corePath(
                     config.namespace,
@@ -510,7 +500,6 @@ class KubernetesManagedDatabaseAdapterImpl implements ManagedDatabaseRuntimeAdap
                 manifest: manifests.secret,
                 expectedLabels: labels,
             })
-            void secretBody
             yield* this.applyResource({
                 config,
                 path: this.corePath(
@@ -540,14 +529,11 @@ class KubernetesManagedDatabaseAdapterImpl implements ManagedDatabaseRuntimeAdap
                 manifest: manifests.statefulSet,
                 expectedLabels: labels,
             })
-            const parsed = parseKubernetesManagedDatabaseStatus(
-                statefulSetBody === undefined ? null : statefulSetBody
-            )
+            const parsed = parseKubernetesManagedDatabaseStatus(statefulSetBody)
             const metadata = asRecord(statefulSetBody.metadata)
             const uid =
                 parsed.externalUid ??
                 (typeof metadata?.uid === 'string' ? metadata.uid : null)
-            void operation
             return {
                 provider: 'kubernetes' as const,
                 clusterId: config.clusterId,
@@ -570,8 +556,7 @@ class KubernetesManagedDatabaseAdapterImpl implements ManagedDatabaseRuntimeAdap
         return this.applyAll(
             input.database,
             input.clusterId,
-            input.requestedNamespace,
-            'provision'
+            input.requestedNamespace
         )
     }
 
@@ -581,8 +566,7 @@ class KubernetesManagedDatabaseAdapterImpl implements ManagedDatabaseRuntimeAdap
         return this.applyAll(
             input.database,
             input.clusterId,
-            input.requestedNamespace,
-            'update'
+            input.requestedNamespace
         )
     }
 
@@ -687,12 +671,12 @@ class KubernetesManagedDatabaseAdapterImpl implements ManagedDatabaseRuntimeAdap
                 serviceId: input.database.serviceId,
                 managedDatabaseId: input.database.id,
             })
-            const resources: Array<{
+            const resources: {
                 readonly path: string
                 readonly apiVersion: string
                 readonly kind: string
                 readonly preferUid?: string | null
-            }> = [
+            }[] = [
                 {
                     path: this.statefulSetPath(
                         config.namespace,
@@ -834,6 +818,6 @@ export class KubernetesManagedDatabaseAdapter implements ManagedDatabaseRuntimeA
         return Effect.map(this.impl.remove(input), (result) => ({
             deleted: true as const,
             externalUid: result.externalUid,
-        })) as ReturnType<ManagedDatabaseRuntimeAdapter['remove']>
+        }))
     }
 }

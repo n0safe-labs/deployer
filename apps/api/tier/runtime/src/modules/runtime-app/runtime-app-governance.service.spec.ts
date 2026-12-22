@@ -100,69 +100,77 @@ function makeRepository(
         RuntimeGovernanceCheckpointMirrorInput & { id: string }
     >()
     const exports: RuntimeGovernanceExportInsertInput[] = []
-    let sourceWrite = 'single'
+    const sourceWrite = 'single'
 
     const repository: RuntimeAppGovernanceRepositoryShape = {
-        listQuotaPolicies: vi.fn(async (organizationId, filter) => {
-            if (seed.failQuotaList === true) throw new Error('database down')
-            return quotas.filter(
-                (policy) =>
-                    policy.organizationId === organizationId &&
-                    (filter.scopeKind === undefined ||
-                        policy.scopeKind === filter.scopeKind) &&
-                    (filter.enabled === undefined ||
-                        policy.enabled === filter.enabled)
+        listQuotaPolicies: vi.fn((organizationId, filter) => {
+            if (seed.failQuotaList === true) {
+                return Promise.reject(new Error('database down'))
+            }
+            return Promise.resolve(
+                quotas.filter(
+                    (policy) =>
+                        policy.organizationId === organizationId &&
+                        (filter.scopeKind === undefined ||
+                            policy.scopeKind === filter.scopeKind) &&
+                        (filter.enabled === undefined ||
+                            policy.enabled === filter.enabled)
+                )
             )
         }),
-        getQuotaPolicy: vi.fn(
-            async (organizationId, id) =>
+        getQuotaPolicy: vi.fn((organizationId, id) =>
+            Promise.resolve(
                 quotas.find(
                     (policy) =>
                         policy.organizationId === organizationId &&
                         policy.id === id
                 ) ?? null
+            )
         ),
         findActiveQuotaPolicyByScope: vi.fn(
-            async (organizationId, scopeKind, scopeRef) =>
-                quotas.find(
-                    (policy) =>
-                        policy.organizationId === organizationId &&
-                        policy.scopeKind === scopeKind &&
-                        policy.scopeRef === scopeRef &&
-                        policy.enabled
-                ) ?? null
-        ),
-        quotaPolicyCandidates: vi.fn(
-            async (input: RuntimeGovernanceQuotaPolicyCandidates) =>
-                quotas.filter(
-                    (policy) =>
-                        policy.organizationId === input.organizationId &&
-                        policy.enabled &&
-                        ((policy.scopeKind === 'organization' &&
-                            policy.scopeRef === input.organizationId) ||
-                            (policy.scopeKind === 'project' &&
-                                policy.projectId === input.projectId) ||
-                            (policy.scopeKind === 'environment' &&
-                                policy.environmentId === input.environmentId) ||
-                            (policy.scopeKind === 'service' &&
-                                policy.serviceId === input.serviceId) ||
-                            (policy.scopeKind === 'workload' &&
-                                policy.workloadId === input.workloadId))
+            (organizationId, scopeKind, scopeRef) =>
+                Promise.resolve(
+                    quotas.find(
+                        (policy) =>
+                            policy.organizationId === organizationId &&
+                            policy.scopeKind === scopeKind &&
+                            policy.scopeRef === scopeRef &&
+                            policy.enabled
+                    ) ?? null
                 )
         ),
-        insertQuotaPolicy: vi.fn(
-            async (input: RuntimeGovernanceNewQuotaPolicy) => {
-                const created = quotaRecord({
-                    id: POLICY_ID,
-                    ...input,
-                    revision: 1,
-                })
-                quotas.push(created)
-                return created
-            }
+        quotaPolicyCandidates: vi.fn(
+            (input: RuntimeGovernanceQuotaPolicyCandidates) =>
+                Promise.resolve(
+                    quotas.filter(
+                        (policy) =>
+                            policy.organizationId === input.organizationId &&
+                            policy.enabled &&
+                            ((policy.scopeKind === 'organization' &&
+                                policy.scopeRef === input.organizationId) ||
+                                (policy.scopeKind === 'project' &&
+                                    policy.projectId === input.projectId) ||
+                                (policy.scopeKind === 'environment' &&
+                                    policy.environmentId ===
+                                        input.environmentId) ||
+                                (policy.scopeKind === 'service' &&
+                                    policy.serviceId === input.serviceId) ||
+                                (policy.scopeKind === 'workload' &&
+                                    policy.workloadId === input.workloadId))
+                    )
+                )
         ),
+        insertQuotaPolicy: vi.fn((input: RuntimeGovernanceNewQuotaPolicy) => {
+            const created = quotaRecord({
+                id: POLICY_ID,
+                ...input,
+                revision: 1,
+            })
+            quotas.push(created)
+            return Promise.resolve(created)
+        }),
         updateQuotaPolicy: vi.fn(
-            async (organizationId, id, patch, expectedRevision) => {
+            (organizationId, id, patch, expectedRevision) => {
                 const index = quotas.findIndex(
                     (policy) =>
                         policy.organizationId === organizationId &&
@@ -173,7 +181,7 @@ function makeRepository(
                     current === undefined ||
                     current.revision !== expectedRevision
                 )
-                    return null
+                    return Promise.resolve(null)
                 const updated: RuntimeGovernanceQuotaPolicy = {
                     ...current,
                     ...(patch.limits === undefined
@@ -187,54 +195,54 @@ function makeRepository(
                     updatedAt: NOW_ISO,
                 }
                 quotas[index] = updated
-                return updated
+                return Promise.resolve(updated)
             }
         ),
-        deleteQuotaPolicy: vi.fn(
-            async (organizationId, id, expectedRevision) => {
-                const index = quotas.findIndex(
-                    (policy) =>
-                        policy.organizationId === organizationId &&
-                        policy.id === id &&
-                        policy.revision === expectedRevision
-                )
-                if (index === -1) return false
-                quotas.splice(index, 1)
-                return true
-            }
-        ),
-        findProjectOrganization: vi.fn(
-            async (projectId) => seed.projects?.[projectId] ?? null
-        ),
-        findServiceOrganization: vi.fn(
-            async (serviceId) => seed.services?.[serviceId] ?? null
-        ),
-        findEnvironmentOrganization: vi.fn(
-            async (environmentId) => seed.environments?.[environmentId] ?? null
-        ),
-        findWorkloadOrganization: vi.fn(async (workloadId) => {
-            const serviceId = workloadId.split(':')[0] ?? ''
-            return seed.services?.[serviceId] ?? null
+        deleteQuotaPolicy: vi.fn((organizationId, id, expectedRevision) => {
+            const index = quotas.findIndex(
+                (policy) =>
+                    policy.organizationId === organizationId &&
+                    policy.id === id &&
+                    policy.revision === expectedRevision
+            )
+            if (index === -1) return Promise.resolve(false)
+            quotas.splice(index, 1)
+            return Promise.resolve(true)
         }),
-        listAuditCheckpoints: vi.fn(async (organizationId, nodeId) =>
-            [...checkpoints.values()]
-                .filter(
-                    (entry) =>
-                        entry.organizationId === organizationId &&
-                        (nodeId === undefined || entry.nodeId === nodeId)
-                )
-                .map((entry) => ({
-                    checkpointId: entry.checkpointId,
-                    headSeq: entry.headSeq,
-                    headHash: entry.headHash,
-                    digest: entry.digest,
-                    createdAt: entry.createdAt.toISOString(),
-                    mirroredAt: entry.mirroredAt.toISOString(),
-                    actor: entry.actor ?? null,
-                }))
+        findProjectOrganization: vi.fn((projectId) =>
+            Promise.resolve(seed.projects?.[projectId] ?? null)
+        ),
+        findServiceOrganization: vi.fn((serviceId) =>
+            Promise.resolve(seed.services?.[serviceId] ?? null)
+        ),
+        findEnvironmentOrganization: vi.fn((environmentId) =>
+            Promise.resolve(seed.environments?.[environmentId] ?? null)
+        ),
+        findWorkloadOrganization: vi.fn((workloadId) => {
+            const serviceId = workloadId.split(':')[0] ?? ''
+            return Promise.resolve(seed.services?.[serviceId] ?? null)
+        }),
+        listAuditCheckpoints: vi.fn((organizationId, nodeId) =>
+            Promise.resolve(
+                [...checkpoints.values()]
+                    .filter(
+                        (entry) =>
+                            entry.organizationId === organizationId &&
+                            (nodeId === undefined || entry.nodeId === nodeId)
+                    )
+                    .map((entry) => ({
+                        checkpointId: entry.checkpointId,
+                        headSeq: entry.headSeq,
+                        headHash: entry.headHash,
+                        digest: entry.digest,
+                        createdAt: entry.createdAt.toISOString(),
+                        mirroredAt: entry.mirroredAt.toISOString(),
+                        actor: entry.actor ?? null,
+                    }))
+            )
         ),
         upsertAuditCheckpoint: vi.fn(
-            async (input: RuntimeGovernanceCheckpointMirrorInput) => {
+            (input: RuntimeGovernanceCheckpointMirrorInput) => {
                 const key = `${input.organizationId}:${input.nodeId}:${String(input.checkpointId)}`
                 const existing = checkpoints.get(key)
                 const stored = {
@@ -246,7 +254,7 @@ function makeRepository(
                             : input.actor,
                 }
                 checkpoints.set(key, stored)
-                return {
+                return Promise.resolve({
                     checkpointId: stored.checkpointId,
                     headSeq: stored.headSeq,
                     headHash: stored.headHash,
@@ -254,27 +262,28 @@ function makeRepository(
                     createdAt: stored.createdAt.toISOString(),
                     mirroredAt: stored.mirroredAt.toISOString(),
                     actor: stored.actor ?? null,
-                }
+                })
             }
         ),
         insertAuditExport: vi.fn(
-            async (input: RuntimeGovernanceExportInsertInput) => {
+            (input: RuntimeGovernanceExportInsertInput) => {
                 exports.push(input)
-                return {
+                return Promise.resolve({
                     id: EXPORT_ID,
                     createdAt: input.createdAt.toISOString(),
-                }
+                })
             }
         ),
-        getRetentionPolicy: vi.fn(
-            async (organizationId, nodeId) =>
+        getRetentionPolicy: vi.fn((organizationId, nodeId) =>
+            Promise.resolve(
                 retention.find(
                     (policy) =>
                         policy.organizationId === organizationId &&
                         policy.nodeId === nodeId
                 ) ?? null
+            )
         ),
-        findEffectiveRetentionPolicy: vi.fn(async (organizationId, nodeId) => {
+        findEffectiveRetentionPolicy: vi.fn((organizationId, nodeId) => {
             const candidates = retention.filter(
                 (policy) =>
                     policy.organizationId === organizationId &&
@@ -283,14 +292,14 @@ function makeRepository(
                         ? policy.nodeId === null
                         : policy.nodeId === null || policy.nodeId === nodeId)
             )
-            return (
+            return Promise.resolve(
                 candidates.find((policy) => policy.nodeId === nodeId) ??
-                candidates.find((policy) => policy.nodeId === null) ??
-                null
+                    candidates.find((policy) => policy.nodeId === null) ??
+                    null
             )
         }),
         insertRetentionPolicy: vi.fn(
-            async (input: RuntimeGovernanceRetentionPolicyValues) => {
+            (input: RuntimeGovernanceRetentionPolicyValues) => {
                 const created = retentionRecord({
                     id: RETENTION_ID,
                     organizationId: input.organizationId,
@@ -304,10 +313,10 @@ function makeRepository(
                     updatedBy: input.userId,
                 })
                 retention.push(created)
-                return created
+                return Promise.resolve(created)
             }
         ),
-        updateRetentionPolicy: vi.fn(async (input) => {
+        updateRetentionPolicy: vi.fn((input) => {
             const index = retention.findIndex(
                 (policy) =>
                     policy.id === input.id &&
@@ -318,7 +327,7 @@ function makeRepository(
                 current === undefined ||
                 current.revision !== input.expectedRevision
             )
-                return null
+                return Promise.resolve(null)
             const updated: RuntimeGovernanceAuditRetentionPolicy = {
                 ...current,
                 nodeId: input.nodeId,
@@ -331,7 +340,7 @@ function makeRepository(
                 updatedAt: NOW_ISO,
             }
             retention[index] = updated
-            return updated
+            return Promise.resolve(updated)
         }),
     }
     return { repository, quotas, retention, checkpoints, exports, sourceWrite }
@@ -416,7 +425,7 @@ function runWith(
                     repository as never
                 ),
                 Effect.provideService(NodeAgentGovernancePort, port as never)
-            ) as Effect.Effect<A, E, never>
+            ) as Effect.Effect<A, E>
         )
     return { service, run }
 }
@@ -1404,8 +1413,8 @@ describe('NodeAgentGovernancePort', () => {
         }[] = []
         const port = new NodeAgentGovernancePort.live({
             sockets: () => sockets,
-            link: ((socketPath: string) => ({
-                call: async (path: readonly string[], input: unknown) => {
+            link: (socketPath: string) => ({
+                call: (path: readonly string[], input: unknown) => {
                     calls.push({ socket: socketPath, path: [...path], input })
                     const nodeId = responders[socketPath]
                     if (nodeId === undefined) {
@@ -1413,16 +1422,16 @@ describe('NodeAgentGovernancePort', () => {
                     }
                     switch (path[1]) {
                         case 'verify':
-                            return {
+                            return Promise.resolve({
                                 nodeId,
                                 ok: true,
                                 checked: 1,
                                 headSeq: 1,
                                 headHash: 'a'.repeat(64),
                                 firstBroken: null,
-                            }
+                            })
                         case 'createCheckpoint':
-                            return {
+                            return Promise.resolve({
                                 nodeId,
                                 checkpoint: {
                                     id: 1,
@@ -1431,11 +1440,11 @@ describe('NodeAgentGovernancePort', () => {
                                     digest: 'b'.repeat(64),
                                     createdAt: NOW_ISO,
                                 },
-                            }
+                            })
                         case 'listCheckpoints':
-                            return { nodeId, checkpoints: [] }
+                            return Promise.resolve({ nodeId, checkpoints: [] })
                         case 'exportJsonl':
-                            return {
+                            return Promise.resolve({
                                 nodeId,
                                 jsonl: '{}',
                                 contentHash: createHash('sha256')
@@ -1444,9 +1453,9 @@ describe('NodeAgentGovernancePort', () => {
                                 eventCount: 0,
                                 firstSeq: null,
                                 lastSeq: null,
-                            }
+                            })
                         case 'retentionStats':
-                            return {
+                            return Promise.resolve({
                                 nodeId,
                                 eventCount: 0,
                                 bytes: 0,
@@ -1456,22 +1465,22 @@ describe('NodeAgentGovernancePort', () => {
                                 newestOccurredAt: null,
                                 checkpointCount: 0,
                                 prunedCount: 0,
-                            }
+                            })
                         case 'applyRetention':
-                            return {
+                            return Promise.resolve({
                                 nodeId,
                                 ok: true,
                                 pruned: 0,
                                 prunedThroughSeq: null,
                                 retained: 0,
                                 reason: null,
-                            }
+                            })
                         default:
                             throw new Error(`unexpected path ${path.join('.')}`)
                     }
                 },
-                closeAll: async () => undefined,
-            })) as never,
+                closeAll: () => Promise.resolve(),
+            }),
         })
         return { port, calls }
     }
@@ -1595,22 +1604,22 @@ describe('NodeAgentGovernancePort', () => {
         const port = new NodeAgentGovernancePort.live({
             sockets: () => ({}),
             socketPath: () => '/run/legacy.sock',
-            link: ((socketPath: string) => ({
-                call: async () => {
+            link: (socketPath: string) => ({
+                call: () => {
                     if (socketPath !== '/run/legacy.sock') {
                         throw new Error('unexpected socket')
                     }
-                    return {
+                    return Promise.resolve({
                         nodeId: 'legacy-node',
                         ok: true,
                         checked: 0,
                         headSeq: 0,
                         headHash: 'a'.repeat(64),
                         firstBroken: null,
-                    }
+                    })
                 },
-                closeAll: async () => undefined,
-            })) as never,
+                closeAll: () => Promise.resolve(),
+            }),
         })
         await expect(Effect.runPromise(port.verify())).resolves.toMatchObject({
             nodeId: 'legacy-node',
@@ -1627,7 +1636,9 @@ describe('NodeAgentGovernancePort', () => {
         expect(invalidError).toBeInstanceOf(NodeAgentGovernanceUnavailableError)
         expect(invalidError.reason).toContain('admin_sockets_invalid')
 
+        // eslint-disable-next-line turbo/no-undeclared-env-vars -- test overrides the admin socket map env fallback
         const previous = process.env.NODE_AGENT_ADMIN_SOCKETS
+        // eslint-disable-next-line turbo/no-undeclared-env-vars -- test overrides the admin socket map env fallback
         process.env.NODE_AGENT_ADMIN_SOCKETS = '{not-json'
         try {
             const envPort = new NodeAgentGovernancePort.live()
@@ -1639,8 +1650,10 @@ describe('NodeAgentGovernancePort', () => {
             expect(envError.reason).toContain('NODE_AGENT_ADMIN_SOCKETS')
         } finally {
             if (previous === undefined) {
+                // eslint-disable-next-line turbo/no-undeclared-env-vars -- test restores the admin socket map env fallback
                 delete process.env.NODE_AGENT_ADMIN_SOCKETS
             } else {
+                // eslint-disable-next-line turbo/no-undeclared-env-vars -- test restores the admin socket map env fallback
                 process.env.NODE_AGENT_ADMIN_SOCKETS = previous
             }
         }

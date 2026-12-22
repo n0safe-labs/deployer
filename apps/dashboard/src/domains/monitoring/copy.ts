@@ -8,6 +8,14 @@ export const heartbeatCopy = {
     panelTitle: 'Heartbeat monitors',
     panelDescription:
         'Dead-man switches for cron jobs, sidecars and backups. Each monitor expects a ping within its interval; a late or missing ping moves it through late and down, and the evaluator records every transition.',
+    loadingLabel: 'Loading heartbeat monitors',
+    errorArea: 'heartbeat monitors',
+    noReadTitle: 'Heartbeat monitors are not available to your role',
+    noReadHint:
+        'Reading heartbeat monitors requires the registry:write capability, which platform operators and administrators hold.',
+    readOnlyTitle: 'Read-only access',
+    readOnlyHint:
+        'Creating monitors and pausing, resuming, revoking, rotating tokens or deleting them requires the settings:manage capability. The monitor list, evaluator state, ping history and event timeline stay visible.',
     loading: 'Reading heartbeat monitors…',
     monitorsError: 'The heartbeat monitors could not be read',
     evaluatorTitle: 'Evaluator',

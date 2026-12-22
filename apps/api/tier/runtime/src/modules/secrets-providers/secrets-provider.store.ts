@@ -2,12 +2,12 @@ import { eq } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import type { DbError } from '@deployer/effect-infra'
-import { appConfig } from '@deployer/schema/global/platform/app-config'
 import {
     secretsProviderKindLabel,
     type SecretsProviderConfig,
     type SecretsProviderKind,
 } from '@deployer/runtime-contracts/modules/secrets-providers'
+import { appConfig } from '@deployer/schema/global/platform/app-config'
 
 import { RuntimeDatabasePort, RuntimeDb } from '../../core/database/runtime-db'
 

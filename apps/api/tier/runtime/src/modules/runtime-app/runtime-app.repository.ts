@@ -1,4 +1,3 @@
-import { Context } from 'effect'
 import {
     and,
     asc,
@@ -12,6 +11,7 @@ import {
     or,
     sql,
 } from 'drizzle-orm'
+import { Context } from 'effect'
 
 import type {
     RuntimeLogHistoryCursor,
@@ -47,7 +47,7 @@ import {
 import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/database/services/global-database.service'
 
 import { DeploymentRepository } from '../deployment/repositories/deployment.repository'
-import type { StoredRuntimeLogPolicy } from '../observability/logs.parse'
+
 import {
     RuntimeAppWatchRepositoryLive,
     type RuntimeAppWatchPersistence,
@@ -58,10 +58,11 @@ import {
     type RuntimeLogEmitRecord,
     type RuntimeLogHistoryFilters,
     type RuntimeMetricCatalogRow,
-    type RuntimeMetricKind,
     type RuntimeMetricPointRow,
     type RuntimeUsageSampleRow,
 } from './runtime-app.observability'
+
+import type { StoredRuntimeLogPolicy } from '../observability/logs.parse'
 
 /** LISTEN/NOTIFY channel created by migration 0268 for runtime-app watch hints. */
 export const RUNTIME_APP_CHANGE_CHANNEL = 'deployer_runtime_app_changes'
@@ -818,14 +819,14 @@ export class RuntimeAppRepository extends Context.Service<
             return mergeMetricCatalogEntries([
                 ...rawRows.map((row) => ({
                     name: row.metric,
-                    kind: row.kind as RuntimeMetricKind,
+                    kind: row.kind,
                     seriesCount: numberValue(row.seriesCount),
                     oldestAt: dateOrNull(row.oldestAt),
                     newestAt: dateOrNull(row.newestAt),
                 })),
                 ...rollupRows.map((row) => ({
                     name: row.metric,
-                    kind: row.kind as RuntimeMetricKind,
+                    kind: row.kind,
                     seriesCount: numberValue(row.seriesCount),
                     oldestAt: dateOrNull(row.oldestAt),
                     newestAt: dateOrNull(row.newestAt),

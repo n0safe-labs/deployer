@@ -211,9 +211,13 @@ export function isStaleReading(
     return false
 }
 
+function jsonText(value: unknown): string | undefined {
+    return JSON.stringify(value)
+}
+
 export function canonicalJson(value: unknown): string {
     if (value === null || typeof value !== 'object') {
-        return JSON.stringify(value) ?? 'null'
+        return jsonText(value) ?? 'null'
     }
     if (Array.isArray(value)) {
         return `[${value.map((entry) => canonicalJson(entry)).join(',')}]`
@@ -324,7 +328,7 @@ export function resolveCollectorTenant(
     if (!UUID_SHAPE.test(labels.serviceId)) {
         return { ok: false, reason: 'unknown_service' }
     }
-    if (service === null || service.id !== labels.serviceId) {
+    if (service?.id !== labels.serviceId) {
         return { ok: false, reason: 'unknown_service' }
     }
     if (
@@ -732,7 +736,14 @@ export function parseKubernetesPodMetricsItems(
         const labels = stringLabelsOf(metadata.labels)
         let observedAt = options.fallbackAt
         if (item.timestamp !== undefined) {
-            const parsed = new Date(String(item.timestamp))
+            const rawTimestamp = item.timestamp
+            const parsed =
+                rawTimestamp instanceof Date
+                    ? rawTimestamp
+                    : typeof rawTimestamp === 'string' ||
+                        typeof rawTimestamp === 'number'
+                      ? new Date(rawTimestamp)
+                      : new Date(Number.NaN)
             if (Number.isNaN(parsed.getTime())) {
                 malformed += 1
                 continue
@@ -817,10 +828,10 @@ export function parseNomadAllocationStats(
         typeof payload === 'object' && payload !== null
             ? (payload as Record<string, unknown>)
             : {}
-    const sources: Array<{
+    const sources: {
         task: string | null
         usage: Record<string, unknown>
-    }> = []
+    }[] = []
     if (typeof root.ResourceUsage === 'object' && root.ResourceUsage !== null) {
         sources.push({
             task: null,
@@ -954,7 +965,7 @@ export function normalizeNomadAllocation(
         typeof taskStatesRaw === 'object' &&
         taskStatesRaw !== null &&
         !Array.isArray(taskStatesRaw)
-            ? Object.keys(taskStatesRaw as Record<string, unknown>)
+            ? Object.keys(taskStatesRaw)
             : []
     return { id, jobId, nodeId, clientStatus, taskStates }
 }

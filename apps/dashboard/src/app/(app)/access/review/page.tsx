@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 
 import type {
     AccessReviewDecision,
@@ -30,6 +30,8 @@ import {
 } from '@deployer/ui/dashboard'
 
 import { useAccessCapabilities, useRoleCatalogue } from '@/domains/access/hooks'
+import { REVIEW_CAMPAIGN_COPY } from '@/domains/access/models/review-campaign-copy'
+import { flattenReviewCampaigns } from '@/domains/access/models/review-campaign-paging'
 import { roleScopeLabel } from '@/domains/access/models/role-model'
 import {
     useAccessReview,
@@ -475,8 +477,11 @@ export default function AccessReviewPage() {
     const { state, set } = useUrlState(STATE)
     const caps = useAccessCapabilities()
     const reviewerDirectory = useReviewerDirectory()
-    const campaignsQuery = useAccessReviews({ limit: 50 })
-    const campaigns = campaignsQuery.data?.items ?? []
+    const campaignsQuery = useAccessReviews()
+    const campaigns = useMemo(
+        () => flattenReviewCampaigns(campaignsQuery.data?.pages),
+        [campaignsQuery.data]
+    )
     const selectedId =
         state.review !== '' ? state.review : (campaigns[0]?.id ?? '')
     const detailQuery = useAccessReview(selectedId === '' ? null : selectedId)
@@ -661,6 +666,33 @@ export default function AccessReviewPage() {
                     ) : null}
                 </div>
             )}
+
+            {campaigns.length > 0 ? (
+                <div className="flex flex-wrap items-center gap-3">
+                    {campaignsQuery.hasNextPage ? (
+                        <Button
+                            size="sm"
+                            variant="secondary"
+                            loading={campaignsQuery.isFetchingNextPage}
+                            disabled={campaignsQuery.isFetchingNextPage}
+                            onClick={() => {
+                                void campaignsQuery.fetchNextPage()
+                            }}
+                        >
+                            {REVIEW_CAMPAIGN_COPY.loadOlder}
+                        </Button>
+                    ) : (
+                        <p className="text-muted-foreground text-sm">
+                            {REVIEW_CAMPAIGN_COPY.allLoaded}
+                        </p>
+                    )}
+                    {campaignsQuery.isFetchNextPageError ? (
+                        <p className="text-fault text-sm">
+                            {REVIEW_CAMPAIGN_COPY.olderFailed}
+                        </p>
+                    ) : null}
+                </div>
+            ) : null}
 
             <ReminderSettingsPanel canWrite={canWrite} />
             <ReviewerAssignmentsPanel

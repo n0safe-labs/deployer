@@ -6,7 +6,6 @@ import { buildsContract } from '@deployer/runtime-contracts/modules/builds'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { RuntimeForbidden } from '../../../core/runtime.errors'
-
 import { BuildCapabilitiesService } from '../build-capabilities/build-capabilities.service'
 import {
     BUILDS_READ_SCOPE_REASON,

@@ -17,6 +17,7 @@ import {
     type ManagedDatabaseRuntimeResourceRecord,
 } from './managed-database-non-docker.repository'
 import { ManagedDatabaseNonDockerLifecycleService } from './managed-database-non-docker.service'
+
 import type {
     ManagedDatabaseNonDockerDatabase,
     ManagedDatabaseRuntimeAdapter,
@@ -85,7 +86,7 @@ class FakeRepository implements ManagedDatabaseNonDockerRepositoryShape {
         return `${organizationId}|${managedDatabaseId}|${provider}`
     }
 
-    async beginOperation(
+    beginOperation(
         input: Parameters<
             ManagedDatabaseNonDockerRepositoryShape['beginOperation']
         >[0]
@@ -93,9 +94,11 @@ class FakeRepository implements ManagedDatabaseNonDockerRepositoryShape {
         const key = this.opKey(input)
         const existing = this.operations.get(key)
         if (existing !== undefined) {
-            return existing.requestHash === input.requestHash
-                ? ({ kind: 'replay', operation: { ...existing } } as const)
-                : ({ kind: 'conflict' } as const)
+            return Promise.resolve(
+                existing.requestHash === input.requestHash
+                    ? ({ kind: 'replay', operation: { ...existing } } as const)
+                    : ({ kind: 'conflict' } as const)
+            )
         }
         this.sequence += 1
         const operation: ManagedDatabaseRuntimeOperationRecord = {
@@ -120,10 +123,13 @@ class FakeRepository implements ManagedDatabaseNonDockerRepositoryShape {
         }
         this.operations.set(key, operation)
         this.events.push('operation:begin')
-        return { kind: 'created' as const, operation: { ...operation } }
+        return Promise.resolve({
+            kind: 'created' as const,
+            operation: { ...operation },
+        })
     }
 
-    async finishOperation(
+    finishOperation(
         input: Parameters<
             ManagedDatabaseNonDockerRepositoryShape['finishOperation']
         >[0]
@@ -147,13 +153,13 @@ class FakeRepository implements ManagedDatabaseNonDockerRepositoryShape {
                 }
                 this.operations.set(key, updated)
                 this.events.push(`operation:${input.status}`)
-                return { ...updated }
+                return Promise.resolve({ ...updated })
             }
         }
         throw new Error('operation not found')
     }
 
-    async upsertResource(
+    upsertResource(
         input: Parameters<
             ManagedDatabaseNonDockerRepositoryShape['upsertResource']
         >[0]
@@ -189,10 +195,10 @@ class FakeRepository implements ManagedDatabaseNonDockerRepositoryShape {
         }
         this.resources.set(key, resource)
         this.events.push(`resource:${input.status}`)
-        return { ...resource }
+        return Promise.resolve({ ...resource })
     }
 
-    async getResource(input: {
+    getResource(input: {
         readonly organizationId: string
         readonly managedDatabaseId: string
         readonly provider: 'kubernetes' | 'nomad'
@@ -204,32 +210,52 @@ class FakeRepository implements ManagedDatabaseNonDockerRepositoryShape {
                 input.provider
             )
         )
-        return row === undefined ? null : { ...row }
+        return Promise.resolve(row === undefined ? null : { ...row })
     }
 
-    async listResources(input: {
+    listResources(input: {
         readonly organizationId: string
         readonly managedDatabaseId?: string | undefined
     }) {
-        return [...this.resources.values()]
-            .filter(
-                (row) =>
-                    row.organizationId === input.organizationId &&
-                    (input.managedDatabaseId === undefined ||
-                        row.managedDatabaseId === input.managedDatabaseId)
-            )
-            .map((row) => ({ ...row }))
+        return Promise.resolve(
+            [...this.resources.values()]
+                .filter(
+                    (row) =>
+                        row.organizationId === input.organizationId &&
+                        (input.managedDatabaseId === undefined ||
+                            row.managedDatabaseId === input.managedDatabaseId)
+                )
+                .map((row) => ({ ...row }))
+        )
+    }
+
+    listReconcileCandidates(input: { readonly limit: number }) {
+        return Promise.resolve(
+            [...this.resources.values()]
+                .filter(
+                    (row) =>
+                        ['active', 'provisioning', 'failed'].includes(
+                            row.status
+                        ) && row.lastOperationId !== null
+                )
+                .sort(
+                    (left, right) =>
+                        left.updatedAt.getTime() - right.updatedAt.getTime()
+                )
+                .slice(0, input.limit)
+                .map((row) => ({ ...row }))
+        )
     }
 }
 
 type AdapterScript = {
-    provision?: () => Effect.Effect<ManagedDatabaseRuntimeApplyResult, never>
-    update?: () => Effect.Effect<ManagedDatabaseRuntimeApplyResult, never>
-    observe?: () => Effect.Effect<ManagedDatabaseRuntimeApplyResult, never>
-    remove?: () => Effect.Effect<
-        { readonly deleted: true; readonly externalUid: string | null },
-        never
-    >
+    provision?: () => Effect.Effect<ManagedDatabaseRuntimeApplyResult>
+    update?: () => Effect.Effect<ManagedDatabaseRuntimeApplyResult>
+    observe?: () => Effect.Effect<ManagedDatabaseRuntimeApplyResult>
+    remove?: () => Effect.Effect<{
+        readonly deleted: true
+        readonly externalUid: string | null
+    }>
     failWith?: Error
 }
 
@@ -237,11 +263,11 @@ function fakeAdapter(
     events: string[],
     script: AdapterScript = {}
 ): ManagedDatabaseRuntimeAdapter {
-    const fail = <A>(): Effect.Effect<A, never> =>
-        Effect.fail(script.failWith as never) as Effect.Effect<A, never>
+    const fail = <A>(): Effect.Effect<A> =>
+        Effect.fail(script.failWith as never)
     const apply = (
         kind: string,
-        custom?: () => Effect.Effect<ManagedDatabaseRuntimeApplyResult, never>
+        custom?: () => Effect.Effect<ManagedDatabaseRuntimeApplyResult>
     ) =>
         Effect.gen(function* () {
             events.push(`adapter:${kind}`)
@@ -252,10 +278,7 @@ function fakeAdapter(
         })
     return {
         provider: 'kubernetes',
-        provision: (input) => {
-            void input
-            return apply('provision', script.provision)
-        },
+        provision: () => apply('provision', script.provision),
         update: () => apply('update', script.update),
         observe: () => apply('observe', script.observe),
         remove: () => {
@@ -314,7 +337,7 @@ function harness(
     ) =>
         Effect.runPromise(
             Effect.result(Effect.provide(effect, withSource))
-        ).then((result) => result as Result.Result<A, E>)
+        ).then((result) => result)
     return { repository, service, run }
 }
 
@@ -411,6 +434,39 @@ describe('ManagedDatabaseNonDockerLifecycleService', () => {
             error: 'missing token',
         })
         expect(JSON.stringify(result.success)).not.toContain('SUPER-SECRET')
+    })
+
+    it('persists Nomad adapter dependency refusal with dependency and manual path', async () => {
+        const h = harness({
+            script: {
+                failWith: new ManagedDatabaseRuntimeDependencyError(
+                    'NOMAD_TOKEN',
+                    'Set NOMAD_TOKEN and run `nomad job run` manually',
+                    'Nomad token is missing',
+                    'nomad'
+                ),
+            },
+        })
+        const result = await h.run(
+            h.service.provision({ ...baseInput, provider: 'nomad' })
+        )
+        expect(Result.isSuccess(result)).toBe(true)
+        if (Result.isFailure(result)) return
+        expect(result.success.operation).toMatchObject({
+            provider: 'nomad',
+            status: 'refused',
+            refusalCode: 'managed_db_runtime_unavailable',
+            dependency: 'NOMAD_TOKEN',
+            manualPath: 'Set NOMAD_TOKEN and run `nomad job run` manually',
+            error: 'Nomad token is missing',
+        })
+        expect(result.success.resource).toMatchObject({
+            provider: 'nomad',
+            status: 'refused',
+            refusalCode: 'managed_db_runtime_unavailable',
+            dependency: 'NOMAD_TOKEN',
+            manualPath: 'Set NOMAD_TOKEN and run `nomad job run` manually',
+        })
     })
 
     it('persists upstream/partial failure and ownership refusals without faking active', async () => {

@@ -1,6 +1,6 @@
 ---
 title: Monitoring and alerts
-description: 'Health probes, logs, service objectives and error budgets, the alerts the platform derives, notification channels, and the observability that is still planned.'
+description: 'Health probes, logs, service objectives and error budgets, the alerts the platform derives, notification channels, and the observability that is not built yet.'
 order: 6
 ---
 
@@ -63,7 +63,8 @@ The platform derives a fixed set of alerts from the same reads: a node that is
 down, a streak of failed releases, a failed or overdue backup, a certificate
 that is expiring or expired, an API key that is expiring or expired, a scanner
 gate that blocked a release, and the two SLO alerts above. Each alert has a
-stable code, a subject, a severity and a safe message.
+stable code, a subject, a severity and a safe message. Alert rules, silences and
+maintenance windows can also be configured under Settings → Alerts.
 
 A notification channel says where the message goes.
 
@@ -76,7 +77,8 @@ A notification channel says where the message goes.
 Create channels once and choose which events each one receives; a channel can
 override the threshold for one event. The delivery log shows every attempt. Each
 alert names its subject, and the channel subscriptions decide who is told.
-Routing automatically by the service's owner and tier is planned; see
+Alert rules route to channels and silences; routing automatically by the
+service's owner and tier is not built yet; see
 [Ownership and tiers](/docs/organization/ownership-and-tiers). Maintenance
 windows silence alerts for a planned period without deleting the rule.
 
@@ -93,29 +95,29 @@ shows the blast radius of a node and the findings the model computes, such as a
 failing service that has dependents. See
 [The infrastructure graph](/docs/operate/the-infrastructure-graph).
 
-## Planned
+## Not built yet
 
-<DocCallout tone="warning" title="Planned">
+<DocCallout tone="warning" title="Not available">
     The following are not available yet.
 </DocCallout>
 
-| Capability                      | What it will do                                                                                                                          |
-| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| Custom objectives               | A service declares its own availability or latency target, and a release gate reads it                                                   |
-| Telemetry export                | Logs, metrics and traces leave over OpenTelemetry; log drains are providers connected on a group, and a group or service streams to them |
-| Live traffic on the graph       | Request rates and errors drawn on the edges between services, not only the declared links                                                |
-| Alerts routed by owner and tier | Alert routing follows the component's owner and tier automatically, including crash loops, out of memory and exit codes                  |
-| Tracing without code changes    | A tool that attaches to components by language                                                                                           |
+| Capability                      | What it will do                                                                                                                                                                    | State         |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| Custom objectives               | A service declares its own availability or latency target, and a release gate reads it                                                                                             | Not available |
+| Telemetry export                | Log drains (webhook, Loki, OTLP) and native OTLP trace ingestion and search are available; exporting logs, metrics and traces over OpenTelemetry from the platform is not complete | Partial       |
+| Live traffic on the graph       | Request rates and errors drawn on the edges between services; the Requests screen shows access-log traffic, errors and latency separately                                          | Not available |
+| Alerts routed by owner and tier | Alert routing follows the component's owner and tier automatically, including crash loops, out of memory and exit codes; alert rules currently route to explicit channels          | Not available |
+| Tracing without code changes    | A tool that attaches to components by language                                                                                                                                     | Not available |
 
-### Alerts, objectives and backups as group sections
+### Alerts, objectives and backups on groups
 
-<DocCallout tone="warning" title="Planned">
-    Operations will be a section that every group carries: alerts, objectives,
-    backups and budgets. Services inherit them. Set the crash-loop alert and the
-    availability objective once on the company group, and every service below
-    has them; a team group adds its own channel, and a service tightens a
-    threshold. Stopping environments on a schedule, such as previews and staging
-    at night, will be a policy on a group matched by environment kind.
+<DocCallout tone="info" title="Available">
+    Groups carry the operations settings section: alert channel defaults, backup
+    settings, status page settings and ownership are inherited by the groups and
+    services below. Services can set their own values within an ancestor policy.
+    Budgets are scoped to organizations, projects and cost centres. Sleeping
+    previews and services on a schedule is available through the service
+    auto-sleep settings.
 </DocCallout>
 
 The procedures behind the Metrics and alert screens are listed in the

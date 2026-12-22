@@ -6,13 +6,13 @@ import {
 
 import { RuntimeAppH04GcService } from './runtime-app.h04gc.service'
 import { RuntimeAppH04GcWorker } from './runtime-app.h04gc.worker'
+import { RuntimeAppPortsController } from './runtime-app.ports.controller'
 import { RuntimeAppPortExposurePort } from './runtime-app.ports.exposure'
 import { RuntimeAppPortsRepository } from './runtime-app.ports.repository'
 import { RuntimeAppPortsService } from './runtime-app.ports.service'
-import { RuntimeAppPortsController } from './runtime-app.ports.controller'
+import { RuntimeAppSidecarsController } from './runtime-app.sidecars.controller'
 import { RuntimeAppSidecarEnvResolver } from './runtime-app.sidecars.env'
 import { RuntimeAppSidecarsRepository } from './runtime-app.sidecars.repository'
-import { RuntimeAppSidecarsController } from './runtime-app.sidecars.controller'
 import { RuntimeAppSidecarsService } from './runtime-app.sidecars.service'
 
 export { RuntimeAppH04GcWorker } from './runtime-app.h04gc.worker'

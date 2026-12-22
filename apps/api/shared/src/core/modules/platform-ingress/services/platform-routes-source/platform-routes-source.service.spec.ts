@@ -17,9 +17,9 @@ import type { GlobalDatabase } from '../../../database/global/global-database/gl
 
 /**
  * Fake drizzle client: every `select()` returns a thenable query chain that
- * resolves to the NEXT queued fixture group (the service calls five queries
+ * resolves to the NEXT queued fixture group (the service calls six queries
  * sequentially: node_network_config, deployments, deployment access,
- * service-domain mappings, previews).
+ * service-domain mappings, previews, status-page custom-domain routes).
  */
 function fakeDb(
     groups: readonly (readonly Record<string, unknown>[])[]
@@ -585,6 +585,175 @@ describe('PlatformRoutesSource', () => {
             hosts: ['myapp-pr-123.preview.example.com'],
             source: 'preview',
             target: { kind: 'container', name: 'myapp-pr-123', port: 3001 },
+        })
+    })
+
+    it('routes a published status-page custom domain with its TLS lane binding', async () => {
+        const binding = {
+            domainId: 'domain-1',
+            organizationId: 'org-a',
+            hostname: 'status.example.test',
+            routeName: 'status-status-example-test',
+            provider: 'platform-routes',
+            routeRef: 'status-status-example-test',
+            targetKind: 'container',
+            targetName: 'deployer-managed-web',
+            targetPort: 3000,
+            targetUrl: null,
+            tlsLane: 'public-tls',
+            tlsMode: 'acme',
+            status: 'published',
+        }
+        const domain = {
+            id: 'domain-1',
+            organizationId: 'org-a',
+            statusPageId: 'page-1',
+            hostname: 'status.example.test',
+            verificationStatus: 'verified',
+            isActive: true,
+            createdAt: new Date(),
+        }
+        const page = {
+            id: 'page-1',
+            organizationId: 'org-a',
+            slug: 'acme-status',
+            isEnabled: true,
+        }
+        const db = fakeDb([[], [], [], [], [], [{ domain, page, binding }]])
+        const routes = await Effect.runPromise(
+            new PlatformRoutesSource.live({ db }).listSupervisedRoutes()
+        )
+        expect(routes).toHaveLength(1)
+        expect(routes[0]).toMatchObject({
+            name: 'status-status-example-test',
+            label: null,
+            hosts: ['status.example.test'],
+            source: 'status-page',
+            visibility: 'public',
+            tls: { lane: 'public-tls', mode: 'acme' },
+            target: {
+                kind: 'container',
+                name: 'deployer-managed-web',
+                port: 3000,
+            },
+        })
+    })
+
+    it('drops status-page routes for unverified, inactive, unpublished or refused domains', async () => {
+        const binding = (overrides: Record<string, unknown> = {}) => ({
+            domainId: 'domain-x',
+            organizationId: 'org-a',
+            hostname: 'status.example.test',
+            routeName: 'status-status-example-test',
+            provider: 'platform-routes',
+            routeRef: 'status-status-example-test',
+            targetKind: 'url',
+            targetName: null,
+            targetPort: null,
+            targetUrl: 'https://pages.example.test',
+            tlsLane: 'public',
+            tlsMode: 'edge',
+            status: 'published',
+            ...overrides,
+        })
+        const domain = (overrides: Record<string, unknown> = {}) => ({
+            id: 'domain-x',
+            organizationId: 'org-a',
+            statusPageId: 'page-x',
+            hostname: 'status.example.test',
+            verificationStatus: 'verified',
+            isActive: true,
+            createdAt: new Date(),
+            ...overrides,
+        })
+        const page = (overrides: Record<string, unknown> = {}) => ({
+            id: 'page-x',
+            organizationId: 'org-a',
+            slug: 'acme-status',
+            isEnabled: true,
+            ...overrides,
+        })
+        const db = fakeDb([
+            [],
+            [],
+            [],
+            [],
+            [],
+            [
+                {
+                    domain: domain({ verificationStatus: 'pending' }),
+                    page: page(),
+                    binding: binding(),
+                },
+                {
+                    domain: domain({
+                        id: 'domain-y',
+                        hostname: 'inactive.example.test',
+                    }),
+                    page: page(),
+                    binding: binding({
+                        domainId: 'domain-y',
+                        hostname: 'inactive.example.test',
+                        status: 'withdrawn',
+                    }),
+                },
+                {
+                    domain: domain({
+                        id: 'domain-z',
+                        hostname: 'paused.example.test',
+                    }),
+                    page: page({ isEnabled: false }),
+                    binding: binding({
+                        domainId: 'domain-z',
+                        hostname: 'paused.example.test',
+                    }),
+                },
+                {
+                    domain: domain({
+                        id: 'domain-off',
+                        hostname: 'off.example.test',
+                        isActive: false,
+                    }),
+                    page: page(),
+                    binding: binding({
+                        domainId: 'domain-off',
+                        hostname: 'off.example.test',
+                    }),
+                },
+                {
+                    domain: domain({
+                        id: 'domain-refused',
+                        hostname: 'refused.example.test',
+                    }),
+                    page: page(),
+                    binding: binding({
+                        domainId: 'domain-refused',
+                        hostname: 'refused.example.test',
+                        status: 'refused',
+                    }),
+                },
+                {
+                    domain: domain({
+                        id: 'domain-url',
+                        hostname: 'url.example.test',
+                    }),
+                    page: page(),
+                    binding: binding({
+                        domainId: 'domain-url',
+                        hostname: 'url.example.test',
+                    }),
+                },
+            ],
+        ])
+        const routes = await Effect.runPromise(
+            new PlatformRoutesSource.live({ db }).listSupervisedRoutes()
+        )
+        expect(routes).toHaveLength(1)
+        expect(routes[0]).toMatchObject({
+            hosts: ['url.example.test'],
+            source: 'status-page',
+            tls: { lane: 'public', mode: 'edge' },
+            target: { kind: 'url', url: 'https://pages.example.test' },
         })
     })
 

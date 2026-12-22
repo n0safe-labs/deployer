@@ -12,6 +12,8 @@ import { createHash } from 'node:crypto'
 
 import { Context, Duration, Effect } from 'effect'
 
+import type { EnvService } from '@deployer/shared/config/env/env.module'
+
 import {
     RuntimeInvalid,
     RuntimeNotFound,
@@ -25,6 +27,15 @@ import { resolveContainerImage } from '../../base/container-image.guard'
 import { mountSourceViolation } from '../../base/mount-guard/mount-source.guard'
 import { assertSingleContainerRunnerSupportsPod } from '../../base/pod-guard/pod-guard'
 import {
+    healthCheckPathOf,
+    resolveWorkloadHealthcheck,
+} from '../../base/service-healthcheck/service-healthcheck'
+import { resolveServicePort } from '../../base/service-port/service-port'
+import {
+    buildWorkloadHardening,
+    failedPrecondition,
+} from '../../base/workload-hardening'
+import {
     isRuntimeDoorMountTarget,
     isTrustedWorkloadTokenFileMount,
     resolveWorkloadRuntimeProvisioning,
@@ -34,21 +45,11 @@ import {
     type WorkloadRuntimeProvisioning,
 } from '../../base/workload-runtime.guard'
 import {
-    buildWorkloadHardening,
-    failedPrecondition,
-} from '../../base/workload-hardening'
-import {
-    healthCheckPathOf,
-    resolveWorkloadHealthcheck,
-} from '../../base/service-healthcheck/service-healthcheck'
-import { resolveServicePort } from '../../base/service-port/service-port'
-import {
     sanitizeEnvironmentVariables,
     sanitizeExecutorLabels,
     sanitizeStartupCommand,
 } from '../../docker/docker-runner.helpers'
 import { RunnerEnvPort } from '../../runners.ports'
-
 import { KubernetesApiClient } from '../kubernetes-api-client/kubernetes-api-client'
 import {
     resolveKubernetesClusterConfig,
@@ -79,7 +80,6 @@ import type {
     RuntimeExecutionResult,
 } from '../../runtime-runner.interface'
 import type { ServiceHealthCheckConfig } from '../../runtime-runner.interface'
-import type { EnvService } from '@deployer/shared/config/env/env.module'
 
 const RUNNER_TYPE = 'kubernetes' as const
 const GIB = 1_073_741_824

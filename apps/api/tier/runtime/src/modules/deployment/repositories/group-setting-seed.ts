@@ -101,11 +101,7 @@ function matches(constraint: Constraint, value: unknown): boolean {
             Array.isArray(value) &&
             value.every((entry) => typeof entry === 'string')
         ) {
-            if (
-                !(value as string[]).every((entry) =>
-                    constraint.values!.includes(entry)
-                )
-            )
+            if (!value.every((entry) => constraint.values?.includes(entry)))
                 return false
         } else {
             return false
@@ -182,8 +178,7 @@ function constraintOf(
         range,
         empty:
             (values !== null && values.length === 0) ||
-            (range !== null &&
-                range.min !== undefined &&
+            (range?.min !== undefined &&
                 range.max !== undefined &&
                 range.min > range.max),
     }
@@ -300,7 +295,7 @@ export function resolveGroupSettingSeed(input: {
                 continue
             }
             if (enforcedKeysOnKey) continue
-            if (chosen === undefined || !chosen.enforced) {
+            if (!chosen?.enforced) {
                 // A permitted service value is more specific than a group default.
                 settings[key] = row.value
             }

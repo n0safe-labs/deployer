@@ -1,7 +1,11 @@
-import { Context } from 'effect'
 import { and, desc, eq, lt, or } from 'drizzle-orm'
+import { Context } from 'effect'
 
 import type { WorkloadAssertionClaims } from '@deployer/runtime-app-contracts'
+import {
+    runtimeAppAuditEvents,
+    type RuntimeAppAuditOutcome,
+} from '@deployer/schema/global/runtime/runtime-app-audit'
 import {
     runtimeAppVolumeSnapshotOperations,
     type RuntimeAppVolumeSnapshotKind,
@@ -10,10 +14,6 @@ import {
     type RuntimeAppVolumeSnapshotProvider,
     type RuntimeAppVolumeSnapshotStatus,
 } from '@deployer/schema/global/runtime/runtime-app-native-volume-snapshots'
-import {
-    runtimeAppAuditEvents,
-    type RuntimeAppAuditOutcome,
-} from '@deployer/schema/global/runtime/runtime-app-audit'
 import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/database/services/global-database.service'
 
 export type RuntimeVolumeSnapshotOperationRow =

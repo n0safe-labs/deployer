@@ -15,6 +15,7 @@ import {
     Panel,
     ReadError,
     SearchInput,
+    SegmentedControl,
     Select,
     Skeleton,
     StatusMark,
@@ -28,6 +29,8 @@ import {
     useTraceSearch,
     useTraceStatus,
 } from '@/domains/platform-metrics/hooks'
+import { TraceExplorerPanel } from '@/domains/traces/components/trace-explorer-panel'
+import { tracesCopy } from '@/domains/traces/copy'
 import { readErrorFacts } from '@/domains/platform-metrics/model'
 import {
     RANGE_PRESETS,
@@ -43,6 +46,8 @@ import { Metrics, MetricsDashboards } from '@/routes'
 import { TraceWaterfall } from './_components/trace-waterfall'
 
 const RANGE_VALUES = RANGE_PRESETS.map((entry) => entry.value)
+const TRACE_STORES = ['tempo', 'persisted_otlp'] as const
+type TraceStore = (typeof TRACE_STORES)[number]
 
 /** Search filters and the selected trace both live in the URL. */
 const TRACES = {
@@ -51,6 +56,59 @@ const TRACES = {
     minDurationMs: param.int(0, { min: 0 }),
     range: param.oneOf<RangePreset>(RANGE_VALUES, '1h'),
     traceId: param.string(),
+    store: param.oneOf<TraceStore>(TRACE_STORES, 'tempo'),
+}
+
+function TraceStoreSelector({
+    value,
+    onChange,
+}: {
+    value: TraceStore
+    onChange: (value: TraceStore) => void
+}) {
+    return (
+        <SegmentedControl
+            value={value}
+            onValueChange={(next) => {
+                onChange(next as TraceStore)
+            }}
+            aria-label={tracesCopy.storeSelectorLabel}
+            options={[
+                {
+                    value: 'tempo',
+                    label: tracesCopy.storeOptionTempo,
+                },
+                {
+                    value: 'persisted_otlp',
+                    label: tracesCopy.storeOptionPersisted,
+                },
+            ]}
+        />
+    )
+}
+
+export default function TracesPage() {
+    const { state, set } = useUrlState(TRACES)
+    if (state.store === 'persisted_otlp') {
+        return (
+            <PageFrame>
+                <PageHeader
+                    title={tracesCopy.pageTitle}
+                    description={tracesCopy.pageDescription}
+                    actions={
+                        <TraceStoreSelector
+                            value={state.store}
+                            onChange={(store) => {
+                                set({ store })
+                            }}
+                        />
+                    }
+                />
+                <TraceExplorerPanel />
+            </PageFrame>
+        )
+    }
+    return <TempoTraces />
 }
 
 /**
@@ -61,7 +119,7 @@ const TRACES = {
  * instead of showing an empty table. The window is anchored once per search so a
  * slow answer cannot drift away from the request that produced it.
  */
-export default function TracesPage() {
+function TempoTraces() {
     const { state, set } = useUrlState(TRACES)
     const status = useTraceStatus()
     const [anchor, setAnchor] = useState(() => Date.now())
@@ -196,6 +254,12 @@ export default function TracesPage() {
                 }
                 actions={
                     <>
+                        <TraceStoreSelector
+                            value={state.store}
+                            onChange={(store) => {
+                                set({ store })
+                            }}
+                        />
                         <Button asChild variant="quiet">
                             <AppLink href={Metrics()}>Metrics</AppLink>
                         </Button>

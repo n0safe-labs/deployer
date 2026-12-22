@@ -33,13 +33,13 @@ import { UploadSourceProvider } from '@/modules/providers/code/upload/services/u
 import { SourceGitPort } from '@/modules/providers/providers.ports'
 import { ComposeRuntimeRunner } from '@/modules/runners/compose/compose-runtime-runner.service'
 import { DockerRuntimeRunner } from '@/modules/runners/docker/docker-runtime-runner.service'
+import { WorkloadEgress } from '@/modules/runners/egress/workload-egress.service'
 import { KubernetesRuntimeRunner } from '@/modules/runners/kubernetes/kubernetes-runtime-runner/kubernetes-runtime-runner.service'
 import { NomadRuntimeRunner } from '@/modules/runners/nomad/nomad-runtime-runner/nomad-runtime-runner.service'
 import { RegistryCredentials } from '@/modules/runners/registry-credentials.service'
 import { RunnerEnvPort } from '@/modules/runners/runners.ports'
 import { RuntimeRunnerRegistry } from '@/modules/runners/runtime-runner-registry.service'
 import { SwarmRuntimeRunner } from '@/modules/runners/swarm/swarm-runtime-runner.service'
-import { WorkloadEgress } from '@/modules/runners/egress/workload-egress.service'
 import { run as runEffect } from '@/modules/runners/testing'
 
 import {
@@ -57,7 +57,6 @@ import { InMemoryDeploymentQueueRepository } from '../../queue/repositories/in-m
 import { InMemoryDeploymentRunRepository } from '../../repositories/in-memory-deployment-run.repository'
 import { StoragePolicyResolverRegistry } from '../../storage/policy/storage-policy-resolver-registry.service'
 import { StorageProviderRegistry } from '../../storage/storage-provider-registry.service'
-
 import { APPROVAL_JOB_HOLD_AVAILABLE_AT } from '../deployment-approval/deployment-approval.policy'
 import {
     DeploymentExecutionWorkflow,
@@ -70,14 +69,16 @@ import {
     DeploymentManifestTampered,
 } from '../deployment-manifest/deployment-manifest.errors'
 import { hashEnvironmentVariables } from '../deployment-request-resolution/deployment-request-resolution'
+import { PreviewTeardownService } from '../preview-teardown/preview-teardown.service'
+import { RuntimeDoorProvisioningService } from '../runtime-door-provisioning/runtime-door-provisioning.service'
+
 import {
     DeploymentService,
     type DeploymentServiceShape,
 } from './deployment.service'
-import { PreviewTeardownService } from '../preview-teardown/preview-teardown.service'
 
-import type { DynamicEnvironmentRow } from '../dynamic-environment/dynamic-environment'
 import type { DeploymentRunRepositoryRequirements } from '../../repositories/deployment-run.repository'
+import type { DynamicEnvironmentRow } from '../dynamic-environment/dynamic-environment'
 
 /**
  * The in-memory run ledger reuses the real shape, whose methods name the database tags they yield.
@@ -177,6 +178,14 @@ describe('DeploymentService', () => {
     let mockIngressRefresher: any
     let mockTeardownService: {
         teardownResources: ReturnType<typeof vi.fn>
+    }
+    let mockRuntimeDoorProvisioningService: {
+        deleteDeployment: ReturnType<typeof vi.fn>
+        provisionRuntimeDoor: ReturnType<typeof vi.fn>
+        reconcileRuntimeDoor: ReturnType<typeof vi.fn>
+        applyDeployment: ReturnType<typeof vi.fn>
+        reconcileDeployment: ReturnType<typeof vi.fn>
+        getDeploymentResources: ReturnType<typeof vi.fn>
     }
     const now = '2024-01-01T00:00:00.000Z'
 
@@ -545,6 +554,53 @@ describe('DeploymentService', () => {
             ),
         }
 
+        const mockRuntimeDoorSuccess = {
+            ok: true,
+            status: 'succeeded',
+            operation: null,
+            resources: [],
+            refusalCode: null,
+            dependency: null,
+            manualPath: null,
+            reason: null,
+            idempotentReplay: false,
+            persisted: true,
+        }
+        mockRuntimeDoorProvisioningService = {
+            deleteDeployment: vi.fn(() =>
+                Effect.succeed(mockRuntimeDoorSuccess)
+            ),
+            provisionRuntimeDoor: vi.fn(() =>
+                Effect.succeed({
+                    ok: true,
+                    status: 'succeeded',
+                    resources: [],
+                    refusalCode: null,
+                    dependency: null,
+                    manualPath: null,
+                    reason: null,
+                })
+            ),
+            reconcileRuntimeDoor: vi.fn(() =>
+                Effect.succeed({
+                    ok: true,
+                    status: 'succeeded',
+                    resources: [],
+                    refusalCode: null,
+                    dependency: null,
+                    manualPath: null,
+                    reason: null,
+                })
+            ),
+            applyDeployment: vi.fn(() =>
+                Effect.succeed(mockRuntimeDoorSuccess)
+            ),
+            reconcileDeployment: vi.fn(() =>
+                Effect.succeed(mockRuntimeDoorSuccess)
+            ),
+            getDeploymentResources: vi.fn(() => Effect.succeed([])),
+        }
+
         mockDeploymentQueueEventService = {
             emit: vi.fn(),
         }
@@ -705,6 +761,9 @@ describe('DeploymentService', () => {
                 tokenFileBaseDir: () => tokenRootDir,
                 tokenFileUid: process.getuid?.() ?? null,
                 tokenFileGid: process.getgid?.() ?? null,
+                // This suite never exercises fleet placement; skip the default
+                // resolver's RuntimeDb admission lookup.
+                resolveCredentialPlacement: () => Promise.resolve(null),
             }
         )
         // Test-only construction: `live` takes its collaborators positionally, exactly as the module wires them.
@@ -737,6 +796,10 @@ describe('DeploymentService', () => {
                             Effect.provideService(
                                 PreviewTeardownService,
                                 mockTeardownService as never
+                            ),
+                            Effect.provideService(
+                                RuntimeDoorProvisioningService,
+                                mockRuntimeDoorProvisioningService as never
                             ),
                             // The registry yields the provider for the source type; each provider
                             // yields its collaborators when `resolveSourceCheckout` runs.
@@ -3845,7 +3908,137 @@ describe('DeploymentService', () => {
             expect(mockTeardownService.teardownResources).toHaveBeenCalledWith(
                 'deploy-1'
             )
+            expect(
+                mockRuntimeDoorProvisioningService.deleteDeployment
+            ).not.toHaveBeenCalled()
             expect(mockRepository.delete).toHaveBeenCalledWith('deploy-1')
+        })
+
+        it('deletes tracked Kubernetes runtime-door resources before dropping the row', async () => {
+            mockRepository.findById.mockResolvedValue({
+                ...mockDeployment,
+                status: 'success',
+                organizationId: 'org-1',
+                releaseManifest: {
+                    plan: {
+                        runner: 'kubernetes',
+                        runtimeRunnerOptions: {
+                            runner: 'kubernetes',
+                            kubernetes: {
+                                clusterId:
+                                    '11111111-1111-4111-8111-111111111111',
+                                namespace: 'team-a',
+                            },
+                        },
+                    },
+                },
+            })
+            mockRepository.getServiceProjectId.mockResolvedValue('project-1')
+            mockRepository.delete.mockResolvedValue(undefined)
+
+            await expect(
+                service.deleteDeployment('deploy-1', 'user-1')
+            ).resolves.toBeUndefined()
+            expect(
+                mockRuntimeDoorProvisioningService.deleteDeployment
+            ).toHaveBeenCalledWith({
+                principal: {
+                    actorId: 'user-1',
+                    organizationId: 'org-1',
+                    projectId: 'project-1',
+                    serviceId: 'service-1',
+                    deploymentId: 'deploy-1',
+                },
+                scope: {
+                    organizationId: 'org-1',
+                    projectId: 'project-1',
+                    serviceId: 'service-1',
+                    deploymentId: 'deploy-1',
+                    environment: 'production',
+                    workloadId: 'service-1:production',
+                },
+                provider: 'kubernetes',
+                clusterId: '11111111-1111-4111-8111-111111111111',
+                namespace: 'team-a',
+            })
+            expect(mockRepository.delete).toHaveBeenCalledWith('deploy-1')
+        })
+
+        it('deletes tracked Nomad runtime-door resources before dropping the row', async () => {
+            mockRepository.findById.mockResolvedValue({
+                ...mockDeployment,
+                status: 'success',
+                organizationId: 'org-1',
+                releaseManifest: {
+                    plan: {
+                        runner: 'nomad',
+                        runtimeRunnerOptions: {
+                            runner: 'nomad',
+                            nomad: {
+                                nomadNamespace: 'batch',
+                                datacenter: 'dc2',
+                            },
+                        },
+                    },
+                },
+            })
+            mockRepository.getServiceProjectId.mockResolvedValue('project-1')
+            mockRepository.delete.mockResolvedValue(undefined)
+
+            await expect(
+                service.deleteDeployment('deploy-1', 'user-1')
+            ).resolves.toBeUndefined()
+            expect(
+                mockRuntimeDoorProvisioningService.deleteDeployment
+            ).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    provider: 'nomad',
+                    namespace: 'batch',
+                    datacenter: 'dc2',
+                })
+            )
+            expect(mockRepository.delete).toHaveBeenCalledWith('deploy-1')
+        })
+
+        it('refuses to drop the row when runtime-door delete is refused', async () => {
+            mockRepository.findById.mockResolvedValue({
+                ...mockDeployment,
+                status: 'success',
+                organizationId: 'org-1',
+                releaseManifest: {
+                    plan: {
+                        runner: 'kubernetes',
+                        runtimeRunnerOptions: {
+                            runner: 'kubernetes',
+                            kubernetes: {
+                                clusterId:
+                                    '11111111-1111-4111-8111-111111111111',
+                                namespace: 'team-a',
+                            },
+                        },
+                    },
+                },
+            })
+            mockRepository.getServiceProjectId.mockResolvedValue('project-1')
+            mockRuntimeDoorProvisioningService.deleteDeployment.mockReturnValue(
+                Effect.succeed({
+                    ok: false,
+                    status: 'refused',
+                    operation: null,
+                    resources: [],
+                    refusalCode: 'ownership_conflict',
+                    dependency: null,
+                    manualPath: 'manual: cleanup policy',
+                    reason: 'foreign policy blocks delete',
+                    idempotentReplay: false,
+                    persisted: true,
+                })
+            )
+
+            await expect(
+                service.deleteDeployment('deploy-1', 'user-1')
+            ).rejects.toThrow(/ownership_conflict/)
+            expect(mockRepository.delete).not.toHaveBeenCalled()
         })
 
         it('refuses to delete a running deployment with a 409 (DEPLOY-077)', async () => {

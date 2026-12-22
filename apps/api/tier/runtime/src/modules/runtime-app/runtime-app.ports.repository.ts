@@ -1,5 +1,5 @@
-import { Context } from 'effect'
 import { and, asc, desc, eq, gte, inArray, lte } from 'drizzle-orm'
+import { Context } from 'effect'
 
 import type { WorkloadAssertionClaims } from '@deployer/runtime-app-contracts'
 import { runtimeAppAuditEvents } from '@deployer/schema/global/runtime/runtime-app-audit'
@@ -7,18 +7,19 @@ import {
     runtimeAppPortPublications,
     type RuntimeAppPortPublicationRow,
 } from '@deployer/schema/global/runtime/runtime-app-h04-sidecars'
+import { runtimeAppSidecars } from '@deployer/schema/global/runtime/runtime-app-h04-sidecars'
 import { runtimePortLeases } from '@deployer/schema/global/runtime/runtime-app-port-leases'
 import { runtimeAppProcesses } from '@deployer/schema/global/runtime/runtime-app-processes'
-import { runtimeAppSidecars } from '@deployer/schema/global/runtime/runtime-app-h04-sidecars'
 import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/database/services/global-database.service'
 
-import type { RuntimeAppG04AuditEvent } from './runtime-app.g04.rules'
 import {
     activePublicationStatuses,
     type RuntimeAppPublicPortProtocol,
     type RuntimePortPublicationPatch,
     type RuntimePortPublicationRecord,
 } from './runtime-app.ports.rules'
+
+import type { RuntimeAppG04AuditEvent } from './runtime-app.g04.rules'
 
 export type RuntimePortPublicationAuditEvent = RuntimeAppG04AuditEvent
 
@@ -108,7 +109,7 @@ function mapPublicationRow(
         releasedAt: row.releasedAt,
         idempotencyKey: row.idempotencyKey,
         requestFingerprint: row.requestFingerprint,
-        metadata: row.metadata ?? {},
+        metadata: row.metadata,
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
     }
@@ -233,7 +234,11 @@ export class RuntimeAppPortsRepository extends Context.Service<
                     updatedAt: row.updatedAt,
                 })
                 .returning()
-            return mapPublicationRow(rows[0]!)
+            const inserted = rows[0]
+            if (inserted === undefined) {
+                throw new Error('Port publication insert returned no row')
+            }
+            return mapPublicationRow(inserted)
         }
 
         async updatePublication(
@@ -242,9 +247,7 @@ export class RuntimeAppPortsRepository extends Context.Service<
             patch: RuntimePortPublicationPatch
         ): Promise<RuntimePortPublicationRecord | null> {
             const { updatedAt: patchUpdatedAt, ...rest } = patch
-            const clean = Object.fromEntries(
-                Object.entries(rest).filter(([, value]) => value !== undefined)
-            )
+            const clean = Object.fromEntries(Object.entries(rest))
             const rows = await this.db
                 .update(runtimeAppPortPublications)
                 .set({

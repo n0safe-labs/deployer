@@ -11,6 +11,7 @@ import { inboxContract } from './modules/attention/inbox'
 import { auditStreamContract } from './modules/audit-stream/audit-stream'
 import { authContract } from './modules/auth/auth'
 import { backupsContract } from './modules/backups/backups'
+import { backupDestinationsContract } from './modules/backups/backup-destinations'
 import { billingContract } from './modules/billing/billing'
 import { briefContract } from './modules/brief'
 import { buildServersContract } from './modules/builds/build-servers'
@@ -41,6 +42,8 @@ import { environmentsCloneContract } from './modules/environments-clone'
 import { environmentsDiffContract } from './modules/environments-diff'
 import { bffEnvironmentsMatrixContract } from './modules/environments-matrix'
 import { environmentsPauseContract } from './modules/environments-pause'
+import { bffClusterSetupContract } from './modules/cluster-setup/contract'
+import { bffSafeFaultDrillsContract } from './modules/game-day-drills/contract'
 import { bffFailoverExecutionContract } from './modules/failover-execution/contract'
 import { fleetContract } from './modules/fleet/fleet'
 import { boardContract } from './modules/releases/board'
@@ -91,9 +94,12 @@ import { inboundWebhooksContract } from './modules/webhooks/inbound-webhooks'
 import { webhooksContract } from './modules/webhooks/webhooks'
 import { workloadIdentityContract } from './modules/identity/workload-identity'
 import { monitorsContract } from './modules/monitors/monitors'
+import { heartbeatNotificationsContract } from './modules/monitors/heartbeat-notifications'
 import { tracesContract } from './modules/traces/traces'
 import { statusDomainsContract } from './modules/status-domains/status-domains'
+import { statusDomainsRoutingContract } from './modules/status-domains/routing'
 import { statusPageAdminContract } from './modules/status-page-admin/status-page-admin'
+import { bffSchemaCompatibilityContract } from './modules/schema-compatibility/contract'
 import { bffNodeTelemetryContract } from './modules/node-telemetry/node-telemetry'
 import { bffRegistryMutationsContract } from './modules/registry-mutations/registry-mutations'
 
@@ -140,6 +146,7 @@ type BffContractShape = {
     alerts: typeof alertsContract
     audit: typeof platformAuditContract
     backups: typeof backupsContract
+    backupDestinations: typeof backupDestinationsContract
     diagnostics: typeof diagnosticsContract
     devSessions: typeof devSessionsBffContract
     environmentsPause: typeof environmentsPauseContract
@@ -205,13 +212,18 @@ type BffContractShape = {
     traces: typeof tracesContract
     connectors: typeof connectorsContract
     monitors: typeof monitorsContract
+    heartbeatNotifications: typeof heartbeatNotificationsContract
     retention: typeof bffRetentionContract
     auditStream: typeof auditStreamContract
     accessReviewExtension: typeof accessReviewExtensionContract
     statusPageAdmin: typeof statusPageAdminContract
     statusDomains: typeof statusDomainsContract
+    statusDomainsRouting: typeof statusDomainsRoutingContract
     inboundWebhooks: typeof inboundWebhooksContract
     failoverExecution: typeof bffFailoverExecutionContract
+    clusterSetup: typeof bffClusterSetupContract
+    schemaCompatibility: typeof bffSchemaCompatibilityContract
+    safeFaultDrills: typeof bffSafeFaultDrillsContract
     nodeTelemetry: typeof bffNodeTelemetryContract
     scheduleExecutors: typeof bffScheduleExecutorsContract
     registryMutations: typeof bffRegistryMutationsContract
@@ -239,6 +251,7 @@ export const bffContract: BffContractShape = oc.router({
     alerts: alertsContract,
     audit: platformAuditContract,
     backups: backupsContract,
+    backupDestinations: backupDestinationsContract,
     diagnostics: diagnosticsContract,
     devSessions: devSessionsBffContract,
     environmentsPause: environmentsPauseContract,
@@ -304,13 +317,18 @@ export const bffContract: BffContractShape = oc.router({
     traces: tracesContract,
     connectors: connectorsContract,
     monitors: monitorsContract,
+    heartbeatNotifications: heartbeatNotificationsContract,
     retention: bffRetentionContract,
     auditStream: auditStreamContract,
     accessReviewExtension: accessReviewExtensionContract,
     statusPageAdmin: statusPageAdminContract,
     statusDomains: statusDomainsContract,
+    statusDomainsRouting: statusDomainsRoutingContract,
     inboundWebhooks: inboundWebhooksContract,
     failoverExecution: bffFailoverExecutionContract,
+    clusterSetup: bffClusterSetupContract,
+    schemaCompatibility: bffSchemaCompatibilityContract,
+    safeFaultDrills: bffSafeFaultDrillsContract,
     nodeTelemetry: bffNodeTelemetryContract,
     scheduleExecutors: bffScheduleExecutorsContract,
     registryMutations: bffRegistryMutationsContract,
@@ -351,6 +369,7 @@ export * from './modules/notifications/notifications'
 export * from './modules/onboarding'
 export * from './modules/alerts/alerts'
 export * from './modules/backups/backups'
+export * from './modules/backups/backup-destinations'
 export * from './modules/dev-sessions'
 export * from './modules/comments'
 export * from './modules/activity'
@@ -411,13 +430,18 @@ export * from './modules/containers/stacks'
 export * from './modules/traces/traces'
 export * from './modules/connectors/connectors'
 export * from './modules/monitors/monitors'
+export * from './modules/monitors/heartbeat-notifications'
 export * from './modules/retention/retention'
 export * from './modules/audit-stream/audit-stream'
 export * from './modules/access-review/access-review'
 export * from './modules/status-page-admin/status-page-admin'
 export * from './modules/status-domains/status-domains'
+export * from './modules/status-domains/routing'
 export * from './modules/webhooks/inbound-webhooks'
 export * from './modules/failover-execution'
+export * from './modules/cluster-setup'
+export * from './modules/schema-compatibility'
+export * from './modules/game-day-drills'
 export * from './modules/node-telemetry'
 export * from './modules/schedule-executors'
 export * from './modules/registry-mutations'

@@ -165,7 +165,8 @@ function parseEnvSockets(): Record<string, string> {
             throw cause
         }
         throw new Error(
-            'admin_sockets_invalid: NODE_AGENT_ADMIN_SOCKETS is not valid JSON'
+            'admin_sockets_invalid: NODE_AGENT_ADMIN_SOCKETS is not valid JSON',
+            { cause: cause }
         )
     }
 }
@@ -232,13 +233,13 @@ function probePayload(
         return { ...common, mode: 'command', command }
     }
     const explicitUrl =
-        target.healthCheckUrl?.trim() || target.domainUrl?.trim() || ''
+        target.healthCheckUrl?.trim() ?? target.domainUrl?.trim() ?? ''
     const port = target.healthCheckPort ?? target.port
     let url = explicitUrl
     if (url === '' && port !== null) {
-        const scheme = target.healthCheckScheme?.trim() || 'http'
-        const host = target.healthCheckHost?.trim() || '127.0.0.1'
-        const path = target.healthCheckPath?.trim() || '/'
+        const scheme = target.healthCheckScheme?.trim() ?? 'http'
+        const host = target.healthCheckHost?.trim() ?? '127.0.0.1'
+        const path = target.healthCheckPath?.trim() ?? '/'
         const normalizedPath = path.startsWith('/') ? path : `/${path}`
         url = `${scheme}://${host}:${String(port)}${normalizedPath}`
     }
@@ -280,7 +281,7 @@ export class NodeAdminHealthProbePort implements AppHealthProbePortShape {
         if (configured !== undefined && configured.length > 0) {
             return configured
         }
-        // eslint-disable-next-line turbo/no-undeclared-env-vars -- admin socket mount, not a build input
+
         const fromEnv = process.env.NODE_AGENT_ADMIN_SOCKET
         if (typeof fromEnv === 'string' && fromEnv.length > 0) return fromEnv
         return DEFAULT_AGENT_ADMIN_SOCKET
@@ -347,7 +348,7 @@ export class NodeAdminHealthProbePort implements AppHealthProbePortShape {
                 })
             }
             const link = injected
-                ? this.options.link!(resolved.socketPath)
+                ? this.options.link(resolved.socketPath)
                 : agentLink(resolved.socketPath)
             try {
                 const timeoutMs = Math.max(1, input.timeoutMs || this.timeoutMs)
@@ -356,7 +357,7 @@ export class NodeAdminHealthProbePort implements AppHealthProbePortShape {
                     Promise.resolve(
                         link.call(['probe', 'exec'], payload, {
                             context: {},
-                        }) as Promise<unknown>
+                        })
                     ),
                     timeoutMs
                 )
@@ -515,7 +516,7 @@ export class HttpAppHealthReportPort implements AppHealthReportPortShape {
                 error: `health_report_unavailable: dependency ${RUNTIME_APP_HEALTH_REPORT_DEPENDENCY}; manual path ${RUNTIME_APP_HEALTH_REPORT_MANUAL_PATH}`,
             }
         }
-        let secret: string | null = null
+        let secret: string | null
         try {
             secret = (await this.options.secret?.()) ?? null
         } catch (cause) {
@@ -585,7 +586,9 @@ export class HttpAppHealthReportPort implements AppHealthReportPortShape {
         const fetchImpl = this.options.fetch ?? fetch
         const controller = new AbortController()
         const timer = setTimeout(
-            () => controller.abort(),
+            () => {
+                controller.abort()
+            },
             Math.max(1, this.options.timeoutMs ?? 5_000)
         )
         try {

@@ -1,15 +1,26 @@
-import { and, eq } from 'drizzle-orm'
-
-import { Effect } from 'effect'
-
 import { isRecord } from '@n0safe-labs/type-guards'
+
 import type { EffectHostShape } from '@deployer/nest-effect'
-import { clusterNodes } from '@deployer/schema/global/fleet/cluster'
 
-import { RuntimeDb } from '../../../../core/database/runtime-db'
-
-import { WorkloadCredentialTargetError } from './workload-credential-lifecycle.errors'
+import {
+    loadFleetAdmissionSnapshotEffect,
+    loadFleetClusterNodesEffect,
+} from './deployment-fleet-admission.loader'
+import {
+    evaluateFleetAdmission,
+    evaluateFleetProjectQuota,
+    extractFleetAdmissionWorkload,
+} from './deployment-fleet-admission.rules'
+import {
+    fleetAdmissionErrorForRefusal,
+    WorkloadCredentialTargetError,
+} from './workload-credential-lifecycle.errors'
 import { WorkloadCredentialSyncError } from './workload-token.errors'
+
+import type {
+    FleetAdmissionClusterNode,
+    FleetAdmissionSnapshot,
+} from './deployment-fleet-admission.rules'
 
 export type PersistedDeploymentPlacement = {
     readonly constraints: readonly string[]
@@ -24,21 +35,7 @@ export type ParsedPlacementConstraint = {
     readonly value: string
 }
 
-export type PlacementClusterNode = {
-    readonly nodeId: string
-    readonly swarmNodeId?: string | null
-    readonly displayName?: string | null
-    readonly hostname?: string | null
-    readonly role?: string | null
-    readonly swarmRole?: string | null
-    readonly labels?: Readonly<Record<string, string>> | null
-    readonly metadata?: Readonly<Record<string, unknown>> | null
-    readonly status?: string | null
-    readonly healthy?: boolean | null
-    readonly availability?: string | null
-    readonly capabilities?: unknown
-    readonly serverUrl?: string | null
-}
+export type PlacementClusterNode = FleetAdmissionClusterNode
 
 type NormalizedClusterNode = {
     readonly nodeId: string
@@ -50,9 +47,7 @@ type NormalizedClusterNode = {
 }
 
 export type DeploymentManifestPlacementRepository = {
-    readonly findDeploymentManifest?: (
-        deploymentId: string
-    ) => Promise<unknown | null>
+    readonly findDeploymentManifest?: (deploymentId: string) => Promise<unknown>
     readonly findById?: (
         deploymentId: string
     ) => Promise<{ readonly releaseManifest?: unknown } | null>
@@ -102,10 +97,10 @@ export function extractPersistedPlacement(
         ? manifest.effectiveConfig
         : null
     const rawCandidates: unknown[] = []
-    if (runnerOptions !== null && runnerOptions.placement !== undefined) {
+    if (runnerOptions?.placement !== undefined) {
         rawCandidates.push(runnerOptions.placement)
     }
-    if (effectiveConfig !== null && effectiveConfig.placement !== undefined) {
+    if (effectiveConfig?.placement !== undefined) {
         rawCandidates.push(effectiveConfig.placement)
     }
     for (const candidate of rawCandidates) {
@@ -267,10 +262,32 @@ function satisfiesConstraint(
     }
 }
 
+/**
+ * Whether a cluster node matches the parsed persisted placement constraints.
+ * Shared with the Swarm runner's admission guard so both resolve the same
+ * candidate node set.
+ */
+export function placementClusterNodeMatchesConstraints(
+    candidate: PlacementClusterNode,
+    constraints: readonly ParsedPlacementConstraint[]
+): boolean {
+    const node = normalizeClusterNode(candidate)
+    if (node.nodeId.trim().length === 0) return false
+    return constraints.every((constraint) =>
+        satisfiesConstraint(node, constraint)
+    )
+}
+
 export type ResolveDeploymentCredentialPlacementInput = {
     readonly deploymentId: string
-    readonly loadManifest: () => Promise<unknown | null>
+    readonly loadManifest: () => Promise<unknown>
     readonly loadNodes: () => Promise<readonly PlacementClusterNode[]>
+    /**
+     * Fleet allocation/capacity/drain-state + project quota snapshot. Omitted
+     * by legacy callers/specs, which keeps the pre-admission placement
+     * behavior; production factories always supply the RuntimeDb loader.
+     */
+    readonly loadAdmission?: () => Promise<FleetAdmissionSnapshot | null>
 }
 
 /**
@@ -283,7 +300,7 @@ export type ResolveDeploymentCredentialPlacementInput = {
 export async function resolveDeploymentCredentialPlacement(
     input: ResolveDeploymentCredentialPlacementInput
 ): Promise<readonly string[] | null> {
-    let manifest: unknown | null
+    let manifest: unknown
     try {
         manifest = await input.loadManifest()
     } catch (error) {
@@ -292,31 +309,116 @@ export async function resolveDeploymentCredentialPlacement(
         })
     }
     const placement = extractPersistedPlacement(manifest)
-    if (placement === null) return null
-    const constraints = placement.constraints.map(parsePlacementConstraint)
-    let nodes: readonly PlacementClusterNode[]
-    try {
-        nodes = await input.loadNodes()
-    } catch (error) {
-        throw new WorkloadCredentialSyncError({
-            reason: `could not read cluster node inventory (cluster_nodes) for deployment '${input.deploymentId}' from the platform database: ${describeError(error)}. Verify the platform Postgres connection and the cluster_nodes inventory, then retry.`,
-        })
+    const workload = extractFleetAdmissionWorkload(manifest)
+
+    const loadNodes = async (): Promise<readonly PlacementClusterNode[]> => {
+        try {
+            return await input.loadNodes()
+        } catch (error) {
+            throw new WorkloadCredentialSyncError({
+                reason: `could not read cluster node inventory (cluster_nodes) for deployment '${input.deploymentId}' from the platform database: ${describeError(error)}. Verify the platform Postgres connection and the cluster_nodes inventory, then retry.`,
+            })
+        }
     }
-    const matched = new Set<string>()
-    for (const candidate of nodes) {
-        if (!isEligibleClusterNode(candidate)) continue
-        const node = normalizeClusterNode(candidate)
+    const loadAdmission = async (): Promise<FleetAdmissionSnapshot | null> => {
+        if (input.loadAdmission === undefined) return null
+        try {
+            return await input.loadAdmission()
+        } catch (error) {
+            throw new WorkloadCredentialSyncError({
+                reason: `could not read fleet allocation/capacity admission data (cluster_server_allocations, node_drain_states, projects) for deployment '${input.deploymentId}' from the platform database: ${describeError(error)}. Verify the platform Postgres connection and the fleet allocation ledger, then retry.`,
+            })
+        }
+    }
+    const evaluateQuota = (snapshot: FleetAdmissionSnapshot | null): void => {
+        if (snapshot?.quota === null || snapshot?.quota === undefined) return
+        const refusal = evaluateFleetProjectQuota({
+            settings: snapshot.quota.settings,
+            plan: snapshot.quota.plan,
+            usage: snapshot.quota.usage,
+            workload,
+        })
+        if (refusal !== null) throw fleetAdmissionErrorForRefusal(refusal)
+    }
+
+    // No persisted placement constraints: legacy local fallback stays unless
+    // admission data is supplied and either the project quota or the fleet
+    // allocation ledger refuses every node.
+    if (placement === null) {
+        if (input.loadAdmission === undefined) return null
+        const snapshot = await loadAdmission()
+        if (snapshot === null) return null
+        evaluateQuota(snapshot)
+        const ledgerActive =
+            snapshot.allocations.length > 0 ||
+            (snapshot.drainStates ?? []).some(
+                (state) =>
+                    state.state === 'paused' || state.state === 'draining'
+            )
+        if (!ledgerActive) return null
+        const nodes = await loadNodes()
+        if (nodes.length === 0) return null
+        const decision = evaluateFleetAdmission({
+            nodes,
+            snapshot,
+            workload,
+        })
+        const firstRefusal = decision.refusals[0]
         if (
-            node.nodeId.trim().length === 0 ||
+            decision.allowedNodeIds.length === 0 &&
+            firstRefusal !== undefined
+        ) {
+            throw fleetAdmissionErrorForRefusal(firstRefusal)
+        }
+        return null
+    }
+
+    const constraints = placement.constraints.map(parsePlacementConstraint)
+    const nodes = await loadNodes()
+    const matched: PlacementClusterNode[] = []
+    for (const candidate of nodes) {
+        const node = normalizeClusterNode(candidate)
+        if (node.nodeId.trim().length === 0) continue
+        if (
             !constraints.every((constraint) =>
                 satisfiesConstraint(node, constraint)
             )
         ) {
             continue
         }
-        matched.add(node.nodeId)
+        matched.push(candidate)
     }
-    const resolved = [...matched].sort()
+    if (matched.length === 0) {
+        throw new WorkloadCredentialTargetError({
+            reason: `placement constraints [${placement.constraints.join(', ')}] matched no eligible cluster nodes for deployment '${input.deploymentId}'`,
+        })
+    }
+
+    if (input.loadAdmission !== undefined) {
+        const snapshot = await loadAdmission()
+        if (snapshot !== null) {
+            evaluateQuota(snapshot)
+            const decision = evaluateFleetAdmission({
+                nodes: matched,
+                snapshot,
+                workload,
+            })
+            if (decision.allowedNodeIds.length > 0) {
+                return [...new Set(decision.allowedNodeIds)].sort()
+            }
+            const firstRefusal = decision.refusals[0]
+            if (firstRefusal !== undefined) {
+                throw fleetAdmissionErrorForRefusal(firstRefusal)
+            }
+        }
+    }
+
+    const matchedEligible: string[] = []
+    for (const candidate of matched) {
+        if (!isEligibleClusterNode(candidate)) continue
+        matchedEligible.push(normalizeClusterNode(candidate).nodeId)
+    }
+    const resolved = [...new Set(matchedEligible)].sort()
     if (resolved.length === 0) {
         throw new WorkloadCredentialTargetError({
             reason: `placement constraints [${placement.constraints.join(', ')}] matched no eligible cluster nodes for deployment '${input.deploymentId}'`,
@@ -327,55 +429,20 @@ export async function resolveDeploymentCredentialPlacement(
 
 /**
  * RuntimeDB-backed cluster_nodes inventory read used by the production
- * placement resolver. Only active, healthy rows are selected here; the
+ * placement resolver. Every row is selected so the admission evaluator can
+ * return typed drain/cordon refusals instead of hiding blocked nodes; the
  * resolver re-checks status/availability so pure tests can inject rows.
  */
 export function loadPlacementClusterNodes(input: {
     readonly host: Pick<EffectHostShape, 'run'>
 }): Promise<readonly PlacementClusterNode[]> {
-    return input.host.run(
-        Effect.gen(function* () {
-            const database = yield* RuntimeDb
-            return yield* database.use(async (db) => {
-                const rows = await db
-                    .select({
-                        nodeId: clusterNodes.nodeId,
-                        swarmNodeId: clusterNodes.swarmNodeId,
-                        displayName: clusterNodes.displayName,
-                        labels: clusterNodes.labels,
-                        metadata: clusterNodes.metadata,
-                        status: clusterNodes.status,
-                        healthy: clusterNodes.healthy,
-                        capabilities: clusterNodes.capabilities,
-                        serverUrl: clusterNodes.serverUrl,
-                    })
-                    .from(clusterNodes)
-                    .where(
-                        and(
-                            eq(clusterNodes.status, 'active'),
-                            eq(clusterNodes.healthy, true)
-                        )
-                    )
-                return rows.map((row) => ({
-                    nodeId: row.nodeId,
-                    swarmNodeId: row.swarmNodeId,
-                    displayName: row.displayName,
-                    labels: row.labels,
-                    metadata: row.metadata,
-                    status: row.status,
-                    healthy: row.healthy,
-                    capabilities: row.capabilities,
-                    serverUrl: row.serverUrl,
-                }))
-            })
-        })
-    )
+    return input.host.run(loadFleetClusterNodesEffect())
 }
 
 function createManifestLoader(
     repository: DeploymentManifestPlacementRepository,
     deploymentId: string
-): () => Promise<unknown | null> {
+): () => Promise<unknown> {
     return async () => {
         if (typeof repository.findDeploymentManifest === 'function') {
             const row = await repository.findDeploymentManifest(deploymentId)
@@ -383,7 +450,7 @@ function createManifestLoader(
         }
         if (typeof repository.findById === 'function') {
             const deployment = await repository.findById(deploymentId)
-            if (deployment !== null && deployment !== undefined) {
+            if (deployment !== null) {
                 return deployment.releaseManifest ?? null
             }
             return null
@@ -413,5 +480,9 @@ export function createDeploymentCredentialPlacementResolver(input: {
                 deploymentId
             ),
             loadNodes: () => loadPlacementClusterNodes({ host: input.host }),
+            loadAdmission: () =>
+                input.host.run(
+                    loadFleetAdmissionSnapshotEffect({ deploymentId })
+                ),
         })
 }

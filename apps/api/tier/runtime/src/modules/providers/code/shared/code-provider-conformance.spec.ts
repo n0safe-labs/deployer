@@ -7,11 +7,11 @@ import { describe, it, expect, vi } from 'vitest'
 
 import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules/deployment/crud'
 import { GlobalDatabaseService } from '@deployer/shared/core/modules/database/services/global-database.service'
+import { GitHubService } from '@deployer/shared/core/modules/git/github/services/github.service'
 import {
     GitService,
     type GitServiceShape,
 } from '@deployer/shared/core/modules/git/services/git.service'
-import { GitHubService } from '@deployer/shared/core/modules/git/github/services/github.service'
 
 import {
     RuntimeDatabasePort,

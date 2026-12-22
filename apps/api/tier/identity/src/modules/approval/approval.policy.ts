@@ -119,6 +119,101 @@ export const APPROVAL_ACTION_POLICIES: Readonly<
         ttlSec: 3_600,
         allowCapableBypass: true,
     },
+    // Elevation grants and break-glass bypasses mint or exercise privilege; no capable bypass.
+    'access.elevation.grant': {
+        actionType: 'access.elevation.grant',
+        permission: 'role:assign',
+        requiredApprovals: 1,
+        ttlSec: 3_600,
+        allowCapableBypass: false,
+    },
+    'access.break_glass': {
+        actionType: 'access.break_glass',
+        permission: 'deployment:break-glass',
+        requiredApprovals: 1,
+        ttlSec: 3_600,
+        allowCapableBypass: false,
+    },
+    // MCP writes are model-initiated: no model self-approval and no capable bypass. A different
+    // human must approve the exact action hash in the dashboard; the MCP server has no decide tool.
+    'mcp.deployments.trigger': {
+        actionType: 'mcp.deployments.trigger',
+        permission: 'deployment:create',
+        requiredApprovals: 1,
+        ttlSec: 3_600,
+        allowCapableBypass: false,
+    },
+    'mcp.deployments.rollback': {
+        actionType: 'mcp.deployments.rollback',
+        permission: 'deployment:rollback',
+        requiredApprovals: 1,
+        ttlSec: 3_600,
+        allowCapableBypass: false,
+    },
+    'mcp.deployments.scale': {
+        actionType: 'mcp.deployments.scale',
+        permission: 'service:update',
+        requiredApprovals: 1,
+        ttlSec: 3_600,
+        allowCapableBypass: false,
+    },
+    'mcp.deployments.cancel': {
+        actionType: 'mcp.deployments.cancel',
+        permission: 'deployment:cancel',
+        requiredApprovals: 1,
+        ttlSec: 3_600,
+        allowCapableBypass: false,
+    },
+    'mcp.deployments.retry': {
+        actionType: 'mcp.deployments.retry',
+        permission: 'deployment:create',
+        requiredApprovals: 1,
+        ttlSec: 3_600,
+        allowCapableBypass: false,
+    },
+    'mcp.deployments.promote': {
+        actionType: 'mcp.deployments.promote',
+        permission: 'deployment:promote',
+        requiredApprovals: 1,
+        ttlSec: 3_600,
+        allowCapableBypass: false,
+    },
+    'mcp.releaseSets.create': {
+        actionType: 'mcp.releaseSets.create',
+        permission: 'deployment:create',
+        requiredApprovals: 1,
+        ttlSec: 3_600,
+        allowCapableBypass: false,
+    },
+    'mcp.releaseSets.rollback': {
+        actionType: 'mcp.releaseSets.rollback',
+        permission: 'deployment:rollback',
+        requiredApprovals: 1,
+        ttlSec: 3_600,
+        allowCapableBypass: false,
+    },
+    'mcp.runtime.call': {
+        actionType: 'mcp.runtime.call',
+        permission: 'container:exec',
+        requiredApprovals: 1,
+        ttlSec: 3_600,
+        allowCapableBypass: false,
+    },
+    // Runtime-app supervised child workloads: creation and exec are high-risk container actions.
+    'processes.create': {
+        actionType: 'processes.create',
+        permission: 'container:write',
+        requiredApprovals: 1,
+        ttlSec: 3_600,
+        allowCapableBypass: false,
+    },
+    'processes.exec': {
+        actionType: 'processes.exec',
+        permission: 'container:exec',
+        requiredApprovals: 1,
+        ttlSec: 3_600,
+        allowCapableBypass: false,
+    },
 }
 
 const BY_PERMISSION = new Map<string, ApprovalPolicy>(

@@ -24,7 +24,6 @@ import {
     RuntimeAppPortLeasesService,
     type RuntimeAppPortLeasesServiceShape,
 } from './runtime-app.port-leases.service'
-import type { RuntimePortLeaseRecord } from './runtime-app.g04.rules'
 import {
     RuntimeAppPortExposurePort,
     type RuntimeAppPortExposurePortShape,
@@ -36,19 +35,21 @@ import {
     type RuntimeAppPortsRepositoryShape,
 } from './runtime-app.ports.repository'
 import {
-    RuntimeAppPortsService,
-    type RuntimeAppPortsExpiryResult,
-} from './runtime-app.ports.service'
-import {
     RUNTIME_APP_PUBLIC_PORT_HOST_DEPENDENCY,
     RUNTIME_APP_PUBLIC_PORT_POOL_DEPENDENCY,
     type RuntimePortPublicationPatch,
     type RuntimePortPublicationRecord,
 } from './runtime-app.ports.rules'
 import {
+    RuntimeAppPortsService,
+    type RuntimeAppPortsExpiryResult,
+} from './runtime-app.ports.service'
+import {
     RuntimeAppSidecarsRepository,
     type RuntimeAppSidecarsRepositoryShape,
 } from './runtime-app.sidecars.repository'
+
+import type { RuntimePortLeaseRecord } from './runtime-app.g04.rules'
 import type { RuntimeAppSidecarRecord } from './runtime-app.sidecars.rules'
 
 const NOW = new Date('2026-01-05T00:00:00.000Z')
@@ -89,19 +90,19 @@ function makePortsHarness(
     }
     const state = {
         rows: [] as RuntimePortPublicationRecord[],
-        audits: [] as Array<{
+        audits: [] as {
             action: string
             outcome: string
             reason?: string | null
             metadata?: unknown
-        }>,
+        }[],
         ids: new Set<string>(),
         usedPorts: new Set<string>(),
         sidecars: new Map<string, Owned & { status: string }>(),
         processes: new Map<string, Owned & { status: string }>(),
     }
     const portKey = (nodeId: string, protocol: string, port: number) =>
-        `${nodeId}:${protocol}:${port}`
+        `${nodeId}:${protocol}:${String(port)}`
     const inScope = (row: Owned, c: WorkloadAssertionClaims | Owned) =>
         row.organizationId === c.organizationId &&
         row.serviceId === c.serviceId &&
@@ -109,29 +110,31 @@ function makePortsHarness(
         row.workloadId === ('sub' in c ? c.sub : c.workloadId)
     const repo: RuntimeAppPortsRepositoryShape & { state: typeof state } = {
         state,
-        async listPublications(c) {
-            return state.rows
-                .filter((row) => inScope(row, c))
-                .sort(
-                    (a, b) =>
-                        b.createdAt.getTime() - a.createdAt.getTime() ||
-                        a.id.localeCompare(b.id)
-                )
-        },
-        async findPublication(c, id) {
-            return (
-                state.rows.find((row) => inScope(row, c) && row.id === id) ??
-                null
+        listPublications(c) {
+            return Promise.resolve(
+                state.rows
+                    .filter((row) => inScope(row, c))
+                    .sort(
+                        (a, b) =>
+                            b.createdAt.getTime() - a.createdAt.getTime() ||
+                            a.id.localeCompare(b.id)
+                    )
             )
         },
-        async findPublicationByIdempotency(c, key) {
-            return (
+        findPublication(c, id) {
+            return Promise.resolve(
+                state.rows.find((row) => inScope(row, c) && row.id === id) ??
+                    null
+            )
+        },
+        findPublicationByIdempotency(c, key) {
+            return Promise.resolve(
                 state.rows.find(
                     (row) => inScope(row, c) && row.idempotencyKey === key
                 ) ?? null
             )
         },
-        async insertPublication(row) {
+        insertPublication(row) {
             if (row.idempotencyKey !== null) {
                 if (
                     state.rows.some(
@@ -162,39 +165,45 @@ function makePortsHarness(
             }
             state.rows.push(stored)
             state.ids.add(stored.id)
-            return stored
+            return Promise.resolve(stored)
         },
-        async updatePublication(c, id, patch: RuntimePortPublicationPatch) {
+        updatePublication(c, id, patch: RuntimePortPublicationPatch) {
             const index = state.rows.findIndex(
                 (row) => inScope(row, c) && row.id === id
             )
-            if (index < 0) return null
+            if (index < 0) return Promise.resolve(null)
+            const current = state.rows[index]
+            if (current === undefined) return Promise.resolve(null)
             const next = {
-                ...state.rows[index]!,
+                ...current,
                 ...patch,
                 metadata: patch.metadata
                     ? { ...patch.metadata }
-                    : state.rows[index]!.metadata,
+                    : current.metadata,
                 updatedAt: patch.updatedAt ?? new Date(),
             } as RuntimePortPublicationRecord
             state.rows[index] = next
-            return next
+            return Promise.resolve(next)
         },
-        async countActivePublications(c) {
-            return state.rows.filter(
-                (row) =>
-                    inScope(row, c) &&
-                    ['allocated', 'exposed', 'refused'].includes(row.status)
-            ).length
+        countActivePublications(c) {
+            return Promise.resolve(
+                state.rows.filter(
+                    (row) =>
+                        inScope(row, c) &&
+                        ['allocated', 'exposed', 'refused'].includes(row.status)
+                ).length
+            )
         },
-        async countPublicationsSince(c, since) {
-            return state.rows.filter(
-                (row) =>
-                    inScope(row, c) &&
-                    row.createdAt.getTime() >= since.getTime()
-            ).length
+        countPublicationsSince(c, since) {
+            return Promise.resolve(
+                state.rows.filter(
+                    (row) =>
+                        inScope(row, c) &&
+                        row.createdAt.getTime() >= since.getTime()
+                ).length
+            )
         },
-        async findUsedPorts(input) {
+        findUsedPorts(input) {
             const used: number[] = []
             for (
                 let port = input.rangeStart;
@@ -209,43 +218,52 @@ function makePortsHarness(
                     used.push(port)
                 }
             }
-            return used
+            return Promise.resolve(used)
         },
-        async listExpiredPublications(at) {
-            return state.rows.filter(
-                (row) =>
-                    ['allocated', 'exposed', 'refused'].includes(row.status) &&
-                    row.expiresAt !== null &&
-                    row.expiresAt.getTime() <= at.getTime()
+        listExpiredPublications(at) {
+            return Promise.resolve(
+                state.rows.filter(
+                    (row) =>
+                        ['allocated', 'exposed', 'refused'].includes(
+                            row.status
+                        ) &&
+                        row.expiresAt !== null &&
+                        row.expiresAt.getTime() <= at.getTime()
+                )
             )
         },
-        async findOwnedSidecarRef(c, id) {
+        findOwnedSidecarRef(c, id) {
             const row = state.sidecars.get(id)
-            return row && inScope(row, c) ? { id, status: row.status } : null
+            return Promise.resolve(
+                row && inScope(row, c) ? { id, status: row.status } : null
+            )
         },
-        async findOwnedProcessRef(c, id) {
+        findOwnedProcessRef(c, id) {
             const row = state.processes.get(id)
-            return row && inScope(row, c) ? { id, status: row.status } : null
+            return Promise.resolve(
+                row && inScope(row, c) ? { id, status: row.status } : null
+            )
         },
-        async recordAudit(event) {
+        recordAudit(event) {
             state.audits.push({
                 action: event.action,
                 outcome: event.outcome,
                 reason: event.reason,
                 metadata: event.metadata,
             })
+            return Promise.resolve()
         },
     }
 
     const leaseState = {
-        allocations: [] as Array<{
+        allocations: [] as {
             nodeId: string
             port: number
             protocol: 'tcp' | 'udp'
             processId?: string | null
             expiresAt?: Date | null
             reason?: string | null
-        }>,
+        }[],
         releases: [] as string[],
         leases: new Map<string, RuntimePortLeaseRecord>(),
         conflictPorts: new Set<number>(),
@@ -359,30 +377,30 @@ function makePortsHarness(
         state: typeof exposureState
     } = {
         state: exposureState,
-        async expose(input): Promise<RuntimeAppPortExposureResult> {
+        expose(input): Promise<RuntimeAppPortExposureResult> {
             exposureState.exposeCalls.push(input.publication)
             if (exposureState.exposeMode === 'refusal') {
-                return {
+                return Promise.resolve({
                     ok: false,
                     refusal: exposureRefusal(),
-                }
+                })
             }
-            return {
+            return Promise.resolve({
                 ok: true,
                 provider: 'ingress',
                 routeId: randomUUID(),
-                routeName: `route-${input.publication.publicPort}`,
-            }
+                routeName: `route-${String(input.publication.publicPort)}`,
+            })
         },
-        async revoke(input): Promise<RuntimeAppPortRevokeResult> {
+        revoke(input): Promise<RuntimeAppPortRevokeResult> {
             exposureState.revokeCalls.push(input.publication)
             if (exposureState.revokeMode === 'refusal') {
-                return {
+                return Promise.resolve({
                     ok: false,
                     refusal: exposureRefusal('fleet-ingress'),
-                }
+                })
             }
-            return { ok: true }
+            return Promise.resolve({ ok: true })
         },
     }
 
@@ -397,7 +415,7 @@ function makePortsHarness(
     )
     const run = <A, E>(effect: Effect.Effect<A, E, unknown>) =>
         Effect.runPromise(
-            (effect as Effect.Effect<A, E, never>).pipe(
+            (effect as Effect.Effect<A, E>).pipe(
                 Effect.provide(context as never)
             )
         )
@@ -506,9 +524,7 @@ describe('public ports service', () => {
             expect(invalid.error).toBeInstanceOf(
                 RuntimeAppG03InvalidArgumentError
             )
-            expect(
-                (invalid.error as RuntimeAppG03InvalidArgumentError).reason
-            ).toBe('invalid_target_port')
+            expect(invalid.error.reason).toBe('invalid_target_port')
         }
 
         const poolH = makePortsHarness({
@@ -522,7 +538,7 @@ describe('public ports service', () => {
             expect(poolRefused.error).toBeInstanceOf(
                 RuntimeAppG03PreconditionError
             )
-            const err = poolRefused.error as RuntimeAppG03PreconditionError
+            const err = poolRefused.error
             expect(err.reason).toBe('public_port_pool_unavailable')
             expect(err.details).toMatchObject({
                 dependency: RUNTIME_APP_PUBLIC_PORT_POOL_DEPENDENCY,
@@ -538,7 +554,7 @@ describe('public ports service', () => {
             expect(hostRefused.error).toBeInstanceOf(
                 RuntimeAppG03PreconditionError
             )
-            const err = hostRefused.error as RuntimeAppG03PreconditionError
+            const err = hostRefused.error
             expect(err.reason).toBe('public_host_unavailable')
             expect(err.details.dependency).toBe(
                 RUNTIME_APP_PUBLIC_PORT_HOST_DEPENDENCY
@@ -558,9 +574,7 @@ describe('public ports service', () => {
         expect(quota.ok).toBe(false)
         if (!quota.ok) {
             expect(quota.error).toBeInstanceOf(RuntimeAppG03QuotaExceededError)
-            expect(
-                (quota.error as RuntimeAppG03QuotaExceededError).reason
-            ).toBe('quota_exceeded')
+            expect(quota.error.reason).toBe('quota_exceeded')
         }
 
         const rateH = makePortsHarness({
@@ -578,9 +592,7 @@ describe('public ports service', () => {
         expect(rate.ok).toBe(false)
         if (!rate.ok) {
             expect(rate.error).toBeInstanceOf(RuntimeAppG03QuotaExceededError)
-            expect((rate.error as RuntimeAppG03QuotaExceededError).reason).toBe(
-                'rate_limit_exceeded'
-            )
+            expect(rate.error.reason).toBe('rate_limit_exceeded')
         }
     })
 
@@ -604,9 +616,7 @@ describe('public ports service', () => {
         expect(result.ok).toBe(false)
         if (!result.ok) {
             expect(result.error).toBeInstanceOf(RuntimeAppG03ConflictError)
-            expect((result.error as RuntimeAppG03ConflictError).reason).toBe(
-                'port_pool_exhausted'
-            )
+            expect(result.error.reason).toBe('port_pool_exhausted')
         }
     })
 
@@ -630,9 +640,7 @@ describe('public ports service', () => {
         expect(conflict.ok).toBe(false)
         if (!conflict.ok) {
             expect(conflict.error).toBeInstanceOf(RuntimeAppG03ConflictError)
-            expect((conflict.error as RuntimeAppG03ConflictError).reason).toBe(
-                'idempotency_conflict'
-            )
+            expect(conflict.error.reason).toBe('idempotency_conflict')
         }
     })
 
@@ -660,9 +668,7 @@ describe('public ports service', () => {
         expect(removed.ok).toBe(false)
         if (!removed.ok) {
             expect(removed.error).toBeInstanceOf(RuntimeAppG03PreconditionError)
-            expect(
-                (removed.error as RuntimeAppG03PreconditionError).reason
-            ).toBe('sidecar_removed')
+            expect(removed.error.reason).toBe('sidecar_removed')
         }
 
         const foreignId = randomUUID()
@@ -681,9 +687,7 @@ describe('public ports service', () => {
             expect(foreignSidecar.error).toBeInstanceOf(
                 RuntimeAppG03NotFoundError
             )
-            expect(
-                (foreignSidecar.error as RuntimeAppG03NotFoundError).reason
-            ).toBe('sidecar_not_found')
+            expect(foreignSidecar.error.reason).toBe('sidecar_not_found')
         }
 
         const processId = randomUUID()
@@ -695,9 +699,7 @@ describe('public ports service', () => {
             expect(unknownProcess.error).toBeInstanceOf(
                 RuntimeAppG03NotFoundError
             )
-            expect(
-                (unknownProcess.error as RuntimeAppG03NotFoundError).reason
-            ).toBe('process_not_found')
+            expect(unknownProcess.error.reason).toBe('process_not_found')
         }
         h.state.processes.set(processId, {
             ...ownerOf(claims),
@@ -737,7 +739,7 @@ describe('public ports service', () => {
         expect(refused.ok).toBe(false)
         if (!refused.ok) {
             expect(refused.error).toBeInstanceOf(RuntimeAppG03PreconditionError)
-            const err = refused.error as RuntimeAppG03PreconditionError
+            const err = refused.error
             expect(err.reason).toBe('ingress_provider_unavailable')
             expect(err.details).toMatchObject({
                 dependency: 'ingress-provider',
@@ -770,9 +772,9 @@ describe('public ports service', () => {
             expect(foreignExpose.error).toBeInstanceOf(
                 RuntimeAppG03NotFoundError
             )
-            expect(
-                (foreignExpose.error as RuntimeAppG03NotFoundError).reason
-            ).toBe('port_publication_not_found')
+            expect(foreignExpose.error.reason).toBe(
+                'port_publication_not_found'
+            )
         }
     })
 
@@ -801,7 +803,7 @@ describe('public ports service', () => {
         expect(refusal.ok).toBe(false)
         if (!refusal.ok) {
             expect(refusal.error).toBeInstanceOf(RuntimeAppG03PreconditionError)
-            const err = refusal.error as RuntimeAppG03PreconditionError
+            const err = refusal.error
             expect(err.reason).toBe('ingress_provider_unavailable')
             expect(err.details).toMatchObject({ dependency: 'fleet-ingress' })
         }
@@ -917,62 +919,70 @@ describe('H04 GC service and worker', () => {
             updatedAt: new Date(NOW.getTime() - 10_000),
         }
         const rows = [sidecarRow]
-        const audits: Array<{ action: string; resourceId?: string | null }> = []
+        const audits: { action: string; resourceId?: string | null }[] = []
         const sidecarRepo: RuntimeAppSidecarsRepositoryShape & {
             rows: RuntimeAppSidecarRecord[]
         } = {
             rows,
-            async listSidecars() {
-                return [...rows]
+            listSidecars() {
+                return Promise.resolve([...rows])
             },
-            async findSidecar(_c, id) {
-                return rows.find((r) => r.id === id) ?? null
+            findSidecar(_c, id) {
+                return Promise.resolve(rows.find((r) => r.id === id) ?? null)
             },
-            async findSidecarByName() {
-                return null
+            findSidecarByName() {
+                return Promise.resolve(null)
             },
-            async countActiveSidecars() {
-                return rows.filter(
-                    (r) => r.status === 'starting' || r.status === 'running'
-                ).length
+            countActiveSidecars() {
+                return Promise.resolve(
+                    rows.filter(
+                        (r) => r.status === 'starting' || r.status === 'running'
+                    ).length
+                )
             },
-            async countCreatesSince() {
-                return 0
+            countCreatesSince() {
+                return Promise.resolve(0)
             },
-            async insertSidecar(row) {
+            insertSidecar(row) {
                 rows.push(row)
-                return row
+                return Promise.resolve(row)
             },
-            async updateSidecar(_c, id, patch) {
+            updateSidecar(_c, id, patch) {
                 const index = rows.findIndex((r) => r.id === id)
-                if (index < 0) return null
+                if (index < 0) return Promise.resolve(null)
+                const current = rows[index]
+                if (current === undefined) return Promise.resolve(null)
                 const next = {
-                    ...rows[index]!,
+                    ...current,
                     ...patch,
                     updatedAt: patch.updatedAt ?? new Date(),
                 } as RuntimeAppSidecarRecord
                 rows[index] = next
-                return next
+                return Promise.resolve(next)
             },
-            async findParentProcess() {
-                return null
+            findParentProcess() {
+                return Promise.resolve(null)
             },
-            async getWorkloadPolicy() {
-                return { base: null, hardening: null }
+            getWorkloadPolicy() {
+                return Promise.resolve({ base: null, hardening: null })
             },
-            async listExpiredSidecars(now) {
-                return rows.filter(
-                    (r) =>
-                        (r.status === 'starting' || r.status === 'running') &&
-                        r.expiresAt !== null &&
-                        r.expiresAt.getTime() <= now.getTime()
+            listExpiredSidecars(now) {
+                return Promise.resolve(
+                    rows.filter(
+                        (r) =>
+                            (r.status === 'starting' ||
+                                r.status === 'running') &&
+                            r.expiresAt !== null &&
+                            r.expiresAt.getTime() <= now.getTime()
+                    )
                 )
             },
-            async recordAudit(event) {
+            recordAudit(event) {
                 audits.push({
                     action: event.action,
                     resourceId: event.resourceId,
                 })
+                return Promise.resolve()
             },
         }
         const engine = makeFakeEngine()
@@ -983,15 +993,15 @@ describe('H04 GC service and worker', () => {
             status: 'running',
             health: 'unknown',
         })
-        const expireDue = vi.fn(
-            async (): Promise<RuntimeAppPortsExpiryResult> => ({
+        const expireDue = vi.fn((): Promise<RuntimeAppPortsExpiryResult> =>
+            Promise.resolve({
                 expired: 1,
                 revoked: 1,
                 revokeRefused: 0,
             })
         )
         const portsService = {
-            expireDue: vi.fn((now?: Date) =>
+            expireDue: vi.fn((_now?: Date) =>
                 Effect.tryPromise({
                     try: () => expireDue(),
                     catch: (cause) => cause as RuntimeAppG03ServiceError,
@@ -1030,7 +1040,7 @@ describe('H04 GC service and worker', () => {
         )
         const run = <A, E>(effect: Effect.Effect<A, E, unknown>) =>
             Effect.runPromise(
-                (effect as Effect.Effect<A, E, never>).pipe(
+                (effect as Effect.Effect<A, E>).pipe(
                     Effect.provide(context as never)
                 )
             )
@@ -1091,7 +1101,7 @@ describe('H04 GC service and worker', () => {
         )
         const run = <A, E>(effect: Effect.Effect<A, E, unknown>) =>
             Effect.runPromise(
-                (effect as Effect.Effect<A, E, never>).pipe(
+                (effect as Effect.Effect<A, E>).pipe(
                     Effect.provide(context as never)
                 )
             )
@@ -1125,13 +1135,9 @@ describe('H04 GC service and worker', () => {
             })
         )
         const broken = await Effect.runPromise(
-            (
-                worker.tick({ now: NOW }) as Effect.Effect<
-                    unknown,
-                    never,
-                    never
-                >
-            ).pipe(Effect.provide(brokenContext as never))
+            (worker.tick({ now: NOW }) as Effect.Effect<unknown>).pipe(
+                Effect.provide(brokenContext as never)
+            )
         )
         expect(broken).toMatchObject({
             ran: false,

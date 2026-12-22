@@ -368,9 +368,9 @@ export class RuntimeAppEventsService extends Context.Service<
                 const listenResult = yield* Effect.result(
                     Effect.tryPromise({
                         try: () =>
-                            repository.listenEventChanges(() =>
+                            repository.listenEventChanges(() => {
                                 signal.notify()
-                            ),
+                            }),
                         catch: () =>
                             new RuntimeAppG03UnavailableError(
                                 'runtime_store_unavailable'
@@ -391,14 +391,14 @@ export class RuntimeAppEventsService extends Context.Service<
                                     : yield* storeCall(() =>
                                           repository.listEventsAfter(
                                               scope,
-                                              afterCursor!,
+                                              afterCursor,
                                               {
                                                   limit,
                                                   category: opts.category,
                                               }
                                           )
                                       )
-                            return { rows, lastCursor: afterCursor! }
+                            return { rows, lastCursor: afterCursor }
                         }
                         const baseline = yield* storeCall(() =>
                             repository.listRecentEvents(scope, {

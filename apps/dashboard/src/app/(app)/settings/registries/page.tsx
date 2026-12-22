@@ -20,9 +20,11 @@ import {
     type Tone,
 } from '@deployer/ui/dashboard'
 
+import { useCan } from '@/domains/access/hooks/use-can'
 import { RegistryIntegrationPanel } from '@/domains/integrations/components/integration-overview'
 import { EmbeddedRegistryPanel } from '@/domains/registries/components/embedded-registry-panel'
 import { RegistryBrowserSheet } from '@/domains/registries/components/registry-browser-sheet'
+import { RegistryMutationsSheet } from '@/domains/registries/components/registry-mutations-sheet'
 import {
     useDeleteRegistry,
     useRegistries,
@@ -37,6 +39,8 @@ import {
     type Registry,
     type RegistryProbe,
 } from '@/domains/registries/model'
+import type { RegistryBrowserTarget } from '@/domains/registries/models/browse-model'
+import { mutationsCopy } from '@/domains/registries/models/mutations-copy'
 import { param } from '@/lib/url-state/search-params/search-params'
 import { useUrlState } from '@/lib/url-state/use-search-param'
 import { Services } from '@/routes'
@@ -62,6 +66,7 @@ const LIST = {
 export default function RegistriesPage() {
     const pushServices = usePush(Services)
     const { state, set } = useUrlState(LIST)
+    const canWrite = useCan('registry:write')
     const query = useRegistries()
     const registries = useMemo(() => query.data?.registries ?? [], [query.data])
     const counts = useRegistryImageCounts(registries)
@@ -91,6 +96,7 @@ export default function RegistriesPage() {
     })
     const [details, setDetails] = useState<Registry | null>(null)
     const [browsing, setBrowsing] = useState<Registry | null>(null)
+    const [mutating, setMutating] = useState<RegistryBrowserTarget | null>(null)
     const remove = useDeleteRegistry()
     // `undefined` is closed, `null` adds a registry, a registry edits it.
     const [sheet, setSheet] = useState<Registry | null | undefined>(undefined)
@@ -349,6 +355,16 @@ export default function RegistriesPage() {
                             setBrowsing(registry)
                         },
                     },
+                    ...(canWrite
+                        ? [
+                              {
+                                  label: mutationsCopy.manageActionLabel,
+                                  onSelect: () => {
+                                      setMutating(registry)
+                                  },
+                              },
+                          ]
+                        : []),
                     {
                         label: 'Edit',
                         onSelect: () => {
@@ -409,6 +425,26 @@ export default function RegistriesPage() {
                     }}
                     onUseImage={(image) => {
                         pushServices({}, { new: '1', image })
+                    }}
+                    onManageMutations={
+                        canWrite
+                            ? (registry) => {
+                                  setBrowsing(null)
+                                  setMutating(registry)
+                              }
+                            : undefined
+                    }
+                />
+            )}
+
+            {mutating === null ? null : (
+                <RegistryMutationsSheet
+                    key={mutating.id}
+                    registry={mutating}
+                    registries={registries}
+                    open
+                    onOpenChange={(next) => {
+                        if (!next) setMutating(null)
                     }}
                 />
             )}

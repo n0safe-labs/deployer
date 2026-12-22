@@ -216,7 +216,10 @@ describe('runtime-app webhooks rules: event filters', () => {
 })
 
 describe('runtime-app webhooks rules: URL + SSRF validation', () => {
-    const publicResolve = async () => [{ address: '93.184.216.34', family: 4 }]
+    const publicResolve = async () => {
+        await Promise.resolve()
+        return [{ address: '93.184.216.34', family: 4 }]
+    }
 
     it('accepts public http(s) URLs without credentials', async () => {
         const https = await validateWebhookUrl(
@@ -263,7 +266,10 @@ describe('runtime-app webhooks rules: URL + SSRF validation', () => {
         })
         expect(
             await validateWebhookUrl('https://internal.example.com/hook', {
-                resolve: async () => [{ address: '10.0.0.5', family: 4 }],
+                resolve: async () => {
+                    await Promise.resolve()
+                    return [{ address: '10.0.0.5', family: 4 }]
+                },
             })
         ).toMatchObject({
             ok: false,
@@ -272,20 +278,25 @@ describe('runtime-app webhooks rules: URL + SSRF validation', () => {
         })
         expect(
             await validateWebhookUrl('https://metadata.example.com/hook', {
-                resolve: async () => [
-                    { address: '169.254.169.254', family: 4 },
-                ],
+                resolve: async () => {
+                    await Promise.resolve()
+                    return [{ address: '169.254.169.254', family: 4 }]
+                },
             })
         ).toMatchObject({ ok: false, reason: 'ssrf_blocked' })
         expect(
             await validateWebhookUrl('https://v6.example.com/hook', {
-                resolve: async () => [{ address: '::1', family: 6 }],
+                resolve: async () => {
+                    await Promise.resolve()
+                    return [{ address: '::1', family: 6 }]
+                },
             })
         ).toMatchObject({ ok: false, reason: 'ssrf_blocked' })
         const failed = await validateWebhookUrl(
             'https://hooks.example.com/app',
             {
                 resolve: async () => {
+                    await Promise.resolve()
                     throw new Error('dns down')
                 },
             }

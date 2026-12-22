@@ -107,7 +107,7 @@ function fakeDatabase(options: {
 function repo(database: unknown): RuntimeAppPeerRepositoryShape {
     return new RuntimeAppPeerRepository.live({
         db: database,
-    } as never) as unknown as RuntimeAppPeerRepositoryShape
+    } as never)
 }
 
 describe('runtime-app peer repository SQL mapping', () => {

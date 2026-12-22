@@ -28,12 +28,18 @@ runtime backlog is exactly the frozen set. The frozen set is the ratchet: a rule
 cannot be added to the backlog without a human editing the ceiling, and a rule
 cannot quietly leave the backlog without becoming enforced.
 
+The lists stand at **24 enforced / 8 backlog / 8 frozen** after `no-autofocus`
+was promoted: all six recorded `autoFocus` sites were replaced with the
+deliberate focus handling in §2, `no-autofocus` moved into `JSX_A11Y_ENFORCED`,
+and it was removed from `JSX_A11Y_BACKLOG` and `JSX_A11Y_BACKLOG_FROZEN` in the
+same change. `bun scripts/check-a11y-audit.ts` (§14) holds the site count at
+zero.
+
 To promote a rule:
 
 1. Fix every site in `apps/dashboard`.
 2. Run `cd apps/dashboard && bun run lint` until it is green. Do not promote on a
-   static search: `no-autofocus` still has `autoFocus` sites, so a regex is not
-   the lint baseline.
+   static search: a regex is not the lint baseline.
 3. Move the rule from `JSX_A11Y_BACKLOG` to `JSX_A11Y_ENFORCED`, and delete it
    from `JSX_A11Y_BACKLOG_FROZEN` — one change, same commit.
 4. Run `cd tooling/config-eslint-org && bun check --no-script` (the frozen-set
@@ -59,6 +65,14 @@ promotion is a fix, not a guess.
   **every** close path until it settles, so a click that cannot succeed never
   happens. A rejected `onConfirm` keeps the dialog open and reports the failure
   with `role="alert"`. Focus returns to the trigger.
+- **No `autoFocus` prop.** `jsx-a11y/no-autofocus` is enforced and the site
+  audit holds `autofocus` at zero. A dialog's Cancel/Close takes initial focus
+  through `onOpenAutoFocus` with an explicit ref, never an attribute on the
+  button. Non-dialog steps and controls that intentionally take focus (the
+  device-code field on the ready step, the service-name step, the group search
+  on popover open, a newly added map row) use a ref + `useEffect` with
+  `focus({ preventScroll: true })` (or the primitive's own open-focus handler)
+  so dialog traps, focus return and reduced motion are untouched.
 - **Focus mode** (`⌘.`) preserves focus on exit and falls back to `main h1` if the
   focused element left the DOM.
 
@@ -234,13 +248,31 @@ those shared files, and they have landed):
 - dashboard lint is part of the quality ratchet; the component suite is the
   opt-in `cd apps/dashboard && bun --bun vitest run --config vitest.component.mts`.
 
-`docs/feature-wave/C10-integration.md` carries the exact snippets.
+The accessibility audit is wired the same way: root `package.json` carries
+`check:a11y-audit` and `check:a11y-audit:test`, `.github/workflows/ci.yml`
+`checks.scripts` lists both, and `scripts/vitest.config.mts` already includes
+`scripts/__tests__/check-a11y-audit.spec.ts`.
+
+The axe-core browser pass (`packages/e2e-dashboard/src/a11y.spec.ts`, helper
+`src/fixtures/axe.ts`) runs inside the existing opt-in `dashboard-e2e` job:
+`bun --cwd packages/e2e-dashboard run test:e2e` matches `**/*.spec.ts` under the
+Playwright config, so no separate workflow step is required. It injects
+`axe-core` from the copy already installed transitively (`axe-core@4.14.1` via
+`eslint-plugin-jsx-a11y`, resolved from the Bun store when it is not a direct
+dependency); adding `"axe-core": "4.14.1"` to `packages/e2e-dashboard`
+`devDependencies` makes resolution direct without changing the wiring. See §14
+for the coverage and limits.
+
+`docs/feature-wave/C10-integration.md` carries the exact snippets for the
+design-token guards; `docs/feature-wave/D10-integration.md` §3 carries the
+accessibility audit snippets, and the I10 changes are assembled by the primary.
 
 ## 13. PR checklist
 
 - [ ] Keyboard-only pass: skip link, ⌘K, arrows, Enter, Escape, `g` keys, no trap.
 - [ ] Visible focus on every interactive element; focus returns after a dialog.
 - [ ] Dialog: Cancel first, Escape/overlay cancel, pending blocks close, one alert on failure.
+- [ ] No `autoFocus` prop; intentional focus uses a ref + effect or dialog `onOpenAutoFocus`.
 - [ ] Status is a word **and** a glyph; the meaning survives greyscale.
 - [ ] Forms: label/`htmlFor`, hint/error `aria-describedby`, `aria-invalid`, required in text.
 - [ ] No new `role="status"` chrome; one announcer; dialogs alert only on failure.
@@ -248,6 +280,7 @@ those shared files, and they have landed):
 - [ ] Reduced motion respected; no looping or fake progress.
 - [ ] Table: caption, primary link, `aria-sort`, named row actions, focusable scroll region.
 - [ ] `bun scripts/check-design-tokens.ts` passes with no new findings.
+- [ ] `bun scripts/check-a11y-audit.ts` passes with 0 findings; new route/dialog is covered by `packages/e2e-dashboard/src/a11y.spec.ts`.
 - [ ] Component test added/updated for the interaction, including the text labels.
 - [ ] Checked at 375px and 1440px, and at 200% zoom.
 
@@ -260,9 +293,9 @@ build/export directory is present (`--html-dir <path>`, `$A11Y_AUDIT_HTML_DIR`,
 or a discoverable `.next`/`out` HTML tree) and otherwise falls back to a
 heuristic scan of `apps/dashboard/src` + `apps/setup/src` TSX — the mode CI
 runs, since `checks` executes before any build. The per-file / per-rule /
-snippet-key backlog is `scripts/a11y-audit-backlog.json`; at the time of
-writing it records exactly six known `autoFocus` sites and nothing else, so
-any new violation of any audited rule fails the gate.
+snippet-key backlog is `scripts/a11y-audit-backlog.json`; it is now **empty**
+(`"counts": {}`, zero findings), including zero `autofocus` sites, so any new
+violation of any audited rule fails the gate.
 
 | Command                                    | Behaviour                                                                                                                                                                                                             |
 | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -289,3 +322,57 @@ CI wiring and the exact shared-file snippets are in
 `docs/feature-wave/D10-integration.md` §3 (root `check:a11y-audit` /
 `check:a11y-audit:test`, the `checks.scripts` lines, and the
 `scripts/vitest.config.mts` include).
+
+### 14.1 Axe-core Playwright automation
+
+`packages/e2e-dashboard/src/a11y.spec.ts` drives the real dashboard under
+`apps/dashboard/playwright.config.ts` (same BFF stub and sign-in as the critical
+flow) and runs axe-core in Chromium against:
+
+- routes: `/signin`, `/device` (signed out), `/services`, `/releases`,
+  `/approvals`;
+- dialogs: the command palette opened with ⌘K / Ctrl+K, the phone navigation
+  drawer at 390×844, and the approval decision sheet (via the extra pending
+  approval routes in `src/fixtures/approval.ts`).
+
+Rules are run by tag (`wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, `wcag22aa`)
+and the assertion is **zero serious or critical violations** (`expectNoSeriousViolations`);
+there is no accepted serious/critical baseline. If a real debt is ever recorded
+it must be an explicit per-rule allowlist in the spec with a written reason and
+may only shrink, matching §1's ratchet — never a blanket disable.
+
+Run the suite through the existing e2e command (the a11y spec is picked up
+automatically) or filter to it:
+
+```sh
+cd packages/e2e-dashboard && bun run test:e2e
+cd packages/e2e-dashboard && bun run test:e2e a11y
+```
+
+The helper (`src/fixtures/axe.ts`) injects `axe-core` from the copy already in
+the lockfile: `axe-core@4.14.1` is a transitive dependency of
+`eslint-plugin-jsx-a11y`, so Bun's isolated linker keeps it under
+`node_modules/.bun/axe-core@4.14.1/node_modules/axe-core/axe.min.js` and workspace
+`import 'axe-core'` fails. The helper tries `createRequire(...).resolve('axe-core/axe.min.js')`
+first and falls back to scanning `node_modules/.bun/axe-core@*/`; if neither
+exists it throws with the dependency instruction. Adding
+`"axe-core": "4.14.1"` to `packages/e2e-dashboard/package.json` `devDependencies`
+(no `@axe-core/playwright` package is installed) makes resolution direct and
+future-proofs the helper. The spec is part of the opt-in `dashboard-e2e` job,
+which already runs `bun --cwd packages/e2e-dashboard run test:e2e` after
+building the dashboard; no new root script, vitest include or `ci.yml` step is
+needed.
+
+What axe proves in a real browser: accessible names/roles/labels on the
+rendered DOM (including portals), native form-control labelling, button/link
+names, heading structure where rendered, ARIA attribute validity, duplicate ids,
+positive tabindex, autofocus, and automated colour-contrast checks on the
+scanned theme/state. What it does **not** prove: keyboard order and focus
+traps/return, that Cancel actually receives initial focus, which element a
+screen reader announces in a live region, reduced-motion behaviour, touch
+target size, true colour contrast outside axe's computed checks, a focus ring
+being visible, or content behind a dialog's inert layer. Those remain the
+manual review and component-test obligations in §2–§10. The spec runs only in
+the opt-in browser suite (not in `checks`), so a route change still needs the
+source audit and manual pass; the approval stub and axe run require a built or
+dev dashboard and were not run in the source-only gate.

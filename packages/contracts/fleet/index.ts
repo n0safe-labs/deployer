@@ -22,6 +22,13 @@ export * from './modules/failover-execution'
 export * from './modules/node-telemetry'
 export * from './modules/registry-mutations'
 export * from './modules/acme-http01'
+export * from './modules/cluster-setup'
+export * from './modules/schema-compatibility'
+export * from './modules/game-day-drills'
+export * from './modules/drift-reconciliation'
+export * from './modules/dr-replication'
+export * from './modules/island-mode'
+export * from './modules/build-members'
 
 import { oc } from '@orpc/contract'
 
@@ -41,6 +48,13 @@ import { failoverExecutionContract } from './modules/failover-execution'
 import { nodeTelemetryContract } from './modules/node-telemetry'
 import { registryMutationsContract } from './modules/registry-mutations'
 import { acmeHttp01Contract } from './modules/acme-http01'
+import { clusterSetupContract } from './modules/cluster-setup'
+import { schemaCompatibilityContract } from './modules/schema-compatibility'
+import { safeFaultDrillsContract } from './modules/game-day-drills'
+import { driftReconciliationContract } from './modules/drift-reconciliation'
+import { drReplicationContract } from './modules/dr-replication'
+import { islandModeContract } from './modules/island-mode'
+import { buildMembersContract } from './modules/build-members'
 
 /**
  * The WHOLE fleet service, as one contract.
@@ -71,6 +85,13 @@ export const fleetServiceContract: {
     nodeTelemetry: typeof nodeTelemetryContract
     registryMutations: typeof registryMutationsContract
     acmeHttp01: typeof acmeHttp01Contract
+    clusterSetup: typeof clusterSetupContract
+    schemaCompatibility: typeof schemaCompatibilityContract
+    safeFaultDrills: typeof safeFaultDrillsContract
+    driftReconciliation: typeof driftReconciliationContract
+    drReplication: typeof drReplicationContract
+    islandMode: typeof islandModeContract
+    buildMembers: typeof buildMembersContract
 } = oc.router({
     cloud: cloudContract,
     cluster: clusterContract,
@@ -88,6 +109,13 @@ export const fleetServiceContract: {
     nodeTelemetry: nodeTelemetryContract,
     registryMutations: registryMutationsContract,
     acmeHttp01: acmeHttp01Contract,
+    clusterSetup: clusterSetupContract,
+    schemaCompatibility: schemaCompatibilityContract,
+    safeFaultDrills: safeFaultDrillsContract,
+    driftReconciliation: driftReconciliationContract,
+    drReplication: drReplicationContract,
+    islandMode: islandModeContract,
+    buildMembers: buildMembersContract,
 })
 
 export type FleetServiceContract = typeof fleetServiceContract

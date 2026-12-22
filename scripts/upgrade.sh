@@ -31,7 +31,7 @@ PRODUCT_DIR=$(cd -- "${SCRIPT_DIR}/.." && pwd)
 COMPOSE_FILE="${PRODUCT_DIR}/infra/docker/compose/docker-compose.prod.yml"
 ENV_FILE="${PRODUCT_DIR}/.env"
 BACKUP_DIR="${PRODUCT_DIR}/backups"
-MIGRATIONS_DIR="${PRODUCT_DIR}/packages/nest/schema/migrations/global"
+MIGRATIONS_DIR="${PRODUCT_DIR}/packages/schema/migrations/global"
 
 PROJECT_NAME=""
 DRY_RUN=0
@@ -352,6 +352,26 @@ retag_setup_image() {
         die "could not retag the setup image; no image was replaced"
 }
 
+# ── schema compatibility gate ──────────────────────────────────────────────
+schema_compatibility_gate() {
+    local manifest="${DEPLOYER_RELEASE_MANIFEST_FILE:-$(release_env_value DEPLOYER_RELEASE_MANIFEST_FILE)}"
+    if [ "${DEPLOYER_RESOLVED_RELEASE:-0}" != "1" ] && [ -z "$manifest" ]; then
+        return 0
+    fi
+    if [ -z "$manifest" ] || [ -z "${DEPLOYER_INSTALLED_VERSION:-}" ] || [ -z "${DEPLOYER_INSTALLED_SCHEMA_GLOBAL:-}" ]; then
+        warn "schema compatibility gate skipped: set DEPLOYER_RELEASE_MANIFEST_FILE, DEPLOYER_INSTALLED_VERSION and DEPLOYER_INSTALLED_SCHEMA_GLOBAL to enforce it"
+        return 0
+    fi
+    command -v bun >/dev/null 2>&1 ||
+        die "the schema compatibility gate needs bun on PATH; refusing to pull images without checking it"
+    bun --bun "${SCRIPT_DIR}/check-schema-compatibility.ts" \
+        --current-version "${DEPLOYER_INSTALLED_VERSION}" \
+        --current-schema "${DEPLOYER_INSTALLED_SCHEMA_GLOBAL}" \
+        --manifest "$manifest" \
+        ${DEPLOYER_CLUSTER_SCHEMA_GLOBAL:+--cluster-schema "$DEPLOYER_CLUSTER_SCHEMA_GLOBAL"} ||
+        die "schema compatibility gate refused the upgrade; no image was pulled"
+}
+
 pull_compose_images() {
     local plan service image var
     if release_requires_build; then
@@ -476,6 +496,7 @@ upgrade() {
     if [ "$DRY_RUN" -eq 1 ]; then
         take_verified_backup
         report_pending_migrations
+        schema_compatibility_gate
         pull_compose_images
         log "Dry run complete — no snapshot taken and no image replaced"
         return
@@ -484,6 +505,7 @@ upgrade() {
     confirm
     take_verified_backup
     report_pending_migrations
+    schema_compatibility_gate
 
     # Backup is verified. Pull and retag BEFORE replacing anything, so a bad
     # reference aborts with the old stack still serving.

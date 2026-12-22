@@ -1,4 +1,5 @@
 import {
+    Archive,
     BarChart3,
     Bell,
     BellRing,
@@ -31,6 +32,7 @@ import {
     SettingsAuthentication,
     SettingsAuditStreams,
     SettingsBuildServers,
+    SettingsCluster,
     SettingsConfigRepo,
     SettingsCompany,
     SettingsEmail,
@@ -46,6 +48,7 @@ import {
     SettingsOnCall,
     SettingsPreferences,
     SettingsRegistries,
+    SettingsRetention,
     SettingsSecrets,
     SettingsSecretsProviders,
     SettingsStatusPage,
@@ -304,11 +307,27 @@ export const SETTINGS_AREAS: readonly SettingsArea[] = [
         group: 'platform',
     },
     {
+        href: SettingsCluster(),
+        title: 'Cluster',
+        description:
+            'The signed cluster spec, its revision history and one-time signed join codes.',
+        icon: Layers,
+        group: 'platform',
+    },
+    {
         href: SettingsKubernetes(),
         title: 'Kubernetes',
         description:
             'The clusters service workloads can target, their credentials and routing defaults.',
         icon: Boxes,
+        group: 'platform',
+    },
+    {
+        href: SettingsRetention(),
+        title: 'Runtime-log retention',
+        description:
+            'Runtime-log retention policies, bounded enforcement runs and archive sink availability.',
+        icon: Archive,
         group: 'platform',
     },
 ]

@@ -20,8 +20,8 @@ import type { PlatformRole } from '@deployer/auth'
 import { DockerEngine, type DockerEngineShape } from '@deployer/docker'
 import { requestedEnvironmentSchema } from '@deployer/shared/core/modules/configuration/schemas/runtime-configuration.schema'
 import { RuntimeConfigurationAccessorService } from '@deployer/shared/core/modules/configuration/services/runtime-configuration-accessor/runtime-configuration-accessor.service'
-
 import { attempt } from '@deployer/shared/core/utils/effects'
+
 import {
     DeploymentRefused,
     RuntimeConflict,
@@ -37,6 +37,12 @@ import {
 } from '../../../metering/quota.policy'
 import { DeploymentRepositoryPort } from '../../ports/deployment.ports'
 import {
+    isServiceDraft,
+    SERVICE_DRAFT_REASON,
+} from '../../rules/service-draft.guard'
+import { DeploymentService } from '../deployment/deployment.service'
+
+import {
     evaluateScaleGuardrails,
     nodeCapacityTotals,
     reservedCapacityFromServices,
@@ -47,8 +53,6 @@ import {
     type ScaleCapacityFacts,
     type ScaleGuardrailFacts,
 } from './deployment-scale.guardrails'
-
-import { DeploymentService } from '../deployment/deployment.service'
 
 /** `DockerEngineShape` types `swarmNodes` as required, but lean test fakes and older clients may omit it. */
 function optionalSwarmNodes(
@@ -188,6 +192,54 @@ export function gatherScaleGuardrailFacts(input: {
 > {
     return Effect.gen(function* () {
         const repository = yield* DeploymentRepositoryPort
+        // A draft service cannot be scaled; check the lifecycle state before
+        // reading the seed, which itself refuses draft with a typed error.
+        const serviceState =
+            typeof repository.getServiceDeployState === 'function'
+                ? yield* attempt(() =>
+                      repository.getServiceDeployState(input.serviceId)
+                  ).pipe(Effect.catch(() => Effect.succeed(null)))
+                : null
+        if (isServiceDraft(serviceState)) {
+            const draftReason = SERVICE_DRAFT_REASON
+            return {
+                serviceId: input.serviceId,
+                targetReplicas: input.replicas,
+                serviceName: null,
+                serviceState,
+                structuralRefusal: null,
+                currentReplicas: null,
+                currentReplicasReason: draftReason,
+                environment: null,
+                environmentActive: null,
+                environmentActiveReason: draftReason,
+                environmentMinReplicas: null,
+                environmentMaxReplicas: null,
+                environmentBoundsReason: draftReason,
+                autoscalingMinReplicas: null,
+                autoscalingMaxReplicas: null,
+                autoscalingReason: draftReason,
+                quotaLimitReplicas: null,
+                quotaViolation: null,
+                quotaReason: draftReason,
+                scaleToZero: {
+                    allowed: false,
+                    source: 'none',
+                    reason: draftReason,
+                },
+                capacity: {
+                    eligibleNodeCount: null,
+                    totalCpuNanoCpus: null,
+                    totalMemoryBytes: null,
+                    reservedOtherCpuNanoCpus: null,
+                    reservedOtherMemoryBytes: null,
+                    perReplicaCpuNanoCpus: null,
+                    perReplicaMemoryBytes: null,
+                    unknownReason: `Not evaluated: ${draftReason}`,
+                },
+                seedErrorReason: null,
+            }
+        }
         const latest = yield* attempt(() =>
             repository.findLatestSuccessfulDeployment(input.serviceId)
         )
@@ -227,6 +279,7 @@ export function gatherScaleGuardrailFacts(input: {
                 serviceId: input.serviceId,
                 targetReplicas: input.replicas,
                 serviceName,
+                serviceState,
                 structuralRefusal,
                 currentReplicas: null,
                 currentReplicasReason:
@@ -541,6 +594,7 @@ export function gatherScaleGuardrailFacts(input: {
             serviceId: input.serviceId,
             targetReplicas: input.replicas,
             serviceName,
+            serviceState,
             structuralRefusal: null,
             currentReplicas,
             currentReplicasReason,
@@ -599,6 +653,12 @@ export class DeploymentScaleService extends Context.Service<
                 if (!preview.allowed) {
                     const reason =
                         preview.refusalReason ?? 'Replica scale refused'
+                    if (preview.refusalCode === 'service_draft') {
+                        return yield* new DeploymentRefused({
+                            code: 'service_draft',
+                            reason,
+                        })
+                    }
                     if (preview.refusalCode === 'environment_paused') {
                         // E03: the guardrail's preview code is
                         // `environment_paused`; the apply path's existing

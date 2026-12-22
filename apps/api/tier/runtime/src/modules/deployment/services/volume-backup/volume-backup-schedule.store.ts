@@ -3,14 +3,14 @@ import { randomUUID } from 'node:crypto'
 import { and, desc, eq, lte, asc, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import {
-    serviceVolumeBackupRuns,
-    serviceVolumeBackupSchedules,
-} from '@deployer/schema/global/runtime/volume-backup'
 import type {
     ServiceVolumeBackupRun,
     ServiceVolumeBackupSchedule,
 } from '@deployer/runtime-contracts'
+import {
+    serviceVolumeBackupRuns,
+    serviceVolumeBackupSchedules,
+} from '@deployer/schema/global/runtime/volume-backup'
 
 import { RuntimeDb } from '../../../../core/database/runtime-db'
 import {

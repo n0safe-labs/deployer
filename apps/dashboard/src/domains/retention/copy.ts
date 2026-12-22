@@ -40,6 +40,7 @@ export const copy = {
         archiveLabel: 'Archive sink',
         archiveAvailable: 'Available',
         archiveUnavailable: 'Unavailable',
+        manualPathLabel: 'Manual path',
         archiveDependency: (dependency: string): string =>
             `Dependency ${dependency}`,
         archiveManualPath: (manualPath: string): string =>

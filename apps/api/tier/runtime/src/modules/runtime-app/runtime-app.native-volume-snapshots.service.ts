@@ -24,6 +24,7 @@ import {
     type NomadSnapshotDeleteInput,
     type NomadSnapshotRestoreInput,
 } from '../runners/nomad/volume-snapshot/nomad-volume-snapshot.adapter'
+
 import {
     RuntimeAppG03Error,
     type RuntimeAppG03ErrorCode,
@@ -36,6 +37,11 @@ import {
 } from './runtime-app.g03.rules'
 import { NativeVolumeSnapshotError } from './runtime-app.native-volume-snapshots.errors'
 import {
+    RuntimeAppNativeVolumeSnapshotsRepository,
+    type RuntimeVolumeSnapshotOperationPatch,
+    type RuntimeVolumeSnapshotOperationRow,
+} from './runtime-app.native-volume-snapshots.repository'
+import {
     decodeVolumeSnapshotCursor,
     encodeVolumeSnapshotCursor,
     isUuid,
@@ -43,12 +49,6 @@ import {
     sanitizeSnapshotMessage,
     snapshotRequestHashOf,
 } from './runtime-app.native-volume-snapshots.rules'
-import {
-    RuntimeAppNativeVolumeSnapshotsRepository,
-    type RuntimeAppNativeVolumeSnapshotsRepositoryShape,
-    type RuntimeVolumeSnapshotOperationPatch,
-    type RuntimeVolumeSnapshotOperationRow,
-} from './runtime-app.native-volume-snapshots.repository'
 
 import type {
     NativeVolumeSnapshotOutcome,
@@ -166,12 +166,12 @@ function codeForStatus(statusCode: number): RuntimeAppG03ErrorCode {
 
 function mapNativeError(error: NativeVolumeSnapshotError): RuntimeAppG03Error {
     const dependency =
-        typeof error.details['dependency'] === 'string'
-            ? error.details['dependency']
+        typeof error.details.dependency === 'string'
+            ? error.details.dependency
             : null
     const manualPath =
-        typeof error.details['manualPath'] === 'string'
-            ? error.details['manualPath']
+        typeof error.details.manualPath === 'string'
+            ? error.details.manualPath
             : null
     return g03Error(
         codeForStatus(error.statusCode),
@@ -244,10 +244,14 @@ function outcomeOfOperation(
 }
 
 function looksLikeUniqueViolation(error: unknown): boolean {
-    const text =
-        error instanceof Error
-            ? `${error.message} ${String((error as { code?: unknown }).code ?? '')}`
-            : String(error)
+    if (!(error instanceof Error)) {
+        return (
+            typeof error === 'string' &&
+            /23505|duplicate key|unique constraint|already exists/i.test(error)
+        )
+    }
+    const code = (error as { code?: unknown }).code
+    const text = `${error.message} ${typeof code === 'string' ? code : ''}`
     return /23505|duplicate key|unique constraint|already exists/i.test(text)
 }
 
@@ -419,8 +423,8 @@ export class RuntimeAppNativeVolumeSnapshotsService extends Context.Service<
             return this.audit(claims, {
                 action,
                 resourceId:
-                    typeof metadata['operationId'] === 'string'
-                        ? metadata['operationId']
+                    typeof metadata.operationId === 'string'
+                        ? metadata.operationId
                         : null,
                 outcome:
                     error.code === 'PERMISSION_DENIED' ||
@@ -460,12 +464,13 @@ export class RuntimeAppNativeVolumeSnapshotsService extends Context.Service<
             return Effect.gen({ self: this }, function* () {
                 const repository =
                     yield* RuntimeAppNativeVolumeSnapshotsRepository
-                if (input.idempotencyKey !== null) {
+                const idempotencyKey = input.idempotencyKey
+                if (idempotencyKey !== null) {
                     const existing = yield* attemptStore(() =>
                         repository.findByIdempotencyKey(
                             input.claims,
                             input.kind,
-                            input.idempotencyKey as string
+                            idempotencyKey
                         )
                     )
                     if (existing !== null) {
@@ -532,14 +537,14 @@ export class RuntimeAppNativeVolumeSnapshotsService extends Context.Service<
                 )
                 if (Result.isFailure(inserted)) {
                     if (
-                        input.idempotencyKey !== null &&
+                        idempotencyKey !== null &&
                         looksLikeUniqueViolation(inserted.failure)
                     ) {
                         const existing = yield* attemptStore(() =>
                             repository.findByIdempotencyKey(
                                 input.claims,
                                 input.kind,
-                                input.idempotencyKey as string
+                                idempotencyKey
                             )
                         )
                         if (existing !== null) {
@@ -771,12 +776,12 @@ export class RuntimeAppNativeVolumeSnapshotsService extends Context.Service<
                     yield* RuntimeAppNativeVolumeSnapshotsRepository
                 const now = this.now()
                 const dependency =
-                    typeof input.error.details['dependency'] === 'string'
-                        ? input.error.details['dependency']
+                    typeof input.error.details.dependency === 'string'
+                        ? input.error.details.dependency
                         : null
                 const manualPath =
-                    typeof input.error.details['manualPath'] === 'string'
-                        ? input.error.details['manualPath']
+                    typeof input.error.details.manualPath === 'string'
+                        ? input.error.details.manualPath
                         : null
                 const errorMessage = sanitizeSnapshotMessage(input.error.reason)
                 yield* attemptStore(() =>
@@ -1042,7 +1047,7 @@ export class RuntimeAppNativeVolumeSnapshotsService extends Context.Service<
                     const error = g03Error(
                         'INVALID_ARGUMENT',
                         400,
-                        input.confirm !== true
+                        !input.confirm
                             ? 'confirmation_required'
                             : 'invalid_restore_input',
                         'Volume restore requires confirm: true'

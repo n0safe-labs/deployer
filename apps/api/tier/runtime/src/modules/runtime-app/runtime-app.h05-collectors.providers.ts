@@ -4,8 +4,8 @@ import {
 } from '@deployer/shared/core/modules/database/services/global-database.service'
 
 import { RuntimeAppH05CollectorsController } from './runtime-app.h05-collectors.controller'
-import { RuntimeAppH05CollectorExecutionPort } from './runtime-app.h05-collectors.rules'
 import { RuntimeAppH05CollectorsRepository } from './runtime-app.h05-collectors.repository'
+import { RuntimeAppH05CollectorExecutionPort } from './runtime-app.h05-collectors.rules'
 import { RuntimeAppH05CollectorsService } from './runtime-app.h05-collectors.service'
 
 export const RUNTIME_APP_H05_COLLECTORS_CONTROLLERS = [

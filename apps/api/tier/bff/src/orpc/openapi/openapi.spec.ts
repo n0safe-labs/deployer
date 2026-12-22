@@ -57,6 +57,7 @@ const STREAMING_OPERATION_IDS = [
     'databases.importExecutionStream',
     'serviceObservability.logsStream',
     'serviceObservability.metricsStream',
+    'logs.stream',
 ] as const
 
 const STANDARD_ERROR_STATUSES = [

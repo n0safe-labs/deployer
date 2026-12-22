@@ -15,6 +15,7 @@ export type ScheduleExecutorRefusalCode =
     | 'ownership_conflict'
     | 'source_unavailable'
     | 'workload_unavailable'
+    | 'service_draft'
     | 'invalid_config'
 
 export const KUBERNETES_MANUAL_PATH =

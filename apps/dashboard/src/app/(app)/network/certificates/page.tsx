@@ -43,6 +43,7 @@ import { useNow } from '@/lib/state/use-now'
 import { useUrlState } from '@/lib/url-state/use-search-param'
 import { Groups, GroupsPath } from '@/routes'
 
+import { AcmeHttp01Section } from './_components/acme/acme-http01-section'
 import { CertificateAssignmentsSection } from './_components/assignments/assignments'
 import { CertificateAttemptsSection } from './_components/issuance/attempts'
 import { IssuanceSection } from './_components/issuance/issuance'
@@ -421,6 +422,7 @@ export default function NetworkCertificatesPage() {
             <CertificateAssignmentsSection />
             <TlsSettingsSection />
             <IssuanceSection />
+            <AcmeHttp01Section />
             <CertificateAttemptsSection />
 
             <Panel

@@ -20,8 +20,6 @@ import {
     matchesIdentifier,
 } from '../../../common/runtime/runtime-event-filter'
 
-import type { ContainerMetricHistorySample } from './container-metric-history.repository'
-
 import {
     buildMetricsPoolKey,
     extractContainerSelector,
@@ -36,6 +34,8 @@ import {
     formatError,
     type ContainerMetricsSelector,
 } from './container-metrics'
+
+import type { ContainerMetricHistorySample } from './container-metric-history.repository'
 
 const DEFAULT_METRICS_INTERVAL_MS = 400
 /** Persist at most one sample per container per window so the 400ms live tick stays bounded. */

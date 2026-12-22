@@ -23,6 +23,8 @@ import { RuntimeDatabaseModule } from '../../core/database/database.module'
 import { RuntimeDb } from '../../core/database/runtime-db'
 import { DeploymentRepositoryPort } from '../deployment/ports/deployment.ports'
 import { DeploymentRepository } from '../deployment/repositories/deployment.repository'
+import { ReleaseGateModule } from '../deployment/services/release-gate/release-gate.module'
+import { TrafficShadowModule } from '../deployment/services/traffic-shadow/traffic-shadow.module'
 import { DockerContainersModule } from '../docker/domains/containers/docker-containers.module'
 import {
     NODE_AGENT,
@@ -35,8 +37,8 @@ import { DockerRuntimeRunner } from './docker/docker-runtime-runner.service'
 import { NodeAgentLink } from './egress/node-agent-link'
 import { WorkloadEgress } from './egress/workload-egress.service'
 import { KubernetesRuntimeRunner } from './kubernetes/kubernetes-runtime-runner/kubernetes-runtime-runner.service'
-import { KubernetesClusterRepository } from './kubernetes/registry/kubernetes-cluster.repository'
 import { KubernetesClusterRegistry } from './kubernetes/registry/kubernetes-cluster-registry.service'
+import { KubernetesClusterRepository } from './kubernetes/registry/kubernetes-cluster.repository'
 import { NomadRuntimeRunner } from './nomad/nomad-runtime-runner/nomad-runtime-runner.service'
 import { RegistryCredentials } from './registry-credentials.service'
 import { RunnerEnvPort } from './runners.ports'
@@ -64,6 +66,8 @@ export class RunnersDomainModule extends createModuleContext({
         // `RegistryCredentials` yields the runtime's Db handle when a method runs.
         RuntimeDatabaseModule,
         DatabaseModule,
+        ReleaseGateModule,
+        TrafficShadowModule,
     ],
     controllers: [KubernetesClustersController],
     providers: [

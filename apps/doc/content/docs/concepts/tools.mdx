@@ -27,10 +27,11 @@ A tool does not need to be wired by hand. It declares what it can run on, and th
 
 A tool is attached on a service, and then serves that service. Or it is attached on a group, and then applies to every matching service below that group. Northwind attaches Mailpit and its secrets agent at the root, so they reach every matching service in the company. A console for databases can be attached on one team's group and reach only that team's databases.
 
-<DocCallout tone="warning" title="Planned">
-    Attaching a tool on a group will arrive with the rest of the tree. Today a
-    tool is owned by one project or shared, and shared tools are granted to the
-    projects that use them.
+<DocCallout tone="warning" title="Limits">
+    A tool can be a component of the service it serves, and a tool can be
+    attached on a service. Attaching a tool on a group so it applies to every
+    matching service below is not persisted by the platform yet; expose a shared
+    service to an ancestor instead.
 </DocCallout>
 
 ## Proposed, never silently attached
@@ -45,10 +46,11 @@ A tool can also be a component of the service it serves. A database with its Adm
 
 A tool normally reaches only its group. Consoles can be dangerous if exposed, so admin paths of known tools are meant to sit behind sign-in.
 
-<DocCallout tone="warning" title="Planned">
-    Sign-in in front of internal tools and previews belongs to the edge work
-    that is still ahead. Keep consoles off the public level until it is
-    available.
+<DocCallout tone="warning" title="Not available: admin-path sign-in for tools">
+    Sign-in in front of previews is available through preview protection
+    bindings. Sign-in on the admin paths of known tools in every environment is
+    still not built; keep consoles off the public level until you can place an
+    auth middleware in front of them.
 </DocCallout>
 
 ## Next

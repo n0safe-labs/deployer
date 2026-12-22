@@ -25,16 +25,22 @@ import {
 } from '@deployer/shared/server'
 
 import { AcmeHttp01Module } from './modules/acme-http01/acme-http01.module'
+import { BuildMembersModule } from './modules/build-members/build-members.module'
 import { CloudModule } from './modules/cloud/cloud.module'
 import { ClusterModule } from './modules/cluster/cluster.module'
+import { ClusterSetupModule } from './modules/cluster-setup/cluster-setup.module'
+import { DrReplicationModule } from './modules/dr-replication/dr-replication.module'
 import { EnrollmentModule } from './modules/enrollment/enrollment.module'
 import { EventsModule } from './modules/events/events.module'
 import { FailoverExecutionModule } from './modules/failover-execution/failover-execution.module'
 import { FleetModule } from './modules/fleet/fleet.module'
 import { NodeOperationsModule } from './modules/fleet/node-operations.module'
+import { DriftReconciliationModule } from './modules/fleet/services/drift-reconciliation/drift-reconciliation.module'
+import { GameDayDrillsModule } from './modules/game-day-drills/game-day-drills.module'
 import { GitProvidersModule } from './modules/git-providers/git-providers.module'
 import { PreviewsModule } from './modules/git-providers/previews/previews.module'
 import { IngressModule } from './modules/ingress/ingress.module'
+import { IslandModeModule } from './modules/island-mode/island-mode.module'
 import { MeshViewModule } from './modules/mesh-view/mesh-view.module'
 import { NodeTelemetryModule } from './modules/node-telemetry/node-telemetry.module'
 import { PlatformModule } from './modules/platform/platform.module'
@@ -43,6 +49,7 @@ import { ProvidersModule } from './modules/providers/providers.module'
 import { ReachabilityModule } from './modules/reachability/reachability.module'
 import { RegistryMutationsModule } from './modules/registry-mutations/registry-mutations.module'
 import { FleetRuntimeAppRouteModule } from './modules/runtime-app/runtime-app.module'
+import { SchemaCompatibilityModule } from './modules/schema-compatibility/schema-compatibility.module'
 import { SecretsModule } from './modules/secrets/secrets.module'
 import { StatusChecksModule } from './modules/status-checks/status-checks.module'
 
@@ -184,5 +191,12 @@ export class FleetServiceModule extends createModuleContext({
         FailoverExecutionModule,
         NodeTelemetryModule,
         RegistryMutationsModule,
+        ClusterSetupModule,
+        SchemaCompatibilityModule,
+        GameDayDrillsModule,
+        DriftReconciliationModule,
+        DrReplicationModule,
+        IslandModeModule,
+        BuildMembersModule,
     ],
 }) {}

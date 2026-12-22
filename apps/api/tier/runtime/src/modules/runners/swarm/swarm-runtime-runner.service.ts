@@ -35,11 +35,33 @@ import {
 import { toDockerServiceSpec } from '@deployer/docker'
 import type { EnvService } from '@deployer/shared/config/env/env.module'
 import { verifySwarmRouteAgainstTraefik } from '@deployer/shared/core/modules/traefik/services/swarm-route-verifier/swarm-route-verifier'
+import { attempt } from '@deployer/shared/core/utils/effects'
 import { SwarmCluster, type SwarmClusterShape } from '@deployer/swarm'
 
-import { attempt } from '@deployer/shared/core/utils/effects'
+import {
+    RuntimeDb,
+    type RuntimeDatabasePort,
+} from '../../../core/database/runtime-db'
 import { RuntimeConflict, RuntimeInvalid } from '../../../core/runtime.errors'
 import { DeploymentRepositoryPort } from '../../deployment/ports/deployment.ports'
+import {
+    parsePlacementConstraint,
+    placementClusterNodeMatchesConstraints,
+    type ParsedPlacementConstraint,
+} from '../../deployment/services/workload-token/deployment-credential-placement.resolver'
+import {
+    loadSwarmFleetAdmissionEffect,
+    type SwarmFleetAdmissionBundle,
+} from '../../deployment/services/workload-token/deployment-fleet-admission.loader'
+import {
+    evaluateFleetAdmission,
+    evaluateFleetProjectQuota,
+} from '../../deployment/services/workload-token/deployment-fleet-admission.rules'
+import {
+    DeploymentFleetAdmissionDependencyError,
+    fleetAdmissionErrorForRefusal,
+    WorkloadCredentialTargetError,
+} from '../../deployment/services/workload-token/workload-credential-lifecycle.errors'
 import {
     storageBindingEnvironment,
     storageBindingLabels,
@@ -47,19 +69,6 @@ import {
 import { resolveContainerImage } from '../base/container-image.guard'
 import { mountSourceViolation } from '../base/mount-guard/mount-source.guard'
 import { assertSingleContainerRunnerSupportsPod } from '../base/pod-guard/pod-guard'
-import {
-    isRuntimeDoorMountTarget,
-    isTrustedWorkloadTokenFileMount,
-    resolveWorkloadRuntimeProvisioning,
-    selectWorkloadTokenFileMount,
-    WORKLOAD_TOKEN_MOUNT_DIR,
-    workloadRuntimeEnvironment,
-    workloadTokenFileDeliveryViolation,
-} from '../base/workload-runtime.guard'
-import {
-    buildWorkloadHardening,
-    swarmHardeningSpec,
-} from '../base/workload-hardening'
 import {
     canaryControlAction,
     canaryObservationProblem,
@@ -73,15 +82,28 @@ import {
     resolveWorkloadHealthcheck,
 } from '../base/service-healthcheck/service-healthcheck'
 import {
+    buildWorkloadHardening,
+    swarmHardeningSpec,
+} from '../base/workload-hardening'
+import {
+    isRuntimeDoorMountTarget,
+    isTrustedWorkloadTokenFileMount,
+    resolveWorkloadRuntimeProvisioning,
+    selectWorkloadTokenFileMount,
+    WORKLOAD_TOKEN_MOUNT_DIR,
+    workloadRuntimeEnvironment,
+    workloadTokenFileDeliveryViolation,
+} from '../base/workload-runtime.guard'
+import {
     WorkloadEgress,
     type WorkloadEgressRequest,
     type WorkloadEgressServices,
 } from '../egress/workload-egress.service'
+import { NODE_AGENT_RUNTIME_DIR } from '../node-agent-runtime.consts'
 import {
     RegistryCredentials,
     type RegistryCredentialsRequirements,
 } from '../registry-credentials.service'
-import { NODE_AGENT_RUNTIME_DIR } from '../node-agent-runtime.consts'
 import { RunnerEnvPort } from '../runners.ports'
 
 import {
@@ -89,6 +111,7 @@ import {
     computeTaskStateCheck,
     extractVerifyHost,
     resolvePlacement,
+    swarmFleetAdmissionWorkload,
     sanitizeEnvironmentVariables,
     sanitizeExecutorLabels,
     supersededServiceNames,
@@ -118,10 +141,27 @@ export type SwarmRunnerServices =
     | RegistryCredentials
     | RegistryCredentialsRequirements
     | DeploymentRepositoryPort
+    | RuntimeDb
+    | RuntimeDatabasePort
     | WorkloadEgress
     | WorkloadEgressServices
 
 /** The swarm runner also manages the services it deployed (SW-027). */
+export type SwarmFleetAdmissionLoader = (input: {
+    readonly deploymentId: string
+    readonly projectId: string | null
+    readonly serviceId: string
+}) => Effect.Effect<
+    SwarmFleetAdmissionBundle | null,
+    unknown,
+    RuntimeDb | RuntimeDatabasePort
+>
+
+export type SwarmRuntimeRunnerOptions = {
+    /** Test seam; production reads the RuntimeDb admission bundle. */
+    readonly loadFleetAdmission?: SwarmFleetAdmissionLoader
+}
+
 export type SwarmRuntimeRunnerShape =
     DeploymentRuntimeRunner<SwarmRunnerServices> & {
         /** Graceful service removal (drains tasks). No-op when the service no longer exists. */
@@ -145,6 +185,8 @@ export class SwarmRuntimeRunner extends Context.Service<
 >()('runtime/SwarmRuntimeRunner') {
     /** The engine, cluster and env are yielded when a call starts, so this is a constant a module provides with `useValue`. */
     static readonly live = class SwarmRuntimeRunnerImpl implements SwarmRuntimeRunnerShape {
+        constructor(private readonly options: SwarmRuntimeRunnerOptions = {}) {}
+
         runnerType = RUNNER_TYPE
 
         executeRuntime = (input: RuntimeExecutionInput) =>
@@ -615,6 +657,107 @@ export class SwarmRuntimeRunner extends Context.Service<
             })
         }
 
+        private enforceFleetAdmission(
+            deployment: RuntimeExecutionInput['deployment'],
+            placementConstraints: readonly string[]
+        ) {
+            return Effect.gen({ self: this }, function* () {
+                const loader =
+                    this.options.loadFleetAdmission ??
+                    loadSwarmFleetAdmissionEffect
+                const bundle = yield* loader({
+                    deploymentId: deployment.deploymentId,
+                    projectId: deployment.projectId ?? null,
+                    serviceId: deployment.serviceId,
+                }).pipe(
+                    Effect.catch((error) =>
+                        Effect.fail(
+                            new DeploymentFleetAdmissionDependencyError({
+                                code: 'admission_dependency_missing',
+                                reason: `Fleet admission refused (admission_dependency_missing): could not read allocation/capacity admission data for deployment '${deployment.deploymentId}': ${error instanceof Error && error.message.length > 0 ? error.message : 'the fleet admission store is unavailable'}`,
+                                dependency:
+                                    'cluster_server_allocations, node_drain_states, cluster_nodes',
+                                manualPath:
+                                    'Verify the platform Postgres connection and the fleet allocation tables, then retry.',
+                            })
+                        )
+                    )
+                )
+                if (bundle === null) return
+                const workload = swarmFleetAdmissionWorkload(deployment)
+                if (
+                    bundle.snapshot.quota !== undefined &&
+                    bundle.snapshot.quota !== null
+                ) {
+                    const quotaRefusal = evaluateFleetProjectQuota({
+                        settings: bundle.snapshot.quota.settings,
+                        plan: bundle.snapshot.quota.plan,
+                        usage: bundle.snapshot.quota.usage,
+                        workload,
+                    })
+                    if (quotaRefusal !== null) {
+                        return yield* Effect.fail(
+                            fleetAdmissionErrorForRefusal(quotaRefusal)
+                        )
+                    }
+                }
+                let parsedConstraints: ParsedPlacementConstraint[]
+                try {
+                    parsedConstraints = placementConstraints.map(
+                        parsePlacementConstraint
+                    )
+                } catch (error) {
+                    return yield* Effect.fail(
+                        error instanceof WorkloadCredentialTargetError
+                            ? error
+                            : new RuntimeInvalid({
+                                  reason:
+                                      error instanceof Error &&
+                                      error.message.length > 0
+                                          ? error.message
+                                          : 'malformed placement constraints',
+                              })
+                    )
+                }
+                const candidates =
+                    parsedConstraints.length === 0
+                        ? bundle.nodes
+                        : bundle.nodes.filter((node) =>
+                              placementClusterNodeMatchesConstraints(
+                                  node,
+                                  parsedConstraints
+                              )
+                          )
+                if (candidates.length === 0) {
+                    const hasLedger =
+                        bundle.snapshot.allocations.length > 0 ||
+                        (bundle.snapshot.drainStates ?? []).length > 0
+                    if (hasLedger) {
+                        return yield* Effect.fail(
+                            new WorkloadCredentialTargetError({
+                                reason: `Fleet admission refused (no_matching_nodes): placement constraints [${placementConstraints.join(', ')}] matched no cluster nodes for deployment '${deployment.deploymentId}'`,
+                            })
+                        )
+                    }
+                    return
+                }
+                const decision = evaluateFleetAdmission({
+                    nodes: candidates,
+                    snapshot: bundle.snapshot,
+                    workload,
+                })
+                const firstRefusal = decision.refusals[0]
+                if (
+                    decision.allowedNodeIds.length === 0 &&
+                    firstRefusal !== undefined
+                ) {
+                    return yield* Effect.fail(
+                        fleetAdmissionErrorForRefusal(firstRefusal)
+                    )
+                }
+            })
+        }
+
         private execute(
             docker: DockerEngineShape,
             cluster: SwarmClusterShape,
@@ -912,6 +1055,10 @@ export class SwarmRuntimeRunner extends Context.Service<
                         new RuntimeInvalid({ reason: placement.refusal })
                     )
                 }
+                yield* this.enforceFleetAdmission(
+                    deployment,
+                    placement.constraints
+                )
                 // CLUSTER-039: a limit tells the engine how much a task MAY use; only a
                 // reservation tells the SCHEDULER what it WILL use. With reservations
                 // empty the scheduler packed every task onto the least loaded node and

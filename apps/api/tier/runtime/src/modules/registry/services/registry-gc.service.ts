@@ -1,6 +1,5 @@
-import { Context, Effect, Schedule } from 'effect'
-
 import { Logger } from '@nestjs/common'
+import { Context, Effect, Schedule } from 'effect'
 
 import type { EffectHostShape } from '@deployer/nest-effect'
 

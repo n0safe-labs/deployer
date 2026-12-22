@@ -242,7 +242,6 @@ export function evaluateHealthProbeOutcome(input: {
     readonly failureThreshold: number
     readonly recoveryThreshold: number
 }): RuntimeAppHealthProbeEvaluation {
-    void input.reason
     const state = hasPriorProbeState(input.state) ? input.state : null
     const previousStatus = state?.status ?? null
     const failureThreshold = state?.failureThreshold ?? input.failureThreshold

@@ -7,6 +7,7 @@ import { ProjectAccessService } from '@deployer/shared/core/modules/project/serv
 import { runWithTenant } from '@deployer/shared/core/modules/tenant/tenant-context'
 
 import { DeploymentRepositoryPort } from '../../deployment/ports/deployment-repository.port'
+
 import { authorizeLogSearchRequest } from './log-search.authz'
 import { LogSearchQueryInvalidError } from './log-search.errors'
 import {
@@ -52,7 +53,7 @@ describe('log-search query validation and SQL safety', () => {
         expect(escapeLogSearchLike('100%_x\\y')).toBe('100\\%\\_x\\\\y')
         const parsed = parseLogSearchStrict('100%')
         const compiled = new PgDialect().sqlToQuery(
-            logSearchWhere(query({ search: '100%' }) as never, parsed)
+            logSearchWhere(query({ search: '100%' }), parsed)
         )
         expect(compiled.params).toContain('%100\\%%')
         expect(compiled.sql).not.toContain('%100%')
@@ -63,7 +64,7 @@ describe('log-search query validation and SQL safety', () => {
             '100% "connection reset" -timeout level:warn container:API-1'
         )
         const compiled = new PgDialect().sqlToQuery(
-            logSearchWhere(query() as never, parsed)
+            logSearchWhere(query(), parsed)
         )
         expect(compiled.sql).toContain(
             '"runtime_logs"."message_tsv" @@ websearch_to_tsquery(\'simple\','
@@ -95,7 +96,7 @@ describe('log-search query validation and SQL safety', () => {
         const injection = `x';DROP--`
         const parsed = parseLogSearchStrict(injection)
         const compiled = new PgDialect().sqlToQuery(
-            logSearchWhere(query({ search: injection }) as never, parsed)
+            logSearchWhere(query({ search: injection }), parsed)
         )
         expect(compiled.sql).not.toContain('DROP TABLE')
         expect(compiled.sql).not.toContain('runtime_logs;')
@@ -165,7 +166,7 @@ describe('LogSearchRepository', () => {
                 limit: 1,
                 before: undefined,
                 beforeId: undefined,
-            }) as never,
+            }),
             parsed,
         })
         expect(limit).toHaveBeenCalledWith(2)
@@ -186,7 +187,7 @@ describe('LogSearchRepository', () => {
 
         limit.mockResolvedValueOnce([])
         const empty = await repository.search({
-            query: query({ limit: 10 }) as never,
+            query: query({ limit: 10 }),
             parsed,
         })
         expect(empty).toEqual({
@@ -198,12 +199,14 @@ describe('LogSearchRepository', () => {
     })
 
     it('service maps malformed search to typed failure and empty page honestly', async () => {
-        const search = vi.fn(async () => ({
-            lines: [],
-            truncated: false,
-            nextCursor: null,
-            nextCursorId: null,
-        }))
+        const search = vi.fn(() =>
+            Promise.resolve({
+                lines: [],
+                truncated: false,
+                nextCursor: null,
+                nextCursorId: null,
+            })
+        )
         const service = new LogSearchService.live({ search } as never, {
             now: () => new Date('2026-12-15T12:00:00.000Z'),
         })
@@ -240,7 +243,8 @@ describe('log-search authz', () => {
             effect.pipe(
                 Effect.provideService(DeploymentRepositoryPort, {
                     getServiceProjectId:
-                        deps.getServiceProjectId ?? (async () => PROJECT),
+                        deps.getServiceProjectId ??
+                        (() => Promise.resolve(PROJECT)),
                 } as never),
                 Effect.provideService(ProjectAccessService, {
                     assertProjectAccess:
@@ -252,7 +256,7 @@ describe('log-search authz', () => {
         )
 
     it('refuses cross-tenant scopes before touching logs', async () => {
-        const getServiceProjectId = vi.fn(async () => PROJECT)
+        const getServiceProjectId = vi.fn(() => Promise.resolve(PROJECT))
         const exit = await runWithTenant(ORG, () =>
             provide(
                 authorizeLogSearchRequest({

@@ -7,27 +7,29 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { EffectHost } from '@deployer/nest-effect'
 
-import type {
-    ListDueForRenewalInput,
-    WorkloadCredentialLifecycleRepositoryShape,
-} from './workload-credential-lifecycle.repository'
-import type { WorkloadCredentialLifecycleProjection } from './workload-credential-lifecycle.policy'
-import type {
-    RenewLifecycleWorkloadCredentialInput,
-    RenewedLifecycleWorkloadCredential,
-} from './workload-credential-lifecycle.service'
+import { RuntimeAppGovernanceModule } from '../../../runtime-app/runtime-app-governance.module'
+
 import {
     WorkloadCredentialRenewalScheduler,
     WORKLOAD_CREDENTIAL_RENEWAL_ACTOR,
     WORKLOAD_CREDENTIAL_RENEWAL_REASON,
     resolveWorkloadCredentialRenewalConfig,
 } from './workload-credential-renewal.scheduler'
-import { RuntimeAppGovernanceModule } from '../../../runtime-app/runtime-app-governance.module'
-import { WorkloadCredentialStoreError } from './workload-token.errors'
 import {
     WorkloadTokenFileService,
     workloadTokenHostDirectory,
 } from './workload-token-file.service'
+import { WorkloadCredentialStoreError } from './workload-token.errors'
+
+import type { WorkloadCredentialLifecycleProjection } from './workload-credential-lifecycle.policy'
+import type {
+    ListDueForRenewalInput,
+    WorkloadCredentialLifecycleRepositoryShape,
+} from './workload-credential-lifecycle.repository'
+import type {
+    RenewLifecycleWorkloadCredentialInput,
+    RenewedLifecycleWorkloadCredential,
+} from './workload-credential-lifecycle.service'
 
 const NOW = 1_700_000_000_000
 const ENVIRONMENT_ID = '00000000-0000-4000-8000-000000000003'
@@ -194,12 +196,12 @@ describe('WorkloadCredentialRenewalScheduler tick', () => {
             second,
         ])
         const renewCredential = vi.fn(
-            async (
+            (
                 input: RenewLifecycleWorkloadCredentialInput
             ): Promise<RenewedLifecycleWorkloadCredential> => {
                 const current =
                     input.credentialId === 'credential-1' ? first : second
-                return {
+                return Promise.resolve({
                     token: `new-token-${input.credentialId}`,
                     credential: {
                         ...current,
@@ -209,7 +211,7 @@ describe('WorkloadCredentialRenewalScheduler tick', () => {
                     },
                     priorCredential: current,
                     snapshots: [],
-                }
+                })
             }
         )
         const scheduler = new WorkloadCredentialRenewalScheduler.live({
@@ -274,16 +276,18 @@ describe('WorkloadCredentialRenewalScheduler tick', () => {
         })
         const { repository } = fakeRepository([failing, healthy])
         const renewCredential = vi.fn(
-            async (
+            (
                 input: RenewLifecycleWorkloadCredentialInput
             ): Promise<RenewedLifecycleWorkloadCredential> => {
                 if (input.credentialId === failing.credentialId) {
-                    throw new WorkloadCredentialStoreError({
-                        operation: 'rotate',
-                        reason: 'database unavailable',
-                    })
+                    return Promise.reject(
+                        new WorkloadCredentialStoreError({
+                            operation: 'rotate',
+                            reason: 'database unavailable',
+                        })
+                    )
                 }
-                return {
+                return Promise.resolve({
                     token: 'token-ok',
                     credential: {
                         ...healthy,
@@ -293,7 +297,7 @@ describe('WorkloadCredentialRenewalScheduler tick', () => {
                     },
                     priorCredential: healthy,
                     snapshots: [],
-                }
+                })
             }
         )
         const scheduler = new WorkloadCredentialRenewalScheduler.live({

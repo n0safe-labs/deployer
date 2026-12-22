@@ -9,6 +9,7 @@ import { ApiKeyController } from './modules/api-key/api-key.controller'
 import { SecurityPolicyController } from './modules/api-key/security-policy.controller'
 import { ApprovalController } from './modules/approval/controllers/approval.controller'
 import { AuditController } from './modules/audit/controllers/audit.controller'
+import { GuardrailController } from './modules/guardrail/controllers/guardrail.controller'
 import { OrganizationInvitationController } from './modules/organization/controllers/organization-invitation.controller'
 import { OrganizationMemberController } from './modules/organization/controllers/organization-member.controller'
 import { OrganizationRoleBindingController } from './modules/organization/controllers/organization-role-binding.controller'
@@ -39,6 +40,7 @@ const converted: AccessAudit[] = [
     auditController(new ApiKeyController(), 'apiKey'),
     auditController(new SecurityPolicyController(), 'security'),
     auditController(new AuditController(), 'audit'),
+    auditController(new GuardrailController(), 'guardrail'),
     auditController(new ApprovalController(), 'approval'),
     auditController(new InvitationController(), 'invitation'),
     auditController(new OrganizationController(), 'organization'),

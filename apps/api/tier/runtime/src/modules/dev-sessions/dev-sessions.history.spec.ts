@@ -17,12 +17,11 @@ import {
     DevSessionTokenGeneratorPort,
     DevSessionWorkloadProvisionerPort,
     type DevSessionAccessShape,
-    type DevSessionRepositoryShape,
 } from './dev-sessions.ports'
 import { createRunnerDevSessionProvisioner } from './dev-sessions.provisioner'
 import { DevSessionsService } from './dev-sessions.service'
 
-import type { DevSessionRecord, DevSessionState } from './dev-sessions.types'
+import type { DevSessionRecord } from './dev-sessions.types'
 
 const T0 = new Date('2026-01-01T00:00:00.000Z')
 const SERVICE_ID = 'svc-1'

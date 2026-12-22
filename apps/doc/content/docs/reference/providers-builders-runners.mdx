@@ -4,7 +4,7 @@ description: Every choice in the chain from where something comes from to how it
 order: 2
 ---
 
-A component goes through four steps in the order a release goes through them: provider, builder, image, runner. It declares the provider, the builder and the runner; the image is the result. Changing one never touches another. Groups will also be able to set each as a default, so every service below starts with it (planned). The idea is explained in [Provider, builder, runner](/docs/concepts/provider-builder-runner); this page lists the choices.
+A component goes through four steps in the order a release goes through them: provider, builder, image, runner. It declares the provider, the builder and the runner; the image is the result. Changing one never touches another. Groups set defaults through the cascading settings sections, and store blueprints, so every service below starts with the defaults unless it overrides them. The idea is explained in [Provider, builder, runner](/docs/concepts/provider-builder-runner); this page lists the choices.
 
 <Mermaid
     chart={`flowchart LR
@@ -26,11 +26,11 @@ A component goes through four steps in the order a release goes through them: pr
 
 A provider is used through a connected account: a GitHub app or token, a GitLab account or a registry credential.
 
-<DocCallout tone="warning" title="Planned">
-    Today GitHub, GitLab and a plain image are the providers you can rely on.
-    Bitbucket, Gitea or Forgejo, git URLs, archives, cloud registries with
-    refreshed tokens and templates are designed in the product but not yet
-    available end to end.
+<DocCallout tone="info" title="Available">
+    GitHub, GitLab, Bitbucket, Gitea or Forgejo, plain git URLs, templates and
+    registries are available as providers or sources. Uploaded archives are
+    stored by the platform, but a service record cannot reference an archive
+    yet.
 </DocCallout>
 
 ## References and triggers

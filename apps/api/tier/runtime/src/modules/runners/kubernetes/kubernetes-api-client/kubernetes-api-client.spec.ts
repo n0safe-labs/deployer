@@ -2,6 +2,10 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { RuntimeInvalid } from '../../../../core/runtime.errors'
 import { run } from '../../testing'
+import {
+    resolveKubernetesClusterConfig,
+    type KubernetesEnvKey,
+} from '../kubernetes-cluster-config'
 
 import {
     KubernetesApiClient,
@@ -9,10 +13,6 @@ import {
     type KubernetesWebSocketFactory,
     type KubernetesWebSocketOptions,
 } from './kubernetes-api-client'
-import {
-    resolveKubernetesClusterConfig,
-    type KubernetesEnvKey,
-} from '../kubernetes-cluster-config'
 
 function envOf(values: Partial<Record<KubernetesEnvKey, string>>) {
     return {
@@ -304,7 +304,7 @@ describe('KubernetesApiClient', () => {
             'https://k8s.example.com/api/v1/namespaces/deployer/configmaps/web?fieldManager=deployer&force=true',
         ])
 
-        let getUrls: string[] = []
+        const getUrls: string[] = []
         const fetchGet = vi.fn((input: string) => {
             getUrls.push(input)
             return Promise.resolve(jsonResponse({ metadata: { name: 'web' } }))

@@ -2,8 +2,6 @@ import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import { RuntimeInvalid } from '../../../../core/runtime.errors'
-
-import { BuilderRegistry } from './builder-registry.service'
 import { isBuilderUnavailable } from '../builder-unavailable.error'
 import { BuildpackFamilyBuilderStrategy } from '../strategies/buildpack-family-builder.strategy'
 import { DockerComposeBuilderStrategy } from '../strategies/docker-compose-builder/docker-compose-builder.strategy'
@@ -15,6 +13,8 @@ import {
     RAILPACK,
     type Toolchain,
 } from '../strategies/toolchain/toolchain'
+
+import { BuilderRegistry } from './builder-registry.service'
 
 import type { BuilderStrategy } from '../base/builder-strategy.interface'
 

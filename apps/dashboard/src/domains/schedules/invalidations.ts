@@ -19,4 +19,11 @@ export const schedulesInvalidations = defineInvalidations(schedulesEndpoints, {
     update: ({ keys }) => [keys.list(), orpc.services.schedules.key()],
     remove: ({ keys }) => [keys.list(), orpc.services.schedules.key()],
     runNow: ({ keys }) => [keys.list(), orpc.services.schedules.key()],
+    executorConfigure: () => [orpc.scheduleExecutors.key()],
+    executorUpdate: () => [orpc.scheduleExecutors.key()],
+    executorSuspend: () => [orpc.scheduleExecutors.key()],
+    executorResume: () => [orpc.scheduleExecutors.key()],
+    executorTrigger: () => [orpc.scheduleExecutors.key()],
+    executorSync: () => [orpc.scheduleExecutors.key()],
+    executorDelete: () => [orpc.scheduleExecutors.key()],
 })

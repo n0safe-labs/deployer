@@ -28,7 +28,7 @@ function adapterWith(input: {
             : { fetchImpl: input.fetchImpl }),
     })
     const env = {
-        get: (key: string) => (input.env ?? {})[key],
+        get: (key: string) => input.env?.[key],
     }
     const runWith = <A, E>(effect: Effect.Effect<A, E, unknown>) =>
         Effect.runPromise(
@@ -144,10 +144,12 @@ describe('NomadRuntimeDoorAdapter HTTP operations', () => {
     }
 
     it('submits jobs with CAS fields, namespace query and auth token', async () => {
-        const calls: Array<{ url: string; init?: RequestInit }> = []
-        const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
+        const calls: { url: string; init?: RequestInit }[] = []
+        const fetchImpl = vi.fn((url: string, init?: RequestInit) => {
             calls.push({ url, init })
-            return json({ EvalID: 'eval-1', JobModifyIndex: 12 })
+            return Promise.resolve(
+                json({ EvalID: 'eval-1', JobModifyIndex: 12 })
+            )
         })
         const h = adapterWith({ fetchImpl })
         const submitted = await h.runWith(
@@ -170,7 +172,9 @@ describe('NomadRuntimeDoorAdapter HTTP operations', () => {
             'X-Nomad-Token': 'nomad-token',
             'Content-Type': 'application/json',
         })
-        expect(JSON.parse(String(calls[0]?.init?.body))).toEqual({
+        const body = calls[0]?.init?.body
+        if (typeof body !== 'string') throw new Error('expected JSON body')
+        expect(JSON.parse(body)).toEqual({
             Job: { ID: 'runtime-job', Name: 'runtime-job' },
             EnforceIndex: true,
             JobModifyIndex: 5,
@@ -178,23 +182,31 @@ describe('NomadRuntimeDoorAdapter HTTP operations', () => {
     })
 
     it('reads/deletes jobs, deployment and allocations and maps HTTP failures', async () => {
-        const calls: Array<{ url: string; method: string }> = []
+        const calls: { url: string; method: string }[] = []
         let mode: 'ok' | '404' | '500' = 'ok'
-        const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
+        const fetchImpl = vi.fn((url: string, init?: RequestInit) => {
             const method = init?.method ?? 'GET'
             calls.push({ url, method })
-            if (mode === '404') return json({ message: 'not found' }, 404)
-            if (mode === '500') return json({ message: 'nomad exploded' }, 500)
+            if (mode === '404') {
+                return Promise.resolve(json({ message: 'not found' }, 404))
+            }
+            if (mode === '500') {
+                return Promise.resolve(json({ message: 'nomad exploded' }, 500))
+            }
             if (url.includes('/allocations')) {
-                return json([
-                    { ID: 'alloc-1', ClientStatus: 'running' },
-                    { not: 'filtered' } as unknown,
-                ])
+                return Promise.resolve(
+                    json([
+                        { ID: 'alloc-1', ClientStatus: 'running' },
+                        { not: 'filtered' } as unknown,
+                    ])
+                )
             }
             if (url.includes('/deployment')) {
-                return json({ Status: 'successful' })
+                return Promise.resolve(json({ Status: 'successful' }))
             }
-            return json({ ID: 'runtime-job', Status: 'running' })
+            return Promise.resolve(
+                json({ ID: 'runtime-job', Status: 'running' })
+            )
         })
         const h = adapterWith({ fetchImpl })
         expect(

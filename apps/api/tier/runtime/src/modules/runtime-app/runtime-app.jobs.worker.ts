@@ -12,20 +12,16 @@ import {
 
 import { LeaseLost } from '../deployment/queue/worker/job-runner'
 
+import { RuntimeAppG04Config } from './runtime-app.g04.config'
 import {
     ProcessEnginePort,
     type ProcessEnginePortShape,
 } from './runtime-app.g04.engine'
-import { RuntimeAppG04Config } from './runtime-app.g04.config'
 import {
     RuntimeAppG04Repository,
     recordG04Audit,
     type RuntimeAppG04RepositoryShape,
 } from './runtime-app.g04.repository'
-import type {
-    RuntimeAppG04ConfigShape,
-    RuntimeJobRecord,
-} from './runtime-app.g04.rules'
 import { executeRuntimeAppJob } from './runtime-app.jobs.executors'
 import {
     JobNodeAdminTransportPort,
@@ -47,6 +43,11 @@ import {
     RuntimeAppJobsService,
     type RuntimeAppJobsServiceShape,
 } from './runtime-app.jobs.service'
+
+import type {
+    RuntimeAppG04ConfigShape,
+    RuntimeJobRecord,
+} from './runtime-app.g04.rules'
 
 export const RUNTIME_APP_JOBS_WORKER_DEFAULTS = {
     intervalMs: 5_000,
@@ -91,7 +92,6 @@ const boundedPositiveInt = (
 
 /** Resolve worker env config; invalid values fall back safely. */
 export function resolveRuntimeAppJobsWorkerConfig(
-    // eslint-disable-next-line turbo/no-undeclared-env-vars -- worker environment read, not a build input
     env: Readonly<Record<string, string | undefined>> = process.env
 ): RuntimeAppJobsWorkerConfig {
     const enabledRaw = trimmed(env.RUNTIME_APP_JOBS_WORKER_ENABLED)
@@ -203,11 +203,11 @@ type WorkerDeps = {
 function describeCause(cause: unknown): string {
     if (cause instanceof Error) return sanitizeJobError(cause.message, 200)
     if (typeof cause === 'object' && cause !== null) {
-        const reason = Reflect.get(cause, 'reason')
+        const reason: unknown = Reflect.get(cause, 'reason')
         if (typeof reason === 'string' && reason.length > 0) {
             return sanitizeJobError(reason, 200)
         }
-        const message = Reflect.get(cause, 'message')
+        const message: unknown = Reflect.get(cause, 'message')
         if (typeof message === 'string' && message.length > 0) {
             return sanitizeJobError(message, 200)
         }
@@ -220,7 +220,7 @@ function describeCause(cause: unknown): string {
 
 function conflictReasonOf(error: unknown): string | null {
     if (typeof error !== 'object' || error === null) return null
-    const reason = Reflect.get(error, 'reason')
+    const reason: unknown = Reflect.get(error, 'reason')
     return typeof reason === 'string' ? reason : null
 }
 
@@ -401,7 +401,7 @@ export class RuntimeAppJobsWorker extends Context.Service<
                         schedule.scheduleId,
                         schedule.runId
                     )
-                    if (existing === null || existing.jobId !== row.id) return
+                    if (existing?.jobId !== row.id) return
                     await repository.updateScheduleRun(schedule.runId, patch)
                 } catch {
                     // Best effort: run reconciliation also observes the job state.

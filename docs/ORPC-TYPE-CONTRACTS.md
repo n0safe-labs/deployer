@@ -305,3 +305,61 @@ contract gains `releasePattern`, a `schedule` object
 (`{ kind: 'deploy', cron, timezone, catchUp }`) and read-only `triggerState`
 (`lastMatchedAt`, `lastMatchedRef`, `lastDeploymentId`, `lastOutcome`). The rule
 evaluator writes the state; the settings screen only reads it.
+
+## I06 fleet setup, schema compatibility and safe-fault game-day contracts
+
+### Added: 2026-12-22
+
+Three `svc-fleet` routers are published under the fleet contract:
+
+- `clusterSetup` (`/cluster-setup`, platform-scoped: rows carry no tenant
+  organization and no input accepts an actor/tenant): `getSpec` (`GET /spec`),
+  `reviseSpec` (`POST /spec`), `listRevisions` (`GET /revisions`),
+  `issueJoinCode` (`POST /join-codes`), `previewJoinCode`
+  (`POST /join-codes/preview`), `redeemJoinCode` (`POST /join-codes/redeem`),
+  `revokeJoinCode` (`POST /join-codes/revoke`). Spec revisions carry a monotonic
+  `revision`, `specHash` and Ed25519 signature; an issued join code is returned
+  once as a `v1.<payload>.<signature>` token (only its SHA-256 hash is
+  persisted) and preview never consumes it. Reads require `cluster:read`;
+  mutations require `cluster:operate` plus the operator platform role
+  (`superAdmin`, `admin`, `operator`). Refusals are `CLUSTER_SETUP_REFUSED`
+  (424; `{ code, dependency, reason, manualPath }`) and
+  `CLUSTER_SETUP_CONFLICT` (409; `{ code, reason, currentRevision? }`, e.g. the
+  expected-revision CAS).
+- `schemaCompatibility` (`/schema-compatibility`):
+  `schemaCompatibilityReport` (`POST /report`),
+  `schemaCompatibilityRecomputeConsensus` (`POST /consensus/recompute`),
+  `schemaCompatibilityCheckJoin` (`POST /check-join`),
+  `schemaCompatibilityCheckReadiness` (`POST /check-readiness`),
+  `schemaCompatibilityCheckUpgrade` (`POST /check-upgrade`),
+  `schemaCompatibilityMatrix` (`GET /matrix`) and `schemaCompatibilityStatus`
+  (`GET /status`). Mutations require the platform `cluster:operate` capability
+  and operator role; matrix/status are cluster reads. Missing cluster migration
+  state is never healthy: `matrix`/`status` answer
+  `{ available: false, reason, dependency, manualPath }`, and join, readiness
+  and upgrade refuse with `SCHEMA_COMPATIBILITY_REFUSED` (409;
+  `{ code, reason, dependency?, manualPath? }`) using the refusal codes
+  `SCHEMA_BEHIND`, `SCHEMA_AHEAD`, `SCHEMA_INCOMPATIBLE` or
+  `SCHEMA_STATE_UNKNOWN`.
+- `safeFaultDrills` (`/safe-fault-drills`, tenant-scoped: rows and
+  list/get/abort/report scoping derive from `currentOrganizationId()`, actor
+  from `CurrentActor`): `catalogue` (`GET /catalogue`), `create`
+  (`POST /drills`), `start` (`POST /drills/start`), `abort`
+  (`POST /drills/abort`), `get` (`GET /drills/get`), `list` (`GET /drills`) and
+  `report` (`GET /drills/report`). Reads use `cluster:read`; create/start/abort
+  require `cluster:operate` plus the operator platform role. Refusals are
+  `SAFE_FAULT_REFUSED` (424;
+  `{ code, dependency, reason, manualPath, drillId? }`) and
+  `SAFE_FAULT_CONFLICT` (409; `{ code, reason, existingStatus? }`).
+
+The BFF delegation adds screen-shaped namespaces `clusterSetup` under
+`/fleet/cluster-setup/*`, `schemaCompatibility` under
+`/fleet/schema-compatibility/*` and `safeFaultDrills` under
+`/fleet/safe-fault-drills/*`, with the same procedure keys and subpaths. BFF
+controllers use `requireAuth` + `accessDelegated`, with the operator role gate
+on mutations; the fleet service still owns the rows, tenant/actor derivation
+and typed refusals (no actor/tenant in the input). Manual paths: setup
+(`docs/feature-wave/I06-integration.md#setup-v2-signed-join-codes`), migration
+compatibility (`docs/feature-wave/I06-integration.md#migration-compatibility`)
+and game-day drills
+(`docs/feature-wave/I06-integration.md#safe-fault-game-day-drills`).

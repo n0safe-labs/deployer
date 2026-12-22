@@ -86,6 +86,7 @@ describe('auth audit action classification', () => {
 const row = (id: number): AuditRow => ({
     id,
     action: 'role-change',
+    organizationId: null,
     actorId: 'admin-1',
     targetId: 'user-1',
     result: 'success',
@@ -115,6 +116,7 @@ describe('AuditRepository.listAll', () => {
         }
         const query: AuditQuery = {
             action: 'role-change',
+            organizationId: 'org-1',
             actorId: 'admin-1',
             targetId: 'user-1',
             group: 'changed',

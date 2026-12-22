@@ -10,10 +10,6 @@ import {
     RuntimeDatabasePort,
     RuntimeDb,
 } from '../../../../core/database/runtime-db'
-import type {
-    ProviderHttpRequest,
-    ProviderHttpResponse,
-} from '../../../secrets-providers/provider-http'
 
 import {
     ProviderCredentialRotationTarget,
@@ -24,6 +20,10 @@ import type {
     RotationAttemptContext,
     RotationTargetResult,
 } from './rotation-target.types'
+import type {
+    ProviderHttpRequest,
+    ProviderHttpResponse,
+} from '../../../secrets-providers/provider-http'
 
 const NOW = new Date('2026-12-09T12:00:00.000Z')
 
@@ -99,13 +99,13 @@ function execute(
     target: ProviderCredentialRotationTargetShape,
     ctx: ReturnType<typeof context>
 ): Promise<RotationTargetResult> {
-    return Effect.runPromise(
+    return Effect.runPromise<RotationTargetResult, never>(
         target
             .rotate(ctx as never)
             .pipe(
                 Effect.provideService(RuntimeDb, {} as never),
                 Effect.provideService(RuntimeDatabasePort, {} as never)
-            ) as Effect.Effect<RotationTargetResult>
+            )
     )
 }
 
@@ -120,7 +120,7 @@ describe('ProviderCredentialRotationTarget', () => {
         )
         const target = new ProviderCredentialRotationTarget.live({
             store: {
-                read: read({ state: 'ready', config: vaultConfig }) as never,
+                read: read({ state: 'ready', config: vaultConfig }),
             },
             transport,
         })
@@ -162,7 +162,7 @@ describe('ProviderCredentialRotationTarget', () => {
                 read: read({
                     state: 'ready',
                     config: infisicalConfig,
-                }) as never,
+                }),
             },
             transport,
         })
@@ -191,7 +191,7 @@ describe('ProviderCredentialRotationTarget', () => {
 
     it('refuses a missing/disabled provider with a typed failed reason naming the dependency + manual path', async () => {
         const absent = new ProviderCredentialRotationTarget.live({
-            store: { read: read({ state: 'absent' }) as never },
+            store: { read: read({ state: 'absent' }) },
             transport: fakeTransport(() => response(500, {})).transport,
         })
         const missing = await execute(
@@ -209,7 +209,7 @@ describe('ProviderCredentialRotationTarget', () => {
                 read: read({
                     state: 'ready',
                     config: { ...vaultConfig, enabled: false },
-                }) as never,
+                }),
             },
             transport: fakeTransport(() => response(500, {})).transport,
         })
@@ -224,7 +224,7 @@ describe('ProviderCredentialRotationTarget', () => {
 
     it('refuses unsupported providers and bad references as unsupported with manual path', async () => {
         const target = new ProviderCredentialRotationTarget.live({
-            store: { read: read({ state: 'absent' }) as never },
+            store: { read: read({ state: 'absent' }) },
             transport: fakeTransport(() => response(500, {})).transport,
         })
         const unknown = await execute(
@@ -253,7 +253,7 @@ describe('ProviderCredentialRotationTarget', () => {
         )
         const target = new ProviderCredentialRotationTarget.live({
             store: {
-                read: read({ state: 'ready', config: vaultConfig }) as never,
+                read: read({ state: 'ready', config: vaultConfig }),
             },
             transport,
         })

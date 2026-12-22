@@ -3,6 +3,7 @@ import { ORPCError } from '@orpc/client'
 import { Implement } from '@orpc/nest'
 import { Effect } from 'effect'
 
+import { accessDelegated, procedure } from '@deployer/nest-effect'
 import {
     scheduleExecutorConfigureContract,
     scheduleExecutorDeleteContract,
@@ -14,7 +15,6 @@ import {
     scheduleExecutorTriggerContract,
     scheduleExecutorUpdateContract,
 } from '@deployer/runtime-contracts/modules/schedule-executors/contracts'
-import { accessDelegated, procedure } from '@deployer/nest-effect'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import {
@@ -99,7 +99,7 @@ function toOrpcError(
             },
         })
     }
-    const unreachable = error as never
+    const unreachable = error
     throw new Error(String(unreachable))
 }
 

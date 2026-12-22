@@ -1,8 +1,9 @@
-import { Context } from 'effect'
 import { and, asc, eq, gt, isNull, lte, notInArray, or, sql } from 'drizzle-orm'
+import { Context } from 'effect'
 
-import { deploymentRuntimeBindings } from '@deployer/schema/global/runtime/deployment-runtime-binding'
+import { services } from '@deployer/schema/global/project/deployment'
 import { deployments } from '@deployer/schema/global/runtime/deployment'
+import { deploymentRuntimeBindings } from '@deployer/schema/global/runtime/deployment-runtime-binding'
 import { runtimeAppAuditEvents } from '@deployer/schema/global/runtime/runtime-app-audit'
 import { runtimeAppEvents } from '@deployer/schema/global/runtime/runtime-app-events'
 import {
@@ -11,7 +12,6 @@ import {
     type RuntimeAppHealthProbeRunRow,
     type RuntimeAppHealthProbeStateRow,
 } from '@deployer/schema/global/runtime/runtime-app-health-probe'
-import { services } from '@deployer/schema/global/project/deployment'
 import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/database/services/global-database.service'
 
 import {
@@ -106,7 +106,7 @@ function mapRunRow(
         reportError: row.reportError,
         notificationStatus: row.notificationStatus,
         notificationError: row.notificationError,
-        details: (row.details as Record<string, unknown>) ?? {},
+        details: row.details,
         createdAt: row.createdAt,
     }
 }
@@ -551,6 +551,7 @@ export class InMemoryRuntimeAppHealthProbeRepository implements RuntimeAppHealth
         readonly limit: number
         readonly cursor?: string | null
     }): Promise<RuntimeAppHealthProbeTarget[]> {
+        await Promise.resolve()
         this.check('listTargets')
         return this.state.targets
             .filter(
@@ -567,6 +568,7 @@ export class InMemoryRuntimeAppHealthProbeRepository implements RuntimeAppHealth
     async getState(
         deploymentId: string
     ): Promise<RuntimeAppHealthProbeStateRecord | null> {
+        await Promise.resolve()
         this.check('getState')
         const row = this.state.states.get(deploymentId)
         return row === undefined ? null : { ...row }
@@ -580,6 +582,7 @@ export class InMemoryRuntimeAppHealthProbeRepository implements RuntimeAppHealth
         readonly failureThreshold: number
         readonly recoveryThreshold: number
     }): Promise<RuntimeAppHealthProbeStateRecord | null> {
+        await Promise.resolve()
         this.check('claimTargetLease')
         const existing = this.state.states.get(input.target.deploymentId)
         const expiresAt = new Date(input.now.getTime() + input.leaseMs)
@@ -633,11 +636,11 @@ export class InMemoryRuntimeAppHealthProbeRepository implements RuntimeAppHealth
         readonly now: Date
         readonly patch: RuntimeAppHealthProbeStatePatch
     }): Promise<RuntimeAppHealthProbeStateRecord | null> {
+        await Promise.resolve()
         this.check('updateState')
         const existing = this.state.states.get(input.deploymentId)
         if (
-            existing === undefined ||
-            existing.leaseOwner !== input.owner ||
+            existing?.leaseOwner !== input.owner ||
             existing.revision !== input.expectedRevision
         ) {
             return null
@@ -664,9 +667,10 @@ export class InMemoryRuntimeAppHealthProbeRepository implements RuntimeAppHealth
         readonly owner: string
         readonly now: Date
     }): Promise<boolean> {
+        await Promise.resolve()
         this.check('releaseTargetLease')
         const existing = this.state.states.get(input.deploymentId)
-        if (existing === undefined || existing.leaseOwner !== input.owner) {
+        if (existing?.leaseOwner !== input.owner) {
             return false
         }
         this.state.states.set(input.deploymentId, {
@@ -682,6 +686,7 @@ export class InMemoryRuntimeAppHealthProbeRepository implements RuntimeAppHealth
         deploymentId: string,
         slotKey: string
     ): Promise<RuntimeAppHealthProbeRunRecord | null> {
+        await Promise.resolve()
         this.check('getProbeRun')
         return (
             this.state.runs.find(
@@ -695,6 +700,7 @@ export class InMemoryRuntimeAppHealthProbeRepository implements RuntimeAppHealth
         readonly inserted: boolean
         readonly run: RuntimeAppHealthProbeRunRecord
     }> {
+        await Promise.resolve()
         this.check('insertProbeRun')
         const existing = this.state.runs.find(
             (row) =>
@@ -713,11 +719,14 @@ export class InMemoryRuntimeAppHealthProbeRepository implements RuntimeAppHealth
         readonly notificationStatus: RuntimeAppHealthProbeRunRecord['notificationStatus']
         readonly notificationError: string | null
     }): Promise<RuntimeAppHealthProbeRunRecord | null> {
+        await Promise.resolve()
         this.check('updateProbeRun')
         const index = this.state.runs.findIndex((row) => row.id === input.runId)
         if (index < 0) return null
+        const current = this.state.runs[index]
+        if (current === undefined) return null
         const next: RuntimeAppHealthProbeRunRecord = {
-            ...this.state.runs[index]!,
+            ...current,
             reportStatus: input.reportStatus,
             reportError: input.reportError,
             notificationStatus: input.notificationStatus,
@@ -728,6 +737,7 @@ export class InMemoryRuntimeAppHealthProbeRepository implements RuntimeAppHealth
     }
 
     async insertAudit(event: RuntimeAppHealthAuditEvent): Promise<void> {
+        await Promise.resolve()
         this.check('insertAudit')
         this.state.audits.push(event)
     }
@@ -735,6 +745,7 @@ export class InMemoryRuntimeAppHealthProbeRepository implements RuntimeAppHealth
     async insertEvent(
         input: RuntimeAppHealthProbeEventInput
     ): Promise<boolean> {
+        await Promise.resolve()
         this.check('insertEvent')
         if (this.state.eventIds.has(input.eventId)) return false
         this.state.eventIds.add(input.eventId)

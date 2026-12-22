@@ -25,6 +25,12 @@ import {
     RuntimeNotFound,
 } from '../../../../../core/runtime.errors'
 import {
+    RunbookRepository,
+    type RunbookActionInput,
+    type RunbookRepositoryRequirements,
+} from '../../repositories/runbook.repository'
+import { RunbookDispatchPort } from '../../runbook.ports'
+import {
     approvalGate,
     buildRunSummary,
     canDecideApproval,
@@ -39,12 +45,6 @@ import {
     validateScheduleTrigger,
     validateWebhookTrigger,
 } from '../../runbook.rules'
-import { RunbookDispatchPort } from '../../runbook.ports'
-import {
-    RunbookRepository,
-    type RunbookActionInput,
-    type RunbookRepositoryRequirements,
-} from '../../repositories/runbook.repository'
 
 /**
  * Runbook management and the trigger/approval state machine.
@@ -866,11 +866,9 @@ export class RunbookService extends Context.Service<
                 let approval = yield* repository
                     .findApprovalForRun(run.id)
                     .pipe(Effect.orDie)
-                if (approval === null) {
-                    approval = yield* repository
-                        .findPendingActionApprovalForRun(run.id)
-                        .pipe(Effect.orElseSucceed(() => null))
-                }
+                approval ??= yield* repository
+                    .findPendingActionApprovalForRun(run.id)
+                    .pipe(Effect.orElseSucceed(() => null))
                 if (approval === null) return run
                 if (!isApprovalExpired(approval.expiresAt, now)) return run
                 const expired = yield* repository
@@ -966,11 +964,9 @@ export class RunbookService extends Context.Service<
                 let approval = yield* repository
                     .findApprovalForRun(run.id)
                     .pipe(Effect.orDie)
-                if (approval === null) {
-                    approval = yield* repository
-                        .findPendingActionApprovalForRun(run.id)
-                        .pipe(Effect.orElseSucceed(() => null))
-                }
+                approval ??= yield* repository
+                    .findPendingActionApprovalForRun(run.id)
+                    .pipe(Effect.orElseSucceed(() => null))
                 if (approval === null) {
                     return yield* new RuntimeConflict({
                         reason: `Run '${run.id}' has no approval row`,
@@ -1779,11 +1775,9 @@ export class RunbookService extends Context.Service<
                     .findApprovalForRun(run.id)
                     .pipe(Effect.orDie)
                 let approval = runLevelApproval
-                if (approval === null) {
-                    approval = yield* repository
-                        .findLatestApprovalForRun(run.id)
-                        .pipe(Effect.orElseSucceed(() => null))
-                }
+                approval ??= yield* repository
+                    .findLatestApprovalForRun(run.id)
+                    .pipe(Effect.orElseSucceed(() => null))
                 const events = yield* repository
                     .listRunEvents(run.id)
                     .pipe(Effect.orDie)
@@ -1819,11 +1813,9 @@ export class RunbookService extends Context.Service<
                     let approval = yield* repository
                         .findApprovalForRun(run.id)
                         .pipe(Effect.orDie)
-                    if (approval === null) {
-                        approval = yield* repository
-                            .findPendingActionApprovalForRun(run.id)
-                            .pipe(Effect.orElseSucceed(() => null))
-                    }
+                    approval ??= yield* repository
+                        .findPendingActionApprovalForRun(run.id)
+                        .pipe(Effect.orElseSucceed(() => null))
                     if (approval !== null && approval.status === 'pending') {
                         yield* repository
                             .decideApproval(approval.id, {

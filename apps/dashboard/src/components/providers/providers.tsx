@@ -11,6 +11,7 @@ import { ThemeProvider } from 'next-themes'
 import { useState, type ReactNode } from 'react'
 import { Toaster } from 'sonner'
 
+import { OutboxStatusPanel } from '@/domains/offline/components/outbox-status-panel'
 import { OutageTracker, gatewayStatusOf } from '@/lib/api/api-outage'
 import { isUnauthorized } from '@/lib/errors/http-errors'
 import { createQueryClient } from '@/lib/query/query-client/query-client'
@@ -61,6 +62,10 @@ export function Providers({ children }: { children: ReactNode }) {
                     <HotkeysProvider>
                         {children}
                         <PwaRuntime />
+                        <OutboxStatusPanel
+                            hideWhenEmpty
+                            className="pointer-events-auto fixed inset-x-3 bottom-24 z-40 mx-auto max-w-md"
+                        />
                         <Toaster position="bottom-right" />
                         {process.env.NODE_ENV === 'production' ? null : (
                             <DashboardDevtools />

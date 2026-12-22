@@ -12,7 +12,7 @@ export const RUNTIME_APP_GATEWAY_PROVIDERS = [
     {
         provide: AppInstanceService,
         useFactory: (database: GlobalDatabaseServiceShape) =>
-            new AppInstanceService.live(database as never),
+            new AppInstanceService.live(database),
         inject: [GlobalDatabaseService],
     },
 ]

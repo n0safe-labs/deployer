@@ -557,8 +557,8 @@ describe('ServicesTierProvisioner', () => {
         })
     })
 
-    describe('workload runtime door provisioning (explicit, off by default)', () => {
-        it('keeps the runtime door off by default and passes no runtime socket/volume', async () => {
+    describe('workload runtime door provisioning (enabled by default)', () => {
+        it('enables the runtime door by default and passes the runtime socket and volume', async () => {
             const { envOf } = await withProcessEnv(
                 {
                     NODE_AGENT_RUNTIME_ENABLED: undefined,
@@ -569,18 +569,14 @@ describe('ServicesTierProvisioner', () => {
             )
 
             expect(envOf('svc-runtime')).toContain(
-                'NODE_AGENT_RUNTIME_ENABLED=false'
+                'NODE_AGENT_RUNTIME_ENABLED=true'
             )
-            expect(
-                envOf('svc-runtime').some((entry) =>
-                    entry.startsWith('NODE_AGENT_RUNTIME_SOCKET=')
-                )
-            ).toBe(false)
-            expect(
-                envOf('svc-runtime').some((entry) =>
-                    entry.startsWith('NODE_AGENT_RUNTIME_VOLUME=')
-                )
-            ).toBe(false)
+            expect(envOf('svc-runtime')).toContain(
+                'NODE_AGENT_RUNTIME_SOCKET=/run/deployer-runtime/runtime.sock'
+            )
+            expect(envOf('svc-runtime')).toContain(
+                'NODE_AGENT_RUNTIME_VOLUME=deployer-node-runtime'
+            )
             expect(
                 envOf('svc-bff').some((entry) =>
                     entry.startsWith('NODE_AGENT_RUNTIME_ENABLED=')

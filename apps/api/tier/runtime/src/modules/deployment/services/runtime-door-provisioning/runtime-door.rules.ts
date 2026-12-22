@@ -166,7 +166,8 @@ export function redactDetail(
         ) {
             output[key] = value
         } else if (Array.isArray(value)) {
-            output[key] = value
+            const items = value as readonly unknown[]
+            output[key] = items
                 .slice(0, 50)
                 .map((item) =>
                     typeof item === 'object' && item !== null
@@ -480,7 +481,7 @@ export function boundNomadNamespace(input: {
     readonly configuredNamespace: string | null | undefined
     readonly requestedNamespace?: string | undefined
 }): string {
-    const allowed = (input.configuredNamespace?.trim() || 'default').trim()
+    const allowed = (input.configuredNamespace?.trim() ?? 'default').trim()
     const requested = (input.requestedNamespace ?? '').trim()
     if (allowed.length > 128 || !NOMAD_NAME.test(allowed)) {
         throw provisioningRefused(
@@ -629,11 +630,11 @@ function validatePort(
     input: RuntimeNetworkPolicyPort,
     field: string
 ): Record<string, unknown> {
-    const protocol = input.protocol ?? 'TCP'
+    const protocol: string = input.protocol ?? 'TCP'
     if (protocol !== 'TCP' && protocol !== 'UDP' && protocol !== 'SCTP') {
         throw provisioningRefused(
             'invalid_config',
-            `${field}.protocol must be TCP, UDP or SCTP (got '${String(protocol)}')`
+            `${field}.protocol must be TCP, UDP or SCTP (got '${protocol}')`
         )
     }
     if (
@@ -705,11 +706,11 @@ export function validateEgressPolicy(
             { field: 'custom' }
         )
     }
-    const mode = policy.mode
+    const mode: string = policy.mode
     if (mode !== 'none' && mode !== 'static' && mode !== 'platform') {
         egressInvalid(
-            `Unsupported network egress policy mode '${String(mode)}'; expected none, static or platform`,
-            { field: 'mode', mode: String(mode) }
+            `Unsupported network egress policy mode '${mode}'; expected none, static or platform`,
+            { field: 'mode', mode }
         )
     }
     const rawDestinations = policy.staticDestinations ?? []
@@ -959,7 +960,7 @@ function validatePdbValue(input: {
     if (typeof value !== 'string' || !/^(?:0|100|[1-9]\d?)%$/.test(value)) {
         pdbInvalid(
             `PodDisruptionBudget ${field}=${JSON.stringify(value)} must be a 0-100 integer percentage such as '50%'`,
-            { field, value: String(value) }
+            { field, value: value }
         )
     }
     const percent = Number(value.slice(0, -1))
@@ -1201,7 +1202,7 @@ function validateContainerPorts(
         if (port.name !== undefined && port.name !== null) {
             assertDnsLabel(port.name, `ports[${String(index)}].name`)
         }
-        const protocol = port.protocol ?? 'TCP'
+        const protocol: string = port.protocol ?? 'TCP'
         if (protocol !== 'TCP' && protocol !== 'UDP' && protocol !== 'SCTP') {
             throw provisioningRefused(
                 'invalid_config',
@@ -1412,11 +1413,11 @@ export function buildKubernetesServiceManifest(input: {
 }): Record<string, unknown> {
     assertDnsLabel(input.name, 'metadata.name')
     assertNamespace(input.namespace)
-    const type = input.service.type ?? 'ClusterIP'
+    const type: string = input.service.type ?? 'ClusterIP'
     if (type !== 'ClusterIP' && type !== 'NodePort') {
         throw provisioningRefused(
             'invalid_config',
-            `service.type must be ClusterIP or NodePort (got '${String(type)}')`
+            `service.type must be ClusterIP or NodePort (got '${type}')`
         )
     }
     const port = input.service.port ?? 80
@@ -1453,7 +1454,7 @@ export function buildKubernetesServiceManifest(input: {
             'service.nodePort requires service.type NodePort'
         )
     }
-    const protocol = input.service.protocol ?? 'TCP'
+    const protocol: string = input.service.protocol ?? 'TCP'
     if (protocol !== 'TCP' && protocol !== 'UDP' && protocol !== 'SCTP') {
         throw provisioningRefused(
             'invalid_config',
@@ -1518,8 +1519,7 @@ export function buildKubernetesPlacementJobManifest(input: {
         ...(input.job.env === undefined ? {} : { env: input.job.env }),
         includePorts: false,
     })
-    const backoffLimit =
-        input.job.backoffLimit === undefined ? 0 : input.job.backoffLimit
+    const backoffLimit = input.job.backoffLimit ?? 0
     if (
         !Number.isInteger(backoffLimit) ||
         backoffLimit < 0 ||
@@ -1584,58 +1584,66 @@ export function planKubernetesRuntimeDeployment(input: {
     readonly scope: RuntimeDoorScope
     readonly namespace: string
     readonly spec: RuntimeDeploymentSpec
+    /** When false, plan only deployment-owned policy resources (NetworkPolicy + PDB). */
+    readonly includeWorkload?: boolean | undefined
+    /** Pod selector override for policy resources matching another workload owner (runner). */
+    readonly selectorLabels?: Readonly<Record<string, string>> | undefined
 }): PlannedRuntimeResource[] {
     const { scope, namespace, spec } = input
+    const includeWorkload = input.includeWorkload !== false
+    const selector = input.selectorLabels ?? runtimeSelectorLabels(scope)
     assertNamespace(namespace)
     const plan: PlannedRuntimeResource[] = []
-    const deploymentName = deriveRuntimeResourceName({
-        scope,
-        provider: 'kubernetes',
-        resourceKind: 'deployment',
-    })
-    const deployment = buildKubernetesDeploymentManifest({
-        scope,
-        namespace,
-        name: deploymentName,
-        spec,
-    })
-    plan.push({
-        resourceKind: 'deployment',
-        resourceName: deploymentName,
-        manifest: deployment,
-        specHash: specHashOf(deployment),
-    })
-    const serviceSpec = spec.service
-    if (serviceSpec !== false && serviceSpec !== null) {
-        const serviceName = deriveRuntimeResourceName({
+    if (includeWorkload) {
+        const deploymentName = deriveRuntimeResourceName({
             scope,
             provider: 'kubernetes',
-            resourceKind: 'service',
+            resourceKind: 'deployment',
         })
-        const defaultPort =
-            serviceSpec?.port ?? spec.ports?.[0]?.containerPort ?? 80
-        const service = buildKubernetesServiceManifest({
+        const deployment = buildKubernetesDeploymentManifest({
             scope,
             namespace,
-            name: serviceName,
-            labels: spec.labels,
-            service: {
-                ...(serviceSpec ?? {}),
-                port: defaultPort,
-                ...(serviceSpec?.targetPort === undefined
-                    ? {
-                          targetPort:
-                              spec.ports?.[0]?.containerPort ?? defaultPort,
-                      }
-                    : {}),
-            },
+            name: deploymentName,
+            spec,
         })
         plan.push({
-            resourceKind: 'service',
-            resourceName: serviceName,
-            manifest: service,
-            specHash: specHashOf(service),
+            resourceKind: 'deployment',
+            resourceName: deploymentName,
+            manifest: deployment,
+            specHash: specHashOf(deployment),
         })
+        const serviceSpec = spec.service
+        if (serviceSpec !== false && serviceSpec !== null) {
+            const serviceName = deriveRuntimeResourceName({
+                scope,
+                provider: 'kubernetes',
+                resourceKind: 'service',
+            })
+            const defaultPort =
+                serviceSpec?.port ?? spec.ports?.[0]?.containerPort ?? 80
+            const service = buildKubernetesServiceManifest({
+                scope,
+                namespace,
+                name: serviceName,
+                labels: spec.labels,
+                service: {
+                    ...(serviceSpec ?? {}),
+                    port: defaultPort,
+                    ...(serviceSpec?.targetPort === undefined
+                        ? {
+                              targetPort:
+                                  spec.ports?.[0]?.containerPort ?? defaultPort,
+                          }
+                        : {}),
+                },
+            })
+            plan.push({
+                resourceKind: 'service',
+                resourceName: serviceName,
+                manifest: service,
+                specHash: specHashOf(service),
+            })
+        }
     }
     const pdbEnabled =
         spec.podDisruptionBudget !== false &&
@@ -1650,8 +1658,7 @@ export function planKubernetesRuntimeDeployment(input: {
             resourceKind: 'pod_disruption_budget',
         })
         const pdbOverrides =
-            typeof spec.podDisruptionBudget === 'object' &&
-            spec.podDisruptionBudget !== null
+            typeof spec.podDisruptionBudget === 'object'
                 ? spec.podDisruptionBudget
                 : {}
         const pdb = buildRuntimePodDisruptionBudget({
@@ -1662,7 +1669,7 @@ export function planKubernetesRuntimeDeployment(input: {
                 resourceKind: 'pod_disruption_budget',
                 resourceName: pdbName,
             }),
-            selector: runtimeSelectorLabels(scope),
+            selector,
             replicas: spec.replicas,
             ...(pdbOverrides.minAvailable === undefined
                 ? {}
@@ -1703,7 +1710,7 @@ export function planKubernetesRuntimeDeployment(input: {
                 resourceKind: 'network_policy',
                 resourceName: netName,
             }),
-            selector: runtimeSelectorLabels(scope),
+            selector,
             ingressPorts,
             peers: policy.peers ?? [],
             egress: policy.egress ?? { mode: 'platform' },
@@ -1717,6 +1724,7 @@ export function planKubernetesRuntimeDeployment(input: {
         })
     }
     if (
+        includeWorkload &&
         spec.placementJob !== false &&
         spec.placementJob !== null &&
         spec.placementJob !== undefined
@@ -2037,11 +2045,10 @@ export function buildNomadRuntimeJob(
     const meta = mergedLabels(input.labels, ownership)
     const tags = Object.entries(meta).map(([key, value]) => `${key}=${value}`)
     const rawGroups =
-        input.groups !== undefined && input.groups !== null
-            ? input.groups
-            : input.deployment !== undefined && input.deployment !== null
-              ? [derivedNomadGroup(input.deployment)]
-              : []
+        input.groups ??
+        (input.deployment !== undefined && input.deployment !== null
+            ? [derivedNomadGroup(input.deployment)]
+            : [])
     if (rawGroups.length === 0) {
         throw provisioningRefused(
             'invalid_config',
@@ -2354,7 +2361,7 @@ export function parseKubernetesResourceStatus(
     }
     if (resourceKind === 'deployment') {
         const desiredRaw = numberField(specRecord, 'replicas')
-        const desired = desiredRaw === null ? 0 : desiredRaw
+        const desired = desiredRaw ?? 0
         const ready = numberField(statusRecord, 'readyReplicas') ?? 0
         const available = numberField(statusRecord, 'availableReplicas') ?? 0
         const updated = numberField(statusRecord, 'updatedReplicas') ?? 0

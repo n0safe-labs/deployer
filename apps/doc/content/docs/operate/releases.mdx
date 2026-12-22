@@ -22,13 +22,15 @@ A component that follows a branch or a tag deploys what that reference points to
 
 A trigger can be set once on a group as a default, so every service below starts with it, and an environment can scope it: staging follows the main branch, production follows tags.
 
-<DocCallout tone="warning" title="Planned: wait for CI and build once">
-    Today a push starts a release as soon as it arrives. Deployer will be able
-    to wait for the repository's CI checks and skip the release when they fail.
-    It will also build an image once and promote the same image from staging to
-    production, instead of building again for each environment. The order of
-    promotion comes from the environments declared on the groups above the
-    service, for example development, then staging, then production.
+<DocCallout
+    tone="info"
+    title="Build once and promote; wait for CI is not built"
+>
+    A release can be promoted to the next environment along the promotion order
+    without rebuilding; the order comes from the environments declared on the
+    groups above the service, for example development, then staging, then
+    production. Waiting for the repository's CI checks before starting a release
+    is not built yet: a push starts a release as soon as it arrives.
 </DocCallout>
 
 ## The release plan for a stack
@@ -106,16 +108,14 @@ For the Northwind storefront, a release might read: run the catalog job, leave t
     expects a database layout that does not exist.
 </DocCallout>
 
-<DocCallout tone="warning" title="Planned: a release as a flow">
-    The release will become a flow with more steps around the existing ones:
-    wait for CI, build once, back up before the job runs, deploy without traffic
-    to a private address, send a share of traffic, compare metrics with the
-    component's objectives, then continue, wait for a person or roll back by
-    itself. Promotion along an inherited order, and policies that a group sets
-    once and every service below inherits, are planned too. Approvals and freeze
-    windows themselves are available today, as the two holds above. These steps
-    are described in [Rollouts and
-    rollback](/docs/operate/rollouts-and-rollback) and in [Policies and
+<DocCallout tone="info" title="Current release flow and remaining gaps">
+    Releases support deployment to a chosen environment, node-step timeline and
+    compare, redeploy from source with its commit, promotion along the promotion
+    order, queue concurrency and retry policy, build metadata, and approvals and
+    freeze windows. Group settings carry the same controls with inheritance and
+    enforcement. Waiting for CI, metric-gated automatic rollback, a maintenance
+    page and staged changes across services are not built yet. See [Rollouts and
+    rollback](/docs/operate/rollouts-and-rollback) and [Policies and
     governance](/docs/organization/policies-and-governance).
 </DocCallout>
 

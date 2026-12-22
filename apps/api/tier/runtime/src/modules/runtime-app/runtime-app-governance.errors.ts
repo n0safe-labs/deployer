@@ -1,5 +1,6 @@
-import { domainError } from '@n0safe-labs/effect-core'
 import { ORPCError } from '@orpc/client'
+
+import { domainError } from '@n0safe-labs/effect-core'
 
 export class RuntimeAppGovernanceInvalidError extends domainError(
     'RuntimeAppGovernanceInvalidError',

@@ -20,6 +20,15 @@ export const schedulesEndpoints = {
     update: orpc.services.schedules.update,
     remove: orpc.services.schedules.remove,
     runNow: orpc.services.schedules.runNow,
+    executorStatus: orpc.scheduleExecutors.status,
+    executorOperations: orpc.scheduleExecutors.operations,
+    executorConfigure: orpc.scheduleExecutors.configure,
+    executorUpdate: orpc.scheduleExecutors.update,
+    executorSuspend: orpc.scheduleExecutors.suspend,
+    executorResume: orpc.scheduleExecutors.resume,
+    executorTrigger: orpc.scheduleExecutors.trigger,
+    executorSync: orpc.scheduleExecutors.sync,
+    executorDelete: orpc.scheduleExecutors.delete,
 } as const
 
 export type SchedulesEndpoints = typeof schedulesEndpoints

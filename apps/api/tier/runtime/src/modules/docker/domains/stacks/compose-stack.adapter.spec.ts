@@ -9,6 +9,7 @@ import { DockerEngine, type DockerEngineShape } from '@deployer/docker'
 import type { ComposeStack } from '@deployer/runtime-contracts/modules/docker/stacks/schemas'
 
 import { ComposeRuntimeRunner } from '../../../runners/compose/compose-runtime-runner.service'
+
 import {
     ComposeStackRuntimeAdapter,
     type ComposeStackRuntimePortShape,
@@ -191,7 +192,7 @@ async function run<A, E>(
         readonly runner?: ReturnType<typeof makeRunner>
     } = {}
 ): Promise<A> {
-    let provided = effect as Effect.Effect<A, E, never>
+    let provided = effect as Effect.Effect<A, E>
     if (context.engine !== undefined) {
         provided = provided.pipe(
             Effect.provideService(DockerEngine, context.engine as never)

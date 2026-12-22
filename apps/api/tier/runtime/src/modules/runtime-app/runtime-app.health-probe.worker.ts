@@ -4,13 +4,13 @@ import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 
 import { RuntimeAppHealthProbeRepository } from './runtime-app.health-probe.repository'
 import {
-    RuntimeAppHealthProbeService,
-    type RuntimeAppHealthProbeTickResult,
-} from './runtime-app.health-probe.service'
-import {
     resolveRuntimeAppHealthProbeConfig,
     type RuntimeAppHealthProbeConfig,
 } from './runtime-app.health-probe.rules'
+import {
+    RuntimeAppHealthProbeService,
+    type RuntimeAppHealthProbeTickResult,
+} from './runtime-app.health-probe.service'
 
 export type RuntimeAppHealthProbeWorkerRequirements =
     RuntimeAppHealthProbeService | RuntimeAppHealthProbeRepository

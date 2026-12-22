@@ -25,6 +25,12 @@ export const de: Record<MessageKey, string> = {
     'nav.databases': 'Datenbanken',
     'nav.databases.description':
         'Verwaltete Postgres-, MySQL-, MariaDB-, MongoDB- und Redis-Instanzen',
+    'nav.dr': 'Notfallwiederherstellung',
+    'nav.dr.description':
+        'Multi-Region-Failover-Ausführung und Game-Day-Übungen',
+    'nav.connectors': 'Konnektoren',
+    'nav.connectors.description':
+        'Externe PostgreSQL-, MySQL- und SQLite-Datenbanken mit schreibgeschützter Abfragekonsole',
     'nav.storage': 'Speicher',
     'nav.storage.description':
         'Objektspeicher-Buckets, Zugangsdaten, Lebenszyklus und Nutzung',
@@ -34,6 +40,9 @@ export const de: Record<MessageKey, string> = {
     'nav.schedules': 'Zeitpläne',
     'nav.schedules.description':
         'Cron-Jobs und einmalige Aufgaben mit Pause, Wiederholungen und Verlauf',
+    'nav.onCall': 'Bereitschaft',
+    'nav.onCall.description':
+        'Wer gerade Bereitschaft hat, aktive Vertretungen und letzte Eskalationen',
     'nav.templates': 'Vorlagen',
     'nav.templates.description':
         'Apps und Datenbanken mit einem Klick, inklusive Prüfung und Upgrades',
@@ -74,6 +83,9 @@ export const de: Record<MessageKey, string> = {
     'nav.platformHealth': 'Plattformzustand',
     'nav.platformHealth.description':
         'Das Gesamturteil: Dienste, Ingress, Engine und Artefakte',
+    'nav.heartbeats': 'Heartbeats',
+    'nav.heartbeats.description':
+        'Dead-Man-Schalter für Cron-Jobs, Sidecars und Backups',
     'nav.backups': 'Backups',
     'nav.backups.description':
         'Snapshots, Downloads und Wiederherstellungen der Plattformdatenbank',
@@ -85,6 +97,9 @@ export const de: Record<MessageKey, string> = {
     'nav.kubernetes': 'Kubernetes',
     'nav.kubernetes.description':
         'Cluster, in die die Runtime deployt, und ihr Standard',
+    'nav.cluster': 'Cluster',
+    'nav.cluster.description':
+        'Cluster-Spezifikation, signierte Beitrittscodes und Revisionen',
     'nav.approvals': 'Freigaben',
     'nav.approvals.description': 'Anfragen, die auf eine zweite Person warten',
     'nav.assistant': 'Assistent',
@@ -457,4 +472,180 @@ export const de: Record<MessageKey, string> = {
     'settings.auth.devices.emptyHint':
         'Deine eigene Sitzung sollte hier stehen. Aktualisiere die Seite; wenn sie leer bleibt, melde dich erneut an.',
     'settings.auth.devices.actionsFor': 'Aktionen für {device}',
+
+    // ── Settings: cluster setup ─────────────────────────────────────────────
+    'settings.cluster.title': 'Cluster',
+    'settings.cluster.description':
+        'Die Cluster-Spezifikation, ihre signierten Revisionen und einmalige signierte Beitrittscodes für Knoten.',
+    'settings.cluster.refresh': 'Aktualisieren',
+    'settings.cluster.forbiddenTitle': 'Für deine Rolle nicht verfügbar',
+    'settings.cluster.forbiddenBody':
+        'Deine Rolle darf das Cluster-Setup nicht lesen. Das ist eine Ablehnung, kein leeres Setup.',
+    'settings.cluster.readOnlyTitle': 'Nur Lesezugriff',
+    'settings.cluster.readOnlyBody':
+        'Du kannst das Cluster-Setup lesen, benötigst aber die Berechtigung cluster:operate, um die Spezifikation zu ändern, Beitrittscodes auszustellen oder zu widerrufen. Der Server bleibt die Autorität.',
+    'settings.cluster.currentTitle': 'Aktuelle Spezifikation',
+    'settings.cluster.currentDescription':
+        'Die signierte Cluster-Spezifikation, die die Plattform beitretenden Knoten liefert.',
+    'settings.cluster.clusterName': 'Cluster-Name',
+    'settings.cluster.clusterId': 'Cluster-ID',
+    'settings.cluster.revision': 'Revision',
+    'settings.cluster.founderAddrs': 'Gründer-Adressen',
+    'settings.cluster.databaseMode': 'Datenbankmodus',
+    'settings.cluster.databaseMode.managed': 'Verwaltet',
+    'settings.cluster.databaseMode.external': 'Extern',
+    'settings.cluster.databaseMode.unknown': 'Unbekannt',
+    'settings.cluster.dashboardEnabled': 'Dashboard aktiviert',
+    'settings.cluster.allowManagerJoins': 'Manager-Beitritte erlaubt',
+    'settings.cluster.enabled': 'Aktiviert',
+    'settings.cluster.disabled': 'Deaktiviert',
+    'settings.cluster.allowed': 'Erlaubt',
+    'settings.cluster.notAllowed': 'Nicht erlaubt',
+    'settings.cluster.specHash': 'Spec-Hash',
+    'settings.cluster.signedAt': 'Signiert am',
+    'settings.cluster.signature': 'Signatur',
+    'settings.cluster.signaturePresent': 'Vorhanden',
+    'settings.cluster.signatureMissing': 'Fehlt',
+    'settings.cluster.missingTitle': 'Noch keine Cluster-Spezifikation',
+    'settings.cluster.missingBody':
+        'Für diesen Cluster existiert keine signierte Spezifikation. Speichere unten die erste Revision, um eine anzulegen.',
+    'settings.cluster.staleTitle':
+        'Zeigt den letzten erfolgreichen Lesevorgang',
+    'settings.cluster.staleBody':
+        'Die letzte Aktualisierung der Cluster-Spezifikation ist fehlgeschlagen; dies kann veraltet sein.',
+    'settings.cluster.refusedTitle':
+        'Das Lesen des Cluster-Setups wurde abgelehnt',
+    'settings.cluster.specReadWhat': 'die Cluster-Spezifikation',
+    'settings.cluster.failureCode': 'Code: {code}',
+    'settings.cluster.failureDependency': 'Abhängigkeit: {dependency}',
+    'settings.cluster.failureReason': 'Grund: {reason}',
+    'settings.cluster.failureManualPath': 'Manueller Pfad:',
+    'settings.cluster.failureCurrentRevision': 'Aktuelle Revision: {revision}',
+    'settings.cluster.revisionsTitle': 'Revisionen',
+    'settings.cluster.revisionsDescription':
+        'Alle signierten Spec-Revisionen, neueste zuerst.',
+    'settings.cluster.revisionsCaption': 'Cluster-Spec-Revisionen',
+    'settings.cluster.revisionsEmptyTitle': 'Noch keine Revisionen',
+    'settings.cluster.revisionsEmptyHint':
+        'Speichere oben die erste Spec-Revision, um den Verlauf zu beginnen.',
+    'settings.cluster.revisionsForbiddenBody':
+        'Deine Rolle darf den Revisionsverlauf der Cluster-Spezifikation nicht lesen.',
+    'settings.cluster.revisionsRefusedTitle':
+        'Das Lesen der Revisionsliste wurde abgelehnt',
+    'settings.cluster.revisionsReadWhat': 'die Cluster-Spec-Revisionen',
+    'settings.cluster.columnRevision': 'Revision',
+    'settings.cluster.columnName': 'Name',
+    'settings.cluster.columnHash': 'Spec-Hash',
+    'settings.cluster.columnSignedAt': 'Signiert am',
+    'settings.cluster.reviseTitle': 'Spezifikation ändern',
+    'settings.cluster.reviseDescription':
+        'Speichere eine neue signierte Spec-Revision für Knoten, die diesem Cluster beitreten.',
+    'settings.cluster.reviseAction': 'Revision speichern',
+    'settings.cluster.reviseCasHint':
+        'Speichert gegen Revision {revision}. Eine gleichzeitige Änderung wird als Konflikt abgelehnt; aktualisiere vor einem erneuten Versuch.',
+    'settings.cluster.reviseInitialHint':
+        'Für die erste Spezifikation wird keine erwartete Revision gesendet; der Server erstellt Revision 1.',
+    'settings.cluster.reviseSavedTitle': 'Revision {revision} gespeichert',
+    'settings.cluster.reviseSavedBody':
+        'Die neue Spezifikation ist signiert und wurde vom Server zurückgegeben.',
+    'settings.cluster.reviseConflictTitle':
+        'Die Cluster-Spezifikation wurde anderweitig geändert',
+    'settings.cluster.reviseRefusedTitle':
+        'Das Cluster-Setup hat diese Revision abgelehnt',
+    'settings.cluster.reviseErrorTitle': 'Die Revision wurde nicht gespeichert',
+    'settings.cluster.fieldName': 'Cluster-Name',
+    'settings.cluster.fieldNameRequired': 'Gib einen Cluster-Namen ein.',
+    'settings.cluster.fieldFounders': 'Gründer-Adressen',
+    'settings.cluster.fieldFoundersHint':
+        'Eine Adresse pro Zeile oder durch Komma getrennt. Leere Einträge werden ignoriert.',
+    'settings.cluster.fieldFoundersRequired':
+        'Gib mindestens eine Gründer-Adresse ein.',
+    'settings.cluster.fieldDatabaseMode': 'Datenbankmodus',
+    'settings.cluster.fieldDashboardEnabled': 'Dashboard aktiviert',
+    'settings.cluster.fieldDashboardEnabledHint':
+        'Erlaubt das Ausführen des Dashboards für diesen Cluster.',
+    'settings.cluster.fieldAllowManagerJoins': 'Manager-Beitritte erlauben',
+    'settings.cluster.fieldAllowManagerJoinsHint':
+        'Erlaubt Beitrittscodes mit Beschränkung auf die Manager-Rolle.',
+    'settings.cluster.joinCodesTitle': 'Beitrittscodes',
+    'settings.cluster.joinCodesDescription':
+        'Einmalige signierte Beitrittscodes ausstellen, einen Code ohne Einlösen prüfen und einen Code per JTI widerrufen.',
+    'settings.cluster.issueTitle': 'Beitrittscode ausstellen',
+    'settings.cluster.issueDescription':
+        'Der rohe Code wird einmal zurückgegeben und nie gespeichert; behalte ihn nur so lange, bis du ihn dem beitretenden Knoten übergibst.',
+    'settings.cluster.issueRoleCap': 'Rollengrenze',
+    'settings.cluster.issueTtl': 'Lebensdauer in Minuten',
+    'settings.cluster.issueTtlHint':
+        'Optional. Leer lassen für die Standarddauer von {defaultMinutes} Minuten; maximal {maxMinutes} Minuten.',
+    'settings.cluster.issueTtlInvalid':
+        'Gib eine Minutenzahl zwischen 1 und {maxMinutes} ein.',
+    'settings.cluster.issueAction': 'Beitrittscode ausstellen',
+    'settings.cluster.issueRefusedTitle':
+        'Der Beitrittscode wurde nicht ausgestellt',
+    'settings.cluster.issuedOnceTitle': 'Nur einmal sichtbar',
+    'settings.cluster.issuedOnceBody':
+        'Der rohe Beitrittscode wird nur dieses eine Mal angezeigt. Kopiere ihn jetzt; er wird nicht im Browser gespeichert und nicht erneut angezeigt.',
+    'settings.cluster.issuedCodeLabel': 'Ausgestellter Beitrittscode',
+    'settings.cluster.copyCode': 'Beitrittscode kopieren',
+    'settings.cluster.copied': 'Kopiert',
+    'settings.cluster.copyFailed':
+        'Der Browser hat den Zugriff auf die Zwischenablage blockiert. Wähle den Code aus und kopiere ihn manuell.',
+    'settings.cluster.issuedJti': 'JTI',
+    'settings.cluster.issuedSpecRevision': 'Spec-Revision',
+    'settings.cluster.issuedRoleCap': 'Rollengrenze',
+    'settings.cluster.issuedExpiresAt': 'Läuft ab am',
+    'settings.cluster.roleCap.worker': 'Worker',
+    'settings.cluster.roleCap.manager': 'Manager',
+    'settings.cluster.previewTitle': 'Beitrittscode prüfen',
+    'settings.cluster.previewDescription':
+        'Prüfe einen signierten Beitrittscode, ohne ihn einzulösen. Die Vorschau ist schreibgeschützt und benötigt nur Lesezugriff.',
+    'settings.cluster.previewCodeLabel': 'Beitrittscode',
+    'settings.cluster.previewCodeHint':
+        'Füge den vollständigen signierten v1-Beitrittscode ein.',
+    'settings.cluster.previewCodePlaceholder': 'v1.…',
+    'settings.cluster.previewAction': 'Beitrittscode prüfen',
+    'settings.cluster.previewRefusedTitle':
+        'Der Beitrittscode konnte nicht geprüft werden',
+    'settings.cluster.previewValid': 'Gültig',
+    'settings.cluster.previewInvalid': 'Ungültig',
+    'settings.cluster.previewUnavailable':
+        'Gültig, aber Details sind nicht verfügbar',
+    'settings.cluster.previewMissingDetails':
+        'Der Server hat den Code als gültig markiert, aber keine Vorschaudetails zurückgegeben.',
+    'settings.cluster.previewReason': 'Grundcode: {reason}',
+    'settings.cluster.previewClusterName': 'Cluster-Name',
+    'settings.cluster.previewClusterId': 'Cluster-ID',
+    'settings.cluster.previewSpecRevision': 'Spec-Revision',
+    'settings.cluster.previewFounders': 'Gründer-Adressen',
+    'settings.cluster.previewRoleCap': 'Rollengrenze',
+    'settings.cluster.previewExpiresAt': 'Läuft ab am',
+    'settings.cluster.previewDatabaseMode': 'Datenbankmodus',
+    'settings.cluster.previewDashboardEnabled': 'Dashboard aktiviert',
+    'settings.cluster.previewNote':
+        'Die Vorschau löst den Code nicht ein; das Einlösen ist ein eigener Servervorgang.',
+    'settings.cluster.revokeTitle': 'Beitrittscode widerrufen',
+    'settings.cluster.revokeDescription':
+        'Widerrufe einen ausgestellten Beitrittscode per JTI, damit er nicht mehr eingelöst werden kann.',
+    'settings.cluster.revokeJtiLabel': 'Beitrittscode-JTI',
+    'settings.cluster.revokeJtiHint':
+        'Die JTI aus den Details des ausgestellten Codes.',
+    'settings.cluster.revokeJtiRequired': 'Gib eine Beitrittscode-JTI ein.',
+    'settings.cluster.revokeAction': 'Beitrittscode widerrufen',
+    'settings.cluster.revokeConfirmTitle': 'Beitrittscode {jti} widerrufen?',
+    'settings.cluster.revokeConfirmConsequence':
+        'Der Code kann von keinem Knoten mehr eingelöst werden. Dies kann nicht rückgängig gemacht werden.',
+    'settings.cluster.revokeConfirmAction': 'Beitrittscode widerrufen',
+    'settings.cluster.revokeRefusedTitle':
+        'Der Beitrittscode wurde nicht widerrufen',
+    'settings.cluster.revokedTitle': 'Beitrittscode-Status',
+    'settings.cluster.revokedJti': 'JTI',
+    'settings.cluster.revokedStatus.issued': 'Ausgestellt',
+    'settings.cluster.revokedStatus.used': 'Verwendet',
+    'settings.cluster.revokedStatus.revoked': 'Widerrufen',
+    'settings.cluster.revokedStatus.expired': 'Abgelaufen',
+    'settings.cluster.revokedUsedAt': 'Verwendet am',
+    'settings.cluster.revokedUsedBy': 'Verwendet von Knoten',
+    'settings.cluster.revokedIssuedBy': 'Ausgestellt von',
+    'settings.cluster.revokedCreatedAt': 'Erstellt am',
+    'settings.cluster.notUsed': 'Nicht verwendet',
 }

@@ -4,14 +4,14 @@ import { describe, expect, it, vi } from 'vitest'
 import { RuntimeConfigurationAccessorService } from '@deployer/shared/core/modules/configuration/services/runtime-configuration-accessor/runtime-configuration-accessor.service'
 
 import { DeploymentRepositoryPort } from '../../ports/deployment.ports'
-
-import { DeploymentRedeployStatusService } from './deployment-redeploy-status.service'
+import { DeploymentService } from '../deployment/deployment.service'
 import {
     buildReleaseManifest,
     resolveDeploymentRequest,
     type SavedServiceConfig,
 } from '../deployment-request-resolution/deployment-request-resolution'
-import { DeploymentService } from '../deployment/deployment.service'
+
+import { DeploymentRedeployStatusService } from './deployment-redeploy-status.service'
 
 const serviceId = '11111111-1111-4111-8111-111111111111'
 

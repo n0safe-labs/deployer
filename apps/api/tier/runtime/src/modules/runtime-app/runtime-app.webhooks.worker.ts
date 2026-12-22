@@ -128,7 +128,9 @@ export class WebhookOutboundTransportLive implements WebhookOutboundTransportSha
             Math.min(60_000, Math.floor(input.timeoutMs || 1))
         )
         const controller = new AbortController()
-        const timer = setTimeout(() => controller.abort(), timeoutMs)
+        const timer = setTimeout(() => {
+            controller.abort()
+        }, timeoutMs)
         try {
             const response = await this.fetchImpl(validated.url, {
                 method: 'POST',
@@ -233,7 +235,6 @@ function boundedPositiveInt(
 }
 
 export function resolveRuntimeAppWebhookWorkerConfig(
-    // eslint-disable-next-line turbo/no-undeclared-env-vars -- worker environment read, not a build input
     env: Readonly<Record<string, string | undefined>> = process.env
 ): RuntimeAppWebhookWorkerConfig {
     const enabledRaw = trimmed(env.RUNTIME_APP_WEBHOOK_DELIVERY_ENABLED)
@@ -383,7 +384,7 @@ export class RuntimeAppWebhookOutboundWorker extends Context.Service<
             const base = resolveRuntimeAppWebhookWorkerConfig(options.env)
             const merged = { ...base, ...(options.config ?? {}) }
             this.config = {
-                enabled: merged.enabled !== false,
+                enabled: merged.enabled,
                 intervalMs: Math.max(1, Math.trunc(merged.intervalMs)),
                 batchSize: Math.max(
                     1,
@@ -872,28 +873,10 @@ export class RuntimeAppWebhookOutboundWorker extends Context.Service<
                 }
 
                 const refusal = result.refusal
-                const refusalCode = sanitizeWebhookError(
-                    refusal.code ??
-                        RUNTIME_APP_WEBHOOK_DELIVERY_UNAVAILABLE_CODE,
-                    100
-                )
-                const dependency = sanitizeWebhookError(
-                    refusal.dependency ??
-                        RUNTIME_APP_WEBHOOK_DELIVERY_DEPENDENCY,
-                    100
-                )
-                const manualPath = sanitizeWebhookError(
-                    refusal.manualPath ??
-                        RUNTIME_APP_WEBHOOK_DELIVERY_MANUAL_PATH,
-                    500
-                )
-                const lastError = sanitizeWebhookError(
-                    refusal.message ??
-                        (refusalCode === RUNTIME_APP_WEBHOOK_SSRF_CODE
-                            ? 'Outbound webhook target is blocked by the SSRF guard'
-                            : 'Outbound webhook delivery is unavailable'),
-                    500
-                )
+                const refusalCode = sanitizeWebhookError(refusal.code, 100)
+                const dependency = sanitizeWebhookError(refusal.dependency, 100)
+                const manualPath = sanitizeWebhookError(refusal.manualPath, 500)
+                const lastError = sanitizeWebhookError(refusal.message, 500)
                 const durationMs = Math.max(0, Math.floor(result.durationMs))
                 const patch: RuntimeAppWebhookDeliveryPatch = {
                     status: 'refused',
@@ -901,11 +884,7 @@ export class RuntimeAppWebhookOutboundWorker extends Context.Service<
                     dependency,
                     manualPath,
                     lastError,
-                    lastStatusCode:
-                        result.statusCode !== undefined &&
-                        result.statusCode !== null
-                            ? result.statusCode
-                            : null,
+                    lastStatusCode: result.statusCode ?? null,
                     leaseOwner: null,
                     leaseExpiresAt: null,
                     completedAt: now,

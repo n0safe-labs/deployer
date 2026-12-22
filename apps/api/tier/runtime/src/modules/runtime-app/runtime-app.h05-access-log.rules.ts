@@ -95,7 +95,6 @@ function boundedInt(
 
 /** Resolve access-log collector env; default enabled=true and all sources enabled. */
 export function resolveRuntimeAccessLogCollectorConfig(
-    // eslint-disable-next-line turbo/no-undeclared-env-vars -- collector environment read, not a build input
     env: Readonly<Record<string, string | undefined>> = process.env
 ): RuntimeAccessLogCollectorConfig {
     const enabledRaw = trimmed(env.RUNTIME_ACCESS_LOG_COLLECTOR_ENABLED)
@@ -225,25 +224,49 @@ export function parseAccessLogTimestamp(value: unknown): Date | null {
                 raw
             )
         if (match !== null) {
-            const months = [
-                'Jan',
-                'Feb',
-                'Mar',
-                'Apr',
-                'May',
-                'Jun',
-                'Jul',
-                'Aug',
-                'Sep',
-                'Oct',
-                'Nov',
-                'Dec',
-            ]
-            const month = months.indexOf(match[2] ?? '')
-            if (month >= 0) {
-                const iso = `${match[3]}-${String(month + 1).padStart(2, '0')}-${match[1]}T${match[4]}:${match[5]}:${match[6]}${match[7]}${match[8]}:${match[9]}`
-                const parsed = new Date(iso)
-                if (!Number.isNaN(parsed.getTime())) return parsed
+            const [
+                ,
+                day,
+                monthName,
+                year,
+                hour,
+                minute,
+                second,
+                sign,
+                tzHour,
+                tzMinute,
+            ] = match
+            if (
+                day !== undefined &&
+                monthName !== undefined &&
+                year !== undefined &&
+                hour !== undefined &&
+                minute !== undefined &&
+                second !== undefined &&
+                sign !== undefined &&
+                tzHour !== undefined &&
+                tzMinute !== undefined
+            ) {
+                const months = [
+                    'Jan',
+                    'Feb',
+                    'Mar',
+                    'Apr',
+                    'May',
+                    'Jun',
+                    'Jul',
+                    'Aug',
+                    'Sep',
+                    'Oct',
+                    'Nov',
+                    'Dec',
+                ]
+                const month = months.indexOf(monthName)
+                if (month >= 0) {
+                    const iso = `${year}-${String(month + 1).padStart(2, '0')}-${day}T${hour}:${minute}:${second}${sign}${tzHour}${tzMinute}`
+                    const parsed = new Date(iso)
+                    if (!Number.isNaN(parsed.getTime())) return parsed
+                }
             }
         }
     }

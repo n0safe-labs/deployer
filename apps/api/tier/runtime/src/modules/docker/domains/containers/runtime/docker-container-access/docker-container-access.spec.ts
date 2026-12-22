@@ -3,12 +3,13 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { DockerEngine } from '@deployer/docker'
 
+import { DockerContainerOps } from '../docker-container-ops/docker-container-ops'
+import { DockerTerminalSessions } from '../docker-terminal-sessions'
+
 import {
     ContainerAccessMeshPort,
     DockerContainerAccess,
 } from './docker-container-access'
-import { DockerContainerOps } from '../docker-container-ops/docker-container-ops'
-import { DockerTerminalSessions } from '../docker-terminal-sessions'
 
 const run = <A>(
     effect: Effect.Effect<A, unknown, unknown>,

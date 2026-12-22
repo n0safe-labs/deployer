@@ -357,7 +357,7 @@ export class DockerContainerOps extends Context.Service<
         writeFile = (input: DockerContainerWriteFileBodyInput) =>
             Effect.gen(function* () {
                 const containerPath = normalizeContainerPath(input.path)
-                const encoding = input.encoding ?? 'utf8'
+                const encoding: string = input.encoding ?? 'utf8'
                 let bytes: Buffer
                 if (encoding === 'base64') {
                     const normalized = input.content
@@ -379,7 +379,7 @@ export class DockerContainerOps extends Context.Service<
                 } else {
                     return yield* Effect.fail(
                         new RuntimeInvalid({
-                            reason: `Unsupported file encoding '${String(encoding)}'; expected 'utf8' or 'base64'.`,
+                            reason: `Unsupported file encoding '${encoding}'; expected 'utf8' or 'base64'.`,
                         })
                     )
                 }

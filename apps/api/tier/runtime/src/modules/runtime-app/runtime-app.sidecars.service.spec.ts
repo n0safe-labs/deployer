@@ -1,7 +1,13 @@
 import { Context, Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import type { RuntimeAppG04AuditEvent } from './runtime-app.g04.rules'
+import {
+    RuntimeAppG03ConflictError,
+    RuntimeAppG03NotFoundError,
+    RuntimeAppG03PreconditionError,
+    RuntimeAppG03QuotaExceededError,
+    RuntimeAppG03UnavailableError,
+} from './runtime-app.g03.errors'
 import { RuntimeAppG04Config } from './runtime-app.g04.config'
 import { ProcessEnginePort } from './runtime-app.g04.engine'
 import {
@@ -14,13 +20,6 @@ import {
     testClaims,
     type FakeEngine,
 } from './runtime-app.g04.test-helpers'
-import {
-    RuntimeAppG03ConflictError,
-    RuntimeAppG03NotFoundError,
-    RuntimeAppG03PreconditionError,
-    RuntimeAppG03QuotaExceededError,
-    RuntimeAppG03UnavailableError,
-} from './runtime-app.g03.errors'
 import { RuntimeAppSidecarEnvResolver } from './runtime-app.sidecars.env'
 import {
     RuntimeAppSidecarsRepository,
@@ -29,16 +28,18 @@ import {
     type RuntimeAppSidecarsRepositoryShape,
 } from './runtime-app.sidecars.repository'
 import {
-    RuntimeAppSidecarsService,
-    type RuntimeAppSidecarsServiceOptions,
-} from './runtime-app.sidecars.service'
-import {
     RUNTIME_SIDECAR_DEFAULT_MEMORY_BYTES,
     RUNTIME_SIDECAR_DEFAULT_NANO_CPUS,
     sidecarContainerNameFor,
     type RuntimeAppSidecarPatch,
     type RuntimeAppSidecarRecord,
 } from './runtime-app.sidecars.rules'
+import {
+    RuntimeAppSidecarsService,
+    type RuntimeAppSidecarsServiceOptions,
+} from './runtime-app.sidecars.service'
+
+import type { RuntimeAppG04AuditEvent } from './runtime-app.g04.rules'
 
 const NOW = new Date('2026-01-05T00:00:00.000Z')
 const claims = testClaims({
@@ -53,7 +54,7 @@ const claims = testClaims({
 type MemorySidecarState = {
     rows: RuntimeAppSidecarRecord[]
     audits: RuntimeAppG04AuditEvent[]
-    parents: Array<{
+    parents: {
         readonly owner: {
             organizationId: string
             serviceId: string
@@ -61,7 +62,7 @@ type MemorySidecarState = {
             workloadId: string
         }
         readonly ref: RuntimeAppSidecarParentProcessRef
-    }>
+    }[]
     policy: RuntimeAppSidecarWorkloadPolicySnapshot
 }
 
@@ -89,44 +90,50 @@ function makeMemorySidecarRepo() {
         state: MemorySidecarState
     } = {
         state,
-        async listSidecars(c) {
-            return state.rows
-                .filter((row) => inScope(row, c))
-                .sort(
-                    (a, b) =>
-                        b.createdAt.getTime() - a.createdAt.getTime() ||
-                        a.id.localeCompare(b.id)
-                )
+        listSidecars(c) {
+            return Promise.resolve(
+                state.rows
+                    .filter((row) => inScope(row, c))
+                    .sort(
+                        (a, b) =>
+                            b.createdAt.getTime() - a.createdAt.getTime() ||
+                            a.id.localeCompare(b.id)
+                    )
+            )
         },
-        async findSidecar(c, sidecarId) {
-            return (
+        findSidecar(c, sidecarId) {
+            return Promise.resolve(
                 state.rows.find(
                     (row) => inScope(row, c) && row.id === sidecarId
                 ) ?? null
             )
         },
-        async findSidecarByName(c, name) {
-            return (
+        findSidecarByName(c, name) {
+            return Promise.resolve(
                 state.rows.find(
                     (row) => inScope(row, c) && row.name === name
                 ) ?? null
             )
         },
-        async countActiveSidecars(c) {
-            return state.rows.filter(
-                (row) =>
-                    inScope(row, c) &&
-                    (row.status === 'starting' || row.status === 'running')
-            ).length
+        countActiveSidecars(c) {
+            return Promise.resolve(
+                state.rows.filter(
+                    (row) =>
+                        inScope(row, c) &&
+                        (row.status === 'starting' || row.status === 'running')
+                ).length
+            )
         },
-        async countCreatesSince(c, since) {
-            return state.rows.filter(
-                (row) =>
-                    inScope(row, c) &&
-                    row.createdAt.getTime() >= since.getTime()
-            ).length
+        countCreatesSince(c, since) {
+            return Promise.resolve(
+                state.rows.filter(
+                    (row) =>
+                        inScope(row, c) &&
+                        row.createdAt.getTime() >= since.getTime()
+                ).length
+            )
         },
-        async insertSidecar(row) {
+        insertSidecar(row) {
             if (
                 state.rows.some(
                     (existing) =>
@@ -140,23 +147,25 @@ function makeMemorySidecarRepo() {
                 throw new Error('unique conflict')
             }
             state.rows.push(row)
-            return row
+            return Promise.resolve(row)
         },
-        async updateSidecar(c, sidecarId, patch: RuntimeAppSidecarPatch) {
+        updateSidecar(c, sidecarId, patch: RuntimeAppSidecarPatch) {
             const index = state.rows.findIndex(
                 (row) => inScope(row, c) && row.id === sidecarId
             )
-            if (index < 0) return null
+            if (index < 0) return Promise.resolve(null)
+            const current = state.rows[index]
+            if (current === undefined) return Promise.resolve(null)
             const next = {
-                ...state.rows[index]!,
+                ...current,
                 ...patch,
                 updatedAt: patch.updatedAt ?? new Date(),
             } as RuntimeAppSidecarRecord
             state.rows[index] = next
-            return next
+            return Promise.resolve(next)
         },
-        async findParentProcess(c, processId) {
-            return (
+        findParentProcess(c, processId) {
+            return Promise.resolve(
                 state.parents.find(
                     (entry) =>
                         entry.owner.organizationId === c.organizationId &&
@@ -167,19 +176,23 @@ function makeMemorySidecarRepo() {
                 )?.ref ?? null
             )
         },
-        async getWorkloadPolicy() {
-            return state.policy
+        getWorkloadPolicy() {
+            return Promise.resolve(state.policy)
         },
-        async listExpiredSidecars(now) {
-            return state.rows.filter(
-                (row) =>
-                    (row.status === 'starting' || row.status === 'running') &&
-                    row.expiresAt !== null &&
-                    row.expiresAt.getTime() <= now.getTime()
+        listExpiredSidecars(now) {
+            return Promise.resolve(
+                state.rows.filter(
+                    (row) =>
+                        (row.status === 'starting' ||
+                            row.status === 'running') &&
+                        row.expiresAt !== null &&
+                        row.expiresAt.getTime() <= now.getTime()
+                )
             )
         },
-        async recordAudit(event) {
+        recordAudit(event) {
             state.audits.push(event)
+            return Promise.resolve()
         },
     }
     return repo
@@ -193,16 +206,18 @@ function makeHarness(
         readonly resolver?: {
             resolve: (
                 scopedClaims: typeof claims,
-                refs: readonly { name: string; secretRef: string }[]
-            ) => Promise<
+                refs: readonly { name: string; secretRef: string }[],
+                proofs?: Readonly<Record<string, string>>
+            ) => Effect.Effect<
                 | { ok: true; env: Record<string, string> }
                 | {
                       ok: false
                       refusal: {
                           code: 'secret_binding_unavailable'
-                          dependency: 'platform-secrets'
+                          dependency: string
                           manualPath: string
                           message: string
+                          unavailable?: boolean
                       }
                   }
             >
@@ -220,12 +235,21 @@ function makeHarness(
         ...options.config,
     }
     const resolver = options.resolver ?? {
-        resolve: vi.fn(async (_c, refs) => ({
-            ok: true as const,
-            env: Object.fromEntries(
-                refs.map((ref) => [ref.name, `resolved-${ref.secretRef}`])
-            ),
-        })),
+        resolve: vi.fn(
+            (
+                _c: unknown,
+                refs: readonly { name: string; secretRef: string }[]
+            ) =>
+                Effect.succeed({
+                    ok: true as const,
+                    env: Object.fromEntries(
+                        refs.map((ref) => [
+                            ref.name,
+                            `resolved-${ref.secretRef}`,
+                        ])
+                    ),
+                })
+        ),
     }
     const service = new RuntimeAppSidecarsService.live({
         now: () => now,
@@ -240,7 +264,7 @@ function makeHarness(
     )
     const run = <A, E>(effect: Effect.Effect<A, E, unknown>) =>
         Effect.runPromise(
-            (effect as Effect.Effect<A, E, never>).pipe(
+            (effect as Effect.Effect<A, E>).pipe(
                 Effect.provide(context as never)
             )
         )
@@ -430,9 +454,7 @@ describe('sidecar service', () => {
             expect(logsFailed.error).toBeInstanceOf(
                 RuntimeAppG03UnavailableError
             )
-            expect(
-                (logsFailed.error as RuntimeAppG03UnavailableError).reason
-            ).toBe('process_engine_unavailable')
+            expect(logsFailed.error.reason).toBe('process_engine_unavailable')
         }
 
         const removed = await h.run(h.service.removeSidecar(claims, created.id))
@@ -470,9 +492,7 @@ describe('sidecar service', () => {
         expect(foreignGet.ok).toBe(false)
         if (!foreignGet.ok) {
             expect(foreignGet.error).toBeInstanceOf(RuntimeAppG03NotFoundError)
-            expect(
-                (foreignGet.error as RuntimeAppG03NotFoundError).reason
-            ).toBe('sidecar_not_found')
+            expect(foreignGet.error.reason).toBe('sidecar_not_found')
         }
         const foreignList = await h.run(h.service.listSidecars(foreignClaims))
         expect(foreignList.sidecars).toHaveLength(0)
@@ -491,9 +511,7 @@ describe('sidecar service', () => {
             expect(missingParent.error).toBeInstanceOf(
                 RuntimeAppG03NotFoundError
             )
-            expect(
-                (missingParent.error as RuntimeAppG03NotFoundError).reason
-            ).toBe('process_not_found')
+            expect(missingParent.error.reason).toBe('process_not_found')
         }
         const parentId = '00000000-0000-4000-8000-000000000010'
         h.repo.state.parents.push({
@@ -539,9 +557,7 @@ describe('sidecar service', () => {
         expect(quota.ok).toBe(false)
         if (!quota.ok) {
             expect(quota.error).toBeInstanceOf(RuntimeAppG03QuotaExceededError)
-            expect(
-                (quota.error as RuntimeAppG03QuotaExceededError).reason
-            ).toBe('quota_exceeded')
+            expect(quota.error.reason).toBe('quota_exceeded')
         }
 
         const rateHarness = makeHarness({
@@ -562,9 +578,7 @@ describe('sidecar service', () => {
         expect(rate.ok).toBe(false)
         if (!rate.ok) {
             expect(rate.error).toBeInstanceOf(RuntimeAppG03QuotaExceededError)
-            expect((rate.error as RuntimeAppG03QuotaExceededError).reason).toBe(
-                'rate_limit_exceeded'
-            )
+            expect(rate.error.reason).toBe('rate_limit_exceeded')
         }
 
         const conflictHarness = makeHarness()
@@ -583,9 +597,7 @@ describe('sidecar service', () => {
         expect(conflict.ok).toBe(false)
         if (!conflict.ok) {
             expect(conflict.error).toBeInstanceOf(RuntimeAppG03ConflictError)
-            expect((conflict.error as RuntimeAppG03ConflictError).reason).toBe(
-                'sidecar_name_conflict'
-            )
+            expect(conflict.error.reason).toBe('sidecar_name_conflict')
         }
     })
 
@@ -598,9 +610,7 @@ describe('sidecar service', () => {
         expect(failed.ok).toBe(false)
         if (!failed.ok) {
             expect(failed.error).toBeInstanceOf(RuntimeAppG03UnavailableError)
-            expect((failed.error as RuntimeAppG03UnavailableError).reason).toBe(
-                'process_engine_unavailable'
-            )
+            expect(failed.error.reason).toBe('process_engine_unavailable')
         }
         expect(h.repo.state.rows[0]).toMatchObject({
             status: 'failed',
@@ -617,17 +627,17 @@ describe('sidecar service', () => {
         let resolvedCalled = false
         const refusing = makeHarness({
             resolver: {
-                resolve: async () => {
+                resolve: () => {
                     resolvedCalled = true
-                    return {
-                        ok: false,
+                    return Effect.succeed({
+                        ok: false as const,
                         refusal: {
-                            code: 'secret_binding_unavailable',
+                            code: 'secret_binding_unavailable' as const,
                             dependency: 'platform-secrets',
                             manualPath: 'Operator settings → Secrets',
                             message: 'secret unavailable',
                         },
-                    }
+                    })
                 },
             },
         })
@@ -644,7 +654,7 @@ describe('sidecar service', () => {
         expect(refused.ok).toBe(false)
         if (!refused.ok) {
             expect(refused.error).toBeInstanceOf(RuntimeAppG03PreconditionError)
-            const err = refused.error as RuntimeAppG03PreconditionError
+            const err = refused.error
             expect(err.reason).toBe('secret_binding_unavailable')
             expect(err.details).toMatchObject({
                 dependency: 'platform-secrets',
@@ -679,9 +689,7 @@ describe('sidecar service', () => {
             expect(startRemoved.error).toBeInstanceOf(
                 RuntimeAppG03PreconditionError
             )
-            expect(
-                (startRemoved.error as RuntimeAppG03PreconditionError).reason
-            ).toBe('sidecar_removed')
+            expect(startRemoved.error.reason).toBe('sidecar_removed')
         }
 
         const missingStopHarness = makeHarness()

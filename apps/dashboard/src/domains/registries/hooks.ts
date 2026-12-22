@@ -2,19 +2,35 @@
 
 import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
 
+import type {
+    RegistryMutationCopyInput,
+    RegistryMutationDeleteManifestInput,
+    RegistryMutationDeleteTagInput,
+    RegistryMutationOperation,
+    RegistryMutationRetagInput,
+    RegistryMutationTagPolicy,
+    RegistryMutationTagPolicyCreate,
+} from '@deployer/bff-contracts/modules/registry-mutations/registry-mutations'
+
 import { useFleetImages } from '@/domains/fleet/hooks'
 import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
 import { useInfiniteQuery, useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
-import { registriesEndpoints } from './endpoints'
-import { registriesInvalidations } from './invalidations'
+import { registriesEndpoints, registryMutationsEndpoints } from './endpoints'
+import {
+    registriesInvalidations,
+    registryMutationsInvalidations,
+} from './invalidations'
 import {
     countImages,
     type Registry,
     type RegistryProbe,
     type RegistryValues,
 } from './model'
+import { mutationsCopy } from './models/mutations-copy'
+import type { RegistryMutationUpdatePolicyVariables } from './models/mutations-form'
+import { operationView, refusalView } from './models/mutations-model'
 
 /**
  * Data hooks for Settings → Registries. Reads keep their rows while they refetch, and every
@@ -307,5 +323,292 @@ export function useRegistryManifest(
             repository !== '' &&
             reference !== null &&
             reference !== '',
+    })
+}
+
+// ── tag/manifest mutations (H09 feature 5) ──────────────────────────────────
+
+/**
+ * One bounded page of tags for a repository. Called only after the sheet has a
+ * committed repository name; never polled.
+ */
+export function useRegistryMutationTags(
+    registryId: string | null,
+    repository: string
+) {
+    const trimmed = repository.trim()
+    return useQuery({
+        ...registryMutationsEndpoints.listTags.queryOptions({
+            input: {
+                query: {
+                    id: registryId ?? '',
+                    repository: trimmed,
+                    limit: 50,
+                },
+            },
+        }),
+        enabled: registryId !== null && registryId !== '' && trimmed !== '',
+        refetchOnWindowFocus: false,
+        refetchOnReconnect: false,
+        staleTime: 15_000,
+    })
+}
+
+/** One bounded page of manifests for a repository; never polled. */
+export function useRegistryMutationManifests(
+    registryId: string | null,
+    repository: string
+) {
+    const trimmed = repository.trim()
+    return useQuery({
+        ...registryMutationsEndpoints.listManifests.queryOptions({
+            input: {
+                query: {
+                    id: registryId ?? '',
+                    repository: trimmed,
+                    limit: 100,
+                },
+            },
+        }),
+        enabled: registryId !== null && registryId !== '' && trimmed !== '',
+        refetchOnWindowFocus: false,
+        refetchOnReconnect: false,
+        staleTime: 15_000,
+    })
+}
+
+/** The operations ledger for one registry (bounded page, refreshed on demand). */
+export function useRegistryMutationOperations(registryId: string | null) {
+    const active = registryId !== null && registryId !== ''
+    return useQuery({
+        ...registryMutationsEndpoints.listOperations.queryOptions({
+            input: {
+                query: {
+                    ...(registryId !== null && registryId !== ''
+                        ? { registryId }
+                        : {}),
+                    limit: 50,
+                },
+            },
+        }),
+        enabled: active,
+        refetchOnWindowFocus: false,
+        refetchOnReconnect: false,
+        staleTime: 15_000,
+    })
+}
+
+/** Tag protection policies for one registry; never polled. */
+export function useRegistryMutationPolicies(registryId: string | null) {
+    const active = registryId !== null && registryId !== ''
+    return useQuery({
+        ...registryMutationsEndpoints.listPolicies.queryOptions({
+            input: {
+                query: {
+                    ...(registryId !== null && registryId !== ''
+                        ? { registryId }
+                        : {}),
+                },
+            },
+        }),
+        enabled: active,
+        refetchOnWindowFocus: false,
+        refetchOnReconnect: false,
+        staleTime: 30_000,
+    })
+}
+
+/** One operation on demand. */
+export function useRegistryMutationOperation(operationId: string | null) {
+    return useQuery({
+        ...registryMutationsEndpoints.getOperation.queryOptions({
+            input: { params: { id: operationId ?? '' } },
+        }),
+        enabled: operationId !== null && operationId !== '',
+        refetchOnWindowFocus: false,
+        refetchOnReconnect: false,
+        staleTime: 30_000,
+    })
+}
+
+function operationFailure(operation: RegistryMutationOperation): string {
+    return (
+        refusalView(operation)?.detail ?? mutationsCopy.toasts.operationRefused
+    )
+}
+
+function operationSuccess(operation: RegistryMutationOperation): string {
+    return mutationsCopy.toasts.operationSucceeded(
+        operationView(operation).actionLabel
+    )
+}
+
+export function useDeleteRegistryTag(
+    onResult?: (operation: RegistryMutationOperation) => void
+) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        registryMutationsEndpoints,
+        registryMutationsInvalidations,
+        qc
+    )
+    return useMutationToast<
+        RegistryMutationOperation,
+        Error,
+        RegistryMutationDeleteTagInput
+    >({
+        ...enhanced.deleteTag.mutationOptions({
+            onSuccess: (operation: RegistryMutationOperation) => {
+                onResult?.(operation)
+            },
+        }),
+        label: mutationsCopy.toasts.deleteTagLabel,
+        success: operationSuccess,
+        successWhen: (operation) => operation.status === 'succeeded',
+        failure: operationFailure,
+    })
+}
+
+export function useDeleteRegistryManifest(
+    onResult?: (operation: RegistryMutationOperation) => void
+) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        registryMutationsEndpoints,
+        registryMutationsInvalidations,
+        qc
+    )
+    return useMutationToast<
+        RegistryMutationOperation,
+        Error,
+        RegistryMutationDeleteManifestInput
+    >({
+        ...enhanced.deleteManifest.mutationOptions({
+            onSuccess: (operation: RegistryMutationOperation) => {
+                onResult?.(operation)
+            },
+        }),
+        label: mutationsCopy.toasts.deleteManifestLabel,
+        success: operationSuccess,
+        successWhen: (operation) => operation.status === 'succeeded',
+        failure: operationFailure,
+    })
+}
+
+export function useRetagRegistryTag(
+    onResult?: (operation: RegistryMutationOperation) => void
+) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        registryMutationsEndpoints,
+        registryMutationsInvalidations,
+        qc
+    )
+    return useMutationToast<
+        RegistryMutationOperation,
+        Error,
+        RegistryMutationRetagInput
+    >({
+        ...enhanced.retag.mutationOptions({
+            onSuccess: (operation: RegistryMutationOperation) => {
+                onResult?.(operation)
+            },
+        }),
+        label: mutationsCopy.toasts.retagLabel,
+        success: operationSuccess,
+        successWhen: (operation) => operation.status === 'succeeded',
+        failure: operationFailure,
+    })
+}
+
+export function useCopyRegistryTag(
+    onResult?: (operation: RegistryMutationOperation) => void
+) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        registryMutationsEndpoints,
+        registryMutationsInvalidations,
+        qc
+    )
+    return useMutationToast<
+        RegistryMutationOperation,
+        Error,
+        RegistryMutationCopyInput
+    >({
+        ...enhanced.copy.mutationOptions({
+            onSuccess: (operation: RegistryMutationOperation) => {
+                onResult?.(operation)
+            },
+        }),
+        label: mutationsCopy.toasts.copyLabel,
+        success: operationSuccess,
+        successWhen: (operation) => operation.status === 'succeeded',
+        failure: operationFailure,
+    })
+}
+
+export function useCreateRegistryPolicy(onDone?: () => void) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        registryMutationsEndpoints,
+        registryMutationsInvalidations,
+        qc
+    )
+    return useMutationToast<
+        RegistryMutationTagPolicy,
+        Error,
+        RegistryMutationTagPolicyCreate
+    >({
+        ...enhanced.createPolicy.mutationOptions({
+            onSuccess: () => {
+                onDone?.()
+            },
+        }),
+        label: mutationsCopy.toasts.createPolicyLabel,
+        success: mutationsCopy.toasts.policyCreated,
+    })
+}
+
+export function useUpdateRegistryPolicy(onDone?: () => void) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        registryMutationsEndpoints,
+        registryMutationsInvalidations,
+        qc
+    )
+    return useMutationToast<
+        RegistryMutationTagPolicy,
+        Error,
+        RegistryMutationUpdatePolicyVariables
+    >({
+        ...enhanced.updatePolicy.mutationOptions({
+            onSuccess: () => {
+                onDone?.()
+            },
+        }),
+        label: mutationsCopy.toasts.updatePolicyLabel,
+        success: mutationsCopy.toasts.policySaved,
+    })
+}
+
+export function useDeleteRegistryPolicy(onDone?: () => void) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        registryMutationsEndpoints,
+        registryMutationsInvalidations,
+        qc
+    )
+    return useMutationToast<
+        { success: boolean },
+        Error,
+        { params: { id: string } }
+    >({
+        ...enhanced.deletePolicy.mutationOptions({
+            onSuccess: () => {
+                onDone?.()
+            },
+        }),
+        label: mutationsCopy.toasts.deletePolicyLabel,
+        success: mutationsCopy.toasts.policyDeleted,
     })
 }

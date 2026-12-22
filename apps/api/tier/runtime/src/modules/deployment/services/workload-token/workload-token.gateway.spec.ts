@@ -1,10 +1,9 @@
-/* eslint-disable turbo/no-undeclared-env-vars -- the spec saves/restores the admin-socket env input it isolates */
 import { describe, expect, it, vi } from 'vitest'
 
-import { AdminNodeAgentWorkloadCredentialGateway } from './workload-token.gateway'
 import { WorkloadCredentialSyncError } from './workload-token.errors'
-import type { WorkloadCredentialSyncSnapshot } from './workload-token.policy'
+import { AdminNodeAgentWorkloadCredentialGateway } from './workload-token.gateway'
 
+import type { WorkloadCredentialSyncSnapshot } from './workload-token.policy'
 import type { ClientContext, ClientLink } from '@orpc/client'
 
 const snapshot: WorkloadCredentialSyncSnapshot = {
@@ -39,28 +38,30 @@ describe('AdminNodeAgentWorkloadCredentialGateway', () => {
         process.env.NODE_AGENT_ADMIN_SOCKET = '/run/admin.sock'
         try {
             const calls: { path: string[]; input: unknown }[] = []
-            const closeAll = vi.fn(async () => undefined)
+            const closeAll = vi.fn(() => Promise.resolve())
             const link = ((socketPath: string) => {
                 expect(socketPath).toBe('/run/admin.sock')
                 const fakeLink: ClientLink<ClientContext> & {
                     closeAll: () => Promise<void>
                 } = {
-                    call: async (path, input) => {
+                    call: (path, input) => {
                         calls.push({ path: [...path], input })
                         if (path[0] === 'node' && path[1] === 'statePublic') {
-                            return { agentId: 'node-a' }
+                            return Promise.resolve({ agentId: 'node-a' })
                         }
                         if (
                             path[0] === 'workload' &&
                             path[1] === 'credentials'
                         ) {
-                            return {
+                            return Promise.resolve({
                                 nodeId: 'node-a',
                                 syncedAt: snapshot.syncedAt,
                                 synced: 1,
-                            }
+                            })
                         }
-                        throw new Error(`unexpected path ${path.join('.')}`)
+                        return Promise.reject(
+                            new Error(`unexpected path ${path.join('.')}`)
+                        )
                     },
                     closeAll,
                 }

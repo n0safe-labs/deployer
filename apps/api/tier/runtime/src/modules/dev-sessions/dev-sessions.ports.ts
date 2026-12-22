@@ -1,13 +1,11 @@
-/* eslint-disable @typescript-eslint/no-unnecessary-type-arguments -- Effect's type defaults differ between the local and CI Bun linter; the explicit arguments are the contract. */
 import { Context, Effect } from 'effect'
-
-import type { DevSessionCapabilityProbeResult } from '../runners/dev-session-capability'
 
 import type {
     DevSessionLedgerEvent,
     DevSessionRecord,
     ServiceEnvironmentCapability,
 } from './dev-sessions.types'
+import type { DevSessionCapabilityProbeResult } from '../runners/dev-session-capability'
 
 /**
  * Persistence seam for sessions, ledger events and per-environment

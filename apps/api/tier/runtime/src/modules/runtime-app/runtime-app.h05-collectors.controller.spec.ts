@@ -20,17 +20,17 @@ import {
 } from './runtime-app.g03.errors'
 import { RuntimeAppH05CollectorsController } from './runtime-app.h05-collectors.controller'
 import {
-    RuntimeAppH05CollectorExecutionPort,
-    type CollectorExecutionOutcome,
-    type CollectorInspection,
-    type RuntimeAppH05CollectorExecutionPortShape,
-} from './runtime-app.h05-collectors.rules'
-import {
     RuntimeAppH05CollectorsRepository,
     type CollectorStateView,
     type MetricHistoryRunView,
     type RuntimeAppH05CollectorsRepositoryShape,
 } from './runtime-app.h05-collectors.repository'
+import {
+    RuntimeAppH05CollectorExecutionPort,
+    type CollectorExecutionOutcome,
+    type CollectorInspection,
+    type RuntimeAppH05CollectorExecutionPortShape,
+} from './runtime-app.h05-collectors.rules'
 import {
     RuntimeAppH05CollectorsService,
     type RuntimeAppH05CollectorsServiceRequirements,
@@ -89,7 +89,7 @@ class MemoryRepo implements RuntimeAppH05CollectorsRepositoryShape {
         dependency: null,
     }
     states: CollectorStateView[] = []
-    runs: Array<{
+    runs: {
         id: string
         collectorId: 'kubernetes-logs'
         startedAt: Date
@@ -100,8 +100,8 @@ class MemoryRepo implements RuntimeAppH05CollectorsRepositoryShape {
         refusalReason: string | null
         dependency: string | null
         manualPath: string | null
-    }> = []
-    audits: Array<{
+    }[] = []
+    audits: {
         claims: WorkloadAssertionInput
         action: string
         resourceType: string
@@ -109,18 +109,22 @@ class MemoryRepo implements RuntimeAppH05CollectorsRepositoryShape {
         outcome: string
         reason: string | null
         metadata: Record<string, unknown> | null
-    }> = []
+    }[] = []
 
     async getMetricHistoryState() {
+        await Promise.resolve()
         return this.metricHistoryState
     }
     async getLatestMetricHistoryRun() {
+        await Promise.resolve()
         return this.metricHistoryRun
     }
     async listCollectorStates() {
+        await Promise.resolve()
         return this.states
     }
     async listLatestCollectorRuns() {
+        await Promise.resolve()
         return this.runs as never
     }
     async insertAudit(
@@ -128,8 +132,9 @@ class MemoryRepo implements RuntimeAppH05CollectorsRepositoryShape {
             RuntimeAppH05CollectorsRepositoryShape['insertAudit']
         >[0]
     ) {
+        await Promise.resolve()
         this.audits.push({
-            claims: input.claims as unknown as WorkloadAssertionInput,
+            claims: input.claims,
             action: input.action,
             resourceType: input.resourceType,
             resourceId: input.resourceId,
@@ -218,8 +223,8 @@ function serviceContext(
 }
 
 function makeService(
-    repo: MemoryRepo,
-    port: RuntimeAppH05CollectorExecutionPortShape
+    _repo: MemoryRepo,
+    _port: RuntimeAppH05CollectorExecutionPortShape
 ) {
     return new RuntimeAppH05CollectorsService.live({ now: () => NOW })
 }
@@ -545,7 +550,7 @@ describe('RuntimeAppH05CollectorsController', () => {
     it('lists collectors with metrics.read and rejects missing auth/scope', async () => {
         const ok = controllerContext({ token: token() })
         const listed = await callProcedure<{
-            collectors: Array<{ id: string }>
+            collectors: { id: string }[]
             generatedAt: string
         }>(controller.list(), {}, ok.context)
         expect(listed.collectors).toHaveLength(5)

@@ -11,6 +11,10 @@ import {
 } from '@deployer/runtime-app-contracts'
 
 import {
+    RuntimeAppEventsService,
+    type LifecycleStreamItem,
+} from './runtime-app.events.service'
+import {
     G03_DELEGATED_REASON,
     authorizeG03Request,
     bodyOf,
@@ -20,10 +24,6 @@ import {
     mapRuntimeAppG04Error,
     type G04ErrorBuilders,
 } from './runtime-app.g04.errors'
-import {
-    RuntimeAppEventsService,
-    type LifecycleStreamItem,
-} from './runtime-app.events.service'
 
 const EVENTS_READ_SCOPES = [
     'events.read',
@@ -104,10 +104,7 @@ export class RuntimeAppEventsController {
                 )
                 const service = yield* RuntimeAppEventsService
                 const builders = errors as unknown as G04ErrorBuilders
-                const query = queryOf(
-                    input as never as { query?: Record<string, unknown> },
-                    {} as Record<string, unknown>
-                )
+                const query = queryOf<Record<string, unknown>>(input, {})
                 const after =
                     (typeof query.after === 'string'
                         ? query.after

@@ -6,18 +6,17 @@ import { RuntimeConfigurationAccessorService } from '@deployer/shared/core/modul
 
 import { DeploymentRefused } from '../../../../core/runtime.errors'
 import { DeploymentRepositoryPort } from '../../ports/deployment.ports'
+import { DeploymentService } from '../deployment/deployment.service'
 
+import { DeploymentScalePreviewService } from './deployment-scale-preview.service'
 import {
     evaluateScaleGuardrails,
     type ScaleGuardrailFacts,
 } from './deployment-scale.guardrails'
-import { DeploymentScalePreviewService } from './deployment-scale-preview.service'
 import {
     DeploymentScaleService,
     withDefaultReplicasFallback,
 } from './deployment-scale.service'
-
-import { DeploymentService } from '../deployment/deployment.service'
 
 /**
  * Same test-only mock as the sibling scale specs: the real DeploymentService

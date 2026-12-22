@@ -12,6 +12,8 @@ import {
 } from '@deployer/runtime-app-contracts'
 import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 
+import { RuntimeAppEventsController } from './runtime-app.events.controller'
+import { RuntimeAppEventsService } from './runtime-app.events.service'
 import { RuntimeAppG04Config } from './runtime-app.g04.config'
 import { ProcessEnginePort } from './runtime-app.g04.engine'
 import { RuntimeAppG04Repository } from './runtime-app.g04.repository'
@@ -21,16 +23,20 @@ import {
 } from './runtime-app.g04.rules'
 import {
     G04_TEST_IMAGE,
+    makeFakeCosignEnforcePort,
+    makeFakeEgressDefaultDenyPort,
     makeFakeEngine,
+    makeFakeProcessApprovalPort,
     makeMemoryG04Repository,
     testClaims,
     type FakeEngine,
     type MemoryG04Repository,
 } from './runtime-app.g04.test-helpers'
-import { RuntimeAppEventsController } from './runtime-app.events.controller'
-import { RuntimeAppEventsService } from './runtime-app.events.service'
 import { RuntimeAppJobsController } from './runtime-app.jobs.controller'
 import { RuntimeAppJobsService } from './runtime-app.jobs.service'
+import { RuntimeAppProcessApprovalPort } from './runtime-app.process-approval.port'
+import { RuntimeAppCosignEnforcePort } from './runtime-app.process-cosign.port'
+import { RuntimeAppEgressDefaultDenyPort } from './runtime-app.process-egress.port'
 import { RuntimeAppProcessesController } from './runtime-app.processes.controller'
 import { RuntimeAppProcessesService } from './runtime-app.processes.service'
 import { RuntimeAppSchedulesController } from './runtime-app.schedules.controller'
@@ -72,10 +78,16 @@ function makeContext(
         config?: Partial<RuntimeAppG04ConfigShape>
         repo?: MemoryG04Repository
         engine?: FakeEngine
+        cosign?: ReturnType<typeof makeFakeCosignEnforcePort>['shape']
+        egress?: ReturnType<typeof makeFakeEgressDefaultDenyPort>['shape']
+        approval?: ReturnType<typeof makeFakeProcessApprovalPort>['shape']
     } = {}
 ) {
     const repo = options.repo ?? makeMemoryG04Repository()
     const engine = options.engine ?? makeFakeEngine()
+    const cosign = options.cosign ?? makeFakeCosignEnforcePort().shape
+    const egress = options.egress ?? makeFakeEgressDefaultDenyPort().shape
+    const approval = options.approval ?? makeFakeProcessApprovalPort().shape
     const config: RuntimeAppG04ConfigShape = {
         ...DEFAULT_G04_CONFIG,
         cosignEnforceAvailable: true,
@@ -105,6 +117,9 @@ function makeContext(
                 Context.add(RuntimeAppG04Repository, repo),
                 Context.add(ProcessEnginePort, engine),
                 Context.add(RuntimeAppG04Config, config),
+                Context.add(RuntimeAppCosignEnforcePort, cosign),
+                Context.add(RuntimeAppEgressDefaultDenyPort, egress),
+                Context.add(RuntimeAppProcessApprovalPort, approval),
                 Context.add(
                     RuntimeAppProcessesService,
                     new RuntimeAppProcessesService.live({ now: () => NOW })
@@ -201,7 +216,7 @@ describe('G04 controllers', () => {
             processesController.processesGet(),
             { params: { processId: '77777777-7777-4777-8777-777777777777' } },
             context
-        ).catch((error) => error)
+        ).catch((error: unknown) => error)
         expect(missing).toMatchObject({
             code: 'NOT_FOUND',
             data: { statusCode: 404, reason: 'process_not_found' },
@@ -218,14 +233,18 @@ describe('G04 controllers', () => {
                 command: ['node', 'worker.js'],
             },
             context
-        ).catch((error) => error)
+        ).catch((error: unknown) => error)
         expect(denied).toMatchObject({
             code: 'PERMISSION_DENIED',
             data: { statusCode: 403, details: { reason: 'scope_missing' } },
         })
 
         const noCosign = makeContext({
-            config: { cosignEnforceAvailable: false },
+            config: { cosignEnforceAvailable: true },
+            cosign: makeFakeCosignEnforcePort({
+                available: false,
+                reason: 'cosign is not installed on this node',
+            }).shape,
         })
         const refused = await callProcedure(
             processesController.processesCreate(),
@@ -235,7 +254,7 @@ describe('G04 controllers', () => {
                 command: ['node', 'worker.js'],
             },
             noCosign.context
-        ).catch((error) => error)
+        ).catch((error: unknown) => error)
         expect(refused).toMatchObject({
             code: 'FAILED_PRECONDITION',
             data: {
@@ -244,6 +263,23 @@ describe('G04 controllers', () => {
                 details: { dependency: 'cosign-enforce' },
             },
         })
+
+        const envFalseCapabilityTrue = makeContext({
+            config: {
+                cosignEnforceAvailable: false,
+                egressDefaultDenyAvailable: false,
+            },
+        })
+        const allowed = await callProcedure<{ status: string }>(
+            processesController.processesCreate(),
+            {
+                name: 'worker',
+                image: G04_TEST_IMAGE,
+                command: ['node', 'worker.js'],
+            },
+            envFalseCapabilityTrue.context
+        )
+        expect(allowed.status).toBe('running')
     })
 
     it('serves jobs enqueue/list/await/cancel and maps typed errors', async () => {
@@ -283,7 +319,7 @@ describe('G04 controllers', () => {
             jobsController.jobsCreate(),
             { name: 'big', payload: { big: 'x'.repeat(70 * 1024) } },
             context
-        ).catch((error) => error)
+        ).catch((error: unknown) => error)
         expect(big).toMatchObject({
             data: {
                 statusCode: 413,
@@ -379,7 +415,7 @@ describe('G04 controllers', () => {
             schedulesController.schedulesRunNow(),
             { params: { scheduleId: k8s.id } },
             context
-        ).catch((error) => error)
+        ).catch((error: unknown) => error)
         expect(refused).toMatchObject({
             code: 'FAILED_PRECONDITION',
             data: {
@@ -442,7 +478,7 @@ describe('G04 controllers', () => {
                 payload: {},
             },
             makeContext({ scopes: ['events.read'] }).context
-        ).catch((error) => error)
+        ).catch((error: unknown) => error)
         expect(denied).toMatchObject({
             code: 'PERMISSION_DENIED',
             data: { statusCode: 403, details: { reason: 'scope_missing' } },

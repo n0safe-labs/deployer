@@ -126,3 +126,28 @@ export {
     acmeHttp01OrderAttempts,
     acmeHttp01Orders,
 } from '../../global/fleet/acme-http01'
+export {
+    clusterJoinCapabilities,
+    clusterSetupSigningKeys,
+    clusterSpecRevisions,
+} from '../../global/fleet/cluster-setup'
+export {
+    fleetDriftActions,
+    fleetDriftPolicies,
+    fleetDriftReports,
+} from '../../global/fleet/drift-reconciliation'
+export {
+    fleetSafeFaultAuditEvents,
+    fleetSafeFaultDrills,
+    fleetSafeFaultInjections,
+    fleetSafeFaultTimeline,
+} from '../../global/fleet/game-day-drills'
+export {
+    drSnapshotManifests,
+    drShardReplicas,
+    drRepairJobs,
+    drRestoreAttestations,
+    drRecoveryKits,
+    drRecoveryShares,
+} from '../../global/fleet/dr-replication'
+export { islandModeTransitions } from '../../global/fleet/island-mode'

@@ -10,7 +10,6 @@ import { AbstractDomainEventStreamService } from '@deployer/shared/core/modules/
 import { type CoreEventStreamPoolServiceShape } from '@deployer/shared/core/modules/events/base/index'
 
 import { isRuntimeEventFilterNode } from '../../runtime/runtime-event-filter'
-
 import {
     buildGetEventsOptions,
     mapDockerEvent,

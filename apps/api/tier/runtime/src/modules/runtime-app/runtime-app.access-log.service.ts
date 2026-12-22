@@ -1,6 +1,7 @@
 import { Context, Effect } from 'effect'
 import z from 'zod/v4'
 
+import type { WorkloadAssertionClaims } from '@deployer/runtime-app-contracts'
 import {
     ACCESS_LOG_CURSOR_TTL_SECONDS,
     ACCESS_LOG_MAX_SAMPLE,
@@ -9,19 +10,19 @@ import {
     type AccessLogEvent,
     type AccessLogQuery,
     type AccessLogResponse,
+    type AccessLogSource,
     type AccessLogSourcesResponse,
     type AccessLogStatusClass,
 } from '@deployer/runtime-app-contracts/modules/access-log/index'
-import type { WorkloadAssertionClaims } from '@deployer/runtime-app-contracts'
 
 import { redactRequestPath } from '../requests/requests.parser'
-import { buildAccessLogSourceInfos } from './runtime-app.h05-access-log.rules'
 
 import {
     RuntimeAppAccessLogRepository,
     type RuntimeAppAccessLogFilters,
     type RuntimeAppAccessLogRow,
 } from './runtime-app.access-log.repository'
+import { buildAccessLogSourceInfos } from './runtime-app.h05-access-log.rules'
 
 export type RuntimeAppAccessLogErrorCode =
     | 'INVALID_ARGUMENT'
@@ -213,8 +214,7 @@ function aggregate(rows: readonly RuntimeAppAccessLogRow[]) {
     const hosts = new Map<string, number>()
     const paths = new Map<string, number>()
     for (const row of rows) {
-        statusClasses[row.statusClass] =
-            (statusClasses[row.statusClass] ?? 0) + 1
+        statusClasses[row.statusClass] = statusClasses[row.statusClass] + 1
         hosts.set(row.host, (hosts.get(row.host) ?? 0) + 1)
         const redacted = redactRequestPath(row.path)
         paths.set(redacted, (paths.get(redacted) ?? 0) + 1)
@@ -290,28 +290,17 @@ export class RuntimeAppAccessLogService extends Context.Service<
             claims: WorkloadAssertionClaims,
             query: AccessLogQuery
         ): ReturnType<RuntimeAppAccessLogServiceShape['query']> {
-            const self = this
-            return Effect.gen(function* () {
+            return Effect.gen({ self: this }, function* () {
                 const repository = yield* RuntimeAppAccessLogRepository
                 const windowMs = ACCESS_LOG_WINDOW_MS[query.window]
-                if (windowMs === undefined) {
-                    return yield* Effect.fail(
-                        new RuntimeAppAccessLogError(
-                            400,
-                            'INVALID_ARGUMENT',
-                            'invalid_window',
-                            'Access-log window is not supported'
-                        )
-                    )
-                }
-                const to = self.now()
+                const to = this.now()
                 const from = new Date(to.getTime() - windowMs)
                 const nowSeconds = Math.floor(to.getTime() / 1000)
 
                 let cursor: RuntimeAppAccessLogFilters['cursor'] = null
                 if (query.cursor !== undefined) {
                     const parsed = decodeCursor(query.cursor)
-                    if (parsed === null || !parsed.success) {
+                    if (!parsed?.success) {
                         return yield* Effect.fail(
                             new RuntimeAppAccessLogError(
                                 400,
@@ -343,7 +332,7 @@ export class RuntimeAppAccessLogService extends Context.Service<
                     }
                 }
 
-                const rawOwned = yield* self.db(() =>
+                const rawOwned = yield* this.db(() =>
                     repository.ownedHosts(claims)
                 )
                 const owned = rawOwned
@@ -416,13 +405,13 @@ export class RuntimeAppAccessLogService extends Context.Service<
                     exactHosts,
                     wildcardSuffixes,
                     cursor,
-                    source: query.source ?? 'all',
+                    source: query.source,
                 }
 
-                const totalRequests = yield* self.db(() =>
+                const totalRequests = yield* this.db(() =>
                     repository.countEvents(filters)
                 )
-                const fetched = yield* self.db(() =>
+                const fetched = yield* this.db(() =>
                     repository.listEvents(filters, ACCESS_LOG_MAX_SAMPLE + 1)
                 )
                 const sample = fetched.slice(0, ACCESS_LOG_MAX_SAMPLE)
@@ -453,21 +442,21 @@ export class RuntimeAppAccessLogService extends Context.Service<
                           })
                         : null
                 const aggregates = aggregate(sample)
-                const states =
-                    typeof repository.listSourceStates === 'function'
-                        ? yield* self.db(() => repository.listSourceStates!())
-                        : []
-                const eventCounts =
-                    typeof repository.countEventsBySource === 'function'
-                        ? yield* self.db(() =>
-                              repository.countEventsBySource!(from, to)
-                          )
-                        : {}
+                const states = yield* this.db(
+                    () => repository.listSourceStates?.() ?? Promise.resolve([])
+                )
+                const eventCounts = yield* this.db(
+                    () =>
+                        repository.countEventsBySource?.(from, to) ??
+                        Promise.resolve<
+                            Partial<Record<AccessLogSource, number>>
+                        >({})
+                )
                 const sources = buildAccessLogSourceInfos({
                     states,
                     eventCounts,
                     ownedHostsConfigured: owned.length > 0,
-                    sourceFilter: query.source ?? 'all',
+                    sourceFilter: query.source,
                 })
                 return {
                     serviceId: claims.serviceId,
@@ -489,29 +478,28 @@ export class RuntimeAppAccessLogService extends Context.Service<
         sources(
             claims: WorkloadAssertionClaims
         ): ReturnType<RuntimeAppAccessLogServiceShape['sources']> {
-            const self = this
-            return Effect.gen(function* () {
+            return Effect.gen({ self: this }, function* () {
                 const repository = yield* RuntimeAppAccessLogRepository
-                const rawOwned = yield* self.db(() =>
+                const rawOwned = yield* this.db(() =>
                     repository.ownedHosts(claims)
                 )
                 const owned = rawOwned
                     .map(parseAccessLogHostname)
                     .filter((spec): spec is ParsedHostnameSpec => spec !== null)
-                const now = self.now()
+                const now = this.now()
                 const from = new Date(
                     now.getTime() - ACCESS_LOG_WINDOW_MS['7d']
                 )
-                const states =
-                    typeof repository.listSourceStates === 'function'
-                        ? yield* self.db(() => repository.listSourceStates!())
-                        : []
-                const eventCounts =
-                    typeof repository.countEventsBySource === 'function'
-                        ? yield* self.db(() =>
-                              repository.countEventsBySource!(from, now)
-                          )
-                        : {}
+                const states = yield* this.db(
+                    () => repository.listSourceStates?.() ?? Promise.resolve([])
+                )
+                const eventCounts = yield* this.db(
+                    () =>
+                        repository.countEventsBySource?.(from, now) ??
+                        Promise.resolve<
+                            Partial<Record<AccessLogSource, number>>
+                        >({})
+                )
                 return {
                     sources: buildAccessLogSourceInfos({
                         states,

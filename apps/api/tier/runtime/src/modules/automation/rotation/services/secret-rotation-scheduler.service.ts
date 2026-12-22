@@ -9,7 +9,10 @@ import {
     RuntimeDatabasePort,
     RuntimeDb,
 } from '../../../../core/database/runtime-db'
-
+import {
+    SecretRotationRepository,
+    type SecretRotationPolicy,
+} from '../repositories/secret-rotation.repository'
 import {
     evaluateRotationHealth,
     healthTransition,
@@ -17,10 +20,6 @@ import {
     SECRET_ROTATION_TICK_MS,
     type RotationHealthStatus,
 } from '../rotation.rules'
-import {
-    SecretRotationRepository,
-    type SecretRotationPolicy,
-} from '../repositories/secret-rotation.repository'
 
 import {
     SecretRotationEngine,

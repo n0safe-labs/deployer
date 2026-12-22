@@ -6,12 +6,16 @@ import {
     DatabasePort,
     StorageFailure,
 } from '@deployer/shared/core/modules/database/storage'
-
 import {
-    HeartbeatNotificationPort,
-    createUnconfiguredHeartbeatNotificationPort,
-} from '../heartbeat-notification.port'
+    NotificationDispatcher,
+    NotificationRepository,
+} from '@deployer/shared/core/modules/notifications/index'
+
+import { PlatformAuditRepository } from '../../platform-audit/repositories/platform-audit.repository'
+import { PlatformAuditService } from '../../platform-audit/services/platform-audit.service'
+import { HeartbeatNotificationPort } from '../heartbeat-notification.port'
 import { HeartbeatMonitorRepository } from '../repositories/heartbeat-monitor.repository'
+import { HeartbeatNotificationLedgerRepository } from '../repositories/heartbeat-notification.repository'
 import { hashHeartbeatPingToken } from '../rules/heartbeat.rules'
 import {
     HEARTBEAT_PING_RATE_LIMITED_BODY,
@@ -112,11 +116,23 @@ function makeController(
                         HeartbeatMonitorRepository,
                         repo as never
                     ),
-                    Effect.provideService(
-                        HeartbeatNotificationPort,
-                        createUnconfiguredHeartbeatNotificationPort() as never
-                    ),
+                    Effect.provideService(HeartbeatNotificationPort, {
+                        notify: () =>
+                            Effect.succeed({
+                                status: 'refused' as const,
+                                dependency: 'notification-route',
+                                reason: 'no route configured',
+                            }),
+                    } as never),
                     Effect.provideService(DatabasePort, {} as never),
+                    Effect.provideService(
+                        HeartbeatNotificationLedgerRepository,
+                        {} as never
+                    ),
+                    Effect.provideService(NotificationRepository, {} as never),
+                    Effect.provideService(NotificationDispatcher, {} as never),
+                    Effect.provideService(PlatformAuditService, {} as never),
+                    Effect.provideService(PlatformAuditRepository, {} as never),
                     Effect.provideService(
                         HeartbeatMonitorService,
                         service as never

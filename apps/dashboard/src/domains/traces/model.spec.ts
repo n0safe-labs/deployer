@@ -7,14 +7,21 @@ import type {
     TracesStoreStatus,
 } from '@deployer/bff-contracts/modules/traces/traces'
 
+import { traceLinks } from '@/domains/platform-metrics/models/observability.model'
+import { Services } from '@/routes'
+
 import {
     defaultTraceSearchQuery,
     filterTraceAttributes,
     formatTraceDuration,
+    hasTraceLinks,
+    mergedSpanAttributes,
     spanKindLabel,
     spanStatusView,
+    traceAttributeLinks,
     traceDetailState,
     traceListState,
+    traceServiceSearchHref,
     traceStoreState,
     traceStoreView,
     traceWaterfallRows,
@@ -215,6 +222,52 @@ describe('trace waterfall and attributes', () => {
             service: null,
             limit: 50,
             window: '1h',
+        })
+    })
+})
+
+describe('trace links', () => {
+    it('builds a services search link from a service name', () => {
+        const href = traceServiceSearchHref('checkout api')
+        expect(href).toBe(Services({}, { q: 'checkout api' }))
+        expect(href).toContain('/services?')
+        expect(href).toContain('q=checkout')
+    })
+
+    it('maps deployer and http attributes to links only when present', () => {
+        const attributes = {
+            'deployer.service_id': 'svc-1',
+            'deployer.deployment_id': 'dep-1',
+            'http.request_id': 'req-1',
+            'deployer.incident_id': 'inc-1',
+        }
+        const links = traceAttributeLinks(attributes)
+        expect(links).toEqual(traceLinks(attributes))
+        expect(links.serviceHref).toBeDefined()
+        expect(links.deploymentHref).toBeDefined()
+        expect(links.requestsHref).toBeDefined()
+        expect(links.alertsHref).toBeDefined()
+        expect(hasTraceLinks(links)).toBe(true)
+
+        const none = traceAttributeLinks({ 'http.method': 'GET' })
+        expect(none).toEqual({})
+        expect(hasTraceLinks(none)).toBe(false)
+        expect(
+            hasTraceLinks(
+                traceAttributeLinks({ 'deployer.request_id': 'req-2' })
+            )
+        ).toBe(true)
+    })
+
+    it('merges span attributes with later spans winning', () => {
+        expect(
+            mergedSpanAttributes([
+                span({ attributes: { 'deployer.service_id': 'svc-1' } }),
+                span({ attributes: { 'deployer.deployment_id': 'dep-1' } }),
+            ])
+        ).toEqual({
+            'deployer.service_id': 'svc-1',
+            'deployer.deployment_id': 'dep-1',
         })
     })
 })

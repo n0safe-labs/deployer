@@ -21,12 +21,11 @@ import {
 } from './workload-credential-lifecycle.policy'
 import {
     WorkloadCredentialLifecycleRepository,
+    type IssuedLifecycleCredentialRecord,
+    type RevokedLifecycleCredentialRecord,
+    type RotatedLifecycleCredentialRecord,
     type WorkloadCredentialLifecycleRepositoryShape,
 } from './workload-credential-lifecycle.repository'
-import {
-    WorkloadCredentialStoreError,
-    WorkloadCredentialSyncError,
-} from './workload-token.errors'
 import {
     buildWorkloadToken,
     DEFAULT_WORKLOAD_TOKEN_SCOPES,
@@ -34,6 +33,10 @@ import {
     WorkloadTokenIdentityError,
     WorkloadTokenMintError,
 } from './workload-token'
+import {
+    WorkloadCredentialStoreError,
+    WorkloadCredentialSyncError,
+} from './workload-token.errors'
 import {
     MAX_WORKLOAD_CREDENTIAL_OVERLAP_MS,
     type WorkloadCredentialSyncSnapshot,
@@ -171,7 +174,7 @@ export class WorkloadCredentialLifecycleService implements WorkloadCredentialLif
             })
         }
         const projectId = input.projectId
-        const environment = input.environment ?? ''
+        const environment = input.environment
         const environmentId = input.environmentId ?? null
         if (environmentId === null || environmentId.trim().length === 0) {
             throw new WorkloadTokenIdentityError(
@@ -195,7 +198,7 @@ export class WorkloadCredentialLifecycleService implements WorkloadCredentialLif
         const credentialId = this.newCredentialId()
         const secret = await this.loadPlatformSecret()
 
-        let issued
+        let issued: IssuedLifecycleCredentialRecord
         try {
             issued = await this.host.run(
                 this.repository.issue({
@@ -324,7 +327,7 @@ export class WorkloadCredentialLifecycleService implements WorkloadCredentialLif
         const newCredentialId = this.newCredentialId()
         const secret = await this.loadPlatformSecret()
 
-        let rotated
+        let rotated: RotatedLifecycleCredentialRecord
         try {
             rotated = await this.host.run(
                 this.repository.rotate({
@@ -419,7 +422,7 @@ export class WorkloadCredentialLifecycleService implements WorkloadCredentialLif
         input: RevokeLifecycleWorkloadCredentialInput
     ): Promise<RevokedLifecycleWorkloadCredential> {
         const nowMs = this.now()
-        let revoked
+        let revoked: RevokedLifecycleCredentialRecord
         try {
             revoked = await this.host.run(
                 this.repository.revoke({
@@ -598,20 +601,16 @@ export class WorkloadCredentialLifecycleService implements WorkloadCredentialLif
                     auditRequestId: context.auditRequestId,
                     occurredAt: context.nowMs,
                 })
-                if (firstFailure === null) {
-                    firstFailure =
-                        error instanceof WorkloadCredentialSyncError
-                            ? new WorkloadCredentialSyncError({
-                                  reason: error.reason.includes(
-                                      `node ${nodeId}`
-                                  )
-                                      ? error.reason
-                                      : `node ${nodeId}: ${error.reason}`,
-                              })
-                            : new WorkloadCredentialSyncError({
-                                  reason: `node ${nodeId}: ${reason}`,
-                              })
-                }
+                firstFailure ??=
+                    error instanceof WorkloadCredentialSyncError
+                        ? new WorkloadCredentialSyncError({
+                              reason: error.reason.includes(`node ${nodeId}`)
+                                  ? error.reason
+                                  : `node ${nodeId}: ${error.reason}`,
+                          })
+                        : new WorkloadCredentialSyncError({
+                              reason: `node ${nodeId}: ${reason}`,
+                          })
             }
         }
         if (firstFailure !== null) throw firstFailure

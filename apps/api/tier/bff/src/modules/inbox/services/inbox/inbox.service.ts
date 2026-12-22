@@ -1,12 +1,19 @@
 import { Context, Effect } from 'effect'
 
 import type {
+    InboxApprovalAction,
+    InboxApprovalActionInput,
     InboxApprovalDecision,
     InboxApprovalList,
+    InboxApprovalRequireAction,
+    InboxApprovalRequireActionInput,
     InboxFilter,
     InboxList,
 } from '@deployer/bff-contracts'
 import { approvalContract } from '@deployer/identity-contracts'
+import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { signSystemActorClaim } from '@deployer/shared/core/modules/auth/system-actor/system-actor'
+import { ServiceClient } from '@deployer/shared/server'
 
 import {
     optional,
@@ -20,6 +27,7 @@ import {
     type AttentionInboxFilter,
 } from '../../../attention/services/attention-inbox/attention-inbox.service'
 import { failedSources, toInboxItem } from '../../inbox-items/inbox-items'
+import { InboxApprovalRefusedError } from '../../inbox.errors'
 
 /** Every pending request an approver could act on; one page is wider than a queue should be. */
 const APPROVAL_PAGE = 100
@@ -254,6 +262,137 @@ class InboxServiceImpl {
                 requiredApprovals: decided.requiredApprovals,
             }
             return result
+        })
+    }
+
+    /** Create an action-bound approval request for the signed-in caller. */
+    requestApprovalAction(userId: string, input: InboxApprovalActionInput) {
+        return Effect.gen(function* () {
+            const clients = yield* AttentionClientsPort
+            const approval = clients.effectFor('identity', approvalContract)
+            const requested = yield* approval.requestAction({
+                actionType: input.actionType,
+                actionId: input.actionId,
+                resourceHash: input.resourceHash,
+                ...(input.permission === undefined
+                    ? {}
+                    : { permission: input.permission }),
+                scope: input.scope ?? {},
+                reason: input.reason,
+                ...(input.ttlSec === undefined ? {} : { ttlSec: input.ttlSec }),
+                ...(input.requiredApprovals === undefined
+                    ? {}
+                    : { requiredApprovals: input.requiredApprovals }),
+            })
+            const result: InboxApprovalAction = {
+                id: requested.id,
+                permission: requested.permission,
+                requesterId: requested.requesterId,
+                requesterName: requested.requesterName,
+                via: requested.via,
+                scope: requested.scope,
+                actionHash: requested.actionHash,
+                actionType: requested.actionType ?? null,
+                actionId: requested.actionId ?? null,
+                resourceHash: requested.resourceHash ?? null,
+                reason: requested.reason,
+                requiredApprovals: requested.requiredApprovals,
+                status: requested.status,
+                ttlSec: requested.ttlSec,
+                expiresAt: iso(requested.expiresAt),
+                consumedAt:
+                    requested.consumedAt === null
+                        ? null
+                        : iso(requested.consumedAt),
+                createdAt: iso(requested.createdAt),
+                approvals: requested.approvals,
+            }
+            // Identity binds the request to the forwarded caller; userId is
+            // the BFF's authenticated subject and must agree with the row.
+            if (result.requesterId !== userId) {
+                return yield* Effect.fail(
+                    new InboxApprovalRefusedError({
+                        reason: 'approval_requester_mismatch: identity bound the request to a different caller',
+                    })
+                )
+            }
+            return result
+        })
+    }
+
+    /**
+     * Consume the exact action-bound approval for the signed-in caller.
+     *
+     * Identity's peer guard requires a system-actor claim whose subject is the
+     * requester; the BFF signs it with the platform secret, never trusting a
+     * requester id from the request body.
+     */
+    requireApprovalAction(
+        userId: string,
+        input: InboxApprovalRequireActionInput
+    ) {
+        return Effect.gen(function* () {
+            const secrets = yield* PlatformSecret
+            const secret = yield* secrets.get()
+            if (secret === null || secret === '') {
+                return yield* Effect.fail(
+                    new InboxApprovalRefusedError({
+                        reason: 'approval_unavailable: the platform secret is not configured',
+                    })
+                )
+            }
+            const token = yield* Effect.try({
+                try: () =>
+                    signSystemActorClaim(
+                        {
+                            source: 'bff-mcp-approval',
+                            subject: userId,
+                            aud: 'identity',
+                        },
+                        secret
+                    ),
+                catch: (cause) =>
+                    new InboxApprovalRefusedError({
+                        reason: `approval_unavailable: ${cause instanceof Error ? cause.message : String(cause)}`,
+                    }),
+            })
+            const client = new ServiceClient.live().systemActorClientFor(
+                'identity',
+                approvalContract,
+                token
+            )
+            const result = yield* Effect.tryPromise({
+                try: async (signal) => {
+                    signal.throwIfAborted()
+                    const allowed = await client.requireAction({
+                        requesterId: userId,
+                        actionType: input.actionType,
+                        actionId: input.actionId,
+                        resourceHash: input.resourceHash,
+                        ...(input.permission === undefined
+                            ? {}
+                            : { permission: input.permission }),
+                    })
+                    signal.throwIfAborted()
+                    return allowed
+                },
+                catch: (cause) =>
+                    new InboxApprovalRefusedError({
+                        reason:
+                            cause instanceof Error
+                                ? cause.message
+                                : String(cause),
+                    }),
+            })
+            const response: InboxApprovalRequireAction = { allowed: true }
+            const allowed: unknown = result.allowed
+            return allowed === true
+                ? response
+                : yield* Effect.fail(
+                      new InboxApprovalRefusedError({
+                          reason: 'approval_required: the exact action was not approved',
+                      })
+                  )
         })
     }
 }

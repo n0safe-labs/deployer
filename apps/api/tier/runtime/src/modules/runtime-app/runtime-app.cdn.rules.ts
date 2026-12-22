@@ -23,6 +23,7 @@ export const CDN_PROVIDER_MANUAL_PATH =
 export const CDN_TAG_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/
 export const CDN_IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9._:-]{1,200}$/
 
+// eslint-disable-next-line no-control-regex -- reject control characters in CDN targets
 const CONTROL_CHAR_PATTERN = /[\u0000-\u001f\u007f]/
 
 export type RuntimeAppCdnPurgeKind = 'all' | 'urls' | 'tags' | 'prefix'
@@ -291,7 +292,7 @@ export function validatePurgeRequest(
         if (rawUrls.values.length > RUNTIME_APP_CDN_PURGE_MAX_TARGETS) {
             return {
                 ok: false,
-                reason: `At most ${RUNTIME_APP_CDN_PURGE_MAX_TARGETS} targets are allowed`,
+                reason: `At most ${String(RUNTIME_APP_CDN_PURGE_MAX_TARGETS)} targets are allowed`,
             }
         }
         const urls: ValidatedCdnPurgeUrl[] = []
@@ -337,7 +338,7 @@ export function validatePurgeRequest(
         if (rawTags.values.length > RUNTIME_APP_CDN_PURGE_MAX_TARGETS) {
             return {
                 ok: false,
-                reason: `At most ${RUNTIME_APP_CDN_PURGE_MAX_TARGETS} targets are allowed`,
+                reason: `At most ${String(RUNTIME_APP_CDN_PURGE_MAX_TARGETS)} targets are allowed`,
             }
         }
         const tags: string[] = []
@@ -387,7 +388,7 @@ export function validatePurgeRequest(
     if (rawPrefixes.values.length > RUNTIME_APP_CDN_PURGE_MAX_TARGETS) {
         return {
             ok: false,
-            reason: `At most ${RUNTIME_APP_CDN_PURGE_MAX_TARGETS} targets are allowed`,
+            reason: `At most ${String(RUNTIME_APP_CDN_PURGE_MAX_TARGETS)} targets are allowed`,
         }
     }
     const prefixes: string[] = []
@@ -618,7 +619,16 @@ export function aggregateHostResults(
     }
     const allRefused = results.every((result) => result.status === 'refused')
     if (allRefused) {
-        const first = results[0] as RuntimeAppCdnHostResult
+        const first = results[0]
+        if (first === undefined) {
+            return {
+                status: 'refused',
+                refusalCode: 'cdn_purge_refused',
+                dependency: CDN_PROVIDER_DEPENDENCY,
+                manualPath: CDN_PROVIDER_MANUAL_PATH,
+                error: 'CDN purge was refused',
+            }
+        }
         const reasonCode = first.reasonCode ?? 'cdn_purge_refused'
         if (reasonCode === 'cdn_host_unmanaged') {
             return {

@@ -1,5 +1,12 @@
 import { and, asc, desc, eq, lt, or, type SQL } from 'drizzle-orm'
 
+import type {
+    BuildArtifact,
+    BuildArtifactListQuery,
+    BuildAttempt,
+    BuildAttemptListQuery,
+} from '@deployer/runtime-contracts/modules/builds'
+import { services } from '@deployer/schema/global/project/deployment'
 import {
     buildArtifacts,
     type BuildArtifactRow,
@@ -13,14 +20,7 @@ import {
     type BuildLogChunkRow,
 } from '@deployer/schema/global/runtime/build-log-chunk'
 import { deployments } from '@deployer/schema/global/runtime/deployment'
-import { services } from '@deployer/schema/global/project/deployment'
 import type { GlobalDatabase } from '@deployer/shared/core/modules/database/services/global-database.service'
-import type {
-    BuildArtifact,
-    BuildArtifactListQuery,
-    BuildAttempt,
-    BuildAttemptListQuery,
-} from '@deployer/runtime-contracts/modules/builds'
 
 import {
     BUILD_ATTEMPT_STATES,

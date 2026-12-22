@@ -7,13 +7,14 @@ import type {
 } from '@deployer/contracts-entities'
 import { DockerNotFound, DockerUnavailable } from '@deployer/docker'
 
+import { parseTrivyVulnerabilities } from '../scanner-output/scanner-output'
+
 import {
     buildDiveCommand,
     DockerImageScannerService,
     scannerCacheBind,
     scannerCacheEnvironment,
 } from './docker-image-scanner.service'
-import { parseTrivyVulnerabilities } from '../scanner-output/scanner-output'
 
 import type {
     ScannerExecutionConfig,

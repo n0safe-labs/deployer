@@ -23,9 +23,9 @@ import { provideTo } from '../../../runners/testing'
 import { backupChecksum, sealBackup } from '../../backup/backup.rules'
 import { DatabaseOperationStore } from '../../repositories/database-operation.repository'
 import { ManagedDatabaseStore } from '../../repositories/managed-database.repository'
+import { ManagedDatabaseService } from '../managed-database/managed-database.service'
 
 import { DatabaseBackupDrillService } from './database-backup-drill.service'
-import { ManagedDatabaseService } from '../managed-database/managed-database.service'
 
 const SECRET = 'a-restore-drill-secret-long-enough'
 const NOW = new Date('2026-12-08T12:00:00.000Z')
@@ -167,7 +167,7 @@ function fakeDestination(
         upload: vi.fn(() =>
             Effect.fail(new Error('upload not used in a drill'))
         ) as unknown as BackupDestinationShape['upload'],
-        download: download as unknown as BackupDestinationShape['download'],
+        download: download,
         head: vi.fn(() => Effect.succeed(null)),
         delete: vi.fn(() => Effect.succeed(true)),
         list: vi.fn(() => Effect.succeed([])),

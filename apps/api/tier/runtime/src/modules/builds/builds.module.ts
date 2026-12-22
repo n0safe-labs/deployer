@@ -1,12 +1,11 @@
+import { DockerEngine, type DockerEngineShape } from '@deployer/docker'
 import { createModuleContext } from '@deployer/nest-effect'
 import { CoreDockerModule } from '@deployer/shared/core/modules/docker/docker.module'
-import { DockerEngine, type DockerEngineShape } from '@deployer/docker'
 import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project-core.module'
 
 import { RuntimeDatabaseModule } from '../../core/database/database.module'
 import { RuntimeDb } from '../../core/database/runtime-db'
 import { BuildServersModule } from '../build-servers/build-servers.module'
-import { RegistryCredentials } from '../runners/registry-credentials.service'
 import { BuilderRegistry } from '../deployment/builders/builder-registry/builder-registry.service'
 import { BuildpackFamilyBuilderStrategy } from '../deployment/builders/strategies/buildpack-family-builder.strategy'
 import { DockerComposeBuilderStrategy } from '../deployment/builders/strategies/docker-compose-builder/docker-compose-builder.strategy'
@@ -17,10 +16,11 @@ import {
     PACK,
     RAILPACK,
 } from '../deployment/builders/strategies/toolchain/toolchain'
+import { RegistryCredentials } from '../runners/registry-credentials.service'
 
 import { BuildCapabilitiesService } from './build-capabilities/build-capabilities.service'
-import { BuildsController } from './controllers/builds.controller'
 import { BuildsService } from './builds.service'
+import { BuildsController } from './controllers/builds.controller'
 
 /**
  * C05 — the build ledger's read surface and its capability probe.

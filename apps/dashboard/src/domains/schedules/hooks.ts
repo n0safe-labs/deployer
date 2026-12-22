@@ -11,13 +11,22 @@ import type {
     ServiceScheduleUpdateInput,
     ServiceScheduleValidateInput,
 } from '@deployer/bff-contracts'
+import type { BffScheduleExecutorMapping } from '@deployer/bff-contracts/modules/schedule-executors/schedule-executors'
 
 import { wrapWithInvalidations } from '@/lib/query/invalidation/invalidation'
 import { useQuery } from '@/lib/query'
 import { useMutationToast } from '@/lib/query/use-mutation-toast'
 
+import { scheduleExecutorCopy } from './copy'
 import { schedulesEndpoints } from './endpoints'
 import { schedulesInvalidations } from './invalidations'
+import {
+    scheduleExecutorActionBody,
+    scheduleExecutorConfigureBody,
+    scheduleExecutorDeleteQuery,
+    scheduleExecutorUpdateBody,
+    type ScheduleExecutorConfigDraft,
+} from './models/schedule-executor-model'
 
 /**
  * The services the cross-service schedules screen can pick from.
@@ -281,6 +290,291 @@ export function useRunServiceScheduleNow(
                 params: { serviceId, scheduleId },
             }),
         onSuccess: enhanced.runNow.withInvalidationOnSuccess(() =>
+            options.onDone?.()
+        ),
+    })
+}
+
+type ExecutorMappingRef = Pick<
+    BffScheduleExecutorMapping,
+    'provider' | 'rowVersion'
+>
+
+/** One-shot executor mapping + operation ledger read; no polling. */
+export function useScheduleExecutorStatus(
+    serviceId: string,
+    scheduleId: string
+) {
+    return useQuery({
+        ...schedulesEndpoints.executorStatus.queryOptions({
+            input: {
+                params: { serviceId, scheduleId },
+                query: {},
+            },
+        }),
+        enabled: serviceId !== '' && scheduleId !== '',
+        staleTime: 10_000,
+        refetchOnWindowFocus: false,
+    })
+}
+
+/** One-shot bounded operation list read; no polling. */
+export function useScheduleExecutorOperations(
+    serviceId: string,
+    scheduleId: string,
+    options: {
+        provider?: BffScheduleExecutorMapping['provider']
+        limit?: number
+    } = {}
+) {
+    return useQuery({
+        ...schedulesEndpoints.executorOperations.queryOptions({
+            input: {
+                params: { serviceId, scheduleId },
+                query: {
+                    ...(options.provider === undefined
+                        ? {}
+                        : { provider: options.provider }),
+                    ...(options.limit === undefined
+                        ? {}
+                        : { limit: options.limit }),
+                },
+            },
+        }),
+        enabled: serviceId !== '' && scheduleId !== '',
+        staleTime: 10_000,
+        refetchOnWindowFocus: false,
+    })
+}
+
+export function useConfigureScheduleExecutor(
+    serviceId: string,
+    options: { onDone?: () => void } = {}
+) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        schedulesEndpoints,
+        schedulesInvalidations,
+        qc
+    )
+    const toast = scheduleExecutorCopy.toast.configure
+    return useMutationToast({
+        label: toast.label,
+        success: toast.success,
+        successWhen: (result) => result.operation.status === 'succeeded',
+        failure: scheduleExecutorCopy.toast.refused,
+        mutationFn: (input: {
+            scheduleId: string
+            draft: ScheduleExecutorConfigDraft
+        }) =>
+            schedulesEndpoints.executorConfigure.call({
+                params: { serviceId, scheduleId: input.scheduleId },
+                body: scheduleExecutorConfigureBody(
+                    input.draft,
+                    crypto.randomUUID()
+                ),
+            }),
+        onSuccess: enhanced.executorConfigure.withInvalidationOnSuccess(() =>
+            options.onDone?.()
+        ),
+    })
+}
+
+export function useUpdateScheduleExecutor(
+    serviceId: string,
+    options: { onDone?: () => void } = {}
+) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        schedulesEndpoints,
+        schedulesInvalidations,
+        qc
+    )
+    const toast = scheduleExecutorCopy.toast.update
+    return useMutationToast({
+        label: toast.label,
+        success: toast.success,
+        successWhen: (result) => result.operation.status === 'succeeded',
+        failure: scheduleExecutorCopy.toast.refused,
+        mutationFn: (input: {
+            scheduleId: string
+            draft: ScheduleExecutorConfigDraft
+            mapping: ExecutorMappingRef
+        }) =>
+            schedulesEndpoints.executorUpdate.call({
+                params: { serviceId, scheduleId: input.scheduleId },
+                body: scheduleExecutorUpdateBody(
+                    input.draft,
+                    input.mapping,
+                    crypto.randomUUID()
+                ),
+            }),
+        onSuccess: enhanced.executorUpdate.withInvalidationOnSuccess(() =>
+            options.onDone?.()
+        ),
+    })
+}
+
+export function useSuspendScheduleExecutor(
+    serviceId: string,
+    options: { onDone?: () => void } = {}
+) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        schedulesEndpoints,
+        schedulesInvalidations,
+        qc
+    )
+    const toast = scheduleExecutorCopy.toast.suspend
+    return useMutationToast({
+        label: toast.label,
+        success: toast.success,
+        successWhen: (result) => result.operation.status === 'succeeded',
+        failure: scheduleExecutorCopy.toast.refused,
+        mutationFn: (input: {
+            scheduleId: string
+            mapping: ExecutorMappingRef
+        }) =>
+            schedulesEndpoints.executorSuspend.call({
+                params: { serviceId, scheduleId: input.scheduleId },
+                body: scheduleExecutorActionBody(
+                    input.mapping,
+                    crypto.randomUUID()
+                ),
+            }),
+        onSuccess: enhanced.executorSuspend.withInvalidationOnSuccess(() =>
+            options.onDone?.()
+        ),
+    })
+}
+
+export function useResumeScheduleExecutor(
+    serviceId: string,
+    options: { onDone?: () => void } = {}
+) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        schedulesEndpoints,
+        schedulesInvalidations,
+        qc
+    )
+    const toast = scheduleExecutorCopy.toast.resume
+    return useMutationToast({
+        label: toast.label,
+        success: toast.success,
+        successWhen: (result) => result.operation.status === 'succeeded',
+        failure: scheduleExecutorCopy.toast.refused,
+        mutationFn: (input: {
+            scheduleId: string
+            mapping: ExecutorMappingRef
+        }) =>
+            schedulesEndpoints.executorResume.call({
+                params: { serviceId, scheduleId: input.scheduleId },
+                body: scheduleExecutorActionBody(
+                    input.mapping,
+                    crypto.randomUUID()
+                ),
+            }),
+        onSuccess: enhanced.executorResume.withInvalidationOnSuccess(() =>
+            options.onDone?.()
+        ),
+    })
+}
+
+export function useTriggerScheduleExecutor(
+    serviceId: string,
+    options: { onDone?: () => void } = {}
+) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        schedulesEndpoints,
+        schedulesInvalidations,
+        qc
+    )
+    const toast = scheduleExecutorCopy.toast.trigger
+    return useMutationToast({
+        label: toast.label,
+        success: toast.success,
+        successWhen: (result) => result.operation.status === 'succeeded',
+        failure: scheduleExecutorCopy.toast.refused,
+        mutationFn: (input: {
+            scheduleId: string
+            mapping: ExecutorMappingRef
+        }) =>
+            schedulesEndpoints.executorTrigger.call({
+                params: { serviceId, scheduleId: input.scheduleId },
+                body: scheduleExecutorActionBody(
+                    input.mapping,
+                    crypto.randomUUID()
+                ),
+            }),
+        onSuccess: enhanced.executorTrigger.withInvalidationOnSuccess(() =>
+            options.onDone?.()
+        ),
+    })
+}
+
+export function useSyncScheduleExecutor(
+    serviceId: string,
+    options: { onDone?: () => void } = {}
+) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        schedulesEndpoints,
+        schedulesInvalidations,
+        qc
+    )
+    const toast = scheduleExecutorCopy.toast.sync
+    return useMutationToast({
+        label: toast.label,
+        success: toast.success,
+        successWhen: (result) => result.operation.status === 'succeeded',
+        failure: scheduleExecutorCopy.toast.refused,
+        mutationFn: (input: {
+            scheduleId: string
+            mapping: ExecutorMappingRef
+        }) =>
+            schedulesEndpoints.executorSync.call({
+                params: { serviceId, scheduleId: input.scheduleId },
+                body: scheduleExecutorActionBody(
+                    input.mapping,
+                    crypto.randomUUID()
+                ),
+            }),
+        onSuccess: enhanced.executorSync.withInvalidationOnSuccess(() =>
+            options.onDone?.()
+        ),
+    })
+}
+
+export function useDeleteScheduleExecutor(
+    serviceId: string,
+    options: { onDone?: () => void } = {}
+) {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        schedulesEndpoints,
+        schedulesInvalidations,
+        qc
+    )
+    const toast = scheduleExecutorCopy.toast.delete
+    return useMutationToast({
+        label: toast.label,
+        success: toast.success,
+        successWhen: (result) => result.operation.status === 'succeeded',
+        failure: scheduleExecutorCopy.toast.refused,
+        mutationFn: (input: {
+            scheduleId: string
+            mapping: ExecutorMappingRef
+        }) =>
+            schedulesEndpoints.executorDelete.call({
+                params: { serviceId, scheduleId: input.scheduleId },
+                query: scheduleExecutorDeleteQuery(
+                    input.mapping,
+                    crypto.randomUUID()
+                ),
+            }),
+        onSuccess: enhanced.executorDelete.withInvalidationOnSuccess(() =>
             options.onDone?.()
         ),
     })

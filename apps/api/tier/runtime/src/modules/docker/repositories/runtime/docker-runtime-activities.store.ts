@@ -123,8 +123,18 @@ export function isMissingEventLogPolicyTableError(error: unknown): boolean {
             return true
         }
 
-        const message =
-            current instanceof Error ? current.message : String(current)
+        let message = ''
+        if (current instanceof Error) {
+            message = current.message
+        } else if (typeof current === 'string') {
+            message = current
+        } else if (
+            typeof current === 'object' &&
+            'message' in current &&
+            typeof current.message === 'string'
+        ) {
+            message = current.message
+        }
         const lowered = message.toLowerCase()
         if (
             lowered.includes('42p01') ||

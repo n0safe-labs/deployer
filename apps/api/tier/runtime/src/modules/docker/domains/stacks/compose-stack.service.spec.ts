@@ -1,10 +1,16 @@
 import { randomUUID } from 'node:crypto'
 
-import { Cause, Context, Effect, Exit } from 'effect'
+import { Cause, Effect, Exit } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import { Actor, CurrentActor } from '@n0safe-labs/effect-core'
 
+import type {
+    ComposeStack,
+    ComposeStackList,
+    ComposeStackListQuery,
+    ComposeStackOperation,
+} from '@deployer/runtime-contracts/modules/docker/stacks/schemas'
 import {
     ProjectAccessDenied,
     ProjectNotFound,
@@ -12,20 +18,13 @@ import {
     type ProjectAccessShape,
 } from '@deployer/shared/core/modules/project/services/project-access.service'
 import { runWithTenant } from '@deployer/shared/core/modules/tenant/tenant-context'
-import type {
-    ComposeStack,
-    ComposeStackList,
-    ComposeStackListQuery,
-    ComposeStackOperation,
-    ComposeStackServiceResult,
-} from '@deployer/runtime-contracts/modules/docker/stacks/schemas'
 
 import {
     RuntimeConflict,
     RuntimeForbidden,
     RuntimeInvalid,
-    RuntimeNotFound,
 } from '../../../../core/runtime.errors'
+
 import {
     ComposeStackRuntimePort,
     type ComposeStackAdapterOutcome,
@@ -530,7 +529,7 @@ function makeHarness(): Harness {
         effect: Effect.Effect<A, E, unknown>,
         options: { tenant?: string; actorId?: string; role?: string } = {}
     ): Promise<A> => {
-        const provided = (effect as Effect.Effect<A, E, never>).pipe(
+        const provided = (effect as Effect.Effect<A, E>).pipe(
             Effect.provideService(ComposeStackStore, store as never),
             Effect.provideService(ComposeStackRuntimePort, adapter as never),
             Effect.provideService(ProjectAccessService, access as never),

@@ -19,11 +19,11 @@ import {
 } from './runtime-app.h05-access-log.rules'
 import { RUNTIME_APP_LOG_DRAIN_MANUAL_PATH } from './runtime-app.h05-log-drain.rules'
 
-import type { LogDrainRecord } from '../deployment/log-drains/log-drain/log-drain.types'
 import type {
     RuntimeAccessLogSourceRunInsert,
     RuntimeAccessLogSourceStateRecord,
 } from './runtime-app.h05-access-log.repository'
+import type { LogDrainRecord } from '../deployment/log-drains/log-drain/log-drain.types'
 
 export type RuntimeAccessLogDrainPortShape = {
     readonly available?: boolean
@@ -158,7 +158,6 @@ export class RuntimeAccessLogService extends Context.Service<
         private readonly now: () => Date
 
         constructor(options: RuntimeAccessLogServiceOptions = {}) {
-            // eslint-disable-next-line turbo/no-undeclared-env-vars -- collector environment read, not a build input
             this.env = options.env ?? process.env
             this.now = options.now ?? (() => new Date())
         }
@@ -167,8 +166,7 @@ export class RuntimeAccessLogService extends Context.Service<
             source: AccessLogSource,
             input: RuntimeAccessLogCollectInput = {}
         ): ReturnType<RuntimeAccessLogServiceShape['collectSource']> {
-            const self = this
-            return Effect.gen(function* () {
+            return Effect.gen({ self: this }, function* () {
                 const adapters = yield* RuntimeAccessLogAdapters
                 const repository = yield* RuntimeAccessLogRepository
                 const portOption = yield* Effect.serviceOption(
@@ -177,13 +175,14 @@ export class RuntimeAccessLogService extends Context.Service<
                 const port = Option.isSome(portOption) ? portOption.value : null
                 const config =
                     input.config ??
-                    resolveRuntimeAccessLogCollectorConfig(self.env)
-                const now = input.now ?? self.now()
+                    resolveRuntimeAccessLogCollectorConfig(this.env)
+                const now = input.now ?? this.now()
                 const owner =
                     input.leaseOwner ?? `access-log:${String(process.pid)}`
                 const drainReport = async (
                     events: readonly AccessLogNormalizedEvent[]
                 ): Promise<RuntimeAccessLogDrainReport> => {
+                    await Promise.resolve()
                     if (port === null || port.available === false) {
                         return drainUnavailable()
                     }
@@ -373,21 +372,6 @@ export class RuntimeAccessLogService extends Context.Service<
                                 }
                             }
                             leased = true
-                            if (adapter === undefined) {
-                                return await finish({
-                                    status: 'failed',
-                                    parsed: 0,
-                                    persisted: 0,
-                                    skipped: 0,
-                                    malformed: 0,
-                                    bytesRead: 0,
-                                    truncated: false,
-                                    reason: 'adapter_missing',
-                                    error: 'Access-log adapter is not registered',
-                                    refusal: null,
-                                    events: [],
-                                })
-                            }
                             const since =
                                 previous?.cursor !== null &&
                                 previous?.cursor !== undefined &&

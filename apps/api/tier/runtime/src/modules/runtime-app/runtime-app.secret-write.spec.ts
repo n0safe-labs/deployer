@@ -30,22 +30,21 @@ import type {
     RuntimeAppSecretLeaseInsert,
     RuntimeAppSecretLeaseRow,
 } from '@deployer/schema/global/runtime/runtime-app-secrets'
-
 import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 
 import { RuntimeAppG03Error } from './runtime-app.g03.errors'
 import { RuntimeSecretWriteController } from './runtime-app.secret-write.controller'
-import { RuntimeAppSecretsService } from './runtime-app.secrets.service'
-import {
-    RuntimeAppSecretsRepository,
-    type RuntimeAppSecretsRepositoryShape,
-} from './runtime-app.secrets.repository'
 import { RuntimeStepUpProofVerifierPort } from './runtime-app.secret-write.ports'
 import {
     RuntimeSecretWriteRepository,
     type RuntimeSecretWriteRepositoryShape,
 } from './runtime-app.secret-write.repository'
 import { RuntimeSecretWriteService } from './runtime-app.secret-write.service'
+import {
+    RuntimeAppSecretsRepository,
+    type RuntimeAppSecretsRepositoryShape,
+} from './runtime-app.secrets.repository'
+import { RuntimeAppSecretsService } from './runtime-app.secrets.service'
 
 const NOW = new Date('2026-06-01T12:00:00.000Z')
 const EXPIRED = new Date('2026-06-01T11:00:00.000Z')
@@ -82,7 +81,7 @@ type State = {
     grants: RuntimeAppSecretGrantRow[]
     audits: RuntimeAppAuditEventInsert[]
     platformKeys: Set<string>
-    insertInputs: Array<{ readonly valueCiphertext: string }>
+    insertInputs: { readonly valueCiphertext: string }[]
     envRows: never[]
 }
 
@@ -207,35 +206,42 @@ function leaseFromInsert(
 
 function fakeRepository(fake: State): RuntimeSecretWriteRepositoryShape {
     const repository: RuntimeSecretWriteRepositoryShape = {
-        writeGrants: async (_claims, ref) =>
-            fake.grants.filter(
-                (g) =>
-                    g.organizationId === ORG &&
-                    (g.secretRef === ref ||
-                        (g.pathPrefix !== null && ref.startsWith(g.pathPrefix)))
+        writeGrants: (_claims, ref) =>
+            Promise.resolve(
+                fake.grants.filter(
+                    (g) =>
+                        g.organizationId === ORG &&
+                        (g.secretRef === ref ||
+                            (g.pathPrefix !== null &&
+                                ref.startsWith(g.pathPrefix)))
+                )
             ),
-        platformSecretConflict: async (_claims, name) =>
-            fake.platformKeys.has(name),
-        findOwnedSecret: async (_claims, name) =>
-            fake.secrets.find(
-                (s) =>
-                    s.organizationId === ORG &&
-                    s.projectId === PROJECT &&
-                    s.environmentId === ENV_ID &&
-                    s.serviceId === SERVICE &&
-                    s.name === name
-            ) ?? null,
-        countActiveOwnedSecrets: async () =>
-            fake.secrets.filter(
-                (s) =>
-                    s.organizationId === ORG &&
-                    s.environmentId === ENV_ID &&
-                    s.serviceId === SERVICE &&
-                    s.status === 'active'
-            ).length,
-        insertOwnedSecret: async (input) => {
+        platformSecretConflict: (_claims, name) =>
+            Promise.resolve(fake.platformKeys.has(name)),
+        findOwnedSecret: (_claims, name) =>
+            Promise.resolve(
+                fake.secrets.find(
+                    (s) =>
+                        s.organizationId === ORG &&
+                        s.projectId === PROJECT &&
+                        s.environmentId === ENV_ID &&
+                        s.serviceId === SERVICE &&
+                        s.name === name
+                ) ?? null
+            ),
+        countActiveOwnedSecrets: () =>
+            Promise.resolve(
+                fake.secrets.filter(
+                    (s) =>
+                        s.organizationId === ORG &&
+                        s.environmentId === ENV_ID &&
+                        s.serviceId === SERVICE &&
+                        s.status === 'active'
+                ).length
+            ),
+        insertOwnedSecret: (input) => {
             fake.insertInputs.push({
-                valueCiphertext: String(input.valueCiphertext),
+                valueCiphertext: input.valueCiphertext,
             })
             const row: RuntimeAppOwnedSecretRow = {
                 id: input.id ?? randomUUID(),
@@ -245,7 +251,7 @@ function fakeRepository(fake: State): RuntimeSecretWriteRepositoryShape {
                 environment: input.environment,
                 serviceId: input.serviceId,
                 name: input.name,
-                valueCiphertext: String(input.valueCiphertext),
+                valueCiphertext: input.valueCiphertext,
                 sizeBytes: input.sizeBytes,
                 version: input.version ?? 1,
                 status: input.status ?? 'active',
@@ -257,16 +263,16 @@ function fakeRepository(fake: State): RuntimeSecretWriteRepositoryShape {
                 updatedAt: input.updatedAt ?? NOW,
             }
             fake.secrets.push(row)
-            return row
+            return Promise.resolve(row)
         },
-        updateOwnedSecret: async (input) => {
+        updateOwnedSecret: (input) => {
             const index = fake.secrets.findIndex(
                 (s) =>
                     s.id === input.id &&
                     s.organizationId === input.organizationId &&
                     s.version === input.expectedVersion
             )
-            if (index < 0) return null
+            if (index < 0) return Promise.resolve(null)
             const existing = fake.secrets[index]!
             const updated: RuntimeAppOwnedSecretRow = {
                 ...existing,
@@ -280,16 +286,16 @@ function fakeRepository(fake: State): RuntimeSecretWriteRepositoryShape {
                 updatedAt: input.now,
             }
             fake.secrets[index] = updated
-            return updated
+            return Promise.resolve(updated)
         },
-        revokeOwnedSecret: async (input) => {
+        revokeOwnedSecret: (input) => {
             const index = fake.secrets.findIndex(
                 (s) =>
                     s.id === input.id &&
                     s.organizationId === input.organizationId &&
                     s.status === 'active'
             )
-            if (index < 0) return null
+            if (index < 0) return Promise.resolve(null)
             const updated: RuntimeAppOwnedSecretRow = {
                 ...fake.secrets[index]!,
                 status: 'revoked',
@@ -297,48 +303,54 @@ function fakeRepository(fake: State): RuntimeSecretWriteRepositoryShape {
                 updatedAt: input.now,
             }
             fake.secrets[index] = updated
-            return updated
+            return Promise.resolve(updated)
         },
-        activeBindingForDeployment: async (input) =>
-            fake.bindings.find(
-                (b) =>
-                    b.organizationId === input.claims.organizationId &&
-                    b.projectId === input.claims.projectId &&
-                    b.environmentId === input.claims.environmentId &&
-                    b.serviceId === input.claims.serviceId &&
-                    b.deploymentId === input.claims.deploymentId &&
-                    b.workloadId === input.claims.sub &&
-                    b.secretRef === input.secretRef &&
-                    b.status === 'active'
-            ) ?? null,
-        findOwnedBindingById: async (input) =>
-            fake.bindings.find(
-                (b) =>
-                    b.id === input.bindingId &&
-                    b.organizationId === input.claims.organizationId &&
-                    b.projectId === input.claims.projectId &&
-                    b.environmentId === input.claims.environmentId &&
-                    b.serviceId === input.claims.serviceId &&
-                    b.deploymentId === input.claims.deploymentId &&
-                    b.workloadId === input.claims.sub &&
-                    b.secretRef === input.secretRef
-            ) ?? null,
-        countActiveBindings: async (input) =>
-            fake.bindings.filter(
-                (b) =>
-                    b.organizationId === input.claims.organizationId &&
-                    b.projectId === input.claims.projectId &&
-                    b.environmentId === input.claims.environmentId &&
-                    b.serviceId === input.claims.serviceId &&
-                    b.deploymentId === input.claims.deploymentId &&
-                    b.workloadId === input.claims.sub &&
-                    b.status === 'active' &&
-                    (b.expiresAt === null ||
-                        b.expiresAt.getTime() > input.now.getTime()) &&
-                    (input.excludeSecretRef === undefined ||
-                        b.secretRef !== input.excludeSecretRef)
-            ).length,
-        insertOwnedBinding: async (input) => {
+        activeBindingForDeployment: (input) =>
+            Promise.resolve(
+                fake.bindings.find(
+                    (b) =>
+                        b.organizationId === input.claims.organizationId &&
+                        b.projectId === input.claims.projectId &&
+                        b.environmentId === input.claims.environmentId &&
+                        b.serviceId === input.claims.serviceId &&
+                        b.deploymentId === input.claims.deploymentId &&
+                        b.workloadId === input.claims.sub &&
+                        b.secretRef === input.secretRef &&
+                        b.status === 'active'
+                ) ?? null
+            ),
+        findOwnedBindingById: (input) =>
+            Promise.resolve(
+                fake.bindings.find(
+                    (b) =>
+                        b.id === input.bindingId &&
+                        b.organizationId === input.claims.organizationId &&
+                        b.projectId === input.claims.projectId &&
+                        b.environmentId === input.claims.environmentId &&
+                        b.serviceId === input.claims.serviceId &&
+                        b.deploymentId === input.claims.deploymentId &&
+                        b.workloadId === input.claims.sub &&
+                        b.secretRef === input.secretRef
+                ) ?? null
+            ),
+        countActiveBindings: (input) =>
+            Promise.resolve(
+                fake.bindings.filter(
+                    (b) =>
+                        b.organizationId === input.claims.organizationId &&
+                        b.projectId === input.claims.projectId &&
+                        b.environmentId === input.claims.environmentId &&
+                        b.serviceId === input.claims.serviceId &&
+                        b.deploymentId === input.claims.deploymentId &&
+                        b.workloadId === input.claims.sub &&
+                        b.status === 'active' &&
+                        (b.expiresAt === null ||
+                            b.expiresAt.getTime() > input.now.getTime()) &&
+                        (input.excludeSecretRef === undefined ||
+                            b.secretRef !== input.excludeSecretRef)
+                ).length
+            ),
+        insertOwnedBinding: (input) => {
             const row: RuntimeAppOwnedSecretBindingRow = {
                 id: input.id ?? randomUUID(),
                 organizationId: input.organizationId,
@@ -359,9 +371,9 @@ function fakeRepository(fake: State): RuntimeSecretWriteRepositoryShape {
                 updatedAt: input.updatedAt ?? NOW,
             }
             fake.bindings.push(row)
-            return row
+            return Promise.resolve(row)
         },
-        revokeOwnedBinding: async (input) => {
+        revokeOwnedBinding: (input) => {
             const revoked: string[] = []
             fake.bindings = fake.bindings.map((b) => {
                 if (
@@ -379,9 +391,9 @@ function fakeRepository(fake: State): RuntimeSecretWriteRepositoryShape {
                 }
                 return b
             })
-            return revoked
+            return Promise.resolve(revoked)
         },
-        revokeOwnedBindingsForSecret: async (input) => {
+        revokeOwnedBindingsForSecret: (input) => {
             const revoked: string[] = []
             fake.bindings = fake.bindings.map((b) => {
                 if (
@@ -405,14 +417,14 @@ function fakeRepository(fake: State): RuntimeSecretWriteRepositoryShape {
                 }
                 return b
             })
-            return revoked
+            return Promise.resolve(revoked)
         },
-        insertLease: async (input) => {
+        insertLease: (input) => {
             const row = leaseFromInsert(input)
             fake.leases.push(row)
-            return row
+            return Promise.resolve(row)
         },
-        revokeActiveOwnedLeases: async (input) => {
+        revokeActiveOwnedLeases: (input) => {
             const revoked: string[] = []
             fake.leases = fake.leases.map((lease) => {
                 if (
@@ -437,10 +449,11 @@ function fakeRepository(fake: State): RuntimeSecretWriteRepositoryShape {
                 }
                 return lease
             })
-            return revoked
+            return Promise.resolve(revoked)
         },
-        recordAudit: async (event) => {
+        recordAudit: (event) => {
             fake.audits.push(event)
+            return Promise.resolve()
         },
     }
     return repository
@@ -451,12 +464,12 @@ function secretsRepositoryForRead(
     writeRepo: RuntimeSecretWriteRepositoryShape
 ): RuntimeAppSecretsRepositoryShape {
     return {
-        environmentVariableRows: async () => [],
-        serviceEnvironmentMap: async () => null,
-        secretReferenceBindings: async () => [],
+        environmentVariableRows: () => Promise.resolve([]),
+        serviceEnvironmentMap: () => Promise.resolve(null),
+        secretReferenceBindings: () => Promise.resolve([]),
         secretGrants: writeRepo.writeGrants,
         insertLease: writeRepo.insertLease,
-        revokeActiveLeases: async (input) => {
+        revokeActiveLeases: (input) => {
             const revoked: string[] = []
             fake.leases = fake.leases.map((lease) => {
                 if (
@@ -478,32 +491,36 @@ function secretsRepositoryForRead(
                 }
                 return lease
             })
-            return revoked
+            return Promise.resolve(revoked)
         },
-        markLeaseUsed: async () => undefined,
-        updateLeaseStatus: async () => undefined,
+        markLeaseUsed: () => Promise.resolve(),
+        updateLeaseStatus: () => Promise.resolve(),
         recordAudit: writeRepo.recordAudit,
-        rotateEnvironmentVariable: async () => null,
-        ownedSecrets: async () =>
-            fake.secrets.filter(
-                (s) =>
-                    s.organizationId === ORG &&
-                    s.serviceId === SERVICE &&
-                    s.status === 'active'
+        rotateEnvironmentVariable: () => Promise.resolve(null),
+        ownedSecrets: () =>
+            Promise.resolve(
+                fake.secrets.filter(
+                    (s) =>
+                        s.organizationId === ORG &&
+                        s.serviceId === SERVICE &&
+                        s.status === 'active'
+                )
             ),
         ownedSecretByName: writeRepo.findOwnedSecret,
-        ownedBindingForDeployment: async (_claims, secretId) =>
-            fake.bindings
-                .filter(
-                    (b) =>
-                        b.organizationId === ORG &&
-                        b.deploymentId === claims.deploymentId &&
-                        b.secretId === secretId
-                )
-                .sort(
-                    (left, right) =>
-                        right.createdAt.getTime() - left.createdAt.getTime()
-                )[0] ?? null,
+        ownedBindingForDeployment: (_claims, secretId) =>
+            Promise.resolve(
+                fake.bindings
+                    .filter(
+                        (b) =>
+                            b.organizationId === ORG &&
+                            b.deploymentId === claims.deploymentId &&
+                            b.secretId === secretId
+                    )
+                    .sort(
+                        (left, right) =>
+                            right.createdAt.getTime() - left.createdAt.getTime()
+                    )[0] ?? null
+            ),
     }
 }
 
@@ -514,18 +531,28 @@ function service() {
 function runWrite(
     fake: State,
     input: RuntimeSecretWriteInput,
-    runClaims: WorkloadAssertionClaims = claims
+    options: {
+        readonly runClaims?: WorkloadAssertionClaims
+        readonly verifier?: unknown
+    } = {}
 ) {
-    return Effect.runPromise(
-        service()
-            .write(runClaims, input)
-            .pipe(
-                Effect.provideService(
-                    RuntimeSecretWriteRepository,
-                    fakeRepository(fake)
-                )
+    let effect = service()
+        .write(options.runClaims ?? claims, input)
+        .pipe(
+            Effect.provideService(
+                RuntimeSecretWriteRepository,
+                fakeRepository(fake)
             )
-    )
+        )
+    if (options.verifier !== undefined) {
+        effect = effect.pipe(
+            Effect.provideService(
+                RuntimeStepUpProofVerifierPort,
+                options.verifier as never
+            )
+        )
+    }
+    return Effect.runPromise(effect)
 }
 
 function runBind(
@@ -658,7 +685,9 @@ describe('runtime app secret write service', () => {
 
         const full = state()
         for (let i = 0; i < 32; i += 1) {
-            full.secrets.push(secretRow({ id: randomUUID(), name: `S_${i}` }))
+            full.secrets.push(
+                secretRow({ id: randomUUID(), name: `S_${String(i)}` })
+            )
         }
         await expect(
             runWrite(full, { name: 'OVER_QUOTA', value: 'x' })
@@ -750,6 +779,139 @@ describe('runtime app secret write service', () => {
         })
     })
 
+    it('enforces write step-up grants with the secret.write proof', async () => {
+        const required = state({
+            grants: [grant({ stepUpRequired: true })],
+        })
+        const missingProof = await runWrite(required, {
+            name: 'API_KEY',
+            value: 'secret-value',
+        }).catch((error: unknown) => error)
+        expectG03Error(missingProof, {
+            statusCode: 412,
+            reason: 'step_up_required',
+        })
+        expect(missingProof).toMatchObject({
+            details: {
+                dependency: 'workload-step-up',
+                manualPath:
+                    'Issue a workload step-up proof for the secret.write action and retry',
+            },
+        })
+        expect(required.secrets).toHaveLength(0)
+        expect(required.audits).toContainEqual(
+            expect.objectContaining({
+                action: 'secrets.write',
+                outcome: 'failed',
+                reason: 'step_up_required',
+                resourceId: 'app-secret:API_KEY',
+            })
+        )
+
+        const noVerifier = await runWrite(required, {
+            name: 'API_KEY',
+            value: 'secret-value',
+            stepUpProof: 'proof',
+        }).catch((error: unknown) => error)
+        expectG03Error(noVerifier, {
+            statusCode: 412,
+            reason: 'step_up_required',
+        })
+        expect(noVerifier).toMatchObject({
+            details: { verifier: 'unavailable' },
+        })
+        expect(required.secrets).toHaveLength(0)
+
+        const calls: {
+            readonly claims: WorkloadAssertionClaims
+            readonly input: {
+                readonly proof: string
+                readonly action: string
+                readonly resourceRef: string
+            }
+        }[] = []
+        const verifier = {
+            verify: (
+                verifyClaims: WorkloadAssertionClaims,
+                input: {
+                    readonly proof: string
+                    readonly action: string
+                    readonly resourceRef: string
+                }
+            ) => {
+                calls.push({ claims: verifyClaims, input })
+                return Effect.succeed(
+                    input.proof === 'good'
+                        ? { ok: true as const }
+                        : { ok: false as const, reason: 'bad_proof' }
+                )
+            },
+        }
+        const rejected = await runWrite(
+            required,
+            { name: 'API_KEY', value: 'secret-value', stepUpProof: 'bad' },
+            { verifier }
+        ).catch((error: unknown) => error)
+        expectG03Error(rejected, {
+            statusCode: 412,
+            reason: 'step_up_required',
+        })
+        expect(rejected).toMatchObject({
+            details: { verifierReason: 'bad_proof' },
+        })
+        expect(required.secrets).toHaveLength(0)
+
+        const written = await runWrite(
+            required,
+            { name: 'API_KEY', value: 'secret-value', stepUpProof: ' good ' },
+            { verifier }
+        )
+        expect(written.ref).toBe('app-secret:API_KEY')
+        expect(required.secrets).toHaveLength(1)
+        expect(calls.at(-1)).toMatchObject({
+            claims: { organizationId: ORG, serviceId: SERVICE, sub: 'wl_1' },
+            input: {
+                proof: 'good',
+                action: 'secret.write',
+                resourceRef: 'app-secret:API_KEY',
+            },
+        })
+
+        const throwingVerifier = {
+            verify: () => Effect.fail(new Error('verifier down')),
+        }
+        const failedVerifier = await runWrite(
+            state({ grants: [grant({ stepUpRequired: true })] }),
+            { name: 'API_KEY', value: 'secret-value', stepUpProof: 'proof' },
+            { verifier: throwingVerifier }
+        ).catch((error: unknown) => error)
+        expectG03Error(failedVerifier, {
+            statusCode: 412,
+            reason: 'step_up_required',
+        })
+        expect(failedVerifier).toMatchObject({
+            details: { verifierReason: 'verifier_unavailable' },
+        })
+
+        const notRequired = state({
+            grants: [grant({ stepUpRequired: false })],
+        })
+        let verifierCalls = 0
+        const spyVerifier = {
+            verify: () => {
+                verifierCalls += 1
+                return Effect.succeed({ ok: true as const })
+            },
+        }
+        const plain = await runWrite(
+            notRequired,
+            { name: 'API_KEY', value: 'secret-value' },
+            { verifier: spyVerifier }
+        )
+        expect(plain.ref).toBe('app-secret:API_KEY')
+        expect(verifierCalls).toBe(0)
+    })
+
     it('binds active secret with app_owned lease and rebind revokes prior binding', async () => {
         const fake = state({ secrets: [secretRow({ version: 3 })] })
         const bound = await runBind(fake, { name: 'API_KEY' })
@@ -825,7 +987,7 @@ describe('runtime app secret write service', () => {
             bindings: Array.from({ length: 32 }, (_, index) =>
                 bindingRow({
                     id: randomUUID(),
-                    secretRef: `app-secret:OTHER_${index}`,
+                    secretRef: `app-secret:OTHER_${String(index)}`,
                     expiresAt: new Date(NOW.getTime() + 3600_000),
                 })
             ),
@@ -1177,7 +1339,9 @@ describe('runtime app secret write service', () => {
 
         const full = state()
         for (let i = 0; i < 32; i += 1) {
-            full.secrets.push(secretRow({ id: randomUUID(), name: `S_${i}` }))
+            full.secrets.push(
+                secretRow({ id: randomUUID(), name: `S_${String(i)}` })
+            )
         }
         await expect(
             runWrite(full, {

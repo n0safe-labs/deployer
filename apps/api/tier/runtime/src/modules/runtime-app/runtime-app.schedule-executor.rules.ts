@@ -2,11 +2,11 @@ import { createHash } from 'node:crypto'
 
 import type { WorkloadAssertionClaims } from '@deployer/runtime-app-contracts'
 
-import { executorRefused } from '../schedule-executors/schedule-executor.errors'
 import {
     buildWorkloadHardening,
     nomadHardeningFields,
 } from '../runners/base/workload-hardening'
+import { executorRefused } from '../schedule-executors/schedule-executor.errors'
 
 import type {
     RuntimeScheduleExternalStatus,
@@ -121,14 +121,15 @@ function assertCommand(command: readonly string[]): {
     readonly command: string
     readonly args: readonly string[]
 } {
-    const argv0 = command[0]?.trim() ?? ''
-    if (command.length === 0 || argv0 === '') {
+    const [argv0 = '', ...args] = command
+    const executable = argv0.trim()
+    if (command.length === 0 || executable === '') {
         throw executorRefused(
             'invalid_config',
             'Schedule command must include an executable'
         )
     }
-    return { command: command[0]!, args: command.slice(1) }
+    return { command: argv0, args }
 }
 
 export function assertKubernetesScheduleNamespace(namespace: string): void {
@@ -341,7 +342,7 @@ export function parseKubernetesScheduleJobStatus(
                   const condition = asRecord(entry)
                   return (
                       condition?.type === 'Failed' &&
-                      condition?.status === 'True'
+                      condition.status === 'True'
                   )
               })
     if (failed) return 'failed'
@@ -399,7 +400,7 @@ export function reconcileKubernetesScheduleJob(
             status.conditions.some((entry) => {
                 const condition = asRecord(entry)
                 return (
-                    condition?.type === 'Failed' && condition?.status === 'True'
+                    condition?.type === 'Failed' && condition.status === 'True'
                 )
             }))
     if (failed) {

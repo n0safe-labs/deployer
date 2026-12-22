@@ -53,9 +53,9 @@ export function resolveRuntimeActivityNodeId(
 ): string | null {
     return (
         toNullableNonEmptyString(event.nodeId) ??
-        toNullableNonEmptyString(event.actorAttributes?.meshNodeId) ??
+        toNullableNonEmptyString(event.actorAttributes.meshNodeId) ??
         toNullableNonEmptyString(
-            event.actorAttributes?.['com.docker.swarm.node.id']
+            event.actorAttributes['com.docker.swarm.node.id']
         ) ??
         null
     )

@@ -2,8 +2,9 @@ import { createHash } from 'node:crypto'
 
 import type { BuildLogLine } from '@deployer/runtime-contracts/modules/builds'
 
-import type { BuildArtifactInsert } from './attempt-ledger/attempt-ledger'
 import { missingBuildDigestReason } from './build-artifact/build-artifact'
+
+import type { BuildArtifactInsert } from './attempt-ledger/attempt-ledger'
 
 /**
  * C05 — build provenance.

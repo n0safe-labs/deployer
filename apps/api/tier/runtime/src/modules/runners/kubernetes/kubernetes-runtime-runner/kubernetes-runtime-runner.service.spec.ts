@@ -4,9 +4,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { RuntimeInvalid } from '../../../../core/runtime.errors'
 import { RunnerEnvPort } from '../../runners.ports'
 import { provideTo, run } from '../../testing'
+import { KubernetesClusterRegistry } from '../registry/kubernetes-cluster-registry.service'
 
 import { KubernetesRuntimeRunner } from './kubernetes-runtime-runner.service'
-import { KubernetesClusterRegistry } from '../registry/kubernetes-cluster-registry.service'
 
 import type {
     RuntimeExecutionInput,
@@ -367,9 +367,13 @@ describe('KubernetesRuntimeRunner', () => {
         )
 
         expect(
-            calls.every((call) =>
-                call.url.startsWith('https://registry.example.com')
-            )
+            calls.every((call) => {
+                const url = new URL(call.url)
+                return (
+                    url.protocol === 'https:' &&
+                    url.hostname === 'registry.example.com'
+                )
+            })
         ).toBe(true)
         expect(result.routeTarget).toEqual({
             kind: 'url',

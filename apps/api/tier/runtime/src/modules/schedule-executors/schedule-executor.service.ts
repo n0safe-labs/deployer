@@ -2,12 +2,6 @@ import { randomUUID } from 'node:crypto'
 
 import { Context, Effect } from 'effect'
 
-import { ProjectAccessRepository } from '@deployer/shared/core/modules/project/repositories/project-access.repository'
-import {
-    ProjectAccessDenied,
-    ProjectNotFound,
-    ProjectAccessService,
-} from '@deployer/shared/core/modules/project/services/project-access.service'
 import type {
     ScheduleExecutorActionBody,
     ScheduleExecutorConfigureBody,
@@ -22,6 +16,11 @@ import type {
     ScheduleExecutorState,
     ScheduleExecutorUpdateBody,
 } from '@deployer/runtime-contracts/modules/schedule-executors/schemas'
+import { ProjectAccessRepository } from '@deployer/shared/core/modules/project/repositories/project-access.repository'
+import {
+    ProjectAccessDenied,
+    ProjectAccessService,
+} from '@deployer/shared/core/modules/project/services/project-access.service'
 
 import { RuntimeDatabasePort, RuntimeDb } from '../../core/database/runtime-db'
 import {
@@ -37,10 +36,8 @@ import {
     type ScheduleExecutorAdaptersRequirements,
 } from './schedule-executor.adapters'
 import {
-    dependencyMissing,
     executorRefused,
     idempotencyConflict,
-    isScheduleExecutorDomainError,
     KUBERNETES_MANUAL_PATH,
     NOMAD_MANUAL_PATH,
     OPTIMISTIC_CONCURRENCY_REASON,
@@ -48,7 +45,6 @@ import {
     ScheduleExecutorIdempotencyConflict,
     ScheduleExecutorRefused,
     ScheduleExecutorUpstreamFailed,
-    type ScheduleExecutorProvider as ErrorProvider,
 } from './schedule-executor.errors'
 import { ScheduleExecutorRepository } from './schedule-executor.repository'
 import {
@@ -853,9 +849,7 @@ export class ScheduleExecutorService extends Context.Service<
                     operation: 'create',
                     scheduleId: scope.schedule.id,
                     provider: body.provider,
-                    payload: payloadOfBody(
-                        body as unknown as Record<string, unknown>
-                    ),
+                    payload: payloadOfBody(body),
                 })
                 const dedupe = yield* this.checkIdempotency({
                     scope,
@@ -945,8 +939,7 @@ export class ScheduleExecutorService extends Context.Service<
                             {
                                 status: 'provisioned',
                                 externalUid: applied.uid,
-                                externalName:
-                                    applied.name ?? resolved.placement.jobName,
+                                externalName: applied.name,
                                 lastSyncedAt: new Date().toISOString(),
                                 lastError: null,
                                 refusalCode: null,
@@ -967,8 +960,7 @@ export class ScheduleExecutorService extends Context.Service<
                             op,
                             {
                                 externalUid: applied.uid,
-                                externalName:
-                                    applied.name ?? resolved.placement.jobName,
+                                externalName: applied.name,
                                 detail: {
                                     provider: 'kubernetes',
                                     operation: 'create',
@@ -977,9 +969,7 @@ export class ScheduleExecutorService extends Context.Service<
                                     jobName: resolved.placement.jobName,
                                     specHash: resolved.specHash,
                                     externalUid: applied.uid,
-                                    externalName:
-                                        applied.name ??
-                                        resolved.placement.jobName,
+                                    externalName: applied.name,
                                     status: 'provisioned',
                                 },
                             }
@@ -1073,7 +1063,7 @@ export class ScheduleExecutorService extends Context.Service<
                         })
                     )
                 )
-            }) as never
+            })
         }
 
         private updateOrFail(
@@ -1139,9 +1129,7 @@ export class ScheduleExecutorService extends Context.Service<
                     operation: 'update',
                     scheduleId: scope.schedule.id,
                     provider: body.provider,
-                    payload: payloadOfBody(
-                        body as unknown as Record<string, unknown>
-                    ),
+                    payload: payloadOfBody(body),
                 })
                 const dedupe = yield* this.checkIdempotency({
                     scope,
@@ -1214,8 +1202,7 @@ export class ScheduleExecutorService extends Context.Service<
                                 status: 'provisioned',
                                 specHash: resolved.specHash,
                                 externalUid: applied.uid,
-                                externalName:
-                                    applied.name ?? resolved.placement.jobName,
+                                externalName: applied.name,
                                 lastSyncedAt: new Date().toISOString(),
                                 lastError: null,
                                 refusalCode: null,
@@ -1229,8 +1216,7 @@ export class ScheduleExecutorService extends Context.Service<
                             op,
                             {
                                 externalUid: applied.uid,
-                                externalName:
-                                    applied.name ?? resolved.placement.jobName,
+                                externalName: applied.name,
                                 detail: {
                                     provider: 'kubernetes',
                                     operation: 'update',
@@ -1305,7 +1291,7 @@ export class ScheduleExecutorService extends Context.Service<
                         })
                     )
                 )
-            }) as never
+            })
         }
 
         private simpleAction(
@@ -1337,9 +1323,7 @@ export class ScheduleExecutorService extends Context.Service<
                     operation: action,
                     scheduleId: scope.schedule.id,
                     provider: body.provider,
-                    payload: payloadOfBody(
-                        body as unknown as Record<string, unknown>
-                    ),
+                    payload: payloadOfBody(body),
                 })
                 const dedupe = yield* this.checkIdempotency({
                     scope,
@@ -1521,8 +1505,7 @@ export class ScheduleExecutorService extends Context.Service<
                             op,
                             {
                                 externalUid: mapping.externalUid,
-                                externalName:
-                                    mapping.externalName ?? mapping.jobName,
+                                externalName: mapping.externalName,
                                 detail: {
                                     provider: 'kubernetes',
                                     operation: 'resume',
@@ -1852,7 +1835,7 @@ export class ScheduleExecutorService extends Context.Service<
                         })
                     )
                 )
-            }) as never
+            })
         }
 
         suspend(
@@ -1987,7 +1970,7 @@ export class ScheduleExecutorService extends Context.Service<
                         })
                     )
                 )
-            }) as never
+            })
         }
     }
 }

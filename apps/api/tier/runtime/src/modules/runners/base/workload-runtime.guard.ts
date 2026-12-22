@@ -1,18 +1,19 @@
 import { join } from 'node:path'
 
+import type { EnvService } from '@deployer/shared/config/env/env.module'
+
 import { RuntimeInvalid } from '../../../core/runtime.errors'
 import {
     NODE_AGENT_RUNTIME_DIR,
     NODE_AGENT_RUNTIME_SOCKET,
     NODE_AGENT_RUNTIME_VOLUME,
 } from '../node-agent-runtime.consts'
+
 import { resolveRuntimeSocketOwnership } from './runtime-socket-ownership'
 import {
     DEFAULT_RUNTIME_TOKEN_DIR,
     failedPrecondition,
 } from './workload-hardening'
-
-import type { EnvService } from '@deployer/shared/config/env/env.module'
 
 /**
  * Dedicated directory for the per-deployment runtime token files. Kept apart
@@ -187,9 +188,9 @@ const RUNTIME_ENV_EXACT = new Set(['DEPLOYER_PLATFORM'])
 
 function envValue(env: RuntimeEnvLike, key: string): unknown {
     try {
-        const read = env?.get
-        if (typeof read === 'function') {
-            const value = read.call(env, key)
+        if (env !== undefined && typeof env.get === 'function') {
+            const read = env.get as (this: unknown, name: string) => unknown
+            const value: unknown = read.call(env, key)
             if (value !== undefined) return value
         }
     } catch {
@@ -200,7 +201,15 @@ function envValue(env: RuntimeEnvLike, key: string): unknown {
 
 function stringOrUndefined(value: unknown): string | undefined {
     if (value === undefined || value === null) return undefined
-    return typeof value === 'string' ? value.trim() : String(value).trim()
+    if (typeof value === 'string') return value.trim()
+    if (
+        typeof value === 'number' ||
+        typeof value === 'boolean' ||
+        typeof value === 'bigint'
+    ) {
+        return String(value).trim()
+    }
+    return undefined
 }
 
 function truthySwitch(value: unknown): boolean {
@@ -347,10 +356,10 @@ export function workloadRuntimeEnvEntries(
     const bare: string[] = []
     const list: readonly string[] = Array.isArray(entries)
         ? (entries as readonly string[])
-        : entries === undefined || entries === null
+        : entries === undefined
           ? []
           : Object.entries(entries as Readonly<Record<string, string>>).map(
-                ([key, value]) => `${key}=${String(value)}`
+                ([key, value]) => `${key}=${value}`
             )
     for (const entry of list) {
         const separator = entry.indexOf('=')

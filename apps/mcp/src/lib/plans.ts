@@ -1,6 +1,8 @@
 import { canonicalJson } from '@deployer/shared-utils/canonical-json'
 import { sha256Hex } from '@deployer/shared-utils/hash-node'
 
+import type { ApprovalRequestBinding } from './approval-binding'
+
 /** How long a plan may be executed after it was created. */
 export const DEFAULT_PLAN_TTL_MS = 5 * 60_000
 
@@ -16,11 +18,12 @@ export type WriteToolName =
     | 'deployments.promote'
     | 'releaseSets.create'
     | 'releaseSets.rollback'
+    | 'runtime.call'
 
-/** The exact BFF write a plan would perform. */
+/** The exact BFF/runtime write a plan would perform. */
 export type BffWrite = {
     readonly procedure: string
-    readonly method: 'POST'
+    readonly method: 'POST' | 'DELETE'
     readonly path: string
     readonly body: Readonly<Record<string, unknown>>
 }
@@ -34,6 +37,8 @@ export type PlanDraft = {
     readonly summary: string
     readonly target: PlanTarget
     readonly request: BffWrite
+    /** Action-bound approval request created when the plan was made. */
+    readonly approval: ApprovalRequestBinding
 }
 
 export type StoredPlan = PlanDraft & {
@@ -115,11 +120,33 @@ export class PlanStore {
     }
 
     /**
+     * Validate a plan without consuming it. Used before a write's approval check
+     * so an approval refusal leaves the plan retryable once a human approves.
+     */
+    peek(
+        planHash: string,
+        expectedHash: string,
+        tool: WriteToolName
+    ): PlanLookup {
+        return this.lookup(planHash, expectedHash, tool)
+    }
+
+    /**
      * Consume a plan. The expected hash is recomputed from the current
      * arguments, so changing any action field refuses the old plan instead of
      * silently executing a different write.
      */
     take(
+        planHash: string,
+        expectedHash: string,
+        tool: WriteToolName
+    ): PlanLookup {
+        const lookup = this.lookup(planHash, expectedHash, tool)
+        if (lookup.ok) this.plans.delete(planHash)
+        return lookup
+    }
+
+    private lookup(
         planHash: string,
         expectedHash: string,
         tool: WriteToolName
@@ -136,7 +163,6 @@ export class PlanStore {
         if (plan.tool !== tool || plan.planHash !== expectedHash) {
             return { ok: false, reason: 'mismatch' }
         }
-        this.plans.delete(planHash)
         return { ok: true, plan }
     }
 

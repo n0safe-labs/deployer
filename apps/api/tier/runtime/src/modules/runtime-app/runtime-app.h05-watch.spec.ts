@@ -5,11 +5,19 @@ import type { WorkloadAssertionClaims } from '@deployer/runtime-app-contracts'
 import type { FeatureFlagRow } from '@deployer/schema/global/platform/feature-flag'
 
 import {
-    RuntimeAppInvalidSubjectError,
-    RuntimeAppService,
-    RuntimeAppUnavailableError,
-    RuntimeAppWatchCursorError,
-} from './runtime-app.service'
+    watchScopeForConfig,
+    watchScopeForFlags,
+} from './runtime-app.h05-watch.rules'
+import {
+    WatchWaitHub,
+    issueWatchCursor,
+    pruneWatchHistory,
+} from './runtime-app.h05-watch.service'
+import {
+    createMemoryWatchPersistence,
+    createMemoryWatchState,
+    createTestRuntimeAppRepository,
+} from './runtime-app.h05-watch.test-helpers'
 import {
     RuntimeAppRepository,
     type RuntimeAppRepositoryShape,
@@ -17,19 +25,11 @@ import {
     type RuntimeEnvironmentVariableRow,
 } from './runtime-app.repository'
 import {
-    createMemoryWatchPersistence,
-    createMemoryWatchState,
-    createTestRuntimeAppRepository,
-} from './runtime-app.h05-watch.test-helpers'
-import {
-    WatchWaitHub,
-    issueWatchCursor,
-    pruneWatchHistory,
-} from './runtime-app.h05-watch.service'
-import {
-    watchScopeForConfig,
-    watchScopeForFlags,
-} from './runtime-app.h05-watch.rules'
+    RuntimeAppInvalidSubjectError,
+    RuntimeAppService,
+    RuntimeAppUnavailableError,
+    RuntimeAppWatchCursorError,
+} from './runtime-app.service'
 import { SnapshotWatchHub } from './runtime-app.watch'
 
 const ORGANIZATION = '00000000-0000-4000-8000-000000000001'
@@ -158,23 +158,25 @@ function createHarness(
         })
         return {
             ...base,
-            deployment: async () => state.record,
-            nonSecretEnvironmentValues: async () => state.environmentRows,
-            flagsForWorkload: async () => state.flags,
-            flagsForKey: async (_claims, key) =>
-                state.flags.filter((row) => row.key === key),
-            listenRuntimeAppChanges: async (onChange) => {
+            deployment: () => Promise.resolve(state.record),
+            nonSecretEnvironmentValues: () =>
+                Promise.resolve(state.environmentRows),
+            flagsForWorkload: () => Promise.resolve(state.flags),
+            flagsForKey: (_claims, key) =>
+                Promise.resolve(state.flags.filter((row) => row.key === key)),
+            listenRuntimeAppChanges: (onChange) => {
                 const listeners =
                     watchState.listeners.get('global') ?? new Set()
                 listeners.add(onChange)
                 watchState.listeners.set('global', listeners)
-                return async () => {
+                return Promise.resolve(() => {
                     listeners.delete(onChange)
                     if (listeners.size === 0) {
                         watchState.listeners.delete('global')
                     }
                     watchState.listenerCloseCount += 1
-                }
+                    return Promise.resolve()
+                })
             },
         }
     }
@@ -214,7 +216,7 @@ async function run<A, E>(
         effect.pipe(
             Effect.provideService(RuntimeAppService, impl),
             Effect.provideService(RuntimeAppRepository, repo)
-        ) as Effect.Effect<A, E, never>
+        )
     )
 }
 
@@ -227,7 +229,7 @@ async function fail<A, E>(
         Effect.flip(effect).pipe(
             Effect.provideService(RuntimeAppService, impl),
             Effect.provideService(RuntimeAppRepository, repo)
-        ) as Effect.Effect<E, never, never>
+        )
     )
 }
 
@@ -444,7 +446,7 @@ describe('H05 durable config watch history', () => {
             first.impl,
             first.repo
         )
-        const cursor = initial.nextCursor as string
+        const cursor = initial.nextCursor!
         expect(cursor).toMatch(/^wcur_/)
         expect(harness.watchState.cursors.get(cursor)).toMatchObject({
             kind: 'config',
@@ -650,13 +652,14 @@ describe('H05 durable config watch history', () => {
         let revisionCounter = 0
         const commit = () => {
             revisionCounter += 1
+            const revision = `rev_${String(revisionCounter)}`
             return persistence.commitWatchSnapshot({
                 scope,
-                revision: `rev_${revisionCounter}`,
-                etag: `"rev_${revisionCounter}"`,
+                revision,
+                etag: `"${revision}"`,
                 lastModified: NOW,
                 now: new Date('2020-01-01T00:00:00.000Z'),
-                event: { revision: `rev_${revisionCounter}` },
+                event: { revision },
                 initialChangedKeys: ['key'],
                 diff: () => ['key'],
                 maxEventsPerScope: 1000,
@@ -1025,7 +1028,7 @@ describe('H05 conditional headers and watchPoll', () => {
 
         const unavailableRepo = {
             ...harness.makeRepo(),
-            listenRuntimeAppChanges: async () => {
+            listenRuntimeAppChanges: () => {
                 throw new Error('listen unavailable')
             },
         }

@@ -125,7 +125,7 @@ describe('sidecar rules validation', () => {
     })
 
     it('rejects invalid names, images, commands, env, envRefs, ports, volumes, readiness, restart and ttl', () => {
-        const cases: Array<[Record<string, unknown>, string]> = [
+        const cases: [Record<string, unknown>, string][] = [
             [{ name: 'Bad_Name' }, 'invalid_sidecar_name'],
             [{ image: 'registry.example/app:latest' }, 'invalid_image_digest'],
             [{ command: [] }, 'invalid_command'],
@@ -201,7 +201,7 @@ describe('sidecar rules validation', () => {
     })
 
     it('rejects hardening weakening with typed reasons and details', () => {
-        const cases: Array<[Record<string, unknown>, string, string]> = [
+        const cases: [Record<string, unknown>, string, string][] = [
             [{ privileged: true }, 'privileged_forbidden', 'privileged'],
             [{ runAsUid: 0 }, 'run_as_root_forbidden', 'runAsUid'],
             [
@@ -324,7 +324,7 @@ describe('sidecar rules validation', () => {
             image: valid.image,
             imageDigest: valid.imageDigest,
             command: valid.command,
-            spec: valid.spec as unknown as Record<string, unknown>,
+            spec: valid.spec,
             ownershipLabels: sidecarLabelsFor({
                 ...CLAIMS,
                 workloadId: CLAIMS.sub,

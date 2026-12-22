@@ -1,5 +1,19 @@
+import {
+    and,
+    asc,
+    desc,
+    eq,
+    gt,
+    inArray,
+    isNotNull,
+    isNull,
+    lt,
+    lte,
+    ne,
+    or,
+    sql,
+} from 'drizzle-orm'
 import { Context } from 'effect'
-import { and, desc, eq, gt, isNull, lt, lte, or, sql } from 'drizzle-orm'
 
 import type { WorkloadAssertionClaims } from '@deployer/runtime-app-contracts'
 import {
@@ -63,6 +77,24 @@ export type RuntimePlatformSecretBindingRecord =
         readonly sealedReference: string
     }
 
+export type RuntimePlatformSecretBindingExpiredRecord = {
+    readonly id: string
+    readonly organizationId: string
+    readonly projectId: string | null
+    readonly environmentId: string | null
+    readonly environment: string | null
+    readonly serviceId: string
+    readonly deploymentId: string | null
+    readonly workloadId: string | null
+    readonly platformSecretKey: string
+    readonly expiresAt: Date
+}
+
+export type RuntimePlatformSecretBindingExpireInput = {
+    readonly now: Date
+    readonly limit: number
+}
+
 export type RuntimePlatformSecretRecord = {
     readonly id: string
     readonly organizationId: string
@@ -102,8 +134,13 @@ export type RuntimeAppPlatformSecretBindingsRepositoryShape = {
     ) => Promise<RuntimePlatformSecretBindingRecord | null>
     readonly findBindingByKey: (
         claims: WorkloadAssertionClaims,
-        key: string
+        key: string,
+        now: Date
     ) => Promise<RuntimePlatformSecretBindingRecord | null>
+    /** Bounded reaper sweep; optional so older test fakes stay assignable. */
+    readonly expireExpiredBindings?: (
+        input: RuntimePlatformSecretBindingExpireInput
+    ) => Promise<RuntimePlatformSecretBindingExpiredRecord[]>
     readonly findGrantById: (
         grantId: string,
         organizationId: string
@@ -188,6 +225,32 @@ function bindingScopeConditions(claims: WorkloadAssertionClaims) {
             eq(runtimeAppPlatformSecretBindings.workloadId, claims.sub)
         ),
     ]
+}
+
+export function activeBindingByKeyWhere(
+    claims: WorkloadAssertionClaims,
+    key: string,
+    now: Date
+) {
+    return and(
+        ...bindingScopeConditions(claims),
+        eq(runtimeAppPlatformSecretBindings.platformSecretKey, key),
+        // Stored active rows past expiry are hidden from by-key lookup;
+        // explicit binding ids still report binding_expired.
+        or(
+            ne(runtimeAppPlatformSecretBindings.status, 'active'),
+            isNull(runtimeAppPlatformSecretBindings.expiresAt),
+            gt(runtimeAppPlatformSecretBindings.expiresAt, now)
+        )
+    )
+}
+
+export function expiredPendingBindingWhere(now: Date) {
+    return and(
+        eq(runtimeAppPlatformSecretBindings.status, 'active'),
+        isNotNull(runtimeAppPlatformSecretBindings.expiresAt),
+        lte(runtimeAppPlatformSecretBindings.expiresAt, now)
+    )
 }
 
 function statusCondition(
@@ -299,7 +362,8 @@ export class RuntimeAppPlatformSecretBindingsRepository extends Context.Service<
 
         async findBindingByKey(
             claims: WorkloadAssertionClaims,
-            key: string
+            key: string,
+            now: Date
         ): Promise<RuntimePlatformSecretBindingRecord | null> {
             const rows = await this.databaseService.db
                 .select({
@@ -308,15 +372,7 @@ export class RuntimeAppPlatformSecretBindingsRepository extends Context.Service<
                         runtimeAppPlatformSecretBindings.sealedReferenceCiphertext,
                 })
                 .from(runtimeAppPlatformSecretBindings)
-                .where(
-                    and(
-                        ...bindingScopeConditions(claims),
-                        eq(
-                            runtimeAppPlatformSecretBindings.platformSecretKey,
-                            key
-                        )
-                    )
-                )
+                .where(activeBindingByKeyWhere(claims, key, now))
                 .orderBy(
                     sql`CASE WHEN ${runtimeAppPlatformSecretBindings.deploymentId} IS NOT NULL THEN 0 ELSE 1 END`,
                     sql`CASE WHEN ${runtimeAppPlatformSecretBindings.status} = 'active' THEN 0 ELSE 1 END`,
@@ -330,6 +386,56 @@ export class RuntimeAppPlatformSecretBindingsRepository extends Context.Service<
                 ...summary,
                 sealedReference: sealedReferenceCiphertext,
             }
+        }
+
+        async expireExpiredBindings(
+            input: RuntimePlatformSecretBindingExpireInput
+        ): Promise<RuntimePlatformSecretBindingExpiredRecord[]> {
+            const limit = Number.isSafeInteger(input.limit)
+                ? Math.min(1_000, Math.max(1, input.limit))
+                : 100
+            const due = await this.databaseService.db
+                .select({ id: runtimeAppPlatformSecretBindings.id })
+                .from(runtimeAppPlatformSecretBindings)
+                .where(expiredPendingBindingWhere(input.now))
+                .orderBy(
+                    asc(runtimeAppPlatformSecretBindings.expiresAt),
+                    asc(runtimeAppPlatformSecretBindings.id)
+                )
+                .limit(limit)
+            if (due.length === 0) return []
+            const rows = await this.databaseService.db
+                .update(runtimeAppPlatformSecretBindings)
+                .set({ status: 'expired', updatedAt: input.now })
+                .where(
+                    and(
+                        inArray(
+                            runtimeAppPlatformSecretBindings.id,
+                            due.map((row) => row.id)
+                        ),
+                        expiredPendingBindingWhere(input.now)
+                    )
+                )
+                .returning({
+                    id: runtimeAppPlatformSecretBindings.id,
+                    organizationId:
+                        runtimeAppPlatformSecretBindings.organizationId,
+                    projectId: runtimeAppPlatformSecretBindings.projectId,
+                    environmentId:
+                        runtimeAppPlatformSecretBindings.environmentId,
+                    environment: runtimeAppPlatformSecretBindings.environment,
+                    serviceId: runtimeAppPlatformSecretBindings.serviceId,
+                    deploymentId: runtimeAppPlatformSecretBindings.deploymentId,
+                    workloadId: runtimeAppPlatformSecretBindings.workloadId,
+                    platformSecretKey:
+                        runtimeAppPlatformSecretBindings.platformSecretKey,
+                    expiresAt: runtimeAppPlatformSecretBindings.expiresAt,
+                })
+            return rows.flatMap((row) =>
+                row.expiresAt === null
+                    ? []
+                    : [{ ...row, expiresAt: row.expiresAt }]
+            )
         }
 
         async findGrantById(

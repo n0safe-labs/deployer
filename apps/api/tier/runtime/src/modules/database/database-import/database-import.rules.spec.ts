@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 
 import { DATABASE_IMPORT_MAX_BYTES } from '@deployer/runtime-contracts'
 
+import { MANAGED_DATABASE_OVERLAY } from '../managed-database/managed-database.rules'
+
 import {
     MONGO_ARCHIVE_MAGIC,
     buildDatabaseImportContainer,
@@ -17,7 +19,6 @@ import {
     safeMysqlIdentifier,
     validateDatabaseImport,
 } from './database-import.rules'
-import { MANAGED_DATABASE_OVERLAY } from '../managed-database/managed-database.rules'
 
 const PASSWORD = 's3cr3t-p@ss'
 const SQL = 'CREATE TABLE app.orders (id integer);\n'

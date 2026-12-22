@@ -19,9 +19,10 @@ In the graph, every service's use of one is a connection, so "who depends on ide
 How far a shared service reaches is the exposure of its port: a team, a division or the whole company. A service outside that distance cannot bind to it, and a call into it is flagged as a warning. The binding gives the consumer a stable name and a variable. See [Ports and exposure](/docs/concepts/ports-and-exposure) and [Bindings and the network](/docs/concepts/bindings-and-the-network).
 
 <DocCallout tone="info" title="What exists today">
-    Today's screens show shared services beside the projects, and the owner
-    grants each one to the projects that need it. Exposing a port up to an
-    ancestor replaces that in the model Deployer is moving to, and is Planned.
+    Shared services are ordinary services whose port is exposed to an ancestor;
+    any service below that ancestor can bind to it. Legacy per-project grants
+    still exist where a service is scoped to a project. Exposing a port to an
+    ancestor replaces granting a shared service to projects one by one.
 </DocCallout>
 
 ## The platform group
@@ -36,9 +37,11 @@ What it shows you:
 
 That gives one answer to "what does my API depend on?", whether the dependency is a customer database or the platform's queue. When you install the platform on its first node, these services appear there.
 
-<DocCallout tone="warning" title="Planned">
-    Backing up the platform itself, and moving it to a new server, will be
-    expressed as a backup policy on this group.
+<DocCallout tone="info" title="Platform backups">
+    Platform database backups are available from Backups: scheduled snapshots,
+    retention, primary and secondary S3 destinations, restore drills and
+    restore. Expressing that backup policy on the reserved `_internal` group and
+    moving the platform to a new server as one flow is not built yet.
 </DocCallout>
 
 ## Providers and outside APIs

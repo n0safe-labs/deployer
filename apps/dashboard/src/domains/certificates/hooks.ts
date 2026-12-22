@@ -13,6 +13,10 @@ import type {
     NetworkTlsCertificateRevokeResult,
     NetworkTlsCertificateUploadResult,
 } from '@deployer/bff-contracts'
+import type {
+    AcmeHttp01ListQuery,
+    AcmeHttp01OrderView,
+} from '@deployer/bff-contracts/modules/acme-http01/schemas'
 
 import { useNetworkPublicIp } from '@/domains/network/hooks'
 import { pathOfGroup } from '@/domains/tree/core/path'
@@ -385,6 +389,146 @@ export function useIssueCertificate() {
                   ),
         failure: (data: NetworkIssueCertificateOutput) =>
             issueResultModel(data).detail,
+    })
+}
+
+// ─── ACME HTTP-01 orders ─────────────────────────────────────────────────
+
+/** Persisted HTTP-01 orders, newest first; no polling, refresh on invalidation. */
+export function useAcmeHttp01Orders(
+    query: AcmeHttp01ListQuery = {},
+    enabled = true
+) {
+    const result = useQuery({
+        ...certificatesEndpoints.acmeHttp01List.queryOptions({
+            input: { query },
+        }),
+        enabled,
+        placeholderData: keepPreviousData,
+    })
+    const data = result.data
+    return {
+        orders: data?.orders ?? [],
+        loaded: data !== undefined,
+        isPending: result.isPending,
+        failed: result.isError && data === undefined,
+        stale: result.isError && data !== undefined,
+        denied: isForbiddenError(result.error),
+        error: result.error,
+        isFetching: result.isFetching,
+        refetch: () => {
+            void result.refetch()
+        },
+    }
+}
+
+/** One HTTP-01 order's current persisted view. Disabled until an order id is selected. */
+export function useAcmeHttp01Order(id: string | null) {
+    const requested = id !== null && id.trim() !== ''
+    const result = useQuery({
+        ...certificatesEndpoints.acmeHttp01Status.queryOptions({
+            input: { params: { id: id ?? '' } },
+        }),
+        enabled: requested,
+    })
+    const data = result.data
+    return {
+        order: data ?? null,
+        loaded: data !== undefined,
+        isPending: requested && result.isPending,
+        failed: result.isError && data === undefined,
+        stale: result.isError && data !== undefined,
+        denied: isForbiddenError(result.error),
+        error: result.error,
+        isFetching: result.isFetching,
+        refetch: () => {
+            void result.refetch()
+        },
+    }
+}
+
+/** The persisted attempts ledger for one order. Disabled until an order id is selected. */
+export function useAcmeHttp01Attempts(id: string | null) {
+    const requested = id !== null && id.trim() !== ''
+    const result = useQuery({
+        ...certificatesEndpoints.acmeHttp01Attempts.queryOptions({
+            input: { params: { id: id ?? '' } },
+        }),
+        enabled: requested,
+    })
+    const data = result.data
+    return {
+        attempts: data?.attempts ?? [],
+        loaded: data !== undefined,
+        isPending: requested && result.isPending,
+        failed: result.isError && data === undefined,
+        stale: result.isError && data !== undefined,
+        denied: isForbiddenError(result.error),
+        error: result.error,
+        isFetching: result.isFetching,
+        refetch: () => {
+            void result.refetch()
+        },
+    }
+}
+
+export function useStartAcmeHttp01Order() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        certificatesEndpoints,
+        certificatesInvalidations,
+        qc
+    )
+    return useMutationToast({
+        ...enhanced.acmeHttp01Start.mutationOptions(),
+        label: copy.acmeHttp01.toasts.startLabel,
+        success: (order: AcmeHttp01OrderView) =>
+            copy.acmeHttp01.toasts.startSuccess(order.hostname),
+    })
+}
+
+export function useResumeAcmeHttp01Order() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        certificatesEndpoints,
+        certificatesInvalidations,
+        qc
+    )
+    return useMutationToast({
+        ...enhanced.acmeHttp01Resume.mutationOptions(),
+        label: copy.acmeHttp01.toasts.resumeLabel,
+        success: (order: AcmeHttp01OrderView) =>
+            copy.acmeHttp01.toasts.resumeSuccess(order.hostname),
+    })
+}
+
+export function useRetryAcmeHttp01Order() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        certificatesEndpoints,
+        certificatesInvalidations,
+        qc
+    )
+    return useMutationToast({
+        ...enhanced.acmeHttp01Retry.mutationOptions(),
+        label: copy.acmeHttp01.toasts.retryLabel,
+        success: (order: AcmeHttp01OrderView) =>
+            copy.acmeHttp01.toasts.retrySuccess(order.hostname),
+    })
+}
+
+export function useCancelAcmeHttp01Order() {
+    const qc = useQueryClient()
+    const enhanced = wrapWithInvalidations(
+        certificatesEndpoints,
+        certificatesInvalidations,
+        qc
+    )
+    return useMutationToast({
+        ...enhanced.acmeHttp01Cancel.mutationOptions(),
+        label: copy.acmeHttp01.toasts.cancelLabel,
+        success: (order: AcmeHttp01OrderView) =>
+            copy.acmeHttp01.toasts.cancelSuccess(order.hostname),
     })
 }
 

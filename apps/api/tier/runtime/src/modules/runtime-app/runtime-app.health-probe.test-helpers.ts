@@ -16,6 +16,7 @@ import {
     RuntimeAppHealthProbeService,
     type RuntimeAppHealthProbeServiceOptions,
 } from './runtime-app.health-probe.service'
+
 import type {
     RuntimeAppHealthProbeRunRecord,
     RuntimeAppHealthProbeStateRecord,
@@ -168,7 +169,7 @@ export function makeHealthHarness(
     }
     const run = <A, E>(effect: Effect.Effect<A, E, unknown>) =>
         Effect.runPromise(
-            (effect as Effect.Effect<A, E, never>).pipe(
+            (effect as Effect.Effect<A, E>).pipe(
                 Effect.provide(context as never)
             )
         )

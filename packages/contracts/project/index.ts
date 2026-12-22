@@ -15,6 +15,7 @@ export * from './modules/manifest'
 export * from './modules/project'
 export * from './modules/service'
 export * from './modules/template'
+export * from './modules/config-history'
 
 import { oc } from '@orpc/contract'
 
@@ -28,6 +29,7 @@ import { groupAccessContract } from './modules/group-access'
 import { manifestContract } from './modules/manifest'
 import { projectContract } from './modules/project'
 import { serviceContract } from './modules/service'
+import { projectTimeMachineContract } from './modules/config-history'
 
 /**
  * The WHOLE project service, as one contract.
@@ -52,6 +54,7 @@ type ProjectServiceContractShape = {
     manifest: typeof manifestContract
     project: typeof projectContract
     service: typeof serviceContract
+    configHistory: typeof projectTimeMachineContract
 }
 
 export const projectServiceContract: ProjectServiceContractShape = oc.router({
@@ -65,6 +68,7 @@ export const projectServiceContract: ProjectServiceContractShape = oc.router({
     manifest: manifestContract,
     project: projectContract,
     service: serviceContract,
+    configHistory: projectTimeMachineContract,
 })
 
 export type ProjectServiceContract = ProjectServiceContractShape

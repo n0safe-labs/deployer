@@ -1,4 +1,13 @@
 import {
+    approvalBindingFor,
+    sameApprovalBinding,
+} from '../lib/approval-binding'
+import {
+    APPROVAL_PATH,
+    requestActionApproval,
+    requireActionApproval,
+} from '../lib/approval-flow'
+import {
     planHashFor,
     type BffWrite,
     type PlanTarget,
@@ -30,15 +39,19 @@ import {
 } from './types'
 
 /**
- * The MCP write surface is deliberately three actions that already exist on the
- * BFF. Every one is two-phase: a call without `approve` only reads the target
- * and returns a plan plus a stable hash; a second call with `approve: true` and
- * that exact hash performs the POST once.
+ * The MCP write surface delegates to BFF routes. Every write is two-phase AND
+ * action-bound-approved: a call without `approve` reads the target, asks the
+ * BFF to create a pending approval request for the exact action binding
+ * (`POST /approvals/action`), and returns a plan plus a stable hash; a second
+ * call with `approve: true` and that exact hash asks the BFF/identity to
+ * consume that approval (`POST /approvals/require-action`) before performing
+ * the POST once.
  *
- * Approve/reject are not exposed. The BFF would still delegate the runtime's
- * no-self-approval and role checks, but one process-wide MCP token cannot add
- * the per-human identity assurance an approval decision deserves. A triggered
- * release that the runtime parks reports `awaiting_approval` instead.
+ * There is no model self-approval: approve/reject/decide are not exposed. The
+ * MCP token is process-wide and cannot supply the per-human identity assurance
+ * a decision deserves, so a different human approves the exact action with
+ * their own passkey in the dashboard. `approve: true` alone never writes. A
+ * triggered release that the runtime parks still reports `awaiting_approval`.
  */
 
 type TriggerAction = Readonly<Record<string, unknown>> & {
@@ -101,13 +114,13 @@ type EnvironmentFact = {
 }
 
 const TRIGGER_DESCRIPTION =
-    'Two-phase deployment trigger. Without approve it returns a plan (a read only, no release starts): target facts, the exact BFF request and a stable planHash. Call it again with approve: true and the same planHash to execute. The BFF and runtime still enforce project access, production approval and environment rules; a parked release is reported as awaiting_approval.'
+    'Two-phase deployment trigger. Without approve it returns a plan (a read only, no release starts): target facts, the exact BFF request, a stable planHash and a pending action-bound approval request. A different human must approve that exact action with their passkey in the dashboard (the MCP server has no approve/decide tool). After they approve, call it again with approve: true and the same planHash to consume the approval and execute once. approve: true alone does not write. The BFF and runtime still enforce project access, production approval and environment rules; a parked release is reported as awaiting_approval.'
 
 const ROLLBACK_DESCRIPTION =
-    'Two-phase rollback. Without approve it returns a plan (a read only, no release starts): the source and target release facts, the exact BFF request and a stable planHash. Call it again with approve: true and the same planHash to execute. The runtime still decides whether that release may be restored.'
+    'Two-phase rollback. Without approve it returns a plan (a read only, no release starts): the source and target release facts, the exact BFF request, a stable planHash and a pending action-bound approval request. A different human must approve that exact action with their passkey in the dashboard (the MCP server has no approve/decide tool). After they approve, call it again with approve: true and the same planHash to consume the approval and execute once. The runtime still decides whether that release may be restored.'
 
 const SCALE_DESCRIPTION =
-    'Two-phase scale. Without approve it returns a plan (a read only, no replicas change): the service, current and requested replicas, the exact BFF request and a stable planHash. Call it again with approve: true and the same planHash to execute. The runtime still owns the access check and the result.'
+    'Two-phase scale. Without approve it returns a plan (a read only, no replicas change): the service, current and requested replicas, the exact BFF request, a stable planHash and a pending action-bound approval request. A different human must approve that exact action with their passkey in the dashboard (the MCP server has no approve/decide tool). After they approve, call it again with approve: true and the same planHash to consume the approval and execute once. The runtime still owns the access check and the result.'
 
 export const deploymentsTriggerTool: ToolDefinition = {
     name: 'deployments.trigger',
@@ -304,7 +317,7 @@ export const deploymentsCancelTool: ToolDefinition = {
     name: 'deployments.cancel',
     title: 'Plan or cancel a deployment',
     description:
-        'Two-phase cancel. Without approve it returns a plan (a read only, nothing is cancelled): the release facts, the exact BFF request and a stable planHash. Call it again with approve: true and the same planHash to execute. The runtime decides whether the release may still be cancelled.',
+        'Two-phase cancel. Without approve it returns a plan (a read only, nothing is cancelled): the release facts, the exact BFF request, a stable planHash and a pending action-bound approval request. A different human must approve that exact action with their passkey in the dashboard (the MCP server has no approve/decide tool); then call it again with approve: true and the same planHash to consume the approval and execute once. approve: true alone does not write. The runtime decides whether the release may still be cancelled.',
     inputSchema: {
         type: 'object',
         properties: {
@@ -359,7 +372,7 @@ export const deploymentsRetryTool: ToolDefinition = {
     name: 'deployments.retry',
     title: 'Plan or retry a deployment',
     description:
-        'Two-phase retry. Without approve it returns a plan (a read only, no release starts): the failed release facts, the exact BFF request and a stable planHash. Call it again with approve: true and the same planHash to execute.',
+        'Two-phase retry. Without approve it returns a plan (a read only, no release starts): the failed release facts, the exact BFF request, a stable planHash and a pending action-bound approval request. A different human must approve that exact action with their passkey in the dashboard (the MCP server has no approve/decide tool); then call it again with approve: true and the same planHash to consume the approval and execute once. approve: true alone does not write.',
     inputSchema: {
         type: 'object',
         properties: {
@@ -408,7 +421,7 @@ export const deploymentsPromoteTool: ToolDefinition = {
     name: 'deployments.promote',
     title: 'Plan or promote a deployment',
     description:
-        'Two-phase promote. Without approve it returns a plan (a read only, no release starts): the source release, the target environment and the exact BFF request. Call it again with approve: true and the same planHash to execute. Nothing is rebuilt: the target deploys the same image and digest.',
+        'Two-phase promote. Without approve it returns a plan (a read only, no release starts): the source release, the target environment, the exact BFF request, a stable planHash and a pending action-bound approval request. A different human must approve that exact action with their passkey in the dashboard (the MCP server has no approve/decide tool); then call it again with approve: true and the same planHash to consume the approval and execute once. approve: true alone does not write. Nothing is rebuilt: the target deploys the same image and digest.',
     inputSchema: {
         type: 'object',
         properties: {
@@ -469,7 +482,7 @@ export const releaseSetsCreateTool: ToolDefinition = {
     name: 'releaseSets.create',
     title: 'Plan or create a release set',
     description:
-        'Two-phase release set. Without approve it reads every named service and returns a plan (no release starts). Call it again with approve: true and the same planHash to create the set. A production environment may park members for approval.',
+        'Two-phase release set. Without approve it reads every named service and returns a plan (no release starts), a stable planHash and a pending action-bound approval request. A different human must approve that exact action with their passkey in the dashboard (the MCP server has no approve/decide tool); then call it again with approve: true and the same planHash to consume the approval and create the set once. approve: true alone does not write. A production environment may park members for approval.',
     inputSchema: {
         type: 'object',
         properties: {
@@ -536,7 +549,7 @@ export const releaseSetsRollbackTool: ToolDefinition = {
     name: 'releaseSets.rollback',
     title: 'Plan or roll back a release set',
     description:
-        'Two-phase set rollback. Without approve it reads the set and returns a plan (no release starts). Call it again with approve: true and the same planHash to restore every member to its previous release.',
+        'Two-phase set rollback. Without approve it reads the set and returns a plan (no release starts), a stable planHash and a pending action-bound approval request. A different human must approve that exact action with their passkey in the dashboard (the MCP server has no approve/decide tool); then call it again with approve: true and the same planHash to consume the approval and restore every member to its previous release once. approve: true alone does not write.',
     inputSchema: {
         type: 'object',
         properties: {
@@ -608,6 +621,21 @@ async function handleWrite<A extends Readonly<Record<string, unknown>>>(input: {
             )
         }
         const expected = planHashFor(input.tool, input.action)
+        const peek = input.context.plans.peek(
+            suppliedHash,
+            expected,
+            input.tool
+        )
+        if (!peek.ok) {
+            throw new ToolExecutionError(planRefusal(peek.reason))
+        }
+        const binding = approvalBindingFor(input.tool, input.action)
+        if (!sameApprovalBinding(peek.plan.approval, binding)) {
+            throw new ToolExecutionError(
+                'The stored plan approval binding does not match the current action. Re-run the plan and execute with the exact original arguments. No write was made.'
+            )
+        }
+        await requireActionApproval(input.context, binding)
         const lookup = input.context.plans.take(
             suppliedHash,
             expected,
@@ -635,13 +663,20 @@ async function handleWrite<A extends Readonly<Record<string, unknown>>>(input: {
     }
 
     const draft = await input.describe()
+    const approval = await requestActionApproval(input.context, {
+        tool: input.tool,
+        action: input.action,
+        summary: draft.summary,
+    })
     const plan = input.context.plans.create({
         tool: input.tool,
         action: input.action,
         summary: draft.summary,
         target: draft.target,
         request: draft.request,
+        approval,
     })
+    const expiresAt = new Date(plan.expiresAt).toISOString()
     return {
         mode: 'plan',
         tool: input.tool,
@@ -649,10 +684,19 @@ async function handleWrite<A extends Readonly<Record<string, unknown>>>(input: {
         target: plan.target,
         request: plan.request,
         planHash: plan.planHash,
+        approval: {
+            actionType: plan.approval.actionType,
+            actionId: plan.approval.actionId,
+            resourceHash: plan.approval.resourceHash,
+            actionHash: plan.approval.actionHash,
+            requestId: plan.approval.requestId,
+            status: 'pending',
+            approvalPath: APPROVAL_PATH,
+        },
         createdAt: new Date(plan.createdAt).toISOString(),
-        expiresAt: new Date(plan.expiresAt).toISOString(),
+        expiresAt,
         expiresInSeconds: Math.round((plan.expiresAt - plan.createdAt) / 1_000),
-        next: `No write was made. To execute exactly this action, call ${input.tool} again with approve: true and planHash: "${plan.planHash}" before ${new Date(plan.expiresAt).toISOString()}.`,
+        next: `No write was made. This action needs approval by a different human in the dashboard (${APPROVAL_PATH}); the MCP server has no approve/decide tool. After they approve the exact action with their passkey, call ${input.tool} again with approve: true and planHash: "${plan.planHash}" before ${expiresAt}. approve: true alone does not write.`,
     }
 }
 

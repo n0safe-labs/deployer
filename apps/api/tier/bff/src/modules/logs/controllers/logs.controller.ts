@@ -1,7 +1,10 @@
 import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
-import { bffLogsExplorerContract } from '@deployer/bff-contracts/modules/logs'
+import {
+    bffLogsExplorerContract,
+    bffLogsStreamContract,
+} from '@deployer/bff-contracts/modules/logs'
 import { accessDelegated, procedure } from '@deployer/nest-effect'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
@@ -27,6 +30,17 @@ export class LogsController {
             .effect(function* ({ input }) {
                 const logs = yield* LogsService
                 return yield* logs.explore(input.query)
+            })
+    }
+
+    @Implement(bffLogsStreamContract)
+    stream() {
+        return procedure(bffLogsStreamContract)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const logs = yield* LogsService
+                return yield* logs.stream(input.query)
             })
     }
 }

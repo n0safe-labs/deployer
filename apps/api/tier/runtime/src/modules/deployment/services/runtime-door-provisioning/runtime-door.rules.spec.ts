@@ -166,7 +166,7 @@ describe('runtime labels, names, namespace and ownership', () => {
             resourceKind: 'deployment',
             resourceName: 'app',
         })
-        expect(() =>
+        expect(() => {
             assertOwnershipLabels({
                 existingLabels: own,
                 scope,
@@ -174,7 +174,7 @@ describe('runtime labels, names, namespace and ownership', () => {
                 resourceKind: 'deployment',
                 resourceName: 'app',
             })
-        ).not.toThrow()
+        }).not.toThrow()
         for (const labels of [
             null,
             {},
@@ -183,7 +183,7 @@ describe('runtime labels, names, namespace and ownership', () => {
             { ...own, 'deployer.deployment_id': 'other-deployment' },
             { ...own, 'deployer.managed_by': 'someone-else' },
         ]) {
-            const error = catchError(() =>
+            const error = catchError(() => {
                 assertOwnershipLabels({
                     existingLabels: labels,
                     scope,
@@ -191,7 +191,7 @@ describe('runtime labels, names, namespace and ownership', () => {
                     resourceKind: 'deployment',
                     resourceName: 'app',
                 })
-            )
+            })
             expect(error).toBeInstanceOf(RuntimeDoorProvisioningRefused)
             expect(error).toMatchObject({
                 code: 'ownership_conflict',
@@ -354,10 +354,10 @@ describe('NetworkPolicy egress policy derivation', () => {
     })
 
     it('refuses invalid egress configs with dependency egress-policy and manual path', () => {
-        const cases: Array<{
+        const cases: {
             egress: Parameters<typeof validateEgressPolicy>[0]
             projectId?: string | null
-        }> = [
+        }[] = [
             {
                 egress: { mode: 'static', staticDestinations: [] },
             },

@@ -21,12 +21,18 @@ import {
 } from './runtime-app.g04.rules'
 import {
     G04_TEST_IMAGE,
+    makeFakeCosignEnforcePort,
+    makeFakeEgressDefaultDenyPort,
     makeFakeEngine,
+    makeFakeProcessApprovalPort,
     makeMemoryG04Repository,
     testClaims,
     type FakeEngine,
     type MemoryG04Repository,
 } from './runtime-app.g04.test-helpers'
+import { RuntimeAppProcessApprovalPort } from './runtime-app.process-approval.port'
+import { RuntimeAppCosignEnforcePort } from './runtime-app.process-cosign.port'
+import { RuntimeAppEgressDefaultDenyPort } from './runtime-app.process-egress.port'
 import {
     RuntimeAppProcessPolicyRepository,
     makeMemoryProcessPolicyRepository,
@@ -102,6 +108,18 @@ function makeContext(
         Context.add(RuntimeAppG04Repository, repo),
         Context.add(ProcessEnginePort, engine),
         Context.add(RuntimeAppG04Config, config),
+        Context.add(
+            RuntimeAppCosignEnforcePort,
+            makeFakeCosignEnforcePort().shape
+        ),
+        Context.add(
+            RuntimeAppEgressDefaultDenyPort,
+            makeFakeEgressDefaultDenyPort().shape
+        ),
+        Context.add(
+            RuntimeAppProcessApprovalPort,
+            makeFakeProcessApprovalPort().shape
+        ),
         Context.add(
             RuntimeAppProcessesService,
             new RuntimeAppProcessesService.live({ now: () => NOW })

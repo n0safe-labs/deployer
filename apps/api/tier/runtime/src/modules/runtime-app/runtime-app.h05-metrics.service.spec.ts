@@ -5,8 +5,8 @@ import type {
     RuntimeMetricStreamEvent,
     WorkloadAssertionClaims,
 } from '@deployer/runtime-app-contracts'
-import type { RuntimeAppMetricEmitRequestRow } from '@deployer/schema/global/runtime/runtime-app-h05-metrics'
 import type { ServiceMetricSampleRow } from '@deployer/schema/global/runtime/metric-sample'
+import type { RuntimeAppMetricEmitRequestRow } from '@deployer/schema/global/runtime/runtime-app-h05-metrics'
 
 import {
     RuntimeAppG03ConflictError,
@@ -14,11 +14,11 @@ import {
     RuntimeAppG03NotFoundError,
     RuntimeAppG03QuotaExceededError,
 } from './runtime-app.g03.errors'
-import { RuntimeH05MetricsPayloadTooLargeError } from './runtime-app.h05-metrics.rules'
 import {
     RuntimeH05MetricsRepository,
     type RuntimeH05MetricsRepositoryShape,
 } from './runtime-app.h05-metrics.repository'
+import { RuntimeH05MetricsPayloadTooLargeError } from './runtime-app.h05-metrics.rules'
 import {
     RuntimeAppScrapeProviderPort,
     RuntimeH05MetricsService,
@@ -90,7 +90,7 @@ type FakeState = {
     emitRequests: RuntimeAppMetricEmitRequestRow[]
     scrapeRows: Map<string, ScrapeRow>
     audits: AuditCall[]
-    listeners: Array<() => void>
+    listeners: (() => void)[]
     listenerClosed: number
     failListen: boolean
     streamCalls: number
@@ -126,7 +126,7 @@ function createRepository(overrides: Partial<FakeState> = {}) {
         ...overrides,
     }
     const repo: RuntimeH05MetricsRepositoryShape = {
-        insertMetricSamples: async (claims, samples) => {
+        insertMetricSamples: (claims, samples) => {
             const accepted: string[] = []
             for (const sample of samples) {
                 const duplicate = state.rows.some(
@@ -154,16 +154,21 @@ function createRepository(overrides: Partial<FakeState> = {}) {
                 })
                 accepted.push(String(id))
             }
-            return { accepted: accepted.length, sampleIds: accepted }
+            return Promise.resolve({
+                accepted: accepted.length,
+                sampleIds: accepted,
+            })
         },
-        findEmitRequest: async (claims, key) =>
-            state.emitRequests.find(
-                (row) =>
-                    row.organizationId === claims.organizationId &&
-                    row.serviceId === claims.serviceId &&
-                    row.idempotencyKey === key
-            ) ?? null,
-        insertEmitRequest: async (claims, record) => {
+        findEmitRequest: (claims, key) =>
+            Promise.resolve(
+                state.emitRequests.find(
+                    (row) =>
+                        row.organizationId === claims.organizationId &&
+                        row.serviceId === claims.serviceId &&
+                        row.idempotencyKey === key
+                ) ?? null
+            ),
+        insertEmitRequest: (claims, record) => {
             if (
                 state.emitRequests.some(
                     (row) =>
@@ -172,7 +177,7 @@ function createRepository(overrides: Partial<FakeState> = {}) {
                         row.idempotencyKey === record.idempotencyKey
                 )
             ) {
-                return null
+                return Promise.resolve(null)
             }
             const row: RuntimeAppMetricEmitRequestRow = {
                 id: `00000000-0000-4000-8000-${String(state.nextRequestId++).padStart(12, '0')}`,
@@ -192,31 +197,35 @@ function createRepository(overrides: Partial<FakeState> = {}) {
                 expiresAt: record.expiresAt,
             }
             state.emitRequests.push(row)
-            return row
+            return Promise.resolve(row)
         },
-        countEmitRequestsSince: async (claims, since) =>
-            state.emitRequests.filter(
-                (row) =>
-                    row.organizationId === claims.organizationId &&
-                    row.serviceId === claims.serviceId &&
-                    row.createdAt.getTime() >= since.getTime()
-            ).length,
-        sumEmitPointsSince: async (claims, since) =>
-            state.emitRequests
-                .filter(
+        countEmitRequestsSince: (claims, since) =>
+            Promise.resolve(
+                state.emitRequests.filter(
                     (row) =>
                         row.organizationId === claims.organizationId &&
                         row.serviceId === claims.serviceId &&
                         row.createdAt.getTime() >= since.getTime()
-                )
-                .reduce((sum, row) => sum + row.pointCount, 0),
-        streamMetricSamples: async (claims, params) => {
+                ).length
+            ),
+        sumEmitPointsSince: (claims, since) =>
+            Promise.resolve(
+                state.emitRequests
+                    .filter(
+                        (row) =>
+                            row.organizationId === claims.organizationId &&
+                            row.serviceId === claims.serviceId &&
+                            row.createdAt.getTime() >= since.getTime()
+                    )
+                    .reduce((sum, row) => sum + row.pointCount, 0)
+            ),
+        streamMetricSamples: (claims, params) => {
             state.streamCalls += 1
             if (
                 state.failStreamAfter !== null &&
                 state.streamCalls > state.failStreamAfter
             ) {
-                throw new Error('db down')
+                return Promise.reject(new Error('db down'))
             }
             const filtered = state.rows
                 .filter((row) => {
@@ -263,28 +272,31 @@ function createRepository(overrides: Partial<FakeState> = {}) {
                 .sort(
                     (left, right) =>
                         left.observedAt.getTime() -
-                            right.observedAt.getTime() ||
-                        Number(left.id) - Number(right.id)
+                            right.observedAt.getTime() || left.id - right.id
                 )
             const limit = Math.min(Math.max(params.limit, 1), 500)
-            if (params.order === 'tail') return filtered.slice(-limit)
-            return filtered.slice(0, limit)
+            if (params.order === 'tail')
+                return Promise.resolve(filtered.slice(-limit))
+            return Promise.resolve(filtered.slice(0, limit))
         },
-        listenMetricSamplesChanges: async (onChange) => {
-            if (state.failListen) throw new Error('listen failed')
+        listenMetricSamplesChanges: (onChange) => {
+            if (state.failListen) {
+                return Promise.reject(new Error('listen failed'))
+            }
             state.listeners.push(onChange)
             let closed = false
-            return async () => {
-                if (closed) return
+            return Promise.resolve(() => {
+                if (closed) return Promise.resolve()
                 closed = true
                 state.listenerClosed += 1
                 const index = state.listeners.indexOf(onChange)
                 if (index >= 0) state.listeners.splice(index, 1)
-            }
+                return Promise.resolve()
+            })
         },
-        getScrapeConfig: async (claims) =>
-            state.scrapeRows.get(scrapeKey(claims)) ?? null,
-        insertScrapeConfig: async (claims, config, authSecretRef, now) => {
+        getScrapeConfig: (claims) =>
+            Promise.resolve(state.scrapeRows.get(scrapeKey(claims)) ?? null),
+        insertScrapeConfig: (claims, config, authSecretRef, now) => {
             const row: ScrapeRow = {
                 id: `00000000-0000-4000-8000-${String(state.nextScrapeId++).padStart(12, '0')}`,
                 organizationId: claims.organizationId,
@@ -306,9 +318,9 @@ function createRepository(overrides: Partial<FakeState> = {}) {
                 updatedAt: now,
             }
             state.scrapeRows.set(scrapeKey(claims), row)
-            return row
+            return Promise.resolve(row)
         },
-        updateScrapeConfig: async (
+        updateScrapeConfig: (
             claims,
             id,
             expectedVersion,
@@ -317,9 +329,9 @@ function createRepository(overrides: Partial<FakeState> = {}) {
             now
         ) => {
             const current = state.scrapeRows.get(scrapeKey(claims))
-            if (current === undefined) return null
+            if (current === undefined) return Promise.resolve(null)
             if (current.id !== id || current.version !== expectedVersion)
-                return null
+                return Promise.resolve(null)
             const updated: ScrapeRow = {
                 ...current,
                 enabled: config.enabled,
@@ -334,11 +346,11 @@ function createRepository(overrides: Partial<FakeState> = {}) {
                 updatedAt: now,
             }
             state.scrapeRows.set(scrapeKey(claims), updated)
-            return updated
+            return Promise.resolve(updated)
         },
-        deleteScrapeConfig: async (claims) =>
-            state.scrapeRows.delete(scrapeKey(claims)),
-        recordAudit: async (
+        deleteScrapeConfig: (claims) =>
+            Promise.resolve(state.scrapeRows.delete(scrapeKey(claims))),
+        recordAudit: (
             claims,
             action,
             resourceType,
@@ -356,6 +368,7 @@ function createRepository(overrides: Partial<FakeState> = {}) {
                 metadata,
                 claims,
             })
+            return Promise.resolve()
         },
     }
     return { state, repo }
@@ -453,7 +466,7 @@ const run = <A, E>(
     context: TestContext
 ): Promise<A> =>
     Effect.runPromise(
-        Effect.provide(effect, context as never) as Effect.Effect<A, E, never>
+        Effect.provide(effect, context as never) as Effect.Effect<A, E>
     )
 
 const runFailure = <A, E>(
@@ -491,7 +504,10 @@ describe('RuntimeH05MetricsService emit', () => {
                     {
                         ...basePoint,
                         labels: Object.fromEntries(
-                            Array.from({ length: 33 }, (_, i) => [`k${i}`, 'v'])
+                            Array.from({ length: 33 }, (_, i) => [
+                                `k${String(i)}`,
+                                'v',
+                            ])
                         ),
                     },
                 ],
@@ -760,11 +776,10 @@ describe('RuntimeH05MetricsService stream', () => {
             'end',
         ])
         const samples = tailed.filter((event) => event.type === 'sample')
-        expect(
-            samples.map((event) =>
-                event.type === 'sample' ? event.sample.metric : ''
-            )
-        ).toEqual(['cpu', 'mem'])
+        expect(samples.map((event) => event.sample.metric)).toEqual([
+            'cpu',
+            'mem',
+        ])
 
         const filtered = await collect(
             await run(

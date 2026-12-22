@@ -599,6 +599,72 @@ export class DatabasesController {
             })
     }
 
+    @Implement(contract.nonDockerProvision)
+    nonDockerProvision() {
+        return procedure(contract.nonDockerProvision)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.nonDockerProvision(input)
+            })
+    }
+
+    @Implement(contract.nonDockerUpdate)
+    nonDockerUpdate() {
+        return procedure(contract.nonDockerUpdate)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.nonDockerUpdate(input)
+            })
+    }
+
+    @Implement(contract.nonDockerDelete)
+    nonDockerDelete() {
+        return procedure(contract.nonDockerDelete)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.nonDockerDelete(input)
+            })
+    }
+
+    @Implement(contract.nonDockerReconcile)
+    nonDockerReconcile() {
+        return procedure(contract.nonDockerReconcile)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.nonDockerReconcile(input)
+            })
+    }
+
+    @Implement(contract.nonDockerStatus)
+    nonDockerStatus() {
+        return procedure(contract.nonDockerStatus)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.nonDockerStatus(input)
+            })
+    }
+
+    @Implement(contract.nonDockerResources)
+    nonDockerResources() {
+        return procedure(contract.nonDockerResources)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const databases = yield* DatabasesService
+                return yield* databases.nonDockerResources(input)
+            })
+    }
+
     // ROUTE ORDER: `/databases/branches/list` is a static sibling of
     // `GET /databases/branches/:branchId`; declare the list before the get so
     // Nest registers the literal route first.
