@@ -7,6 +7,14 @@ import type {
 export const ADAPTER_TIMEOUT_MS = 5_000
 export const ADAPTER_REASON_MAX = 500
 
+function hasControlCharacters(value: string): boolean {
+    for (const char of value) {
+        const code = char.charCodeAt(0)
+        if (code < 0x20 || code === 0x7f) return true
+    }
+    return false
+}
+
 const S3_KINDS = new Set(['s3', 'r2', 'b2', 'minio'])
 
 export function isS3CompatibleKind(
@@ -122,14 +130,14 @@ export function validateSftpInput(
     input: BackupDestinationAdapterInput
 ): string | null {
     const host = input.host?.trim() ?? ''
-    if (host === '' || /[\s\u0000-\u001f]/.test(host)) {
+    if (host === '' || /\s/.test(host) || hasControlCharacters(host)) {
         return 'host is required and must be a hostname or IP address'
     }
     if (host.includes('@') || host.includes('://') || host.includes('/')) {
         return 'host must be a bare hostname or IP address'
     }
     const username = input.username?.trim() ?? ''
-    if (username === '' || /[\s\u0000-\u001f]/.test(username)) {
+    if (username === '' || /\s/.test(username) || hasControlCharacters(username)) {
         return 'username is required for an SFTP destination'
     }
     const port = input.port ?? 22
@@ -154,18 +162,18 @@ export function validateSftpInput(
 export function s3ManualPath(input: BackupDestinationAdapterInput): string {
     const bucket = input.bucket?.trim() ?? '<bucket>'
     const endpoint = input.endpoint?.trim() ?? '<endpoint>'
-    const region = input.region?.trim() || defaultRegionFor(input.kind)
+    const region = input.region?.trim() ?? defaultRegionFor(input.kind)
     return `aws s3 ls s3://${bucket}/ --endpoint-url ${endpoint} --region ${region}`
 }
 
 export function nfsManualPath(input: BackupDestinationAdapterInput): string {
-    const mountPath = input.mountPath?.trim() || '<mount-path>'
+    const mountPath = input.mountPath?.trim() ?? '<mount-path>'
     return `mount -t nfs <nfs-host>:<export> ${mountPath}`
 }
 
 export function sftpManualPath(input: BackupDestinationAdapterInput): string {
-    const host = input.host?.trim() || '<host>'
-    const username = input.username?.trim() || '<user>'
+    const host = input.host?.trim() ?? '<host>'
+    const username = input.username?.trim() ?? '<user>'
     const port = defaultSftpPort(input.port)
     return `sftp -P ${String(port)} ${username}@${host}`
 }
@@ -177,7 +185,10 @@ export function normalizePrefix(prefix: string | null | undefined): string {
         .replace(/\/+$/, '')
     if (trimmed === '') return ''
     if (
-        /[\0\r\n\\]/.test(trimmed) ||
+        trimmed.includes('\0') ||
+        trimmed.includes('\r') ||
+        trimmed.includes('\n') ||
+        trimmed.includes('\\') ||
         trimmed.split('/').some((s) => s === '' || s === '.' || s === '..')
     ) {
         throw new TypeError(
@@ -187,7 +198,10 @@ export function normalizePrefix(prefix: string | null | undefined): string {
     return `${trimmed}/`
 }
 
-export function joinObjectKey(prefix: string, objectKey: string): string {
+export function joinObjectKey(
+    prefix: string | null | undefined,
+    objectKey: string
+): string {
     const cleanPrefix = normalizePrefix(prefix)
     const cleanKey = objectKey.replace(/^\/+/, '')
     if (
@@ -207,7 +221,7 @@ export function joinNfsPath(
     const root = mountPath.replace(/\/+$/, '')
     const relative = [remotePath, objectKey]
         .map((part) =>
-            (part ?? '').trim().replace(/^\/+/, '').replace(/\/+$/, '')
+            part.trim().replace(/^\/+/, '').replace(/\/+$/, '')
         )
         .filter((part) => part !== '')
         .join('/')
@@ -263,12 +277,11 @@ export async function withAdapterTimeout<T>(
             work,
             new Promise<never>((_, reject) => {
                 timer = setTimeout(
-                    () =>
-                        reject(
+                    () => { reject(
                             new Error(
                                 `${label} timed out after ${String(timeoutMs)} ms`
                             )
-                        ),
+                        ); },
                     timeoutMs
                 )
             }),

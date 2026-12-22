@@ -11,6 +11,7 @@ export const KUBERNETES_VOLUME_SNAPSHOT_MANUAL_PATH =
 export const NOMAD_VOLUME_SNAPSHOT_MANUAL_PATH =
     'Configure NOMAD_VOLUME_SNAPSHOT_HOST_VOLUME (and a CSI snapshot-capable volume/plugin when available), or take/restore/delete snapshots manually with `nomad volume snapshot create|delete` and the CSI plugin CLI.'
 
+// eslint-disable-next-line no-control-regex -- reject control characters in snapshot identifiers
 export const VOLUME_SNAPSHOT_CONTROL_CHAR_PATTERN = /[\u0000-\u001f\u007f]/
 const DNS_LABEL = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/
 const DNS_SUBDOMAIN = /^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$/
@@ -309,16 +310,18 @@ export function decodeVolumeSnapshotCursor(
         )
         const record = asRecord(parsed)
         if (
-            record === null ||
-            record['v'] !== 1 ||
-            record['organizationId'] !== claims.organizationId ||
-            record['serviceId'] !== claims.serviceId ||
-            record['deploymentId'] !== claims.deploymentId
+            record?.v !== 1 ||
+            record.organizationId !== claims.organizationId ||
+            record.serviceId !== claims.serviceId ||
+            record.deploymentId !== claims.deploymentId
         ) {
             return null
         }
-        const createdAt = new Date(String(record['createdAt'] ?? ''))
-        const id = record['id']
+        const createdAtValue = record.createdAt
+        const createdAt = new Date(
+            typeof createdAtValue === 'string' ? createdAtValue : ''
+        )
+        const id = record.id
         if (
             !Number.isFinite(createdAt.getTime()) ||
             typeof id !== 'string' ||

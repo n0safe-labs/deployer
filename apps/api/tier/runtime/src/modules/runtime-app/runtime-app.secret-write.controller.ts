@@ -47,7 +47,7 @@ export class RuntimeSecretWriteController {
                 const service = yield* RuntimeSecretWriteService
                 const builders = errors as unknown as G03ErrorBuilders
                 return yield* service
-                    .write(claims, bodyOf(input) as RuntimeSecretWriteInput)
+                    .write(claims, bodyOf<RuntimeSecretWriteInput>(input))
                     .pipe(
                         Effect.mapError((error) =>
                             mapRuntimeAppG03Error(error, claims, builders)
@@ -69,7 +69,7 @@ export class RuntimeSecretWriteController {
                 const service = yield* RuntimeSecretWriteService
                 const builders = errors as unknown as G03ErrorBuilders
                 return yield* service
-                    .bind(claims, bodyOf(input) as RuntimeSecretBindInput)
+                    .bind(claims, bodyOf<RuntimeSecretBindInput>(input))
                     .pipe(
                         Effect.mapError((error) =>
                             mapRuntimeAppG03Error(error, claims, builders)
@@ -91,7 +91,7 @@ export class RuntimeSecretWriteController {
                 const service = yield* RuntimeSecretWriteService
                 const builders = errors as unknown as G03ErrorBuilders
                 return yield* service
-                    .revoke(claims, bodyOf(input) as RuntimeSecretRevokeInput)
+                    .revoke(claims, bodyOf<RuntimeSecretRevokeInput>(input))
                     .pipe(
                         Effect.mapError((error) =>
                             mapRuntimeAppG03Error(error, claims, builders)

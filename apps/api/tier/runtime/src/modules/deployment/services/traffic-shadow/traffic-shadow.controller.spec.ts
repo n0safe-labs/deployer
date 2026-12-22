@@ -3,10 +3,10 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { assertAccessDeclared, auditController } from '@deployer/nest-effect'
 
+import { TrafficShadowController } from './traffic-shadow.controller'
 import { TrafficShadowRefused } from './traffic-shadow.errors'
 import { TrafficShadowService } from './traffic-shadow.service'
 
-import { TrafficShadowController } from './traffic-shadow.controller'
 
 function procedureHandler(procedure: unknown): (...args: unknown[]) => unknown {
     const p = procedure as {

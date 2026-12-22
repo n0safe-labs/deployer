@@ -1,12 +1,12 @@
 import { and, desc, eq, notInArray, sql } from 'drizzle-orm'
 
+import { services } from '@deployer/schema/global/project/deployment'
 import { buildArtifacts } from '@deployer/schema/global/runtime/build-artifact'
 import {
     buildAttempts,
     type BuildAttemptRow,
 } from '@deployer/schema/global/runtime/build-attempt'
 import { buildLogChunks } from '@deployer/schema/global/runtime/build-log-chunk'
-import { services } from '@deployer/schema/global/project/deployment'
 import type { GlobalDatabase } from '@deployer/shared/core/modules/database/services/global-database.service'
 
 /**

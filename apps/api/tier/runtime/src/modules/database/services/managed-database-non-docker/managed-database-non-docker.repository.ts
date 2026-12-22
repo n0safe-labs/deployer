@@ -334,7 +334,7 @@ export class ManagedDatabaseNonDockerRepositoryImpl implements ManagedDatabaseNo
                         manualPath: input.manualPath ?? null,
                         error: input.error ?? null,
                         lastOperationId: input.lastOperationId ?? null,
-                        metadata: input.metadata ?? existing.metadata ?? {},
+                        metadata: input.metadata ?? existing.metadata,
                         updatedAt: input.now,
                     })
                     .where(

@@ -4,8 +4,8 @@ import type { RuntimeCapabilityPolicyRow } from '@deployer/schema/global/runtime
 
 import {
     normalizeChangedKeys,
-    type RuntimeAppWatchEnv,
 } from './runtime-app.h05-watch.rules'
+
 import type {
     RuntimeAppWatchCommitInput,
     RuntimeAppWatchCommitResult,
@@ -163,46 +163,53 @@ export function createMemoryWatchPersistence(
 } {
     const state = sharedState
     const persistence: RuntimeAppWatchPersistence = {
-        watchHead: async (scopeKey) => {
+        watchHead: (scopeKey) => {
             const head = state.heads.get(scopeKey)
-            return head === undefined ? null : cloneHead(head)
+            return Promise.resolve(
+                head === undefined ? null : cloneHead(head)
+            )
         },
-        latestWatchEvent: async (scopeKey) => {
+        latestWatchEvent: (scopeKey) => {
             const events = eventsForScope(state, scopeKey)
             const latest = events[events.length - 1]
-            return latest === undefined ? null : cloneEvent(latest)
+            return Promise.resolve(
+                latest === undefined ? null : cloneEvent(latest)
+            )
         },
-        latestWatchEventAfter: async (scopeKey, afterSequence) => {
+        latestWatchEventAfter: (scopeKey, afterSequence) => {
             const events = eventsForScope(state, scopeKey).filter(
                 (event) => event.sequence > afterSequence
             )
             const latest = events[events.length - 1]
-            return latest === undefined ? null : cloneEvent(latest)
+            return Promise.resolve(
+                latest === undefined ? null : cloneEvent(latest)
+            )
         },
-        listWatchEventsAfter: async (scopeKey, afterSequence, limit) => {
-            return eventsForScope(state, scopeKey)
-                .filter((event) => event.sequence > afterSequence)
-                .slice(0, Math.max(1, Math.trunc(limit)))
-                .map(cloneEvent)
+        listWatchEventsAfter: (scopeKey, afterSequence, limit) => {
+            return Promise.resolve(
+                eventsForScope(state, scopeKey)
+                    .filter((event) => event.sequence > afterSequence)
+                    .slice(0, Math.max(1, Math.trunc(limit)))
+                    .map(cloneEvent)
+            )
         },
-        oldestWatchEventSequence: async (scopeKey) => {
+        oldestWatchEventSequence: (scopeKey) => {
             const events = eventsForScope(state, scopeKey)
-            return events[0]?.sequence ?? null
+            return Promise.resolve(events[0]?.sequence ?? null)
         },
-        commitWatchSnapshot: async (
+        commitWatchSnapshot: (
             input: RuntimeAppWatchCommitInput
         ): Promise<RuntimeAppWatchCommitResult> => {
             const existing = state.heads.get(input.scope.scopeKey)
             if (
-                existing !== undefined &&
-                existing.revision === input.revision &&
+                existing?.revision === input.revision &&
                 existing.etag === input.etag
             ) {
-                return {
+                return Promise.resolve({
                     head: cloneHead(existing),
                     event: null,
                     created: false,
-                }
+                })
             }
             const previous = eventsForScope(state, input.scope.scopeKey).at(-1)
             const changedKeys = normalizeChangedKeys(
@@ -247,13 +254,13 @@ export function createMemoryWatchPersistence(
                 maxEventsPerScope: input.maxEventsPerScope,
                 batchLimit: input.pruneBatchLimit ?? 500,
             })
-            return {
+            return Promise.resolve({
                 head: cloneHead(head),
                 event: cloneEvent(event),
                 created: existing === undefined,
-            }
+            })
         },
-        createWatchCursor: async (input) => {
+        createWatchCursor: (input) => {
             const id = `wcur_${String(state.nextCursorId++).padStart(12, '0')}`
             const cursor: RuntimeAppWatchCursorRecord = {
                 id,
@@ -267,21 +274,26 @@ export function createMemoryWatchPersistence(
                 ),
             }
             state.cursors.set(id, cursor)
-            return cloneCursor(cursor)
+            return Promise.resolve(cloneCursor(cursor))
         },
-        getWatchCursor: async (id) => {
+        getWatchCursor: (id) => {
             const cursor = state.cursors.get(id)
-            return cursor === undefined ? null : cloneCursor(cursor)
+            return Promise.resolve(
+                cursor === undefined ? null : cloneCursor(cursor)
+            )
         },
-        pruneWatch: async (now, options) => pruneState(state, now, options),
-        prune: async (now, options = {}) =>
-            pruneState(state, now, {
-                retentionHours: options.retentionHours ?? 168,
-                maxEventsPerScope: options.maxEventsPerScope ?? 1000,
-                ...(options.batchLimit === undefined
-                    ? {}
-                    : { batchLimit: options.batchLimit }),
-            }),
+        pruneWatch: (now, options) =>
+            Promise.resolve(pruneState(state, now, options)),
+        prune: (now, options = {}) =>
+            Promise.resolve(
+                pruneState(state, now, {
+                    retentionHours: options.retentionHours ?? 168,
+                    maxEventsPerScope: options.maxEventsPerScope ?? 1000,
+                    ...(options.batchLimit === undefined
+                        ? {}
+                        : { batchLimit: options.batchLimit }),
+                })
+            ),
     }
     return { state, persistence }
 }
@@ -306,22 +318,24 @@ export function watchListenerFor(
     state: MemoryWatchState,
     scopeKey?: string
 ): (onChange: () => void) => Promise<() => Promise<void>> {
-    return async (onChange) => {
+    return (onChange) => {
         if (scopeKey === undefined) {
             state.globalListeners.add(onChange)
-            return async () => {
+            return Promise.resolve(() => {
                 state.globalListeners.delete(onChange)
                 state.listenerCloseCount += 1
-            }
+                return Promise.resolve()
+            })
         }
         const listeners = state.listeners.get(scopeKey) ?? new Set()
         listeners.add(onChange)
         state.listeners.set(scopeKey, listeners)
-        return async () => {
+        return Promise.resolve(() => {
             listeners.delete(onChange)
             if (listeners.size === 0) state.listeners.delete(scopeKey)
             state.listenerCloseCount += 1
-        }
+            return Promise.resolve()
+        })
     }
 }
 
@@ -340,7 +354,7 @@ export function createTestRuntimeAppRepository(options: {
 } {
     const watchState = options.watchState ?? createMemoryWatchState()
     const { persistence } = createMemoryWatchPersistence(watchState)
-    let record: RuntimeDeploymentRecord | null =
+    const record: RuntimeDeploymentRecord | null =
         options.record === undefined
             ? {
                   deployment: {
@@ -392,37 +406,41 @@ export function createTestRuntimeAppRepository(options: {
         ...persistence,
         watchState,
         failFlags: false,
-        triggerChange: () => notifyMemoryWatch(watchState),
-        deployment: async () => record,
-        nonSecretEnvironmentValues: async () => environmentRows,
-        flagsForWorkload: async () => {
-            if (repo.failFlags) throw new Error('flags unavailable')
-            return flags
+        triggerChange: () => { notifyMemoryWatch(watchState); },
+        deployment: () => Promise.resolve(record),
+        nonSecretEnvironmentValues: () => Promise.resolve(environmentRows),
+        flagsForWorkload: () => {
+            if (repo.failFlags) {
+                return Promise.reject(new Error('flags unavailable'))
+            }
+            return Promise.resolve(flags)
         },
-        flagsForKey: async (_claims, key) =>
-            flags.filter((row) => row.key === key),
-        policiesForWorkload: async () => policies,
-        listenRuntimeAppChanges: async (onChange) => {
+        flagsForKey: (_claims, key) =>
+            Promise.resolve(flags.filter((row) => row.key === key)),
+        policiesForWorkload: () => Promise.resolve(policies),
+        listenRuntimeAppChanges: (onChange) => {
             if (options.failListen === true) {
-                throw new Error('listen unavailable')
+                return Promise.reject(new Error('listen unavailable'))
             }
             return watchListenerFor(watchState)(onChange)
         },
-        emitLogs: async () => [],
-        readLogRetentionPolicy: async () => null,
-        logHistoryPage: async () => ({ rows: [], truncated: false }),
-        logHistoryTail: async () => [],
-        logHistoryAfter: async () => [],
-        listenLogChanges: async () => async () => undefined,
-        scrapeSettings: async () => null,
-        metricCatalog: async () => [],
-        metricSeriesData: async () => ({
-            source: 'none' as const,
-            points: [],
-            retentionFrom: null,
-        }),
-        recordUsageSamples: async () => 0,
-        usageSeries: async () => [],
+        emitLogs: () => Promise.resolve([]),
+        readLogRetentionPolicy: () => Promise.resolve(null),
+        logHistoryPage: () =>
+            Promise.resolve({ rows: [], truncated: false }),
+        logHistoryTail: () => Promise.resolve([]),
+        logHistoryAfter: () => Promise.resolve([]),
+        listenLogChanges: () => Promise.resolve(() => Promise.resolve()),
+        scrapeSettings: () => Promise.resolve(null),
+        metricCatalog: () => Promise.resolve([]),
+        metricSeriesData: () =>
+            Promise.resolve({
+                source: 'none' as const,
+                points: [],
+                retentionFrom: null,
+            }),
+        recordUsageSamples: () => Promise.resolve(0),
+        usageSeries: () => Promise.resolve([]),
     }
     return repo
 }

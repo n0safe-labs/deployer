@@ -12,6 +12,7 @@ import {
     type RuntimeAppPortsRequirements,
 } from './runtime-app.ports.service'
 import { RuntimeAppSidecarsRepository } from './runtime-app.sidecars.repository'
+
 import type {
     RuntimeAppSidecarPatch,
     RuntimeAppSidecarRecord,
@@ -132,19 +133,16 @@ export class RuntimeAppH04GcService extends Context.Service<
                 for (const row of expiredSidecars) {
                     const claims = claimsForH04SidecarRow(row)
                     let engineRemoved = false
-                    if (row.containerId !== null) {
+                    const containerId = row.containerId
+                    if (containerId !== null) {
                         const removed = yield* Effect.result(
                             Effect.tryPromise({
                                 try: async (signal) => {
                                     signal.throwIfAborted()
-                                    const result = await engine.removeProcess(
-                                        row.containerId!,
-                                        {
-                                            force: true,
-                                        }
-                                    )
+                                    await engine.removeProcess(containerId, {
+                                        force: true,
+                                    })
                                     signal.throwIfAborted()
-                                    return result
                                 },
                                 catch: (cause) => cause,
                             })

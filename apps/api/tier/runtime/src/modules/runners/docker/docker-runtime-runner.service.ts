@@ -23,19 +23,6 @@ import { resolveContainerImage } from '../base/container-image.guard'
 import { mountSourceViolation } from '../base/mount-guard/mount-source.guard'
 import { assertSingleContainerRunnerSupportsPod } from '../base/pod-guard/pod-guard'
 import {
-    isRuntimeDoorMountTarget,
-    isTrustedWorkloadTokenFileMount,
-    resolveWorkloadRuntimeProvisioning,
-    selectWorkloadTokenFileMount,
-    WORKLOAD_TOKEN_MOUNT_DIR,
-    workloadRuntimeEnvironment,
-    workloadTokenFileDeliveryViolation,
-} from '../base/workload-runtime.guard'
-import {
-    buildWorkloadHardening,
-    dockerHardeningHostConfig,
-} from '../base/workload-hardening'
-import {
     canaryControlAction,
     canaryObservationProblem,
     canaryWindowForStep,
@@ -48,15 +35,28 @@ import {
     resolveWorkloadHealthcheck,
 } from '../base/service-healthcheck/service-healthcheck'
 import {
+    buildWorkloadHardening,
+    dockerHardeningHostConfig,
+} from '../base/workload-hardening'
+import {
+    isRuntimeDoorMountTarget,
+    isTrustedWorkloadTokenFileMount,
+    resolveWorkloadRuntimeProvisioning,
+    selectWorkloadTokenFileMount,
+    WORKLOAD_TOKEN_MOUNT_DIR,
+    workloadRuntimeEnvironment,
+    workloadTokenFileDeliveryViolation,
+} from '../base/workload-runtime.guard'
+import {
     WorkloadEgress,
     type WorkloadEgressRequest,
     type WorkloadEgressServices,
 } from '../egress/workload-egress.service'
+import { NODE_AGENT_RUNTIME_DIR } from '../node-agent-runtime.consts'
 import {
     RegistryCredentials,
     type RegistryCredentialsRequirements,
 } from '../registry-credentials.service'
-import { NODE_AGENT_RUNTIME_DIR } from '../node-agent-runtime.consts'
 import { RunnerEnvPort } from '../runners.ports'
 
 import {

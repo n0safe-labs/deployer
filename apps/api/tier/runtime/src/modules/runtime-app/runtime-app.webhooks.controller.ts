@@ -94,7 +94,7 @@ export class RuntimeAppWebhooksController {
                 return yield* service
                     .rotateInboundSecret(
                         claims,
-                        params.endpointId ?? '',
+                        params.endpointId,
                         bodyOf(input)
                     )
                     .pipe(
@@ -122,7 +122,7 @@ export class RuntimeAppWebhooksController {
                     { endpointId: '' }
                 )
                 return yield* service
-                    .deleteInbound(claims, params.endpointId ?? '')
+                    .deleteInbound(claims, params.endpointId)
                     .pipe(
                         Effect.mapError((error) =>
                             mapRuntimeAppG03Error(error, claims, builders)
@@ -145,7 +145,7 @@ export class RuntimeAppWebhooksController {
                 const builders = errors as unknown as G03ErrorBuilders
                 const query = queryOf(
                     input as never as { query?: Record<string, unknown> },
-                    {} as Record<string, unknown>
+                    {}
                 )
                 return yield* service
                     .listInboundDeliveries(claims, query)
@@ -220,7 +220,7 @@ export class RuntimeAppWebhooksController {
                     { subscriptionId: '' }
                 )
                 return yield* service
-                    .deleteOutbound(claims, params.subscriptionId ?? '')
+                    .deleteOutbound(claims, params.subscriptionId)
                     .pipe(
                         Effect.mapError((error) =>
                             mapRuntimeAppG03Error(error, claims, builders)
@@ -243,7 +243,7 @@ export class RuntimeAppWebhooksController {
                 const builders = errors as unknown as G03ErrorBuilders
                 const query = queryOf(
                     input as never as { query?: Record<string, unknown> },
-                    {} as Record<string, unknown>
+                    {}
                 )
                 return yield* service
                     .listOutboundDeliveries(claims, query)

@@ -1,18 +1,18 @@
 import { Effect, Result } from 'effect'
 import { describe, expect, it } from 'vitest'
 
+import { KubernetesManagedDatabaseAdapter } from './kubernetes-managed-database.adapter'
 import {
     ManagedDatabaseRuntimeDependencyError,
     ManagedDatabaseRuntimeRefusedError,
     ManagedDatabaseRuntimeUpstreamError,
 } from './managed-database-non-docker.errors'
-import { KubernetesManagedDatabaseAdapter } from './kubernetes-managed-database.adapter'
-import { NomadManagedDatabaseAdapter } from './nomad-managed-database.adapter'
 import {
     managedDatabaseOwnershipLabels,
     managedDatabaseRuntimeExternalName,
     type ManagedDatabaseNonDockerDatabase,
 } from './managed-database-non-docker.rules'
+import { NomadManagedDatabaseAdapter } from './nomad-managed-database.adapter'
 
 const DB_ID = '66666666-6666-4666-8666-666666666666'
 
@@ -71,7 +71,7 @@ describe('KubernetesManagedDatabaseAdapter', () => {
 
     it('server-side applies Secret, Service, PVC and StatefulSet over injectable fetch', async () => {
         const calls: Call[] = []
-        const fetchImpl = async (
+        const fetchImpl = (
             url: string,
             init?: RequestInit
         ): Promise<Response> => {
@@ -85,24 +85,26 @@ describe('KubernetesManagedDatabaseAdapter', () => {
                         : init?.body,
             })
             if (url.includes('/statefulsets/')) {
-                return response(200, {
-                    metadata: {
-                        name: managedDatabaseRuntimeExternalName(DB_ID),
-                        uid: 'uid-1',
-                        generation: 3,
-                        namespace: 'prod',
-                        labels,
-                    },
-                    status: {
-                        readyReplicas: 1,
-                        updatedReplicas: 1,
-                        observedGeneration: 3,
-                        currentRevision: 'r1',
-                        updateRevision: 'r1',
-                    },
-                })
+                return Promise.resolve(
+                    response(200, {
+                        metadata: {
+                            name: managedDatabaseRuntimeExternalName(DB_ID),
+                            uid: 'uid-1',
+                            generation: 3,
+                            namespace: 'prod',
+                            labels,
+                        },
+                        status: {
+                            readyReplicas: 1,
+                            updatedReplicas: 1,
+                            observedGeneration: 3,
+                            currentRevision: 'r1',
+                            updateRevision: 'r1',
+                        },
+                    })
+                )
             }
-            return response(200, { metadata: { labels } })
+            return Promise.resolve(response(200, { metadata: { labels } }))
         }
         const adapter = new KubernetesManagedDatabaseAdapter({
             ...baseOptions,
@@ -135,7 +137,7 @@ describe('KubernetesManagedDatabaseAdapter', () => {
         expect(calls[0]?.headers['Content-Type']).toBe(
             'application/apply-patch+yaml'
         )
-        expect(calls[0]?.headers['Authorization']).toBe('Bearer token-1')
+        expect(calls[0]?.headers.Authorization).toBe('Bearer token-1')
         expect(calls[1]?.url).toContain('/services/')
         expect(calls[2]?.url).toContain('/persistentvolumeclaims/')
         expect(calls[3]?.url).toContain(
@@ -153,7 +155,7 @@ describe('KubernetesManagedDatabaseAdapter', () => {
     it('refuses missing configuration with named dependencies and kubectl manual path', async () => {
         const noUrl = new KubernetesManagedDatabaseAdapter({
             env: {},
-            fetchImpl: async () => response(500),
+            fetchImpl: () => Promise.resolve(response(500)),
         })
         const missingUrl = await runResult(noUrl.provision({ database }))
         expect(Result.isFailure(missingUrl)).toBe(true)
@@ -174,7 +176,7 @@ describe('KubernetesManagedDatabaseAdapter', () => {
             ...baseOptions,
             token: '',
             env: {},
-            fetchImpl: async () => response(500),
+            fetchImpl: () => Promise.resolve(response(500)),
         })
         const missingToken = await runResult(noToken.provision({ database }))
         expect(Result.isFailure(missingToken)).toBe(true)
@@ -187,7 +189,7 @@ describe('KubernetesManagedDatabaseAdapter', () => {
             ...baseOptions,
             storageClass: '',
             env: {},
-            fetchImpl: async () => response(500),
+            fetchImpl: () => Promise.resolve(response(500)),
         })
         const missingStorage = await runResult(
             noStorage.provision({ database })
@@ -201,7 +203,7 @@ describe('KubernetesManagedDatabaseAdapter', () => {
         const noCluster = new KubernetesManagedDatabaseAdapter({
             ...baseOptions,
             env: {},
-            fetchImpl: async () => response(500),
+            fetchImpl: () => Promise.resolve(response(500)),
         })
         const missingCluster = await runResult(
             noCluster.provision({ database, clusterId: 'cluster-a' })
@@ -217,7 +219,7 @@ describe('KubernetesManagedDatabaseAdapter', () => {
     it('refuses namespace mismatch and ownership conflicts on 409', async () => {
         const adapter = new KubernetesManagedDatabaseAdapter({
             ...baseOptions,
-            fetchImpl: async () => response(500),
+            fetchImpl: () => Promise.resolve(response(500)),
         })
         const mismatch = await runResult(
             adapter.provision({ database, requestedNamespace: 'staging' })
@@ -231,17 +233,20 @@ describe('KubernetesManagedDatabaseAdapter', () => {
                 code: 'namespace_not_allowed',
             })
         }
-        const conflictFetch = async (
+        const conflictFetch = (
             url: string,
             init?: RequestInit
         ): Promise<Response> => {
             if (url.includes('/statefulsets/')) {
-                if (init?.method === 'PATCH') return response(409, {})
-                return response(200, {
-                    metadata: { name: 'other', labels: {} },
-                })
+                if (init?.method === 'PATCH')
+                    return Promise.resolve(response(409, {}))
+                return Promise.resolve(
+                    response(200, {
+                        metadata: { name: 'other', labels: {} },
+                    })
+                )
             }
-            return response(200, { metadata: { labels } })
+            return Promise.resolve(response(200, { metadata: { labels } }))
         }
         const conflictAdapter = new KubernetesManagedDatabaseAdapter({
             ...baseOptions,
@@ -261,7 +266,7 @@ describe('KubernetesManagedDatabaseAdapter', () => {
     it('observes truthful status and deletes with UID preconditions', async () => {
         const calls: Call[] = []
         let statefulSetMode: 'active' | 'missing' = 'active'
-        const fetchImpl = async (
+        const fetchImpl = (
             url: string,
             init?: RequestInit
         ): Promise<Response> => {
@@ -277,21 +282,28 @@ describe('KubernetesManagedDatabaseAdapter', () => {
             const method = init?.method ?? 'GET'
             if (url.includes('/statefulsets/')) {
                 if (method === 'GET') {
-                    if (statefulSetMode === 'missing') return response(404)
-                    return response(200, {
-                        metadata: {
-                            name: managedDatabaseRuntimeExternalName(DB_ID),
-                            uid: 'uid-ss',
-                            labels,
-                        },
-                        status: { readyReplicas: 0 },
-                    })
+                    if (statefulSetMode === 'missing')
+                        return Promise.resolve(response(404))
+                    return Promise.resolve(
+                        response(200, {
+                            metadata: {
+                                name: managedDatabaseRuntimeExternalName(
+                                    DB_ID
+                                ),
+                                uid: 'uid-ss',
+                                labels,
+                            },
+                            status: { readyReplicas: 0 },
+                        })
+                    )
                 }
-                return response(200, {})
+                return Promise.resolve(response(200, {}))
             }
             if (method === 'GET')
-                return response(200, { metadata: { uid: 'uid-x', labels } })
-            return response(200, {})
+                return Promise.resolve(
+                    response(200, { metadata: { uid: 'uid-x', labels } })
+                )
+            return Promise.resolve(response(200, {}))
         }
         const adapter = new KubernetesManagedDatabaseAdapter({
             ...baseOptions,
@@ -316,12 +328,13 @@ describe('KubernetesManagedDatabaseAdapter', () => {
         })
 
         statefulSetMode = 'missing'
-        const fetchMissing = async (
+        const fetchMissing = (
             url: string,
             init?: RequestInit
         ): Promise<Response> => {
-            if ((init?.method ?? 'GET') === 'GET') return response(404)
-            return response(200, {})
+            if ((init?.method ?? 'GET') === 'GET')
+                return Promise.resolve(response(404))
+            return Promise.resolve(response(200, {}))
         }
         const missingAdapter = new KubernetesManagedDatabaseAdapter({
             ...baseOptions,
@@ -343,7 +356,7 @@ describe('KubernetesManagedDatabaseAdapter', () => {
     it('maps upstream HTTP failures to typed upstream errors', async () => {
         const adapter = new KubernetesManagedDatabaseAdapter({
             ...baseOptions,
-            fetchImpl: async () => response(500, { message: 'boom' }),
+            fetchImpl: () => Promise.resolve(response(500, { message: 'boom' })),
         })
         const result = await runResult(adapter.provision({ database }))
         expect(Result.isFailure(result)).toBe(true)
@@ -372,7 +385,7 @@ describe('NomadManagedDatabaseAdapter', () => {
     it('submits, observes and stops a Nomad job without leaking the password', async () => {
         const calls: Call[] = []
         let job: Record<string, unknown> | null = null
-        const fetchImpl = async (
+        const fetchImpl = (
             url: string,
             init?: RequestInit
         ): Promise<Response> => {
@@ -388,33 +401,37 @@ describe('NomadManagedDatabaseAdapter', () => {
                 body: parsedBody,
             })
             if (url.includes('/allocations')) {
-                return response(200, [
-                    {
-                        ID: 'alloc-1',
-                        ClientStatus: 'running',
-                        DesiredStatus: 'run',
-                        ModifyTime: 2,
-                    },
-                ])
+                return Promise.resolve(
+                    response(200, [
+                        {
+                            ID: 'alloc-1',
+                            ClientStatus: 'running',
+                            DesiredStatus: 'run',
+                            ModifyTime: 2,
+                        },
+                    ])
+                )
             }
             if (url.includes('/v1/jobs') && method === 'POST') {
                 job = parsedBody?.Job as Record<string, unknown>
-                return response(200, { EvalID: 'eval-1' })
+                return Promise.resolve(response(200, { EvalID: 'eval-1' }))
             }
             if (url.includes('/v1/job/') && method === 'GET') {
-                return job === null
-                    ? response(404)
-                    : response(200, {
-                          ...job,
-                          Status: 'running',
-                          ModifyIndex: 9,
-                      })
+                return Promise.resolve(
+                    job === null
+                        ? response(404)
+                        : response(200, {
+                              ...job,
+                              Status: 'running',
+                              ModifyIndex: 9,
+                          })
+                )
             }
             if (url.includes('/v1/job/') && method === 'DELETE') {
                 job = null
-                return response(200, {})
+                return Promise.resolve(response(200, {}))
             }
-            return response(404)
+            return Promise.resolve(response(404))
         }
         const adapter = new NomadManagedDatabaseAdapter({
             ...baseOptions,
@@ -452,8 +469,10 @@ describe('NomadManagedDatabaseAdapter', () => {
     it('refuses ownership conflict, namespace mismatch and missing config', async () => {
         const conflictAdapter = new NomadManagedDatabaseAdapter({
             ...baseOptions,
-            fetchImpl: async () =>
-                response(200, { ID: 'x', Meta: { owner: 'other' } }),
+            fetchImpl: () =>
+                Promise.resolve(
+                    response(200, { ID: 'x', Meta: { owner: 'other' } })
+                ),
         })
         const conflict = await runResult(
             conflictAdapter.provision({ database })
@@ -478,7 +497,7 @@ describe('NomadManagedDatabaseAdapter', () => {
         }
         const noAddr = new NomadManagedDatabaseAdapter({
             env: {},
-            fetchImpl: async () => response(500),
+            fetchImpl: () => Promise.resolve(response(500)),
         })
         const missingAddr = await runResult(noAddr.provision({ database }))
         expect(Result.isFailure(missingAddr)).toBe(true)
@@ -492,7 +511,7 @@ describe('NomadManagedDatabaseAdapter', () => {
             ...baseOptions,
             token: '',
             env: {},
-            fetchImpl: async () => response(500),
+            fetchImpl: () => Promise.resolve(response(500)),
         })
         const missingToken = await runResult(noToken.provision({ database }))
         expect(Result.isFailure(missingToken)).toBe(true)
@@ -505,7 +524,7 @@ describe('NomadManagedDatabaseAdapter', () => {
             ...baseOptions,
             hostVolume: '',
             env: {},
-            fetchImpl: async () => response(500),
+            fetchImpl: () => Promise.resolve(response(500)),
         })
         const missingVolume = await runResult(noVolume.provision({ database }))
         expect(Result.isFailure(missingVolume)).toBe(true)

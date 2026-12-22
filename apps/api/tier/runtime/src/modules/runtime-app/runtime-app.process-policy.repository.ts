@@ -1,5 +1,5 @@
-import { Context } from 'effect'
 import { and, eq } from 'drizzle-orm'
+import { Context } from 'effect'
 
 import type {
     RuntimeProcessPolicy,
@@ -125,15 +125,15 @@ export function makeMemoryProcessPolicyRepository(
     }
     return {
         state,
-        async getPolicy(claims) {
+        getPolicy(claims) {
             const key = policyKey(claims)
             const existing = state.policies.get(key)
-            if (existing !== undefined) return clonePolicy(existing)
+            if (existing !== undefined) return Promise.resolve(clonePolicy(existing))
             const defaults = defaultProcessPolicyRecord()
             state.policies.set(key, defaults)
-            return clonePolicy(defaults)
+            return Promise.resolve(clonePolicy(defaults))
         },
-        async updatePolicy(claims, patch, expectedRevision) {
+        updatePolicy(claims, patch, expectedRevision) {
             const key = policyKey(claims)
             const current =
                 state.policies.get(key) ?? defaultProcessPolicyRecord()
@@ -143,11 +143,11 @@ export function makeMemoryProcessPolicyRepository(
             ) {
                 // A conflicting update must not mutate either base or
                 // hardening state (including inserting default rows).
-                return {
-                    ok: false,
-                    kind: 'revision_conflict',
+                return Promise.resolve({
+                    ok: false as const,
+                    kind: 'revision_conflict' as const,
                     current: clonePolicy(current),
-                }
+                })
             }
             const next: RuntimeAppProcessPolicyRecord = {
                 ...current,
@@ -171,13 +171,14 @@ export function makeMemoryProcessPolicyRepository(
                 revision: current.revision + 1,
             }
             state.policies.set(key, next)
-            return { ok: true, policy: clonePolicy(next) }
+            return Promise.resolve({ ok: true as const, policy: clonePolicy(next) })
         },
-        async recordAudit(event) {
+        recordAudit(event) {
             state.audits.push({
                 ...event,
                 createdAt: event.createdAt ?? now(),
             })
+            return Promise.resolve()
         },
     }
 }
@@ -313,12 +314,10 @@ export class RuntimeAppProcessPolicyRepository extends Context.Service<
                 execRequiresApproval:
                     base?.execRequiresApproval ?? defaults.execRequiresApproval,
                 taskCommandAllowlist: Array.isArray(base?.taskCommandAllowlist)
-                    ? stringArray(base?.taskCommandAllowlist, [])
+                    ? stringArray(base.taskCommandAllowlist, [])
                     : null,
-                maxCpuNano: Number(base?.maxCpuNano ?? defaults.maxCpuNano),
-                maxMemoryBytes: Number(
-                    base?.maxMemoryBytes ?? defaults.maxMemoryBytes
-                ),
+                maxCpuNano: (base?.maxCpuNano ?? defaults.maxCpuNano),
+                maxMemoryBytes: (base?.maxMemoryBytes ?? defaults.maxMemoryBytes),
                 runAsUid: hardening?.runAsUid ?? defaults.runAsUid,
                 runAsGid: hardening?.runAsGid ?? defaults.runAsGid,
                 privileged: hardening?.privileged ?? defaults.privileged,

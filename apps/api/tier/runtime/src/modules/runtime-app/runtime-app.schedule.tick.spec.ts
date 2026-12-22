@@ -2,6 +2,7 @@ import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import { RuntimeAppG03UnavailableError } from './runtime-app.g03.errors'
+import { testClaims } from './runtime-app.g04.test-helpers'
 import {
     RuntimeAppScheduleScheduler,
     resolveRuntimeAppScheduleSchedulerConfig,
@@ -14,7 +15,6 @@ import {
     makeScheduleHarness,
     makeScheduleRecord,
 } from './runtime-app.schedule.test-helpers'
-import { testClaims } from './runtime-app.g04.test-helpers'
 
 const claims = testClaims()
 
@@ -283,7 +283,7 @@ describe('runtime-app due schedule tick', () => {
             errored.repo as unknown as {
                 workloadImage: typeof errored.repo.workloadImage
             }
-        ).workloadImage = async () => {
+        ).workloadImage = () => {
             throw new Error('store exploded')
         }
         const failure = await errored.run(
@@ -489,7 +489,7 @@ describe('runtime-app due schedule tick', () => {
         )
         const original = conflicted.repo.updateSchedule.bind(conflicted.repo)
         let injected = false
-        conflicted.repo.updateSchedule = async (
+        conflicted.repo.updateSchedule = (
             scopedClaims,
             scheduleId,
             expected,

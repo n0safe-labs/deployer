@@ -223,8 +223,9 @@ function scanControlMaterial(
         return
     }
     if (Array.isArray(value)) {
-        for (let index = 0; index < value.length; index += 1) {
-            const entry = value[index]
+        const entries: readonly unknown[] = value
+        for (let index = 0; index < entries.length; index += 1) {
+            const entry = entries[index]
             if (
                 typeof entry === 'string' &&
                 (path.endsWith('env') || path.endsWith('environment'))
@@ -654,7 +655,7 @@ function normalizeHost(raw: string, field: string): string {
 function normalizeCidr(raw: string, field: string): string {
     const cidr = raw.trim().toLowerCase()
     const slash = cidr.indexOf('/')
-    if (slash <= 0 || cidr.indexOf('/', slash + 1) !== -1) {
+    if (slash <= 0 || cidr.includes('/', slash + 1)) {
         throw egressInvalid(
             field,
             'Egress CIDR must be written as address/prefix'
@@ -713,7 +714,7 @@ function normalizePorts(
             throw egressInvalid(field, 'Egress ports must be an array')
         }
         for (const port of entry.ports) {
-            if (!Number.isInteger(port)) {
+            if (typeof port !== 'number' || !Number.isInteger(port)) {
                 throw egressInvalid(field, 'Egress ports must be integers')
             }
             rawPorts.push(port)
@@ -748,19 +749,22 @@ export function validateBuildEgressPolicy(
     if (!isRecord(policy)) {
         throw egressInvalid('policy', 'Egress policy must be an object')
     }
-    if (policy.mode !== undefined && policy.mode !== 'allowlist') {
+    const mode: unknown = policy.mode
+    if (mode !== undefined && mode !== 'allowlist') {
         throw egressInvalid(
             'mode',
             'Build egress policy mode must be allowlist'
         )
     }
-    if (!Array.isArray(policy.allowlist)) {
+    const rawAllowlist: unknown = policy.allowlist
+    if (!Array.isArray(rawAllowlist)) {
         throw egressInvalid(
             'allowlist',
             'Build egress policy must declare an allowlist array'
         )
     }
-    if (policy.allowlist.length > MAX_BUILD_EGRESS_ENTRIES) {
+    const allowlist: readonly unknown[] = rawAllowlist
+    if (allowlist.length > MAX_BUILD_EGRESS_ENTRIES) {
         throw egressInvalid(
             'allowlist',
             `Build egress allowlist may contain at most ${String(MAX_BUILD_EGRESS_ENTRIES)} entries`
@@ -770,11 +774,12 @@ export function validateBuildEgressPolicy(
     const allowLoopback = policy.allowLoopback === true
     const allowControlPlane = policy.allowControlPlane === true
     const rules: NormalizedBuildEgressRule[] = []
-    for (let index = 0; index < policy.allowlist.length; index += 1) {
-        const raw = policy.allowlist[index]
+    for (let index = 0; index < allowlist.length; index += 1) {
+        const raw = allowlist[index]
         const field = `allowlist[${String(index)}]`
-        const entry: BuildEgressAllowEntry =
+        const entry = (
             typeof raw === 'string' ? { host: raw } : raw
+        ) as BuildEgressAllowEntry
         if (!isRecord(entry)) {
             throw egressInvalid(
                 field,
@@ -805,7 +810,7 @@ export function validateBuildEgressPolicy(
         ) {
             throw egressInvalid(field, 'Egress cidr must be a string')
         }
-        const protocol = entry.protocol ?? 'tcp'
+        const protocol: unknown = entry.protocol ?? 'tcp'
         if (protocol !== 'tcp' && protocol !== 'udp') {
             throw egressInvalid(field, 'Egress protocol must be tcp or udp')
         }
@@ -1178,7 +1183,6 @@ export function signBuildAttestation(
             options.publicKeyPem ??
             createPublicKey(privateKey)
                 .export({ type: 'spki', format: 'pem' })
-                .toString()
         const payload = Buffer.from(canonicalJson(statement), 'utf8')
         const signature = sign(null, payload, privateKey).toString('base64')
         return {
@@ -1460,7 +1464,17 @@ export function selectBuilderWorker(
         }
         eligible.push(candidate)
     }
-    if (eligible.length === 0) {
+    eligible.sort(
+        (left, right) =>
+            left.activeJobs - right.activeJobs ||
+            right.maxJobs -
+                right.activeJobs -
+                (left.maxJobs - left.activeJobs) ||
+            left.nodeId.localeCompare(right.nodeId) ||
+            left.id.localeCompare(right.id)
+    )
+    const selected = eligible[0]
+    if (selected === undefined) {
         if (missingCapabilitySets.length > 0 && fullWorkers === 0) {
             const best = [...missingCapabilitySets].sort(
                 (left, right) =>
@@ -1504,16 +1518,7 @@ export function selectBuilderWorker(
             workerId: null,
         })
     }
-    eligible.sort(
-        (left, right) =>
-            left.activeJobs - right.activeJobs ||
-            right.maxJobs -
-                right.activeJobs -
-                (left.maxJobs - left.activeJobs) ||
-            left.nodeId.localeCompare(right.nodeId) ||
-            left.id.localeCompare(right.id)
-    )
-    return eligible[0] as BuilderWorkerCandidate
+    return selected
 }
 
 export type BuildSandboxJobPlanInput = {

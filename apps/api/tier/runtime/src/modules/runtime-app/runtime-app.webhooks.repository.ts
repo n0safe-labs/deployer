@@ -1,4 +1,3 @@
-import { Context } from 'effect'
 import {
     and,
     asc,
@@ -12,6 +11,7 @@ import {
     or,
     sql,
 } from 'drizzle-orm'
+import { Context } from 'effect'
 
 import type { WorkloadAssertionClaims } from '@deployer/runtime-app-contracts'
 import { runtimeAppAuditEvents } from '@deployer/schema/global/runtime/runtime-app-audit'
@@ -479,7 +479,7 @@ function mapInboundDeliveryRow(
         refusalCode: row.refusalCode,
         dependency: row.dependency,
         manualPath: row.manualPath,
-        metadata: row.metadata ?? {},
+        metadata: row.metadata,
         receivedAt: row.receivedAt,
         completedAt: row.completedAt,
         createdAt: row.createdAt,
@@ -502,7 +502,7 @@ function mapDeliveryRow(
         workloadId: row.workloadId,
         eventId: row.eventId,
         eventType: row.eventType,
-        payload: row.payload ?? {},
+        payload: row.payload,
         status: row.status,
         attempts: row.attempts,
         maxAttempts: row.maxAttempts,
@@ -526,7 +526,7 @@ function mapEventCandidate(
 ): RuntimeAppWebhookEventCandidate {
     const payload = row.payload
     return {
-        sequence: Number(row.sequence),
+        sequence: row.sequence,
         eventId: row.eventId,
         type: row.type,
         payload:
@@ -537,29 +537,6 @@ function mapEventCandidate(
                 : {},
         publishedAt: row.publishedAt,
     }
-}
-
-const ENDPOINT_INSERT_COLUMNS = {
-    id: runtimeAppWebhookEndpoints.id,
-    organizationId: runtimeAppWebhookEndpoints.organizationId,
-    projectId: runtimeAppWebhookEndpoints.projectId,
-    environmentId: runtimeAppWebhookEndpoints.environmentId,
-    environment: runtimeAppWebhookEndpoints.environment,
-    serviceId: runtimeAppWebhookEndpoints.serviceId,
-    deploymentId: runtimeAppWebhookEndpoints.deploymentId,
-    workloadId: runtimeAppWebhookEndpoints.workloadId,
-    name: runtimeAppWebhookEndpoints.name,
-    enabled: runtimeAppWebhookEndpoints.enabled,
-    tokenHash: runtimeAppWebhookEndpoints.tokenHash,
-    secretSealed: runtimeAppWebhookEndpoints.secretSealed,
-    secretRotatedAt: runtimeAppWebhookEndpoints.secretRotatedAt,
-    eventFilters: runtimeAppWebhookEndpoints.eventFilters,
-    maxBodyBytes: runtimeAppWebhookEndpoints.maxBodyBytes,
-    rateLimitPerMinute: runtimeAppWebhookEndpoints.rateLimitPerMinute,
-    forwardTimeoutMs: runtimeAppWebhookEndpoints.forwardTimeoutMs,
-    createdBy: runtimeAppWebhookEndpoints.createdBy,
-    createdAt: runtimeAppWebhookEndpoints.createdAt,
-    updatedAt: runtimeAppWebhookEndpoints.updatedAt,
 }
 
 const ENDPOINT_VIEW_COLUMNS = {
@@ -736,7 +713,13 @@ export class RuntimeAppWebhooksRepository extends Context.Service<
                     updatedAt: row.updatedAt,
                 })
                 .returning(ENDPOINT_VIEW_COLUMNS)
-            return mapEndpointBase(rows[0]!)
+            const inserted = rows[0]
+            if (inserted === undefined) {
+                throw new Error(
+                    'runtime app webhook endpoint insert returned no row'
+                )
+            }
+            return mapEndpointBase(inserted)
         }
 
         async updateEndpoint(
@@ -794,9 +777,8 @@ export class RuntimeAppWebhooksRepository extends Context.Service<
         async deleteEndpoint(
             claims: WorkloadAssertionClaims,
             endpointId: string,
-            now: Date
+            _now: Date
         ): Promise<RuntimeAppWebhookEndpointView | null> {
-            void now
             const rows = await this.db
                 .delete(runtimeAppWebhookEndpoints)
                 .where(
@@ -844,7 +826,7 @@ export class RuntimeAppWebhooksRepository extends Context.Service<
                         eq(runtimeAppWebhookEndpoints.workloadId, claims.sub)
                     )
                 )
-            return Number(rows[0]?.count ?? 0)
+            return (rows[0]?.count ?? 0)
         }
 
         async countCreatesSince(
@@ -872,7 +854,7 @@ export class RuntimeAppWebhooksRepository extends Context.Service<
                         sql`${runtimeAppWebhookEndpoints.createdAt} >= ${since.toISOString()}`
                     )
                 )
-            return Number(rows[0]?.count ?? 0)
+            return (rows[0]?.count ?? 0)
         }
 
         async insertInboundDelivery(
@@ -911,7 +893,13 @@ export class RuntimeAppWebhooksRepository extends Context.Service<
                     updatedAt: row.updatedAt,
                 })
                 .returning()
-            return mapInboundDeliveryRow(rows[0]!)
+            const inserted = rows[0]
+            if (inserted === undefined) {
+                throw new Error(
+                    'runtime app webhook inbound delivery insert returned no row'
+                )
+            }
+            return mapInboundDeliveryRow(inserted)
         }
 
         async findInboundByIdempotency(
@@ -942,7 +930,7 @@ export class RuntimeAppWebhooksRepository extends Context.Service<
             patch: RuntimeAppWebhookInboundDeliveryPatch
         ): Promise<RuntimeAppWebhookInboundDeliveryRecord | null> {
             const values: Record<string, unknown> = {}
-            const allowed: Array<keyof RuntimeAppWebhookInboundDeliveryPatch> =
+            const allowed: (keyof RuntimeAppWebhookInboundDeliveryPatch)[] =
                 [
                     'status',
                     'httpStatus',
@@ -1018,7 +1006,7 @@ export class RuntimeAppWebhooksRepository extends Context.Service<
                             ),
                             lt(runtimeAppWebhookInboundDeliveries.id, cursor.id)
                         )
-                    )!
+                    ) ?? sql`false`
                 )
             }
             const rows = await this.db
@@ -1049,7 +1037,7 @@ export class RuntimeAppWebhooksRepository extends Context.Service<
                         sql`${runtimeAppWebhookInboundDeliveries.receivedAt} >= ${since.toISOString()}`
                     )
                 )
-            return Number(rows[0]?.count ?? 0)
+            return (rows[0]?.count ?? 0)
         }
 
         async listSubscriptions(
@@ -1173,7 +1161,13 @@ export class RuntimeAppWebhooksRepository extends Context.Service<
                     updatedAt: row.updatedAt,
                 })
                 .returning(SUBSCRIPTION_VIEW_COLUMNS)
-            return mapSubscriptionBase(rows[0]!)
+            const inserted = rows[0]
+            if (inserted === undefined) {
+                throw new Error(
+                    'runtime app webhook subscription insert returned no row'
+                )
+            }
+            return mapSubscriptionBase(inserted)
         }
 
         async deleteSubscription(
@@ -1233,7 +1227,7 @@ export class RuntimeAppWebhooksRepository extends Context.Service<
                         )
                     )
                 )
-            return Number(rows[0]?.count ?? 0)
+            return (rows[0]?.count ?? 0)
         }
 
         async countSubscriptionCreatesSince(
@@ -1264,7 +1258,7 @@ export class RuntimeAppWebhooksRepository extends Context.Service<
                         sql`${runtimeAppWebhookSubscriptions.createdAt} >= ${since.toISOString()}`
                     )
                 )
-            return Number(rows[0]?.count ?? 0)
+            return (rows[0]?.count ?? 0)
         }
 
         async listEventsAfterCursor(
@@ -1536,7 +1530,7 @@ export class RuntimeAppWebhooksRepository extends Context.Service<
                             eq(runtimeAppWebhookDeliveries.createdAt, at),
                             lt(runtimeAppWebhookDeliveries.id, cursor.id)
                         )
-                    )!
+                    ) ?? sql`false`
                 )
             }
             const rows = await this.db

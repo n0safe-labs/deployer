@@ -5,7 +5,6 @@ import type { DatabasePort } from '@deployer/shared/core/modules/database/storag
 import { TraefikRepository } from '@deployer/shared/core/modules/traefik/repositories/traefik.repository'
 import { TraefikConfigRefresher } from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher/traefik-config-refresher.service'
 
-import type { RuntimePortPublicationRecord } from './runtime-app.ports.rules'
 import {
     buildTraefikPortHostRule,
     RUNTIME_APP_PORT_ROUTE_PRIORITY,
@@ -16,6 +15,8 @@ import {
     traefikPortRouteName,
     traefikPortTargetUrl,
 } from './runtime-app.ports.traefik'
+
+import type { RuntimePortPublicationRecord } from './runtime-app.ports.rules'
 
 export const RUNTIME_APP_PORT_EXPOSURE_DEPENDENCY = 'ingress-provider'
 export const RUNTIME_APP_PORT_EXPOSURE_MANUAL_PATH =
@@ -134,7 +135,7 @@ export class RuntimeAppPortExposurePort extends Context.Service<
                     )
                 }
                 const serviceId =
-                    typeof claims?.serviceId === 'string'
+                    typeof claims.serviceId === 'string'
                         ? claims.serviceId.trim()
                         : ''
                 if (serviceId === '') {
@@ -296,7 +297,7 @@ export class RuntimeAppPortExposurePort extends Context.Service<
                     )
                 }
                 const serviceId =
-                    typeof claims?.serviceId === 'string'
+                    typeof claims.serviceId === 'string'
                         ? claims.serviceId.trim()
                         : ''
                 if (serviceId === '') {

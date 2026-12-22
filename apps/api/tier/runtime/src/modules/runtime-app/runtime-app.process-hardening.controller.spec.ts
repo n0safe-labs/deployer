@@ -30,14 +30,14 @@ import {
     type FakeEngine,
     type MemoryG04Repository,
 } from './runtime-app.g04.test-helpers'
+import { RuntimeAppProcessApprovalPort } from './runtime-app.process-approval.port'
+import { RuntimeAppCosignEnforcePort } from './runtime-app.process-cosign.port'
+import { RuntimeAppEgressDefaultDenyPort } from './runtime-app.process-egress.port'
 import {
     RuntimeAppProcessPolicyRepository,
     makeMemoryProcessPolicyRepository,
     type MemoryProcessPolicyRepository,
 } from './runtime-app.process-policy.repository'
-import { RuntimeAppCosignEnforcePort } from './runtime-app.process-cosign.port'
-import { RuntimeAppEgressDefaultDenyPort } from './runtime-app.process-egress.port'
-import { RuntimeAppProcessApprovalPort } from './runtime-app.process-approval.port'
 import { RuntimeAppProcessesController } from './runtime-app.processes.controller'
 import { RuntimeAppProcessesService } from './runtime-app.processes.service'
 

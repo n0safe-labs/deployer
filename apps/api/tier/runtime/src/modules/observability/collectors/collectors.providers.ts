@@ -3,9 +3,9 @@ import {
     type GlobalDatabaseServiceShape,
 } from '@deployer/shared/core/modules/database/services/global-database.service'
 
+import { MetricHistoryWorker } from '../metric-history.worker'
 import { MetricHistoryRepository } from '../metrics-history/metric-history.repository'
 import { MetricHistoryService } from '../metrics-history/metric-history.service'
-import { MetricHistoryWorker } from '../metric-history.worker'
 
 import {
     KubernetesCollectorAdapter,

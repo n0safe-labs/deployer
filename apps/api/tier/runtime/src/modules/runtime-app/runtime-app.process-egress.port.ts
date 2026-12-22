@@ -136,7 +136,7 @@ export class RuntimeAppEgressDefaultDenyPort extends Context.Service<
             const fromEnv =
                 env !== undefined
                     ? env.NODE_AGENT_SOCKET
-                    : // eslint-disable-next-line turbo/no-undeclared-env-vars -- socket mount path, not a build input
+                    :  
                       process.env.NODE_AGENT_SOCKET
             return typeof fromEnv === 'string' && fromEnv.trim() !== ''
                 ? fromEnv.trim()
@@ -195,7 +195,7 @@ export class RuntimeAppEgressDefaultDenyPort extends Context.Service<
                                     {
                                         chain: planned.chain,
                                         policy: planned.policy,
-                                    } as never,
+                                    },
                                     { context: {} }
                                 )
                             )
@@ -224,7 +224,7 @@ export class RuntimeAppEgressDefaultDenyPort extends Context.Service<
                                     {
                                         chain: planned.chain,
                                         policy: planned.policy,
-                                    } as never,
+                                    },
                                     { context: {} }
                                 )
                             )

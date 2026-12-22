@@ -23,8 +23,15 @@ export type RuntimeAppNetworkRuleResult<T> =
     | { readonly ok: false; readonly reason: string; readonly message: string }
 
 const DNS_LABEL_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/
-const CONTROL_OR_SPACE_PATTERN = /[\u0000-\u0020\u007f]/
 const IPV4_PATTERN = /^\d{1,3}(?:\.\d{1,3}){3}$/
+
+function hasControlOrSpace(value: string): boolean {
+    for (let index = 0; index < value.length; index += 1) {
+        const code = value.charCodeAt(index)
+        if (code <= 0x20 || code === 0x7f) return true
+    }
+    return false
+}
 
 function fail<T>(
     reason: string,
@@ -84,7 +91,7 @@ export function normalizeHostname(
     if (host.length > HOSTNAME_MAX_LENGTH) {
         return fail(
             'hostname_too_long',
-            `Hostname must be at most ${HOSTNAME_MAX_LENGTH} characters`
+            `Hostname must be at most ${String(HOSTNAME_MAX_LENGTH)} characters`
         )
     }
     if (host.includes('*')) {
@@ -96,7 +103,7 @@ export function normalizeHostname(
         host.includes('?') ||
         host.includes('#') ||
         host.includes('@') ||
-        CONTROL_OR_SPACE_PATTERN.test(host)
+        hasControlOrSpace(host)
     ) {
         return fail('hostname_invalid', 'Hostname must contain only DNS labels')
     }
@@ -141,14 +148,14 @@ export function normalizePathPrefix(
     if (path.length > PATH_PREFIX_MAX_LENGTH) {
         return fail(
             'invalid_path_prefix',
-            `Path prefix must be at most ${PATH_PREFIX_MAX_LENGTH} characters`
+            `Path prefix must be at most ${String(PATH_PREFIX_MAX_LENGTH)} characters`
         )
     }
     if (!path.startsWith('/')) {
         return fail('invalid_path_prefix', 'Path prefix must start with /')
     }
     if (
-        CONTROL_OR_SPACE_PATTERN.test(path) ||
+        hasControlOrSpace(path) ||
         path.includes('?') ||
         path.includes('#') ||
         path.includes('..')
@@ -206,8 +213,8 @@ export function parseRouteMatcher(raw: unknown): ParsedRouteMatcher {
     if (!isRecord(value)) return { hosts: [], pathPrefix: '/' }
     const hosts: string[] = []
     const seenHosts = new Set<string>()
-    if (Array.isArray(value['hosts'])) {
-        for (const candidate of value['hosts']) {
+    if (Array.isArray(value.hosts)) {
+        for (const candidate of value.hosts) {
             const normalized = normalizeHostname(candidate)
             if (!normalized.ok) continue
             if (seenHosts.has(normalized.value)) continue
@@ -215,7 +222,7 @@ export function parseRouteMatcher(raw: unknown): ParsedRouteMatcher {
             hosts.push(normalized.value)
         }
     }
-    const pathResult = normalizePathPrefix(value['pathPrefix'])
+    const pathResult = normalizePathPrefix(value.pathPrefix)
     return {
         hosts,
         pathPrefix: pathResult.ok ? pathResult.value : '/',
@@ -427,8 +434,8 @@ export function matchTxtToken(
 }
 
 export function sanitizeDnsErrorReason(error: unknown): string {
-    if (isRecord(error) && typeof error['code'] === 'string') {
-        const code = error['code'].trim()
+    if (isRecord(error) && typeof error.code === 'string') {
+        const code = error.code.trim()
         if (/^[A-Za-z0-9_-]{1,64}$/.test(code)) return code
     }
     return 'dns_lookup_failed'

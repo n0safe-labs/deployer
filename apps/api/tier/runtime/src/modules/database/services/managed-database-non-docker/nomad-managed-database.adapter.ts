@@ -167,7 +167,7 @@ class NomadManagedDatabaseAdapterImpl implements ManagedDatabaseRuntimeAdapter {
             const env = this.env
             const rawAddress = (
                 options.address ??
-                env['NOMAD_ADDR'] ??
+                env.NOMAD_ADDR ??
                 ''
             ).trim()
             if (rawAddress === '') {
@@ -197,7 +197,7 @@ class NomadManagedDatabaseAdapterImpl implements ManagedDatabaseRuntimeAdapter {
                     )
                 )
             }
-            const token = (options.token ?? env['NOMAD_TOKEN'] ?? '').trim()
+            const token = (options.token ?? env.NOMAD_TOKEN ?? '').trim()
             if (token === '') {
                 return yield* Effect.fail(
                     this.dependency(
@@ -208,8 +208,8 @@ class NomadManagedDatabaseAdapterImpl implements ManagedDatabaseRuntimeAdapter {
             }
             const hostVolume = (
                 options.hostVolume ??
-                env['NOMAD_MANAGED_DATABASE_HOST_VOLUME'] ??
-                env['NOMAD_HOST_VOLUME'] ??
+                env.NOMAD_MANAGED_DATABASE_HOST_VOLUME ??
+                env.NOMAD_HOST_VOLUME ??
                 ''
             ).trim()
             if (hostVolume === '') {
@@ -221,7 +221,7 @@ class NomadManagedDatabaseAdapterImpl implements ManagedDatabaseRuntimeAdapter {
                 )
             }
             const configuredNamespace =
-                options.namespace ?? env['NOMAD_NAMESPACE'] ?? null
+                options.namespace ?? env.NOMAD_NAMESPACE ?? null
             const namespace = yield* Effect.try({
                 try: () =>
                     boundNomadNamespace({
@@ -241,7 +241,7 @@ class NomadManagedDatabaseAdapterImpl implements ManagedDatabaseRuntimeAdapter {
             const datacenter =
                 (
                     options.datacenter ??
-                    env['NOMAD_DATACENTER'] ??
+                    env.NOMAD_DATACENTER ??
                     'dc1'
                 ).trim() || 'dc1'
             return {

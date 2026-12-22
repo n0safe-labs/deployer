@@ -252,6 +252,7 @@ function headerValue(headers: unknown, name: string): string | null {
 function headerForForward(headers: unknown, name: string): string | null {
     const value = headerValue(headers, name)
     if (value === null) return null
+    // eslint-disable-next-line no-control-regex -- reject control characters in forwarded headers
     if (/[\r\n\u0000]/.test(value)) return null
     return value.length > 4096 ? value.slice(0, 4096) : value
 }
@@ -259,6 +260,7 @@ function headerForForward(headers: unknown, name: string): string | null {
 function normalizeEventTypeHeader(raw: string | null): string {
     if (raw === null) return 'webhook.inbound'
     const cleaned = raw
+        // eslint-disable-next-line no-control-regex -- strip control characters from event type headers
         .replace(/[\u0000-\u001f\u007f]/g, '')
         .trim()
         .slice(0, 200)
@@ -314,8 +316,7 @@ function store<T>(
             signal.throwIfAborted()
             return result
         },
-        catch: (cause) => {
-            void cause
+        catch: () => {
             return new RuntimeAppG03UnavailableError(
                 'webhook_store_unavailable',
                 'Runtime app webhook store is unavailable',
@@ -861,11 +862,12 @@ export class RuntimeAppWebhooksService extends Context.Service<
                     })
                 )
                 const page = rows.slice(0, limitParsed.limit)
+                const last = page[page.length - 1]
                 const nextCursor =
-                    rows.length > limitParsed.limit && page.length > 0
+                    rows.length > limitParsed.limit && last !== undefined
                         ? encodeWebhookDeliveryCursor({
-                              createdAt: page[page.length - 1]!.createdAt,
-                              id: page[page.length - 1]!.id,
+                              createdAt: last.createdAt,
+                              id: last.id,
                           })
                         : null
                 return {
@@ -1130,11 +1132,12 @@ export class RuntimeAppWebhooksService extends Context.Service<
                     repository.listOutboundDeliveries(claims, filter)
                 )
                 const page = rows.slice(0, limitParsed.limit)
+                const last = page[page.length - 1]
                 const nextCursor =
-                    rows.length > limitParsed.limit && page.length > 0
+                    rows.length > limitParsed.limit && last !== undefined
                         ? encodeWebhookDeliveryCursor({
-                              createdAt: page[page.length - 1]!.createdAt,
-                              id: page[page.length - 1]!.id,
+                              createdAt: last.createdAt,
+                              id: last.id,
                           })
                         : null
                 return {
@@ -1170,7 +1173,7 @@ export class RuntimeAppWebhooksService extends Context.Service<
                 const endpoint = yield* store(() =>
                     repository.findEndpointByTokenHash(hashWebhookToken(token))
                 )
-                if (endpoint === null || !endpoint.enabled) {
+                if (!endpoint?.enabled) {
                     if (endpoint !== null) {
                         yield* this.audit(
                             repository,
@@ -1300,7 +1303,7 @@ export class RuntimeAppWebhooksService extends Context.Service<
                         createdAt: now,
                         updatedAt: now,
                         ...overrides,
-                    }) as RuntimeAppWebhookInboundDeliveryRecord
+                    })
                 const persistRow = (
                     row: RuntimeAppWebhookInboundDeliveryRecord
                 ): Effect.Effect<
@@ -1670,10 +1673,7 @@ export class RuntimeAppWebhooksService extends Context.Service<
                     status: 'refused',
                     httpStatus: 503,
                     forwardStatusCode:
-                        forwardResult.statusCode !== undefined &&
-                        forwardResult.statusCode !== null
-                            ? forwardResult.statusCode
-                            : null,
+                        forwardResult.statusCode ?? null,
                     durationMs,
                     lastError: refusalMessage(refusal),
                     refusalCode: refusal.code,

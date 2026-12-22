@@ -29,6 +29,8 @@ import {
     registerExternalSecretProviders,
     type ExternalSecretProvider,
 } from './external-secret-reference'
+import { PlatformSecretService } from './platform-secret.service'
+import { PlatformSecretStore } from './platform-secret.store'
 import {
     mergeSecretsProviderUpdate,
     rotateSecretsProvider,
@@ -46,8 +48,6 @@ import {
     SecretsProviderReferenceIndex,
 } from './secrets-provider.reference-index'
 import { SecretsProviderStore } from './secrets-provider.store'
-import { PlatformSecretService } from './platform-secret.service'
-import { PlatformSecretStore } from './platform-secret.store'
 
 type Requirements =
     | SecretsProviderStore
@@ -469,7 +469,7 @@ export class SecretsProviders extends Context.Service<
                     PlatformSecretStore,
                     new PlatformSecretStore.live()
                 )
-            ) as Effect.Effect<A, E, Requirements>
+            )
         }
 
         listPlatformSecrets(
@@ -477,7 +477,7 @@ export class SecretsProviders extends Context.Service<
         ): ReturnType<SecretsProvidersShape['listPlatformSecrets']> {
             return this.platform(
                 new PlatformSecretService.live().list(query)
-            ) as ReturnType<SecretsProvidersShape['listPlatformSecrets']>
+            )
         }
 
         getPlatformSecret(
@@ -485,7 +485,7 @@ export class SecretsProviders extends Context.Service<
         ): ReturnType<SecretsProvidersShape['getPlatformSecret']> {
             return this.platform(
                 new PlatformSecretService.live().get(id)
-            ) as ReturnType<SecretsProvidersShape['getPlatformSecret']>
+            )
         }
 
         createPlatformSecret(
@@ -494,7 +494,7 @@ export class SecretsProviders extends Context.Service<
         ): ReturnType<SecretsProvidersShape['createPlatformSecret']> {
             return this.platform(
                 new PlatformSecretService.live().create(input, actorId)
-            ) as ReturnType<SecretsProvidersShape['createPlatformSecret']>
+            )
         }
 
         updatePlatformSecret(
@@ -504,7 +504,7 @@ export class SecretsProviders extends Context.Service<
         ): ReturnType<SecretsProvidersShape['updatePlatformSecret']> {
             return this.platform(
                 new PlatformSecretService.live().update(id, input, actorId)
-            ) as ReturnType<SecretsProvidersShape['updatePlatformSecret']>
+            )
         }
 
         rotatePlatformSecret(
@@ -514,7 +514,7 @@ export class SecretsProviders extends Context.Service<
         ): ReturnType<SecretsProvidersShape['rotatePlatformSecret']> {
             return this.platform(
                 new PlatformSecretService.live().rotate(id, input, actorId)
-            ) as ReturnType<SecretsProvidersShape['rotatePlatformSecret']>
+            )
         }
 
         revealPlatformSecret(
@@ -524,7 +524,7 @@ export class SecretsProviders extends Context.Service<
         ): ReturnType<SecretsProvidersShape['revealPlatformSecret']> {
             return this.platform(
                 new PlatformSecretService.live().reveal(id, actorId, now)
-            ) as ReturnType<SecretsProvidersShape['revealPlatformSecret']>
+            )
         }
 
         historyPlatformSecret(
@@ -532,7 +532,7 @@ export class SecretsProviders extends Context.Service<
         ): ReturnType<SecretsProvidersShape['historyPlatformSecret']> {
             return this.platform(
                 new PlatformSecretService.live().history(id)
-            ) as ReturnType<SecretsProvidersShape['historyPlatformSecret']>
+            )
         }
 
         removePlatformSecret(
@@ -541,7 +541,7 @@ export class SecretsProviders extends Context.Service<
         ): ReturnType<SecretsProvidersShape['removePlatformSecret']> {
             return this.platform(
                 new PlatformSecretService.live().remove(id, actorId)
-            ) as ReturnType<SecretsProvidersShape['removePlatformSecret']>
+            )
         }
     }
 }

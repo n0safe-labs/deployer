@@ -1,9 +1,9 @@
 import '@orpc/effect/extensions/effect'
 
+import { getEventMeta } from '@orpc/server'
 import { Context, Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { getEventMeta } from '@orpc/server'
 import { effectContext } from '@deployer/nest-effect/testing'
 import { callProcedure } from '@deployer/orpc-utils/testing'
 import {
@@ -18,13 +18,13 @@ import type { FeatureFlagRow } from '@deployer/schema/global/platform/feature-fl
 import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 
 import { RuntimeAppController } from './runtime-app.controller'
+import { createMemoryWatchPersistence } from './runtime-app.h05-watch.test-helpers'
 import {
     RuntimeAppRepository,
     type RuntimeAppRepositoryShape,
     type RuntimeDeploymentRecord,
 } from './runtime-app.repository'
 import { RuntimeAppService } from './runtime-app.service'
-import { createMemoryWatchPersistence } from './runtime-app.h05-watch.test-helpers'
 import { SnapshotWatchHub } from './runtime-app.watch'
 
 const SECRET = 'test-platform-secret'
@@ -118,45 +118,100 @@ function fakeRepository(
     } = {}
 ) {
     let notify: (() => void) | null = null
-    const closeListener = vi.fn(async () => undefined)
+    const closeListener = vi.fn(async () => {
+        await Promise.resolve();
+        return undefined
+    })
     const watch = createMemoryWatchPersistence()
     const repository: RuntimeAppRepositoryShape = {
         ...watch.persistence,
         deployment: async () =>
-            options.record === undefined ? deploymentRecord() : options.record,
-        nonSecretEnvironmentValues: async () => [
+            {
+            await Promise.resolve();
+            return options.record === undefined ? deploymentRecord() : options.record
+        },
+        nonSecretEnvironmentValues: async () => {
+            await Promise.resolve();
+            return [
             {
                 key: 'PUBLIC_URL',
                 value: 'https://example.test',
                 serviceId: null,
                 updatedAt: new Date('2026-01-01T00:00:00.000Z'),
             },
-        ],
-        flagsForWorkload: async () => [flagRow()],
-        flagsForKey: async () => [flagRow()],
-        policiesForWorkload: async () => [],
+        ]
+        },
+        flagsForWorkload: async () => {
+            await Promise.resolve();
+            return [flagRow()]
+        },
+        flagsForKey: async () => {
+            await Promise.resolve();
+            return [flagRow()]
+        },
+        policiesForWorkload: async () => {
+            await Promise.resolve();
+            return []
+        },
         listenRuntimeAppChanges: async (onChange) => {
+            await Promise.resolve();
             if (options.listener === false) {
                 throw new Error('listener unavailable')
             }
             notify = onChange
             return closeListener
         },
-        emitLogs: async () => [],
-        readLogRetentionPolicy: async () => null,
-        logHistoryPage: async () => ({ rows: [], truncated: false }),
-        logHistoryTail: async () => [],
-        logHistoryAfter: async () => [],
-        listenLogChanges: async () => async () => undefined,
-        scrapeSettings: async () => null,
-        metricCatalog: async () => [],
-        metricSeriesData: async () => ({
+        emitLogs: async () => {
+            await Promise.resolve();
+            return []
+        },
+        readLogRetentionPolicy: async () => {
+            await Promise.resolve();
+            return null
+        },
+        logHistoryPage: async () => {
+            await Promise.resolve();
+            return { rows: [], truncated: false }
+        },
+        logHistoryTail: async () => {
+            await Promise.resolve();
+            return []
+        },
+        logHistoryAfter: async () => {
+            await Promise.resolve();
+            return []
+        },
+        listenLogChanges: async () => {
+            await Promise.resolve();
+            return async () => {
+                await Promise.resolve();
+                return undefined
+            }
+        },
+        scrapeSettings: async () => {
+            await Promise.resolve();
+            return null
+        },
+        metricCatalog: async () => {
+            await Promise.resolve();
+            return []
+        },
+        metricSeriesData: async () => {
+            await Promise.resolve();
+            return {
             source: 'none' as const,
             points: [],
             retentionFrom: null,
-        }),
-        recordUsageSamples: async () => 0,
-        usageSeries: async () => [],
+        }
+        },
+        recordUsageSamples: async () => {
+            await Promise.resolve();
+            return 0
+        },
+        usageSeries: async () => {
+            await Promise.resolve();
+            return []
+        },
     }
     return {
         repository,
@@ -192,9 +247,8 @@ function contextWith(options: {
     if (options.subject !== undefined) {
         headers.set(RUNTIME_SUBJECT_HEADER, options.subject)
     }
-    const fake = options.repository ? undefined : fakeRepository()
     const repository =
-        options.repository ?? (fake?.repository as RuntimeAppRepositoryShape)
+        options.repository ?? fakeRepository().repository
     const secrets = options.secrets ?? [SECRET]
     return {
         request: new Request('http://svc-runtime.test/app/v1/context', {
@@ -344,7 +398,7 @@ describe('RuntimeAppController', () => {
             contextWith({
                 token: token({ scopes: ['identity', 'flags.read'] }),
             })
-        ).catch((error) => error)
+        ).catch((error: unknown) => error)
         expect(scoped).toMatchObject({
             code: 'PERMISSION_DENIED',
             data: {
@@ -525,12 +579,8 @@ describe('RuntimeAppController', () => {
 
     it('serves durable history, conditional watchPoll and batch flag evaluation', async () => {
         const fake = fakeRepository()
-        const context = contextWith({
-            token: token(),
-            repository: fake.repository,
-        })
         const history = await callProcedure<{
-            events: Array<{ sequence: number; revision: string }>
+            events: { sequence: number; revision: string }[]
             nextCursor: string | null
             hasMore: boolean
         }>(
@@ -565,7 +615,7 @@ describe('RuntimeAppController', () => {
         })
 
         const batch = await callProcedure<{
-            results: Array<{ ok: boolean; key: string }>
+            results: { ok: boolean; key: string }[]
             etag: string
             version: string
         }>(
@@ -593,7 +643,7 @@ describe('RuntimeAppController', () => {
         expect(batch.etag).toBe(batch.version)
 
         const flagsHistory = await callProcedure<{
-            events: Array<{ subjectId: string | null }>
+            events: { subjectId: string | null }[]
         }>(
             controller.flagsHistory(),
             { query: {} },
@@ -622,7 +672,6 @@ describe('RuntimeAppController', () => {
             httpStatus: 304,
             notModified: true,
         })
-        void context
     })
 
     it('maps invalid and expired durable cursors to typed errors', async () => {

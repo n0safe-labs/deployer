@@ -12,11 +12,11 @@ import { eq } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import type { DbError } from '@deployer/effect-infra'
-import { appConfig } from '@deployer/schema/global/platform/app-config'
 import {
     dockerCleanupPolicySchema,
     type DockerCleanupPolicy,
 } from '@deployer/runtime-contracts/modules/docker/cleanup'
+import { appConfig } from '@deployer/schema/global/platform/app-config'
 
 import {
     RuntimeDatabasePort,

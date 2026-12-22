@@ -117,12 +117,9 @@ export class RuntimeAppProcessesController {
                 )
                 const service = yield* RuntimeAppProcessesService
                 const builders = errors as unknown as G04ErrorBuilders
-                const params = paramsOf(
-                    input as never as { params?: { processId?: string } },
-                    { processId: '' }
-                )
+                const params = paramsOf(input, { processId: '' })
                 return yield* service
-                    .getProcess(claims, params.processId ?? '')
+                    .getProcess(claims, params.processId)
                     .pipe(
                         Effect.mapError((error) =>
                             mapRuntimeAppG04Error(error, claims, builders)
@@ -166,12 +163,9 @@ export class RuntimeAppProcessesController {
                 )
                 const service = yield* RuntimeAppProcessesService
                 const builders = errors as unknown as G04ErrorBuilders
-                const params = paramsOf(
-                    input as never as { params?: { processId?: string } },
-                    { processId: '' }
-                )
+                const params = paramsOf(input, { processId: '' })
                 return yield* service
-                    .stopProcess(claims, params.processId ?? '')
+                    .stopProcess(claims, params.processId)
                     .pipe(
                         Effect.mapError((error) =>
                             mapRuntimeAppG04Error(error, claims, builders)
@@ -192,12 +186,9 @@ export class RuntimeAppProcessesController {
                 )
                 const service = yield* RuntimeAppProcessesService
                 const builders = errors as unknown as G04ErrorBuilders
-                const params = paramsOf(
-                    input as never as { params?: { processId?: string } },
-                    { processId: '' }
-                )
+                const params = paramsOf(input, { processId: '' })
                 return yield* service
-                    .restartProcess(claims, params.processId ?? '')
+                    .restartProcess(claims, params.processId)
                     .pipe(
                         Effect.mapError((error) =>
                             mapRuntimeAppG04Error(error, claims, builders)
@@ -263,12 +254,9 @@ export class RuntimeAppProcessesController {
                 )
                 const service = yield* RuntimeAppProcessesService
                 const builders = errors as unknown as G04ErrorBuilders
-                const params = paramsOf(
-                    input as never as { params?: { processId?: string } },
-                    { processId: '' }
-                )
+                const params = paramsOf(input, { processId: '' })
                 return yield* service
-                    .startProcess(claims, params.processId ?? '')
+                    .startProcess(claims, params.processId)
                     .pipe(
                         Effect.mapError((error) =>
                             mapRuntimeAppG04Error(error, claims, builders)
@@ -289,13 +277,10 @@ export class RuntimeAppProcessesController {
                 )
                 const service = yield* RuntimeAppProcessesService
                 const builders = errors as unknown as G04ErrorBuilders
-                const params = paramsOf(
-                    input as never as { params?: { processId?: string } },
-                    { processId: '' }
-                )
+                const params = paramsOf(input, { processId: '' })
                 const body = bodyFieldsOf(input)
                 return yield* service
-                    .signalProcess(claims, params.processId ?? '', body)
+                    .signalProcess(claims, params.processId, body)
                     .pipe(
                         Effect.mapError((error) =>
                             mapRuntimeAppG04Error(error, claims, builders)
@@ -316,14 +301,8 @@ export class RuntimeAppProcessesController {
                 )
                 const service = yield* RuntimeAppProcessesService
                 const builders = errors as unknown as G04ErrorBuilders
-                const params = paramsOf(
-                    input as never as { params?: { processId?: string } },
-                    { processId: '' }
-                )
-                const query = queryOf(
-                    input as never as { query?: Record<string, unknown> },
-                    {} as Record<string, unknown>
-                )
+                const params = paramsOf(input, { processId: '' })
+                const query = queryOf<Record<string, unknown>>(input, {})
                 const after =
                     (typeof query.after === 'string'
                         ? query.after
@@ -331,7 +310,7 @@ export class RuntimeAppProcessesController {
                     headerOf(context, 'last-event-id') ??
                     undefined
                 const items = yield* service
-                    .logsStream(claims, params.processId ?? '', {
+                    .logsStream(claims, params.processId, {
                         ...query,
                         ...(after === undefined ? {} : { after }),
                     })
@@ -402,12 +381,9 @@ export class RuntimeAppProcessesController {
                 )
                 const service = yield* RuntimeAppProcessesService
                 const builders = errors as unknown as G04ErrorBuilders
-                const params = paramsOf(
-                    input as never as { params?: { taskId?: string } },
-                    { taskId: '' }
-                )
+                const params = paramsOf(input, { taskId: '' })
                 return yield* service
-                    .getTask(claims, params.taskId ?? '')
+                    .getTask(claims, params.taskId)
                     .pipe(
                         Effect.mapError((error) =>
                             mapRuntimeAppG04Error(error, claims, builders)

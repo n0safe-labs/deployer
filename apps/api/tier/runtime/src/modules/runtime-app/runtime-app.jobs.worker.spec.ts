@@ -1,10 +1,6 @@
 import { Duration, Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import type {
-    ProcessEnginePortShape,
-    ProcessTaskRunResult,
-} from './runtime-app.g04.engine'
 import { canonicalCommandDigest } from './runtime-app.g04.rules'
 import {
     G04_TEST_IMAGE_DIGEST,
@@ -12,7 +8,6 @@ import {
     testClaims,
 } from './runtime-app.g04.test-helpers'
 import { liveJobNodeAdminTransportPort } from './runtime-app.jobs.node-transport'
-import { makeMemoryProcessPolicyRepository } from './runtime-app.process-policy.repository'
 import {
     JOB_EXECUTOR_MANUAL_PATH,
     PROCESS_ENGINE_MANUAL_PATH,
@@ -30,6 +25,12 @@ import {
     makeWorkerHarness,
 } from './runtime-app.jobs.test-helpers'
 import { resolveRuntimeAppJobsWorkerConfig } from './runtime-app.jobs.worker'
+import { makeMemoryProcessPolicyRepository } from './runtime-app.process-policy.repository'
+
+import type {
+    ProcessEnginePortShape,
+    ProcessTaskRunResult,
+} from './runtime-app.g04.engine'
 
 const claims = testClaims()
 
@@ -138,7 +139,7 @@ describe('runtime-app jobs worker lifecycle', () => {
     it('does not crash tick when claim storage fails', async () => {
         const repo = makeStrictJobsRepository()
         Object.defineProperty(repo, 'claimNextJob', {
-            value: async () => {
+            value: () => {
                 throw new Error('db down')
             },
         })
@@ -260,7 +261,7 @@ describe('runtime-app jobs worker executors and persistence', () => {
         })
         await h.repo.insertJob(job)
         h.repo.state.scheduleRuns.push(makeScheduleRunRow(job))
-        const captured: Array<{
+        const captured: {
             spec: {
                 Image: string
                 Cmd: string[]
@@ -269,21 +270,21 @@ describe('runtime-app jobs worker executors and persistence', () => {
             }
             timeoutMs: number
             maxOutputBytes: number
-        }> = []
-        overrideRunTask(h.engine, async (input) => {
+        }[] = []
+        overrideRunTask(h.engine, (input) => {
             captured.push({
                 spec: input.spec,
                 timeoutMs: input.timeoutMs,
                 maxOutputBytes: input.maxOutputBytes,
             })
-            return {
+            return Promise.resolve({
                 containerId: 'task-container-1',
                 exitCode: 0,
                 output: `token=supersecret ${'x'.repeat(70_000)}`,
                 truncated: false,
                 timedOut: false,
                 durationMs: 5,
-            }
+            })
         })
         const result = await h.run(h.worker.tick())
         expect(result).toMatchObject({
@@ -429,14 +430,14 @@ describe('runtime-app jobs worker executors and persistence', () => {
         })
 
         const scopedRepo = makeStrictJobsRepository()
-        const scopedCalls: Array<{
+        const scopedCalls: {
             readonly organizationId: string
             readonly scheduleId: string
             readonly runId: string
             readonly jobId: string
-        }> = []
+        }[] = []
         Object.defineProperty(scopedRepo, 'updateScheduleRunForJob', {
-            value: async (
+            value: (
                 scopedClaims: {
                     readonly organizationId: string
                     readonly serviceId: string
@@ -509,7 +510,7 @@ describe('runtime-app jobs worker executors and persistence', () => {
         const h = makeWorkerHarness({ policyRepository })
         const job = makeJobRow({ payload: makeScheduleJobPayload() })
         await h.repo.insertJob(job)
-        const captured: Array<{
+        const captured: {
             readonly User?: string
             readonly seccompProfile?: string
             readonly HostConfig?: {
@@ -522,17 +523,17 @@ describe('runtime-app jobs worker executors and persistence', () => {
                 readonly ReadonlyRootfs?: boolean
                 readonly Privileged?: boolean
             }
-        }> = []
-        overrideRunTask(h.engine, async (input) => {
-            captured.push(input.spec as (typeof captured)[number])
-            return {
+        }[] = []
+        overrideRunTask(h.engine, (input) => {
+            captured.push(input.spec)
+            return Promise.resolve({
                 containerId: 'task-policy-1',
                 exitCode: 0,
                 output: 'ok',
                 truncated: false,
                 timedOut: false,
                 durationMs: 1,
-            }
+            })
         })
         const result = await h.run(h.worker.tick())
         expect(result.completed).toBe(1)
@@ -609,21 +610,21 @@ describe('runtime-app jobs worker executors and persistence', () => {
                 )
             )
         )
-        const taskCalls: Array<{ timeoutMs: number; spec: { Env: string[] } }> =
+        const taskCalls: { timeoutMs: number; spec: { Env: string[] } }[] =
             []
-        overrideRunTask(h.engine, async (input) => {
+        overrideRunTask(h.engine, (input) => {
             taskCalls.push({
                 timeoutMs: input.timeoutMs,
                 spec: { Env: input.spec.Env },
             })
-            return {
+            return Promise.resolve({
                 containerId: 'task-c1',
                 exitCode: 0,
                 output: 'task ok',
                 truncated: false,
                 timedOut: false,
                 durationMs: 1,
-            }
+            })
         })
         const result = await h.run(h.worker.tick())
         expect(result.completed).toBe(1)
@@ -987,7 +988,7 @@ describe('runtime-app jobs worker heartbeat, cancellation and recovery', () => {
             outcome: 'abandoned',
             code: 'lease_lost',
         })
-        const saved = h.repo.state.jobs[index]!
+        const saved = h.repo.state.jobs[index]
         expect(saved.status).toBe('leased')
         expect(saved.result).toBeNull()
         expect(h.repo.state.audits.map((audit) => audit.action)).not.toContain(
@@ -1009,7 +1010,7 @@ describe('runtime-app jobs worker heartbeat, cancellation and recovery', () => {
             },
         })
         Object.defineProperty(repo, 'heartbeatJob', {
-            value: async () => {
+            value: () => {
                 throw new Error('heartbeat blip')
             },
         })
@@ -1044,9 +1045,9 @@ describe('runtime-app jobs worker heartbeat, cancellation and recovery', () => {
             workerConfig: { concurrency: 1, heartbeatMs: 10_000 },
         })
         const pending = deferred<ProcessTaskRunResult>()
-        let started = deferred<void>()
+        const started = deferred<undefined>()
         overrideRunTask(h.engine, () => {
-            started.resolve()
+            started.resolve(undefined)
             return pending.promise
         })
         const job = await h.run(

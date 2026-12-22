@@ -2,21 +2,22 @@ import { Effect, Layer } from 'effect'
 
 import type { DockerEngineShape } from '@deployer/docker'
 
-import type {
-    DeploymentRuntimeRunner,
-    RuntimeExecutionInput,
-} from '../runners/runtime-runner.interface'
 
 import { DevSessionProvisioningFailed } from './dev-sessions.errors'
-import type {
-    DevSessionWorkloadProvisionerShape,
-    ProvisionDevWorkloadInput,
-} from './dev-sessions.ports'
 import {
     DevSessionsService,
     type DevSessionsServiceRequirements,
 } from './dev-sessions.service'
+
+import type {
+    DevSessionWorkloadProvisionerShape,
+    ProvisionDevWorkloadInput,
+} from './dev-sessions.ports'
 import type { ServiceEnvironmentCapabilityView } from './dev-sessions.types'
+import type {
+    DeploymentRuntimeRunner,
+    RuntimeExecutionInput,
+} from '../runners/runtime-runner.interface'
 
 /**
  * Production binding for `DevSessionWorkloadProvisionerPort` (D04, lane 2):

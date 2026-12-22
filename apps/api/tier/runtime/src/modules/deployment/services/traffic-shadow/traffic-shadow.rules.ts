@@ -187,7 +187,7 @@ export function validateShadowPolicy(input: {
 
 export function shadowMatchOf(input: {
     readonly headerMatches: Readonly<Record<string, string>> | null
-    readonly methods: readonly string[] | null
+    readonly methods: readonly ReleaseGateHttpMethod[] | null
     readonly pathPrefix: string | null
 }): TrafficShadowMatch | null {
     const headers = input.headerMatches ?? {}

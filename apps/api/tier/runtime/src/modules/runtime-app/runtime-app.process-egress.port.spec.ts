@@ -1,13 +1,15 @@
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
+import type { WorkloadEgressEnforcement } from '@deployer/node-agent-contracts/node/egress'
+
+import { testClaims } from './runtime-app.g04.test-helpers'
 import {
     planProcessDefaultDenyEgress,
     RuntimeAppEgressDefaultDenyPort,
 } from './runtime-app.process-egress.port'
-import { testClaims } from './runtime-app.g04.test-helpers'
 
-import type { WorkloadEgressEnforcement } from '@deployer/node-agent-contracts/node/egress'
+
 import type { ClientContext, ClientLink } from '@orpc/client'
 
 const claims = testClaims()
@@ -43,6 +45,7 @@ function fakeLink(options: {
             _input: unknown,
             _callOptions: unknown
         ) => {
+            await Promise.resolve();
             options.onCall?.(path)
             if (path.join('.') === 'node.egress.apply') {
                 return options.apply ?? enforcement()
@@ -54,7 +57,7 @@ function fakeLink(options: {
             }
             throw new Error(`unexpected node path ${path.join('.')}`)
         },
-    } as unknown as ClientLink<ClientContext>
+    }
 }
 
 const portOf = (

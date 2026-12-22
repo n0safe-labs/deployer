@@ -12,7 +12,6 @@ import {
 } from '../../../core/database/runtime-db'
 import { RuntimeConflict, RuntimeInvalid } from '../../../core/runtime.errors'
 import { DeploymentRepositoryPort } from '../../deployment/ports/deployment.ports'
-import type { SwarmFleetAdmissionBundle } from '../../deployment/services/workload-token/deployment-fleet-admission.loader'
 import { WorkloadEgress } from '../egress/workload-egress.service'
 import { RegistryCredentials } from '../registry-credentials.service'
 import { RunnerEnvPort } from '../runners.ports'
@@ -21,6 +20,7 @@ import { provideTo, run } from '../testing'
 import { computeTaskStateCheck } from './swarm-runner.helpers'
 import { SwarmRuntimeRunner } from './swarm-runtime-runner.service'
 
+import type { SwarmFleetAdmissionBundle } from '../../deployment/services/workload-token/deployment-fleet-admission.loader'
 import type {
     RuntimeExecutionInput,
     RuntimeExecutionResult,

@@ -2,8 +2,9 @@ import z from 'zod/v4'
 
 import type { WorkloadAssertionClaims } from '@deployer/runtime-app-contracts'
 
-import type { RuntimeJobRecord } from './runtime-app.g04.rules'
 import { redactLogText } from './runtime-app.observability'
+
+import type { RuntimeJobRecord } from './runtime-app.g04.rules'
 
 export const RUNTIME_APP_JOBS_TASK_MAX_OUTPUT_BYTES = 65_536
 export const RUNTIME_JOB_BACKOFF_BASE_DEFAULT_MS = 5_000

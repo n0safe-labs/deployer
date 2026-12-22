@@ -4,13 +4,13 @@ import { describe, expect, it, vi } from 'vitest'
 import { verifySystemActorClaim } from '@deployer/shared/core/modules/auth/system-actor/system-actor'
 import type { ServiceClientShape } from '@deployer/shared/server'
 
+import { testClaims } from './runtime-app.g04.test-helpers'
 import {
     processCreateResourceHash,
     processExecResourceHash,
     RuntimeAppProcessApprovalPort,
     type RuntimeAppProcessApprovalInput,
 } from './runtime-app.process-approval.port'
-import { testClaims } from './runtime-app.g04.test-helpers'
 
 const claims = testClaims({ sub: 'wl_requester' })
 const SECRET = 'platform-secret-gen-1'

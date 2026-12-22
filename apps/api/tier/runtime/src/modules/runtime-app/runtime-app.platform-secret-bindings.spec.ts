@@ -16,17 +16,17 @@ import type {
 import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 
 import {
-    bindingMatchesClaims,
-    effectivePlatformSecretBindingStatus,
-    encodeBindingCursor,
-} from './runtime-app.platform-secret-bindings.rules'
-import {
     RuntimeAppPlatformSecretBindingsRepository,
     type RuntimeAppPlatformSecretBindingsRepositoryShape,
     type RuntimePlatformSecretBindingRecord,
     type RuntimePlatformSecretRecord,
     type RuntimePlatformSecretVersionRecord,
 } from './runtime-app.platform-secret-bindings.repository'
+import {
+    bindingMatchesClaims,
+    effectivePlatformSecretBindingStatus,
+    encodeBindingCursor,
+} from './runtime-app.platform-secret-bindings.rules'
 import {
     RuntimeAppPlatformSecretBindingsService,
     type RuntimeAppPlatformSecretBindingsServiceShape,
@@ -222,7 +222,7 @@ function makeWorld(
     const proofs = new Map<string, RuntimeAppStepUpProofRow>()
 
     const repository: RuntimeAppPlatformSecretBindingsRepositoryShape = {
-        listBindings: async (scopeClaims, query) => {
+        listBindings: (scopeClaims, query) => {
             let rows = bindings.filter((row) =>
                 bindingMatchesClaims(row, scopeClaims)
             )
@@ -240,52 +240,67 @@ function makeWorld(
                 return right.id < left.id ? -1 : right.id > left.id ? 1 : 0
             })
             if (query.cursor !== null) {
+                const cursor = query.cursor
                 rows = rows.filter((row) => {
                     const created = row.createdAt.getTime()
-                    const cursorCreated = query.cursor!.createdAt.getTime()
+                    const cursorCreated = cursor.createdAt.getTime()
                     return (
                         created < cursorCreated ||
-                        (created === cursorCreated && row.id < query.cursor!.id)
+                        (created === cursorCreated && row.id < cursor.id)
                     )
                 })
             }
-            return rows.slice(0, query.limit)
+            return Promise.resolve(rows.slice(0, query.limit))
         },
-        findBindingById: async (scopeClaims, id) =>
-            bindings.find(
-                (row) => row.id === id && bindingMatchesClaims(row, scopeClaims)
-            ) ?? null,
-        findBindingByKey: async (scopeClaims, key, now) =>
-            [...bindings]
-                .filter(
+        findBindingById: (scopeClaims, id) =>
+            Promise.resolve(
+                bindings.find(
                     (row) =>
-                        row.platformSecretKey === key &&
-                        bindingMatchesClaims(row, scopeClaims) &&
-                        !(
-                            row.status === 'active' &&
-                            row.expiresAt !== null &&
-                            row.expiresAt.getTime() <= now.getTime()
+                        row.id === id && bindingMatchesClaims(row, scopeClaims)
+                ) ?? null
+            ),
+        findBindingByKey: (scopeClaims, key, now) =>
+            Promise.resolve(
+                [...bindings]
+                    .filter(
+                        (row) =>
+                            row.platformSecretKey === key &&
+                            bindingMatchesClaims(row, scopeClaims) &&
+                            !(
+                                row.status === 'active' &&
+                                row.expiresAt !== null &&
+                                row.expiresAt.getTime() <= now.getTime()
+                            )
+                    )
+                    .sort((left, right) => {
+                        const leftDeployment =
+                            left.deploymentId === null ? 1 : 0
+                        const rightDeployment =
+                            right.deploymentId === null ? 1 : 0
+                        if (leftDeployment !== rightDeployment) {
+                            return leftDeployment - rightDeployment
+                        }
+                        return (
+                            right.createdAt.getTime() -
+                            left.createdAt.getTime()
                         )
-                )
-                .sort((left, right) => {
-                    const leftDeployment = left.deploymentId === null ? 1 : 0
-                    const rightDeployment = right.deploymentId === null ? 1 : 0
-                    if (leftDeployment !== rightDeployment) {
-                        return leftDeployment - rightDeployment
-                    }
-                    return right.createdAt.getTime() - left.createdAt.getTime()
-                })[0] ?? null,
-        expireExpiredBindings: async ({ now, limit }) => {
+                    })[0] ?? null
+            ),
+        expireExpiredBindings: ({ now, limit }) => {
             const due = bindings
                 .filter(
-                    (row) =>
+                    (
+                        row
+                    ): row is RuntimePlatformSecretBindingRecord & {
+                        readonly expiresAt: Date
+                    } =>
                         row.status === 'active' &&
                         row.expiresAt !== null &&
                         row.expiresAt.getTime() <= now.getTime()
                 )
                 .sort(
                     (left, right) =>
-                        left.expiresAt!.getTime() - right.expiresAt!.getTime()
+                        left.expiresAt.getTime() - right.expiresAt.getTime()
                 )
                 .slice(0, limit)
             for (const row of due) {
@@ -298,35 +313,45 @@ function makeWorld(
                     }
                 }
             }
-            return due.map((row) => ({
-                id: row.id,
-                organizationId: row.organizationId,
-                projectId: row.projectId,
-                environmentId: row.environmentId,
-                environment: row.environment,
-                serviceId: row.serviceId,
-                deploymentId: row.deploymentId,
-                workloadId: row.workloadId,
-                platformSecretKey: row.platformSecretKey,
-                expiresAt: row.expiresAt!,
-            }))
+            return Promise.resolve(
+                due.map((row) => ({
+                    id: row.id,
+                    organizationId: row.organizationId,
+                    projectId: row.projectId,
+                    environmentId: row.environmentId,
+                    environment: row.environment,
+                    serviceId: row.serviceId,
+                    deploymentId: row.deploymentId,
+                    workloadId: row.workloadId,
+                    platformSecretKey: row.platformSecretKey,
+                    expiresAt: row.expiresAt,
+                }))
+            )
         },
-        findGrantById: async (grantId, organizationId) =>
-            grants.find(
-                (grant) =>
-                    grant.id === grantId &&
-                    grant.organizationId === organizationId
-            ) ?? null,
-        findPlatformSecretById: async (id, organizationId) =>
-            secrets.find(
-                (secret) =>
-                    secret.id === id && secret.organizationId === organizationId
-            ) ?? null,
-        findPlatformSecretVersion: async (secretId, version) =>
-            versionRows.find(
-                (row) => row.secretId === secretId && row.version === version
-            ) ?? null,
-        insertLease: async (input) => {
+        findGrantById: (grantId, organizationId) =>
+            Promise.resolve(
+                grants.find(
+                    (grant) =>
+                        grant.id === grantId &&
+                        grant.organizationId === organizationId
+                ) ?? null
+            ),
+        findPlatformSecretById: (id, organizationId) =>
+            Promise.resolve(
+                secrets.find(
+                    (secret) =>
+                        secret.id === id &&
+                        secret.organizationId === organizationId
+                ) ?? null
+            ),
+        findPlatformSecretVersion: (secretId, version) =>
+            Promise.resolve(
+                versionRows.find(
+                    (row) =>
+                        row.secretId === secretId && row.version === version
+                ) ?? null
+            ),
+        insertLease: (input) => {
             leases.push(input)
             const row: RuntimeAppSecretLeaseRow = {
                 id: input.id ?? '00000000-0000-4000-8000-0000000000aa',
@@ -351,12 +376,13 @@ function makeWorld(
                 metadata: input.metadata ?? null,
                 createdAt: input.createdAt ?? NOW,
             }
-            return row
+            return Promise.resolve(row)
         },
-        recordAudit: async (event) => {
+        recordAudit: (event) => {
             audits.push(event)
+            return Promise.resolve()
         },
-        insertStepUpProof: async (input: RuntimeAppStepUpProofInsert) => {
+        insertStepUpProof: (input: RuntimeAppStepUpProofInsert) => {
             const row: RuntimeAppStepUpProofRow = {
                 id: input.id ?? '00000000-0000-4000-8000-0000000000bb',
                 organizationId: input.organizationId,
@@ -379,11 +405,11 @@ function makeWorld(
                 metadata: input.metadata ?? {},
             }
             proofs.set(row.tokenHash, row)
-            return row
+            return Promise.resolve(row)
         },
-        findStepUpProofByTokenHash: async (tokenHash) =>
-            proofs.get(tokenHash) ?? null,
-        consumeStepUpProof: async ({ id, now }) => {
+        findStepUpProofByTokenHash: (tokenHash) =>
+            Promise.resolve(proofs.get(tokenHash) ?? null),
+        consumeStepUpProof: ({ id, now }) => {
             for (const [hash, row] of proofs) {
                 if (
                     row.id === id &&
@@ -391,10 +417,10 @@ function makeWorld(
                     row.expiresAt.getTime() > now.getTime()
                 ) {
                     proofs.set(hash, { ...row, status: 'used', usedAt: now })
-                    return true
+                    return Promise.resolve(true)
                 }
             }
-            return false
+            return Promise.resolve(false)
         },
     }
     const stepUp = new RuntimeAppStepUpService.live({
@@ -564,9 +590,9 @@ describe('RuntimeAppPlatformSecretBindingsService.list', () => {
     it('paginates with an opaque cursor and rejects malformed cursors', async () => {
         const rows = [1, 2, 3].map((index) =>
             bindingFixture({
-                id: `00000000-0000-4000-8000-00000000002${index}`,
-                platformSecretKey: `KEY_${index}`,
-                createdAt: new Date(`2026-01-0${index}T00:00:00.000Z`),
+                id: `00000000-0000-4000-8000-00000000002${String(index)}`,
+                platformSecretKey: `KEY_${String(index)}`,
+                createdAt: new Date(`2026-01-0${String(index)}T00:00:00.000Z`),
             })
         )
         const world = makeWorld({ bindings: rows })
@@ -898,14 +924,14 @@ describe('RuntimeAppPlatformSecretBindingsService.resolve', () => {
     })
 
     it('fails closed for revoked, expired and grant-precondition bindings', async () => {
-        const cases: Array<{
+        const cases: {
             name: string
             binding: RuntimePlatformSecretBindingRecord
             grants?: RuntimeAppSecretGrantRow[]
             statusCode: number
             reason: string
             details?: Record<string, unknown>
-        }> = [
+        }[] = [
             {
                 name: 'revoked binding',
                 binding: bindingFixture({ status: 'revoked' }),
@@ -1039,7 +1065,7 @@ describe('RuntimeAppPlatformSecretBindingsService.resolve', () => {
     })
 
     it('fails closed for missing/rotated/retired secrets and tampered references', async () => {
-        const cases: Array<{
+        const cases: {
             name: string
             binding: RuntimePlatformSecretBindingRecord
             secrets?: RuntimePlatformSecretRecord[]
@@ -1047,7 +1073,7 @@ describe('RuntimeAppPlatformSecretBindingsService.resolve', () => {
             statusCode: number
             reason: string
             details?: Record<string, unknown>
-        }> = [
+        }[] = [
             {
                 name: 'missing platform secret',
                 binding: bindingFixture(),

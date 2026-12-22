@@ -609,9 +609,7 @@ export function validateSidecarCreate(
     }
     const body = input as SidecarCreateInputLike
     if (
-        options.parent !== undefined &&
-        options.parent !== null &&
-        options.parent.status === 'removed'
+        options.parent?.status === 'removed'
     ) {
         return precondition(
             'parent_process_removed',
@@ -936,10 +934,8 @@ export function validateSidecarCreate(
         )
     }
     if (
-        rawPidsLimit === undefined
-            ? RUNTIME_SIDECAR_DEFAULT_PIDS_LIMIT >
-              RUNTIME_SIDECAR_MAX_PIDS_LIMIT
-            : rawPidsLimit > RUNTIME_SIDECAR_MAX_PIDS_LIMIT
+        rawPidsLimit !== undefined &&
+        rawPidsLimit > RUNTIME_SIDECAR_MAX_PIDS_LIMIT
     ) {
         return precondition(
             'resource_limit_exceeded',
@@ -954,9 +950,7 @@ export function validateSidecarCreate(
         )
     }
     const pidsLimit =
-        rawPidsLimit === undefined
-            ? RUNTIME_SIDECAR_DEFAULT_PIDS_LIMIT
-            : rawPidsLimit
+        rawPidsLimit ?? RUNTIME_SIDECAR_DEFAULT_PIDS_LIMIT
     const rawMemoryBytes = resourcesInput?.memoryBytes
     if (
         rawMemoryBytes !== undefined &&
@@ -986,12 +980,10 @@ export function validateSidecarCreate(
         )
     }
     const memoryBytes =
-        rawMemoryBytes === undefined
-            ? Math.min(
+        rawMemoryBytes ?? Math.min(
                   RUNTIME_SIDECAR_DEFAULT_MEMORY_BYTES,
                   basePolicy.maxMemoryBytes
               )
-            : rawMemoryBytes
     const rawNanoCpus = resourcesInput?.nanoCpus
     if (
         rawNanoCpus !== undefined &&
@@ -1018,9 +1010,7 @@ export function validateSidecarCreate(
         )
     }
     const nanoCpus =
-        rawNanoCpus === undefined
-            ? Math.min(RUNTIME_SIDECAR_DEFAULT_NANO_CPUS, basePolicy.maxCpuNano)
-            : rawNanoCpus
+        rawNanoCpus ?? Math.min(RUNTIME_SIDECAR_DEFAULT_NANO_CPUS, basePolicy.maxCpuNano)
     const rawDiskBytes = resourcesInput?.diskBytes
     if (
         rawDiskBytes !== undefined &&
@@ -1050,9 +1040,7 @@ export function validateSidecarCreate(
         )
     }
     const diskBytes =
-        rawDiskBytes === undefined
-            ? RUNTIME_SIDECAR_DEFAULT_DISK_BYTES
-            : rawDiskBytes
+        rawDiskBytes ?? RUNTIME_SIDECAR_DEFAULT_DISK_BYTES
     const hardeningRejection = validateHardeningRequest(body.hardening)
     if (hardeningRejection !== null) return hardeningRejection
     const hardening = normalizeHardeningPolicy(options.hardeningPolicy ?? null)

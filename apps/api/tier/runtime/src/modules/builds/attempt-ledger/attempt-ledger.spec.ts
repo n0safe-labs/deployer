@@ -1,9 +1,10 @@
 import { PgDialect } from 'drizzle-orm/pg-core'
 import { describe, expect, it } from 'vitest'
-import type { SQL } from 'drizzle-orm'
 
-import { buildAttempts } from '@deployer/schema/global/runtime/build-attempt'
+
 import { services } from '@deployer/schema/global/project/deployment'
+import { buildAttempts } from '@deployer/schema/global/runtime/build-attempt'
+import type { GlobalDatabase } from '@deployer/shared/core/modules/database/services/global-database.service'
 
 import {
     BUILD_ATTEMPT_TERMINAL_STATES,
@@ -13,7 +14,7 @@ import {
     recordBuildDetection,
 } from './attempt-ledger'
 
-import type { GlobalDatabase } from '@deployer/shared/core/modules/database/services/global-database.service'
+import type { SQL } from 'drizzle-orm'
 
 const dialect = new PgDialect()
 

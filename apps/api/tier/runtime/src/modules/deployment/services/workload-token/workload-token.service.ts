@@ -6,6 +6,14 @@ import type { EffectHostShape } from '@deployer/nest-effect'
 import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 
 import {
+    buildWorkloadToken,
+    DEFAULT_WORKLOAD_TOKEN_SCOPES,
+    isWorkloadTokenEnvironmentId,
+    type WorkloadTokenScope,
+    WorkloadTokenIdentityError,
+    WorkloadTokenMintError,
+} from './workload-token'
+import {
     WorkloadCredentialNotFoundError,
     WorkloadCredentialStoreError,
     WorkloadCredentialSyncError,
@@ -15,24 +23,16 @@ import {
     type WorkloadCredentialGateway,
 } from './workload-token.gateway'
 import {
+    MAX_WORKLOAD_CREDENTIAL_OVERLAP_MS,
+    type WorkloadCredentialProjection,
+    type WorkloadCredentialSyncSnapshot,
+} from './workload-token.policy'
+import {
     WorkloadTokenRepository,
     type IssuedWorkloadCredentialRecord,
     type RevokedWorkloadCredentialRecord,
     type WorkloadCredentialRepositoryShape,
 } from './workload-token.repository'
-import {
-    buildWorkloadToken,
-    DEFAULT_WORKLOAD_TOKEN_SCOPES,
-    isWorkloadTokenEnvironmentId,
-    type WorkloadTokenScope,
-    WorkloadTokenIdentityError,
-    WorkloadTokenMintError,
-} from './workload-token'
-import {
-    MAX_WORKLOAD_CREDENTIAL_OVERLAP_MS,
-    type WorkloadCredentialProjection,
-    type WorkloadCredentialSyncSnapshot,
-} from './workload-token.policy'
 
 export type IssueWorkloadCredentialInput = {
     readonly deploymentId: string
@@ -120,7 +120,7 @@ export class WorkloadTokenService implements WorkloadTokenServiceShape {
             })
         }
         const projectId = input.projectId
-        const environment = input.environment ?? ''
+        const environment = input.environment
         const environmentId = input.environmentId ?? null
         if (environmentId === null || environmentId.trim().length === 0) {
             throw new WorkloadTokenIdentityError(

@@ -6,15 +6,16 @@ import { RuntimeConfigurationAccessorService } from '@deployer/shared/core/modul
 
 import { DeploymentRepositoryPort } from '../../ports/deployment.ports'
 import { SERVICE_DRAFT_REASON } from '../../rules/service-draft.guard'
+import { DeploymentService } from '../deployment/deployment.service'
+
+import { DeploymentScalePreviewService } from './deployment-scale-preview.service'
 import {
     evaluateCapacity,
     nodeCapacityTotals,
     reservedCapacityFromServices,
     resolveScaleToZeroDeclaration,
 } from './deployment-scale.guardrails'
-import { DeploymentScalePreviewService } from './deployment-scale-preview.service'
 
-import { DeploymentService } from '../deployment/deployment.service'
 
 /**
  * Same test-only mock as deployment-scale.service.spec.ts: the real

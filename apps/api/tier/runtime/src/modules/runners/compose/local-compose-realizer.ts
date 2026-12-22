@@ -21,20 +21,19 @@ import { execFile } from 'node:child_process'
 import { Effect } from 'effect'
 
 import type { ComposeModel } from '@deployer/contracts-entities'
-import type Docker from 'dockerode'
 import type { DockerEngineShape } from '@deployer/docker'
 
 import { RuntimeInvalid } from '../../../core/runtime.errors'
 import { mountSourceViolation } from '../base/mount-guard/mount-source.guard'
 import {
+    buildWorkloadHardening,
+    dockerHardeningHostConfig,
+} from '../base/workload-hardening'
+import {
     isRuntimeDoorMountTarget,
     WORKLOAD_TOKEN_MOUNT_DIR,
     workloadRuntimeEnvEntries,
 } from '../base/workload-runtime.guard'
-import {
-    buildWorkloadHardening,
-    dockerHardeningHostConfig,
-} from '../base/workload-hardening'
 import { NODE_AGENT_RUNTIME_DIR } from '../node-agent-runtime.consts'
 
 import type { WorkloadHardeningSpec } from '../base/workload-hardening'
@@ -42,6 +41,7 @@ import type {
     WorkloadMountLike,
     WorkloadRuntimeProvisioning,
 } from '../base/workload-runtime.guard'
+import type Docker from 'dockerode'
 
 export type LocalComposeInput = {
     readonly projectId: string

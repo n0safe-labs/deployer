@@ -193,6 +193,12 @@ type PolicyDbOptions = {
     readonly fail?: unknown
 }
 
+function asPolicyError(cause: unknown): Error {
+    if (cause instanceof Error) return cause
+    const message = typeof cause === 'string' ? cause : 'policy query failed'
+    return new Error(message)
+}
+
 const policyDb = (options: PolicyDbOptions) => ({
     select: () => ({
         from: (table: unknown) => ({
@@ -200,13 +206,13 @@ const policyDb = (options: PolicyDbOptions) => ({
                 limit: () => {
                     if (table === retentionPolicies) {
                         if (options.unifiedFail !== undefined) {
-                            return Promise.reject(options.unifiedFail)
+                            return Promise.reject(asPolicyError(options.unifiedFail))
                         }
                         return Promise.resolve(options.unifiedRows ?? [])
                     }
                     if (table === dockerEventLogPolicies) {
                         if (options.legacyFail !== undefined) {
-                            return Promise.reject(options.legacyFail)
+                            return Promise.reject(asPolicyError(options.legacyFail))
                         }
                         return Promise.resolve(options.legacyRows ?? [])
                     }

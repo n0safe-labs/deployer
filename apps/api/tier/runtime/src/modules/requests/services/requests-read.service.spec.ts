@@ -5,7 +5,6 @@ import { DockerEngine } from '@deployer/docker'
 import type { RequestsQuery } from '@deployer/runtime-contracts/modules/requests'
 
 import { RequestsRepositoryPort } from '../requests.ports'
-import type { StoredRequestRetentionPolicy } from '../requests.retention'
 import {
     REQUEST_EVENT_MAX_ROWS,
     statusClassOf,
@@ -19,6 +18,8 @@ import {
 } from '../traefik-access-log.source'
 
 import { RequestsReadService } from './requests-read.service'
+
+import type { StoredRequestRetentionPolicy } from '../requests.retention'
 
 const NOW = Date.parse('2026-12-08T12:00:00.000Z')
 
@@ -96,11 +97,21 @@ function setup(options?: {
         recordCaptures: vi.fn(() => Promise.resolve(0)),
         findEvent: vi.fn(() => Promise.resolve(null)),
         findCapture: vi.fn(() => Promise.resolve(null)),
-        readRetentionPolicy: vi.fn(() =>
-            options?.policyError !== undefined
-                ? Promise.reject(options.policyError)
-                : Promise.resolve(options?.policy ?? null)
-        ),
+        readRetentionPolicy: vi.fn(() => {
+            const cause = options?.policyError
+            if (cause === undefined) {
+                return Promise.resolve(options?.policy ?? null)
+            }
+            return Promise.reject(
+                cause instanceof Error
+                    ? cause
+                    : new Error(
+                          typeof cause === 'string'
+                              ? cause
+                              : 'policy read failed'
+                      )
+            )
+        }),
         prune: vi.fn(() => Promise.resolve(undefined)),
     }
     const source: TraefikAccessLogSourceShape = {

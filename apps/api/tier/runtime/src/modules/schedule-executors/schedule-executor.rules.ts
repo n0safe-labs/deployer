@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto'
 
 import { parseCron } from '@deployer/capabilities'
-
 import type {
     SchedulePlacement,
     ScheduleStepDefinition,
@@ -13,7 +12,6 @@ import {
     KUBERNETES_MANUAL_PATH,
     NOMAD_MANUAL_PATH,
     type ScheduleExecutorProvider,
-    type ScheduleExecutorRefusalCode,
 } from './schedule-executor.errors'
 
 export type ExecutorSchedule = {
@@ -84,7 +82,6 @@ const DNS_LABEL = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/
 const NOMAD_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*$/
 const PLACEMENT_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
 const KUBERNETES_CRONJOB_MAX = 52
-const KUBERNETES_JOB_MAX = 63
 const MAX_DETAIL_STRING = 500
 
 export function normalizeIdempotencyKey(value: string): string {
@@ -235,7 +232,7 @@ export function validatePlacementConfig(input: {
         }
         assertNamespaceLabel(namespace, 63)
         const jobName = (
-            config.jobName?.trim() || derivedJobName(schedule)
+            config.jobName?.trim() ?? derivedJobName(schedule)
         ).toLowerCase()
         assertDnsLabel(jobName, 'jobName', KUBERNETES_CRONJOB_MAX)
         return {
@@ -276,7 +273,7 @@ export function validatePlacementConfig(input: {
             `Nomad datacenter '${datacenter}' is not valid`
         )
     }
-    const jobName = config.jobName?.trim() || derivedJobName(schedule)
+    const jobName = config.jobName?.trim() ?? derivedJobName(schedule)
     assertNomadName(jobName, 'jobName')
     return {
         provider,
@@ -317,7 +314,7 @@ export function boundNomadNamespace(
     allowedNamespace: string | null,
     requestedNamespace: string
 ): string {
-    const allowed = (allowedNamespace?.trim() || 'default').trim()
+    const allowed = (allowedNamespace?.trim() ?? 'default').trim()
     const requested = requestedNamespace.trim()
     if (requested !== '' && requested !== allowed) {
         throw executorRefused(
@@ -840,13 +837,13 @@ export function parseNomadJobStatus(input: {
           ? 'failed'
           : counts.running > 0
             ? 'active'
-            : jobStatus === 'dead' && !stopRequested
+            : jobStatus === 'dead'
               ? 'failed'
               : 'provisioned'
     const lastError = deploymentFailed
         ? (deploymentDescription ?? 'Nomad deployment failed')
         : latestFailed
-          ? (latestAllocation?.error ?? 'Nomad allocation failed')
+          ? (latestAllocation.error ?? 'Nomad allocation failed')
           : jobStatus === 'dead' && !stopRequested
             ? 'Nomad job status is dead'
             : null
@@ -928,7 +925,8 @@ export function redactDetail(
         ) {
             output[key] = value
         } else if (Array.isArray(value)) {
-            output[key] = value
+            const items = value as readonly unknown[]
+            output[key] = items
                 .slice(0, 50)
                 .map((item) =>
                     typeof item === 'object' && item !== null

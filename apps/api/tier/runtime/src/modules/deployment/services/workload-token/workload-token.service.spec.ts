@@ -4,15 +4,15 @@ import { describe, expect, it, vi } from 'vitest'
 import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 
 import {
+    WorkloadTokenIdentityError,
+    WorkloadTokenMintError,
+} from './workload-token'
+import { hashWorkloadToken } from './workload-token'
+import {
     WorkloadCredentialNotFoundError,
     WorkloadCredentialStoreError,
     WorkloadCredentialSyncError,
 } from './workload-token.errors'
-import { WorkloadTokenService } from './workload-token.service'
-import {
-    WorkloadTokenIdentityError,
-    WorkloadTokenMintError,
-} from './workload-token'
 import {
     buildWorkloadCredentialSnapshot,
     MAX_WORKLOAD_CREDENTIAL_OVERLAP_MS,
@@ -22,14 +22,14 @@ import {
     type WorkloadCredentialProjection,
     type WorkloadCredentialSyncSnapshot,
 } from './workload-token.policy'
-import { hashWorkloadToken } from './workload-token'
+import { WorkloadTokenService } from './workload-token.service'
 
+import type { WorkloadCredentialGateway } from './workload-token.gateway'
 import type {
     IssuedWorkloadCredentialRecord,
     RevokedWorkloadCredentialRecord,
     WorkloadCredentialRepositoryShape,
 } from './workload-token.repository'
-import type { WorkloadCredentialGateway } from './workload-token.gateway'
 
 const NOW = 1_700_000_000_000
 const ORG_ID = 'org-1'
@@ -170,9 +170,10 @@ function setup(options?: {
     let idCounter = 0
     const synced: WorkloadCredentialSyncSnapshot[] = []
     const gateway = {
-        resolveNodeId: vi.fn(async () => 'node-a'),
-        sync: vi.fn(async (snapshot: WorkloadCredentialSyncSnapshot) => {
+        resolveNodeId: vi.fn(() => Promise.resolve('node-a')),
+        sync: vi.fn((snapshot: WorkloadCredentialSyncSnapshot) => {
             synced.push(snapshot)
+            return Promise.resolve()
         }),
     } satisfies WorkloadCredentialGateway
     const host = {
@@ -190,11 +191,11 @@ function setup(options?: {
             ),
     }
     const service = new WorkloadTokenService({
-        host: host as never,
+        host: host,
         repository,
         gateway,
         now: () => now,
-        newCredentialId: () => `credential-${++idCounter}`,
+        newCredentialId: () => `credential-${String(++idCounter)}`,
         ...(options?.overlapMs === undefined
             ? {}
             : { overlapMs: options.overlapMs }),

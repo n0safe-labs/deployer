@@ -5,13 +5,23 @@ import { Context, Effect } from 'effect'
 import type { NewRuntimeLogRow } from '@deployer/schema/global/runtime/logs'
 import type { NewServiceMetricSampleRow } from '@deployer/schema/global/runtime/metric-sample'
 
-import type { KubernetesClusterConfig } from '../../runners/kubernetes/kubernetes-cluster-config'
 import {
     KubernetesClusterRegistry,
     type KubernetesClusterRegistryRequirements,
 } from '../../runners/kubernetes/registry/kubernetes-cluster-registry.service'
-import type { NomadClusterConfig } from '../../runners/nomad/nomad-cluster-config'
 
+
+import {
+    KubernetesCollectorAdapter,
+    NomadCollectorAdapter,
+    type KubernetesCollectorAdapterShape,
+    type NomadCollectorAdapterShape,
+} from './collectors.adapters'
+import {
+    CollectorRepository,
+    type CollectorRepositoryShape,
+    type CollectorStateRecord,
+} from './collectors.repository'
 import {
     COLLECTOR_DEPENDENCY_MISSING,
     COLLECTOR_LEASE_CONFLICT,
@@ -34,17 +44,9 @@ import {
     type RuntimeCollectorDefinition,
     type RuntimeCollectorId,
 } from './collectors.rules'
-import {
-    KubernetesCollectorAdapter,
-    NomadCollectorAdapter,
-    type KubernetesCollectorAdapterShape,
-    type NomadCollectorAdapterShape,
-} from './collectors.adapters'
-import {
-    CollectorRepository,
-    type CollectorRepositoryShape,
-    type CollectorStateRecord,
-} from './collectors.repository'
+
+import type { KubernetesClusterConfig } from '../../runners/kubernetes/kubernetes-cluster-config'
+import type { NomadClusterConfig } from '../../runners/nomad/nomad-cluster-config'
 
 export type CollectorAvailability = {
     readonly availability:
@@ -664,7 +666,7 @@ function runNomadLogs(
                 ) {
                     continue
                 }
-                const tasks: Array<string | null> =
+                const tasks: (string | null)[] =
                     allocation.taskStates.length > 0
                         ? allocation.taskStates
                         : [null]
@@ -1052,19 +1054,18 @@ export class RuntimeCollectorsService extends Context.Service<
             collectorId: RuntimeCollectorId,
             input: { readonly at?: Date; readonly leaseOwner?: string } = {}
         ): ReturnType<RuntimeCollectorsServiceShape['tick']> {
-            const self = this
-            return Effect.gen(function* () {
+                return Effect.gen({ self: this }, function* () {
                 const definition = collectorDefinition(collectorId)
                 const repo = yield* CollectorRepository
-                const at = input.at ?? self.now()
+                const at = input.at ?? this.now()
                 const owner =
-                    input.leaseOwner ?? `${self.workerId}:${collectorId}`
+                    input.leaseOwner ?? `${this.workerId}:${collectorId}`
                 const claimed = yield* Effect.tryPromise(() =>
                     repo.claimLease({
                         collectorId,
                         owner,
                         now: at,
-                        leaseMs: self.leaseMs,
+                        leaseMs: this.leaseMs,
                     })
                 )
                 if (!claimed) {
@@ -1087,7 +1088,7 @@ export class RuntimeCollectorsService extends Context.Service<
                         finishedAt: at.toISOString(),
                     } satisfies CollectorTickOutcome
                 }
-                return yield* Effect.gen(function* () {
+                return yield* Effect.gen({ self: this }, function* () {
                     yield* Effect.tryPromise(() =>
                         repo.beginRun({
                             collectorId,
@@ -1107,12 +1108,12 @@ export class RuntimeCollectorsService extends Context.Service<
                         at,
                         state,
                         repo,
-                        staleSeconds: self.staleSeconds,
-                        futureSkewSeconds: self.futureSkewSeconds,
-                        maxLogLines: self.maxLogLines,
-                        maxLogLineChars: self.maxLogLineChars,
-                        maxResponseBytes: self.maxResponseBytes,
-                        metricRetentionHours: self.metricRetentionHours,
+                        staleSeconds: this.staleSeconds,
+                        futureSkewSeconds: this.futureSkewSeconds,
+                        maxLogLines: this.maxLogLines,
+                        maxLogLineChars: this.maxLogLineChars,
+                        maxResponseBytes: this.maxResponseBytes,
+                        metricRetentionHours: this.metricRetentionHours,
                         adapter,
                     }).pipe(Effect.result)
                     let status: CollectorTickOutcome['status']
@@ -1131,9 +1132,7 @@ export class RuntimeCollectorsService extends Context.Service<
                             status = 'refused'
                             refusalReason = COLLECTOR_DEPENDENCY_MISSING
                             dependency = failure.dependency
-                            manualPath =
-                                failure.manualPath ??
-                                manualPathFor(failure.dependency, definition)
+                            manualPath = failure.manualPath
                             error = failure.message.slice(0, 500)
                         } else {
                             status = 'failed'
@@ -1225,7 +1224,7 @@ export class RuntimeCollectorsService extends Context.Service<
                                 .releaseLease({
                                     collectorId,
                                     owner,
-                                    now: self.now(),
+                                    now: this.now(),
                                 })
                                 .then(() => true)
                                 .catch(() => false)

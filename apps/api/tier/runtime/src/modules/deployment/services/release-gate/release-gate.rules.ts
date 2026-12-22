@@ -188,7 +188,7 @@ export function validateCandidateTarget(
         ['swarmServiceName', candidate.swarmServiceName],
         ['network', candidate.network],
     ] as const) {
-        if (value !== undefined && value.trim() === '') {
+        if (value?.trim() === '') {
             return fail(
                 'candidate_target_invalid',
                 `The candidate ${label} must not be empty`

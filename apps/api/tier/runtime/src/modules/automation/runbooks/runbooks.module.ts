@@ -13,8 +13,9 @@ import { DeploymentDomainModule } from '../../deployment/deployment.module'
 import { DeploymentService } from '../../deployment/services/deployment/deployment.service'
 
 import { RunbookController } from './controllers/runbook.controller'
-import { RunbookDispatchPort, RunbookDeploymentPort } from './runbook.ports'
 import { RunbookRepository } from './repositories/runbook.repository'
+import { RunbookDispatchPort, RunbookDeploymentPort } from './runbook.ports'
+import { RunbookService } from './services/runbook/runbook.service'
 import {
     RunbookExecutor,
     type RunbookExecutorShape,
@@ -24,7 +25,6 @@ import {
     RunbookScheduler,
     startRunbookScheduler,
 } from './services/runbook-scheduler/runbook-scheduler.service'
-import { RunbookService } from './services/runbook/runbook.service'
 
 /**
  * Executable runbooks: curated actions over the runtime's own resources.

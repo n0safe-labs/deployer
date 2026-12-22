@@ -12,8 +12,8 @@ import { Effect } from 'effect'
 import { EffectHost, type EffectHostShape } from '@deployer/nest-effect'
 
 import { RuntimeAppWebhooksService } from './runtime-app.webhooks.service'
-import type { PublicInboundDeliveryResult } from './runtime-app.webhooks.service'
 
+import type { PublicInboundDeliveryResult } from './runtime-app.webhooks.service'
 import type { Request, Response } from 'express'
 
 /**

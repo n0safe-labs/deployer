@@ -1,8 +1,8 @@
 import { and, asc, eq } from 'drizzle-orm'
 
+import type { DeploymentRetryPolicy } from '@deployer/contracts-entities'
 import { deploymentRetryPolicies } from '@deployer/schema/global/runtime/deployment-queue'
 import type { GlobalDatabase } from '@deployer/shared/core/modules/database/services/global-database.service'
-import type { DeploymentRetryPolicy } from '@deployer/contracts-entities'
 
 import type {
     DeploymentRetryPolicyRecord,
@@ -24,8 +24,8 @@ function recordOf(row: RetryPolicyRow): DeploymentRetryPolicyRecord {
         maxBackoffMs: row.maxBackoffMs,
         multiplier: row.multiplier,
         jitterRatio: row.jitterRatio,
-        retryableErrorCodes: row.retryableErrorCodes ?? [],
-        nonRetryableErrorCodes: row.nonRetryableErrorCodes ?? [],
+        retryableErrorCodes: row.retryableErrorCodes,
+        nonRetryableErrorCodes: row.nonRetryableErrorCodes,
         enabled: row.enabled,
         metadata: row.metadata ?? null,
         revision: row.revision,

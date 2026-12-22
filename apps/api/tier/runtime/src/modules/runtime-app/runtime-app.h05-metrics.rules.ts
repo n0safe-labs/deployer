@@ -217,7 +217,7 @@ export function prepareMetricEmit(input: {
     const { claims, body, now } = input
     let rawBytes: number
     try {
-        rawBytes = Buffer.byteLength(JSON.stringify(body) ?? '', 'utf8')
+        rawBytes = Buffer.byteLength(JSON.stringify(body), 'utf8')
     } catch {
         throw new RuntimeAppG03InvalidArgumentError(
             'invalid_emit_payload',
@@ -523,7 +523,7 @@ export function normalizeScrapeConfigInput(
         } else if (
             trimmed.length > 512 ||
             /\s/.test(trimmed) ||
-            /\u0000/.test(trimmed)
+            trimmed.includes('\0')
         ) {
             throw new RuntimeAppG03InvalidArgumentError(
                 'invalid_auth_secret_ref',
@@ -625,13 +625,13 @@ export class MetricStreamSignal {
     private pending = 0
     private overflowed = false
     private disposed = false
-    private readonly waiters: Array<() => void> = []
+    private readonly waiters: (() => void)[] = []
 
     constructor(
         private readonly maxPending: number = RUNTIME_H05_METRICS_STREAM_BACKPRESSURE_LIMIT
     ) {}
 
-    get isDisposed(): boolean {
+    isDisposed(): boolean {
         return this.disposed
     }
 

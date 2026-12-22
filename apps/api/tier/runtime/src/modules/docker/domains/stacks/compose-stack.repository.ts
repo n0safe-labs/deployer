@@ -1,23 +1,18 @@
 import { and, count, desc, eq, sql } from 'drizzle-orm'
 import { Effect } from 'effect'
 
+import type {
+    ComposeStack,
+    ComposeStackList,
+    ComposeStackListQuery,
+    ComposeStackOperation,
+} from '@deployer/runtime-contracts/modules/docker/stacks/schemas'
 import {
     composeStackOperations,
     composeStacks,
     type ComposeStackOperationRow,
     type ComposeStackRow,
 } from '@deployer/schema/global/runtime/compose-stack'
-import type {
-    ComposeStack,
-    ComposeStackList,
-    ComposeStackListQuery,
-    ComposeStackOperation,
-    ComposeStackOperationStatus,
-    ComposeStackOrigin,
-    ComposeStackServiceResult,
-    ComposeStackSourceKind,
-    ComposeStackStatus,
-} from '@deployer/runtime-contracts/modules/docker/stacks/schemas'
 
 import {
     RuntimeDatabasePort,
@@ -27,6 +22,7 @@ import {
     RuntimeConflict,
     RuntimeInvalid,
 } from '../../../../core/runtime.errors'
+
 import { ComposeStackStore } from './compose-stack.store'
 
 import type {
@@ -74,21 +70,21 @@ function mapStack(row: ComposeStackRow): ComposeStack {
         projectId: row.projectId,
         environment: row.environment,
         name: row.name,
-        origin: row.origin as ComposeStackOrigin,
+        origin: row.origin,
         composePath: row.composePath,
         composeContent: row.composeContent,
         composeHash: row.composeHash,
         deployedHash: row.deployedHash,
         profiles: Array.isArray(row.profiles) ? [...row.profiles] : [],
         envRefs: Array.isArray(row.envRefs) ? [...row.envRefs] : [],
-        sourceKind: row.sourceKind as ComposeStackSourceKind,
+        sourceKind: row.sourceKind,
         sourceProvider: row.sourceProvider,
         sourceConnectionId: row.sourceConnectionId,
         sourceRepository: row.sourceRepository,
         sourceBranch: row.sourceBranch,
         sourcePath: row.sourcePath,
         sourceCommit: row.sourceCommit,
-        status: row.status as ComposeStackStatus,
+        status: row.status,
         lastOperationId: row.lastOperationId,
         lastError: row.lastError,
         rowVersion: row.rowVersion,
@@ -103,15 +99,12 @@ function mapOperation(row: ComposeStackOperationRow): ComposeStackOperation {
     return {
         id: row.id,
         stackId: row.stackId,
-        action: row.action as ComposeStackOperation['action'],
-        status: row.status as ComposeStackOperationStatus,
+        action: row.action,
+        status: row.status,
         idempotencyKey: row.idempotencyKey,
         actorId: row.actorId,
         actorLabel: row.actorLabel,
-        serviceResults: (row.serviceResults ?? {}) as Record<
-            string,
-            ComposeStackServiceResult
-        >,
+        serviceResults: row.serviceResults,
         errorCode: row.errorCode,
         errorMessage: row.errorMessage,
         logExcerpt: row.logExcerpt,
@@ -182,7 +175,7 @@ export class ComposeStackRepository extends ComposeStackStore {
                             .select({ total: count() })
                             .from(composeStacks)
                             .where(where)
-                        return { rows, total: Number(totals[0]?.total ?? 0) }
+                        return { rows, total: (totals[0]?.total ?? 0) }
                     })
                     return {
                         items: result.rows.map((row) => {

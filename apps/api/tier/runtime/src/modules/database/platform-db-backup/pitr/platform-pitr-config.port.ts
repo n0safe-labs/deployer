@@ -1,6 +1,7 @@
 import { Context, Effect } from 'effect'
 
 import { PlatformDbBackupConfigPort } from '../platform-db-backup.ports'
+
 import {
     PLATFORM_PITR_DEFAULT_ARCHIVE_DESTINATION,
     PLATFORM_PITR_DEFAULT_ARCHIVE_VOLUME,
@@ -10,8 +11,8 @@ import {
     PLATFORM_PITR_IMAGE,
 } from './platform-pitr.rules'
 
-import type { PlatformDbConnection } from '../platform-db-backup.rules'
 import type { RuntimeInvalid } from '../../../../core/runtime.errors'
+import type { PlatformDbConnection } from '../platform-db-backup.rules'
 
 /**
  * Platform PITR configuration: the global database connection (delegated to
@@ -21,7 +22,8 @@ import type { RuntimeInvalid } from '../../../../core/runtime.errors'
 export type PlatformPitrConfigShape = {
     readonly connection: () => Effect.Effect<
         PlatformDbConnection,
-        RuntimeInvalid
+        RuntimeInvalid,
+        PlatformDbBackupConfigPort
     >
     readonly image: () => string
     readonly archiveVolume: () => string

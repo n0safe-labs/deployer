@@ -2,13 +2,14 @@ import { isRecord } from '@n0safe-labs/type-guards'
 
 import type { PlanEntitlements } from '@deployer/contracts-entities'
 
-import type { RuntimeQuotaResource } from '../../../../core/runtime.errors'
 import {
     evaluateDeploymentQuota,
     parseCpuMillicores,
     parseMemoryBytes,
     projectQuotaFromSettings,
 } from '../../../metering/quota.policy'
+
+import type { RuntimeQuotaResource } from '../../../../core/runtime.errors'
 
 /**
  * I02 Feature 4 — pure fleet allocation/capacity and project quota admission.
@@ -156,7 +157,7 @@ const labelsOf = (
     node: FleetAdmissionClusterNode
 ): Readonly<Record<string, string>> =>
     isRecord(node.labels)
-        ? (node.labels as Readonly<Record<string, string>>)
+        ? (node.labels)
         : {}
 
 const availabilityOf = (node: FleetAdmissionClusterNode): string | null => {
@@ -221,7 +222,7 @@ function blockedNodeRefusal(
     const unavailableReason: string[] = []
     if (node.status !== 'active') {
         unavailableReason.push(
-            `status is '${String(node.status ?? 'unknown')}'`
+            `status is '${(node.status ?? 'unknown')}'`
         )
     }
     if (node.healthy !== true) unavailableReason.push('health is not healthy')
@@ -259,8 +260,8 @@ function reservationTotalsForNode(
                 node.swarmNodeId !== undefined &&
                 reservation.nodeId === node.swarmNodeId)
         if (!matches) continue
-        cpuMillicores += Math.max(0, reservation.cpuMillicores ?? 0)
-        memoryMb += Math.max(0, reservation.memoryMb ?? 0)
+        cpuMillicores += Math.max(0, reservation.cpuMillicores)
+        memoryMb += Math.max(0, reservation.memoryMb)
         services += Math.max(0, reservation.services ?? 1)
     }
     return { cpuMillicores, memoryMb, services }

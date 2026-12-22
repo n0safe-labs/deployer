@@ -11,13 +11,14 @@ export const DATABASE_CREDENTIAL_MOUNT_DEPENDENCY = 'database-credential-mount'
 export const DATABASE_CREDENTIAL_MOUNT_MANUAL_PATH =
     'Mount a writable secrets directory into the workload'
 
+// eslint-disable-next-line no-control-regex -- reject control characters in delivery fields
 const CONTROL_CHAR_PATTERN = /[\u0000-\u001f\u007f]/
 const UUID_SHAPE =
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export function validateDeliveryAbsolutePath(
     raw: unknown,
-    field: string
+    _field: string
 ): string | null {
     if (typeof raw !== 'string') return null
     const value = raw.trim()

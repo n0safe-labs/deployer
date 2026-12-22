@@ -157,11 +157,7 @@ export class RuntimeAppAccessLogController {
                 return yield* service
                     .query(
                         claims,
-                        input.query ?? {
-                            window: '1h',
-                            limit: 100,
-                            source: 'all',
-                        }
+                        input.query
                     )
                     .pipe(
                         Effect.mapError((error) =>

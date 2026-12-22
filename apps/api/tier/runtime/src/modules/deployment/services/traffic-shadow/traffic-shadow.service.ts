@@ -3,12 +3,6 @@ import { randomUUID } from 'node:crypto'
 import { Context, Effect } from 'effect'
 
 import type { PlatformRole, ProjectRole } from '@deployer/auth'
-import { ProjectAccessRepository } from '@deployer/shared/core/modules/project/repositories/project-access.repository'
-import {
-    ProjectAccessDenied,
-    ProjectAccessService,
-    ProjectNotFound,
-} from '@deployer/shared/core/modules/project/services/project-access.service'
 import type {
     ReleaseGateCandidateTarget,
     TrafficShadowDescriptor,
@@ -19,6 +13,12 @@ import type {
     TrafficShadowPolicyUpsertInput,
     TrafficShadowState,
 } from '@deployer/runtime-contracts/modules/deployment/release-gate'
+import { ProjectAccessRepository } from '@deployer/shared/core/modules/project/repositories/project-access.repository'
+import {
+    ProjectAccessDenied,
+    ProjectAccessService,
+    ProjectNotFound,
+} from '@deployer/shared/core/modules/project/services/project-access.service'
 
 import {
     RuntimeForbidden,
@@ -549,7 +549,7 @@ export class TrafficShadowService extends Context.Service<
                     )
                 }
                 const primaryServiceName =
-                    input.primaryServiceName?.trim() ||
+                    input.primaryServiceName?.trim() ??
                     defaultPrimaryServiceName(scope.serviceId, environment)
                 const descriptor: TrafficShadowDescriptor =
                     buildTrafficShadowDescriptor({

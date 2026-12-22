@@ -24,14 +24,6 @@ import {
     RuntimeAppG03UnavailableError,
     type RuntimeAppG03ServiceError,
 } from './runtime-app.g03.errors'
-import { resolveSecretGrantPolicy } from './runtime-app.secrets.rules'
-import {
-    RUNTIME_APP_SECRET_BINDING_QUOTA_PER_DEPLOYMENT,
-    RUNTIME_APP_SECRET_WRITE_QUOTA_PER_SERVICE,
-    validateAppSecretName,
-    validateBindInput,
-    validateWriteInput,
-} from './runtime-app.secret-write.rules'
 import {
     RuntimeStepUpProofVerifierPort,
     type RuntimeStepUpProofAction,
@@ -40,6 +32,14 @@ import {
     RuntimeSecretWriteRepository,
     type RuntimeSecretWriteRepositoryShape,
 } from './runtime-app.secret-write.repository'
+import {
+    RUNTIME_APP_SECRET_BINDING_QUOTA_PER_DEPLOYMENT,
+    RUNTIME_APP_SECRET_WRITE_QUOTA_PER_SERVICE,
+    validateAppSecretName,
+    validateBindInput,
+    validateWriteInput,
+} from './runtime-app.secret-write.rules'
+import { resolveSecretGrantPolicy } from './runtime-app.secrets.rules'
 
 export type RuntimeSecretWriteServiceOptions = {
     readonly now?: () => Date
@@ -162,7 +162,7 @@ function withFailureAudit<A>(
                 yield* Effect.tryPromise({
                     try: async (signal) => {
                         signal.throwIfAborted()
-                        const result = await repository.recordAudit(
+                        await repository.recordAudit(
                             auditEvent(claims, now, {
                                 action: descriptor.action,
                                 resourceId: descriptor.resourceId,
@@ -172,7 +172,6 @@ function withFailureAudit<A>(
                             })
                         )
                         signal.throwIfAborted()
-                        return result
                     },
                     catch: () => undefined,
                 }).pipe(Effect.catch(() => Effect.succeed(undefined)))
@@ -596,7 +595,7 @@ export class RuntimeSecretWriteService extends Context.Service<
                         const secret = yield* store(() =>
                             repository.findOwnedSecret(claims, input.name)
                         )
-                        if (secret === null || secret.status !== 'active') {
+                        if (secret?.status !== 'active') {
                             return yield* Effect.fail(
                                 new RuntimeAppG03NotFoundError(
                                     'secret_not_found',

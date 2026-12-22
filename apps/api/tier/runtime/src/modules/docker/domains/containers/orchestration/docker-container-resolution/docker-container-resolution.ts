@@ -10,10 +10,9 @@ import type {
     DockerContainerGroupedListResult,
     DockerContainerListInput,
 } from '@deployer/runtime-contracts/modules/docker/containers/shared'
-
 import { attempt } from '@deployer/shared/core/utils/effects'
-import { DockerRepository } from '../../../../repositories/facade/docker.repository'
 
+import { DockerRepository } from '../../../../repositories/facade/docker.repository'
 import {
     formatError,
     normalizeContainer,
@@ -34,10 +33,6 @@ import {
     sortContainers,
 } from '../mesh-universe-merge/mesh-universe-merge'
 
-import type {
-    DockerContainerResolutionOptions,
-    DockerGroupedDaemonDiagnostics,
-} from '../mesh-universe-types'
 import type { DockerNodeMesh } from '../../mesh/docker-node-mesh'
 import type {
     DockerContainerInspectRequestPayload,
@@ -45,6 +40,10 @@ import type {
     DockerContainerListResponsePayload,
     DockerContainerListResult,
 } from '../../mesh/node-mesh-types'
+import type {
+    DockerContainerResolutionOptions,
+    DockerGroupedDaemonDiagnostics,
+} from '../mesh-universe-types'
 
 const MESH_FANOUT_LIMIT = 500
 

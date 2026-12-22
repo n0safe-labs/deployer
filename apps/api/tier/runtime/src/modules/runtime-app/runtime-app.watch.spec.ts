@@ -23,53 +23,61 @@ function setup() {
     const hub = new SnapshotWatchHub()
     let revision = 'rev_1'
     let data: Record<string, string> = { a: '1', b: '1' }
-    let events: StoredEvent[] = []
+    const events: StoredEvent[] = []
     let cursorCounter = 0
     let notify: (() => void) | null = null
-    const closeListener = vi.fn(async () => undefined)
+    const closeListener = vi.fn(() => Promise.resolve())
     const listen = vi.fn(
-        async (onChange: () => void): Promise<() => Promise<void>> => {
+        (onChange: () => void): Promise<() => Promise<void>> => {
             notify = onChange
-            return closeListener
+            return Promise.resolve(closeListener)
         }
     )
     const currentEvent = (): TestEvent => ({
         version: revision,
         data: { ...data },
     })
-    const commit = vi.fn(async (): Promise<SnapshotWatchCommit<TestEvent>> => {
-        const latest = events.at(-1)
-        if (latest !== undefined && latest.event.version === revision) {
-            return {
-                headSequence: latest.sequence,
-                event: null,
+    const commit = vi.fn(
+        (): Promise<SnapshotWatchCommit<TestEvent>> => {
+            const latest = events.at(-1)
+            if (latest?.event.version === revision) {
+                return Promise.resolve({
+                    headSequence: latest.sequence,
+                    event: null,
+                })
             }
-        }
-        const sequence = (latest?.sequence ?? 0) + 1
-        const event = currentEvent()
-        events.push({ sequence, event })
-        return {
-            headSequence: sequence,
-            event: { sequence, event },
-        }
-    })
-    const latestEvent = vi.fn(async (): Promise<StoredEvent | null> => {
-        return events.at(-1) ?? null
-    })
-    const listEventsAfter = vi.fn(
-        async (
-            afterSequence: number,
-            limit: number
-        ): Promise<StoredEvent[]> => {
-            return events
-                .filter((entry) => entry.sequence > afterSequence)
-                .slice(0, limit)
+            const sequence = (latest?.sequence ?? 0) + 1
+            const event = currentEvent()
+            events.push({ sequence, event })
+            return Promise.resolve({
+                headSequence: sequence,
+                event: { sequence, event },
+            })
         }
     )
-    const issueCursor = vi.fn(async (lastSequence: number) => {
-        cursorCounter += 1
-        return `wcur_${String(cursorCounter).padStart(12, '0')}_${lastSequence}`
-    })
+    const latestEvent = vi.fn(
+        (): Promise<StoredEvent | null> =>
+            Promise.resolve(events.at(-1) ?? null)
+    )
+    const listEventsAfter = vi.fn(
+        (
+            afterSequence: number,
+            limit: number
+        ): Promise<StoredEvent[]> =>
+            Promise.resolve(
+                events
+                    .filter((entry) => entry.sequence > afterSequence)
+                    .slice(0, limit)
+            )
+    )
+    const issueCursor = vi.fn(
+        (lastSequence: number): Promise<string> => {
+            cursorCounter += 1
+            return Promise.resolve(
+                `wcur_${String(cursorCounter).padStart(12, '0')}_${String(lastSequence)}`
+            )
+        }
+    )
     const input: SnapshotWatchOpenInput<TestEvent> = {
         scopeKey,
         commit,

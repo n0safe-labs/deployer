@@ -6,27 +6,28 @@ import {
     NOMAD_MANUAL_PATH,
 } from '../schedule-executors/schedule-executor.errors'
 import { specHashOf } from '../schedule-executors/schedule-executor.rules'
+
 import {
     RuntimeAppG03PreconditionError,
     RuntimeAppG03UnavailableError,
 } from './runtime-app.g03.errors'
-import {
-    SCHEDULE_TEST_NOW,
-    makeRunRecord,
-    makeScheduleHarness,
-    makeScheduleRecord,
-} from './runtime-app.schedule.test-helpers'
-import {
-    RuntimeAppScheduleExecutorPort,
-    type RuntimeAppScheduleDispatchInput,
-} from './runtime-app.schedule-executors'
+import { testClaims } from './runtime-app.g04.test-helpers'
 import {
     buildKubernetesScheduleJobManifest,
     buildNomadScheduleJobManifest,
     kubernetesScheduleJobName,
     nomadScheduleJobName,
 } from './runtime-app.schedule-executor.rules'
-import { testClaims } from './runtime-app.g04.test-helpers'
+import {
+    RuntimeAppScheduleExecutorPort,
+    type RuntimeAppScheduleDispatchInput,
+} from './runtime-app.schedule-executors'
+import {
+    SCHEDULE_TEST_NOW,
+    makeRunRecord,
+    makeScheduleHarness,
+    makeScheduleRecord,
+} from './runtime-app.schedule.test-helpers'
 
 const claims = testClaims()
 const DIGEST = `sha256:${'b'.repeat(64)}`
@@ -75,7 +76,7 @@ function k8sPort(
         readonly resolve?: (
             clusterId?: string
         ) => Effect.Effect<typeof K8S_CONFIG, unknown>
-        readonly resolveCalls?: Array<string | undefined>
+        readonly resolveCalls?: (string | undefined)[]
     } = {}
 ) {
     return new RuntimeAppScheduleExecutorPort.live({
@@ -87,7 +88,7 @@ function k8sPort(
                     options.resolve
                         ? options.resolve(clusterId)
                         : Effect.succeed(K8S_CONFIG)
-                ) as never
+                )
             },
         },
     })
@@ -109,7 +110,7 @@ function nomadPort(
 }
 
 async function expectFailure<A>(
-    effect: Effect.Effect<A, unknown, never>
+    effect: Effect.Effect<A, unknown>
 ): Promise<unknown> {
     try {
         await Effect.runPromise(effect)
@@ -150,14 +151,14 @@ describe('runtime-app schedule manifest builders', () => {
                     }
                     readonly spec: {
                         readonly restartPolicy: string
-                        readonly containers: ReadonlyArray<{
+                        readonly containers: readonly {
                             readonly name: string
                             readonly image: string
                             readonly command: string[]
                             readonly args?: string[]
                             readonly env: unknown[]
                             readonly securityContext: Record<string, unknown>
-                        }>
+                        }[]
                     }
                 }
             }
@@ -255,13 +256,13 @@ describe('runtime-app schedule manifest builders', () => {
             readonly Type: string
             readonly Meta: Record<string, string>
             readonly Periodic?: unknown
-            readonly TaskGroups: ReadonlyArray<{
+            readonly TaskGroups: readonly {
                 readonly Name: string
                 readonly Count: number
                 readonly RestartPolicy: { readonly Attempts: number }
                 readonly Services?: unknown[]
                 readonly Constraints?: unknown[]
-                readonly Tasks: ReadonlyArray<{
+                readonly Tasks: readonly {
                     readonly Name: string
                     readonly Driver: string
                     readonly Config: {
@@ -279,8 +280,8 @@ describe('runtime-app schedule manifest builders', () => {
                         readonly MaxFiles: number
                         readonly MaxFileSize: number
                     }
-                }>
-            }>
+                }[]
+            }[]
         }
         expect(manifest.Type).toBe('batch')
         expect(manifest.Periodic).toBeUndefined()
@@ -330,18 +331,19 @@ describe('runtime-app schedule manifest builders', () => {
 
 describe('runtime-app schedule K8s/Nomad executors', () => {
     it('dispatches a real K8s Job over injectable fetch, resolves clusters and binds namespace', async () => {
-        const calls: Array<{
+        const calls: {
             url: string
             init: RequestInit & { tls?: { ca?: string } }
-        }> = []
+        }[] = []
         const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
+            await Promise.resolve();
             calls.push({ url, init: init ?? {} })
             return json({
                 metadata: { name: 'rapp-job', uid: 'uid-1' },
                 status: { active: 1 },
             })
         })
-        const resolveCalls: Array<string | undefined> = []
+        const resolveCalls: (string | undefined)[] = []
         const port = k8sPort(fetchImpl, { resolveCalls })
         const input = dispatchInput({
             externalClusterId: 'prod-cluster',
@@ -359,7 +361,10 @@ describe('runtime-app schedule K8s/Nomad executors', () => {
             Authorization: 'Bearer k8s-token',
             'Content-Type': 'application/json',
         })
-        const body = JSON.parse(String(call.init.body)) as {
+        if (typeof call.init.body !== 'string') {
+            throw new Error('expected JSON request body')
+        }
+        const body = JSON.parse(call.init.body) as {
             readonly metadata: {
                 readonly name: string
                 readonly labels: Record<string, string>
@@ -367,11 +372,11 @@ describe('runtime-app schedule K8s/Nomad executors', () => {
             readonly spec: {
                 readonly template: {
                     readonly spec: {
-                        readonly containers: ReadonlyArray<{
+                        readonly containers: readonly {
                             readonly image: string
                             readonly command: string[]
                             readonly args: string[]
-                        }>
+                        }[]
                     }
                 }
             }
@@ -398,7 +403,7 @@ describe('runtime-app schedule K8s/Nomad executors', () => {
         })
         expect(result.specHash).toMatch(/^[0-9a-f]{64}$/)
 
-        const defaultResolveCalls: Array<string | undefined> = []
+        const defaultResolveCalls: (string | undefined)[] = []
         const defaultPort = k8sPort(fetchImpl, {
             resolveCalls: defaultResolveCalls,
         })
@@ -414,6 +419,7 @@ describe('runtime-app schedule K8s/Nomad executors', () => {
             runId: input.runId,
         })
         const ownedFetch = vi.fn(async (_url: string, init?: RequestInit) => {
+            await Promise.resolve();
             if (init?.method === 'POST') return json({}, 409)
             return json({
                 metadata: {
@@ -435,6 +441,7 @@ describe('runtime-app schedule K8s/Nomad executors', () => {
         expect(ownedFetch).toHaveBeenCalledTimes(2)
 
         const foreignFetch = vi.fn(async (_url: string, init?: RequestInit) => {
+            await Promise.resolve();
             if (init?.method === 'POST') return json({}, 409)
             return json({
                 metadata: {
@@ -465,7 +472,10 @@ describe('runtime-app schedule K8s/Nomad executors', () => {
 
     it('maps K8s dependency, namespace and upstream failures to typed refusals', async () => {
         const missingCreds = k8sPort(
-            vi.fn(async () => json({})),
+            vi.fn(async () => {
+                await Promise.resolve();
+                return json({})
+            }),
             {
                 resolve: () =>
                     Effect.fail(
@@ -492,7 +502,10 @@ describe('runtime-app schedule K8s/Nomad executors', () => {
         })
 
         const missingCluster = k8sPort(
-            vi.fn(async () => json({})),
+            vi.fn(async () => {
+                await Promise.resolve();
+                return json({})
+            }),
             {
                 resolve: () =>
                     Effect.fail(new Error('cluster prod is unknown')),
@@ -506,7 +519,10 @@ describe('runtime-app schedule K8s/Nomad executors', () => {
         ).toMatchObject({ dependency: 'kubernetes-cluster' })
 
         const namespaceMismatch = await expectFailure(
-            k8sPort(vi.fn(async () => json({}))).dispatch(
+            k8sPort(vi.fn(async () => {
+                await Promise.resolve();
+                return json({})
+            })).dispatch(
                 dispatchInput({ externalNamespace: 'other' })
             )
         )
@@ -523,7 +539,10 @@ describe('runtime-app schedule K8s/Nomad executors', () => {
 
         const missingNamespace = await expectFailure(
             k8sPort(
-                vi.fn(async () => json({})),
+                vi.fn(async () => {
+                    await Promise.resolve();
+                    return json({})
+                }),
                 {
                     resolve: () =>
                         Effect.succeed({ ...K8S_CONFIG, namespace: '' }),
@@ -542,7 +561,10 @@ describe('runtime-app schedule K8s/Nomad executors', () => {
         })
 
         const upstream = await expectFailure(
-            k8sPort(vi.fn(async () => json({ message: 'boom' }, 500))).dispatch(
+            k8sPort(vi.fn(async () => {
+                await Promise.resolve();
+                return json({ message: 'boom' }, 500)
+            })).dispatch(
                 dispatchInput()
             )
         )
@@ -569,8 +591,9 @@ describe('runtime-app schedule K8s/Nomad executors', () => {
             externalNamespace: '',
             externalDatacenter: '',
         })
-        const calls: Array<{ url: string; init: RequestInit }> = []
+        const calls: { url: string; init: RequestInit }[] = []
         const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
+            await Promise.resolve();
             calls.push({ url, init: init ?? {} })
             if (init?.method === 'GET') {
                 if (url.includes('/v1/job/')) {
@@ -618,21 +641,24 @@ describe('runtime-app schedule K8s/Nomad executors', () => {
         const postCall = calls.find((call) => call.init.method === 'POST')!
         expect(postCall.url).toContain('/v1/jobs')
         expect(postCall.url).toContain('namespace=batch')
-        const payload = JSON.parse(String(postCall.init.body)) as {
+        if (typeof postCall.init.body !== 'string') {
+            throw new Error('expected JSON request body')
+        }
+        const payload = JSON.parse(postCall.init.body) as {
             Job: {
                 Type: string
                 Namespace: string
                 Datacenters: string[]
                 Meta: Record<string, string>
-                TaskGroups: ReadonlyArray<{
-                    Tasks: ReadonlyArray<{
+                TaskGroups: readonly {
+                    Tasks: readonly {
                         Config: {
                             image: string
                             command: string
                             args: string[]
                         }
-                    }>
-                }>
+                    }[]
+                }[]
             }
         }
         expect(payload.Job.Type).toBe('batch')
@@ -651,6 +677,7 @@ describe('runtime-app schedule K8s/Nomad executors', () => {
         const reuseCalls: string[] = []
         const reusePort = nomadPort(
             vi.fn(async (url: string, init?: RequestInit) => {
+                await Promise.resolve();
                 reuseCalls.push(`${init?.method ?? 'GET'} ${url}`)
                 return json({
                     ID: 'existing-id',
@@ -672,10 +699,13 @@ describe('runtime-app schedule K8s/Nomad executors', () => {
         const foreign = await expectFailure(
             nomadPort(
                 vi.fn(async () =>
-                    json({
+                    {
+                    await Promise.resolve();
+                    return json({
                         ID: 'foreign',
                         Meta: { 'deployer.managed': 'true' },
                     })
+                }
                 )
             ).dispatch(input)
         )
@@ -685,7 +715,10 @@ describe('runtime-app schedule K8s/Nomad executors', () => {
 
         const missingAddr = await expectFailure(
             nomadPort(
-                vi.fn(async () => json({})),
+                vi.fn(async () => {
+                    await Promise.resolve();
+                    return json({})
+                }),
                 {}
             ).dispatch(input)
         )
@@ -704,7 +737,10 @@ describe('runtime-app schedule K8s/Nomad executors', () => {
 
         const missingToken = await expectFailure(
             nomadPort(
-                vi.fn(async () => json({})),
+                vi.fn(async () => {
+                    await Promise.resolve();
+                    return json({})
+                }),
                 {
                     NOMAD_ADDR: 'http://nomad.example.test:4646',
                 }
@@ -719,7 +755,10 @@ describe('runtime-app schedule K8s/Nomad executors', () => {
 
         const namespaceMismatch = await expectFailure(
             nomadPort(
-                vi.fn(async () => json({})),
+                vi.fn(async () => {
+                    await Promise.resolve();
+                    return json({})
+                }),
                 {
                     NOMAD_ADDR: 'http://nomad.example.test:4646',
                     NOMAD_TOKEN: 'nomad-token',
@@ -745,7 +784,10 @@ describe('runtime-app schedule K8s/Nomad executors', () => {
 
         const upstream = await expectFailure(
             nomadPort(
-                vi.fn(async () => json({ message: 'boom' }, 500))
+                vi.fn(async () => {
+                    await Promise.resolve();
+                    return json({ message: 'boom' }, 500)
+                })
             ).dispatch(input)
         )
         expect(upstream).toBeInstanceOf(RuntimeAppG03UnavailableError)
@@ -795,6 +837,7 @@ describe('runtime-app schedule external run reconciliation', () => {
             Effect.runPromise(
                 k8sPort(
                     vi.fn(async (url: string, init?: RequestInit) => {
+                        await Promise.resolve();
                         expect(init?.method).toBe('GET')
                         expect(url).toContain(
                             '/apis/batch/v1/namespaces/jobs/jobs/rapp-job-1'
@@ -838,7 +881,10 @@ describe('runtime-app schedule external run reconciliation', () => {
 
     it('reconciles Nomad running/dead/failed jobs and refuses missing dependencies', async () => {
         const runningFetch = vi.fn(async () =>
-            json({ ID: 'rapp-job-1', Name: 'rapp-job-1', Status: 'running' })
+            {
+            await Promise.resolve();
+            return json({ ID: 'rapp-job-1', Name: 'rapp-job-1', Status: 'running' })
+        }
         )
         await expect(
             Effect.runPromise(
@@ -854,10 +900,11 @@ describe('runtime-app schedule external run reconciliation', () => {
         })
 
         const deadFetch = (
-            allocations: ReadonlyArray<Record<string, unknown>>,
+            allocations: readonly Record<string, unknown>[],
             status = 200
         ) =>
             vi.fn(async (url: string) => {
+                await Promise.resolve();
                 if (url.includes('/allocations'))
                     return json(allocations, status)
                 if (url.includes('/v1/job/')) {
@@ -935,7 +982,10 @@ describe('runtime-app schedule external run reconciliation', () => {
             error: 'external_job_missing',
         })
 
-        const unusedFetch = vi.fn(async () => json({}))
+        const unusedFetch = vi.fn(async () => {
+            await Promise.resolve();
+            return json({})
+        })
         const missing = await expectFailure(
             nomadPort(unusedFetch, {}).reconcileRun({
                 schedule: nomadSchedule,
@@ -964,7 +1014,7 @@ describe('runtime-app schedules service external execution integration', () => {
                 port.calls.push(input)
                 return Effect.succeed({
                     provider: 'kubernetes' as const,
-                    clusterId: input.schedule.externalClusterId ?? '',
+                    clusterId: input.schedule.externalClusterId,
                     namespace: 'jobs',
                     externalName: 'rapp-job-1',
                     externalUid: 'uid-1',
@@ -1083,7 +1133,7 @@ describe('runtime-app schedules service external execution integration', () => {
         if (!refused.ok) {
             expect(refused.error).toBeInstanceOf(RuntimeAppG03PreconditionError)
             expect(
-                (refused.error as RuntimeAppG03PreconditionError).reason
+                (refused.error).reason
             ).toBe('schedule_executor_dependency_missing')
         }
         expect(h.repo.state.jobs).toHaveLength(0)
@@ -1180,6 +1230,7 @@ describe('runtime-app schedules service external execution integration', () => {
 
     it('dispatches interval Nomad schedules through the real port from a tick', async () => {
         const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
+            await Promise.resolve();
             if (init?.method === 'GET' && url.includes('/v1/job/')) {
                 return json({}, 404)
             }

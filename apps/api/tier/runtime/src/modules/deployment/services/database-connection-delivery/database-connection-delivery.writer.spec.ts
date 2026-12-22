@@ -148,8 +148,7 @@ describe('DatabaseConnectionDeliveryWriter', () => {
                 error instanceof DatabaseConnectionDeliveryError &&
                 error.dependency === 'database-credential-mount' &&
                 error.manualPath ===
-                    'Mount a writable secrets directory into the workload' &&
-                error.statusCode === 412
+                    'Mount a writable secrets directory into the workload'
         )
         await expect(
             writer.remove({

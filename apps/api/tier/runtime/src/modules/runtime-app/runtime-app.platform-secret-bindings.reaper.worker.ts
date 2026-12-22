@@ -4,6 +4,7 @@ import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 import { ControlPlaneLeaderService } from '@deployer/shared/core/modules/database/services/control-plane-leader.service'
 
 import { RuntimeAppPlatformSecretBindingsRepository } from './runtime-app.platform-secret-bindings.repository'
+
 import type { RuntimePlatformSecretBindingExpiredRecord } from './runtime-app.platform-secret-bindings.repository'
 
 export const RUNTIME_APP_PLATFORM_SECRET_BINDING_REAPER_LEASE =
@@ -213,8 +214,7 @@ export class RuntimeAppPlatformSecretBindingReaperWorker extends Context.Service
                 }
                 const repository =
                     yield* RuntimeAppPlatformSecretBindingsRepository
-                const expireExpiredBindings = repository.expireExpiredBindings
-                if (expireExpiredBindings === undefined) {
+                if (repository.expireExpiredBindings === undefined) {
                     yield* Effect.logWarning(
                         'platform secret binding reaper repository method is unavailable'
                     )
@@ -229,11 +229,16 @@ export class RuntimeAppPlatformSecretBindingReaperWorker extends Context.Service
                 }
                 const expiredResult = yield* Effect.result(
                     Effect.tryPromise({
-                        try: () =>
-                            expireExpiredBindings.call(repository, {
-                                now,
-                                limit: this.config.batchLimit,
-                            }),
+                        try: async (signal) => {
+                            signal.throwIfAborted()
+                            const result: RuntimePlatformSecretBindingExpiredRecord[] =
+                                await (repository.expireExpiredBindings?.({
+                                    now,
+                                    limit: this.config.batchLimit,
+                                }) ?? [])
+                            signal.throwIfAborted()
+                            return result
+                        },
                         catch: (cause) => causeText(cause),
                     })
                 )
@@ -253,8 +258,13 @@ export class RuntimeAppPlatformSecretBindingReaperWorker extends Context.Service
                 const rows = expiredResult.success
                 for (const row of rows) {
                     yield* Effect.tryPromise({
-                        try: () =>
-                            repository.recordAudit(expiryAuditEvent(row, now)),
+                        try: async (signal) => {
+                            signal.throwIfAborted()
+                            await repository.recordAudit(
+                                expiryAuditEvent(row, now)
+                            )
+                            signal.throwIfAborted()
+                        },
                         catch: (cause) => causeText(cause),
                     }).pipe(
                         Effect.catchCause((cause) =>
@@ -266,7 +276,7 @@ export class RuntimeAppPlatformSecretBindingReaperWorker extends Context.Service
                 }
                 if (rows.length > 0) {
                     yield* Effect.logInfo(
-                        `platform secret binding reaper expired ${rows.length} binding(s)`
+                        `platform secret binding reaper expired ${String(rows.length)} binding(s)`
                     )
                 }
                 return {

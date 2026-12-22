@@ -193,10 +193,10 @@ function labelsMapOf(
     record: Record<string, unknown>
 ): Readonly<Record<string, string>> | null {
     const raw =
-        asRecord(record['Labels']) ??
-        asRecord(record['labels']) ??
-        asRecord(record['Meta']) ??
-        asRecord(record['meta'])
+        asRecord(record.Labels) ??
+        asRecord(record.labels) ??
+        asRecord(record.Meta) ??
+        asRecord(record.meta)
     if (raw === null) return null
     const out: Record<string, string> = {}
     for (const [key, value] of Object.entries(raw)) {
@@ -209,9 +209,9 @@ function snapshotRecordOf(
     body: Record<string, unknown>
 ): Record<string, unknown> {
     const nested =
-        asRecord(body['snapshot']) ??
-        asRecord(body['Snapshot']) ??
-        asRecord(body['volume_snapshot'])
+        asRecord(body.snapshot) ??
+        asRecord(body.Snapshot) ??
+        asRecord(body.volume_snapshot)
     return nested ?? body
 }
 
@@ -270,7 +270,7 @@ function parseStatus(record: Record<string, unknown>): {
         stringField(record, 'error') ??
         stringField(record, 'LastError') ??
         stringField(record, 'last_error') ??
-        asRecord(record['Error'])?.['message']
+        asRecord(record.Error)?.message
     const message =
         typeof error === 'string' && error.trim() !== '' ? error : null
     if (message !== null) return { status: 'failed', message }
@@ -329,10 +329,10 @@ function snapshotOutcomeOf(
         externalUid: uid,
         artifactRef: `nomad://volume-snapshot/${id ?? name}`,
         sizeBytes: parseBytes(
-            record['SizeBytes'] ??
-                record['size_bytes'] ??
-                record['Size'] ??
-                record['size']
+            record.SizeBytes ??
+                record.size_bytes ??
+                record.Size ??
+                record.size
         ),
         checksum:
             stringField(record, 'Checksum') ?? stringField(record, 'checksum'),
@@ -413,7 +413,7 @@ class NomadVolumeSnapshotAdapterImpl implements NomadVolumeSnapshotAdapterShape 
     }
 
     private resolveConfig(): Effect.Effect<Resolution> {
-        return Effect.gen({ self: this }, function* () {
+        return Effect.sync(() => {
             const override = this.configOverrides ?? {}
             const rawAddress = (
                 override.address ?? this.envValue('NOMAD_ADDR')
@@ -489,9 +489,7 @@ class NomadVolumeSnapshotAdapterImpl implements NomadVolumeSnapshotAdapterShape 
                 }
             }
             const namespaceRaw = (
-                override.namespace ??
-                this.envValue('NOMAD_NAMESPACE') ??
-                ''
+                override.namespace ?? this.envValue('NOMAD_NAMESPACE')
             ).trim()
             if (
                 namespaceRaw !== '' &&
@@ -582,10 +580,10 @@ class NomadVolumeSnapshotAdapterImpl implements NomadVolumeSnapshotAdapterShape 
         if (response.text.trim() === '') return []
         try {
             const parsed: unknown = JSON.parse(response.text)
-            if (Array.isArray(parsed)) return parsed
+            if (Array.isArray(parsed)) return parsed as unknown[]
             const record = asRecord(parsed)
-            if (record !== null && Array.isArray(record['items'])) {
-                return record['items'] as unknown[]
+            if (record !== null && Array.isArray(record.items)) {
+                return record.items as unknown[]
             }
             return null
         } catch {
@@ -730,15 +728,14 @@ class NomadVolumeSnapshotAdapterImpl implements NomadVolumeSnapshotAdapterShape 
                     'Nomad API POST /v1/volume/snapshot returned invalid JSON'
                 )
             }
-            yield* attempt(() =>
-                validateSnapshotObject({
+            yield* attempt(() => { validateSnapshotObject({
                     body,
                     claims: input.claims,
                     config,
                     resourceName: snapshotName,
                     requireLabels:
                         response.status !== 201 && response.status !== 202,
-                })
+                }); }
             )
             return snapshotOutcomeOf(body, snapshotName)
         })
@@ -748,7 +745,7 @@ class NomadVolumeSnapshotAdapterImpl implements NomadVolumeSnapshotAdapterShape 
         input: NomadSnapshotRestoreInput
     ): ReturnType<NomadVolumeSnapshotAdapterShape['restore']> {
         return Effect.gen({ self: this }, function* () {
-            if (input.confirm !== true) {
+            if (!input.confirm) {
                 return yield* Effect.fail(
                     new NativeVolumeSnapshotError(
                         'confirmation_required',
@@ -815,14 +812,13 @@ class NomadVolumeSnapshotAdapterImpl implements NomadVolumeSnapshotAdapterShape 
                     'Nomad API GET /v1/volume/snapshot returned invalid JSON'
                 )
             }
-            yield* attempt(() =>
-                validateSnapshotObject({
+            yield* attempt(() => { validateSnapshotObject({
                     body: snapshotBody,
                     claims: input.claims,
                     config,
                     resourceName: snapshotRef,
                     requireLabels: true,
-                })
+                }); }
             )
             const parsed = parseStatus(snapshotRecordOf(snapshotBody))
             if (parsed.status !== 'ready') {
@@ -941,15 +937,14 @@ class NomadVolumeSnapshotAdapterImpl implements NomadVolumeSnapshotAdapterShape 
                     'Nomad API POST /v1/volume/restore returned invalid JSON'
                 )
             }
-            yield* attempt(() =>
-                validateSnapshotObject({
+            yield* attempt(() => { validateSnapshotObject({
                     body,
                     claims: input.claims,
                     config,
                     resourceName: targetVolumeName,
                     requireLabels:
                         response.status !== 201 && response.status !== 202,
-                })
+                }); }
             )
             return snapshotOutcomeOf(body, targetVolumeName)
         })
@@ -1015,14 +1010,13 @@ class NomadVolumeSnapshotAdapterImpl implements NomadVolumeSnapshotAdapterShape 
                     'Nomad API GET /v1/volume/snapshot returned invalid JSON'
                 )
             }
-            yield* attempt(() =>
-                validateSnapshotObject({
+            yield* attempt(() => { validateSnapshotObject({
                     body,
                     claims: input.claims,
                     config,
                     resourceName: snapshotRef,
                     requireLabels: true,
-                })
+                }); }
             )
             const record = snapshotRecordOf(body)
             const uid =

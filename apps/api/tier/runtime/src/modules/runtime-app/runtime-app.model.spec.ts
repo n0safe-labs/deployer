@@ -7,7 +7,6 @@ import {
 } from '@deployer/runtime-app-contracts'
 import {
     evaluateFeatureFlag,
-    type FeatureFlagCandidate,
 } from '@deployer/schema/global/platform/feature-flag'
 
 import {

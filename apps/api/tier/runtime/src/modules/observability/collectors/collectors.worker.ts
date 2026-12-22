@@ -3,15 +3,15 @@ import { Cause, Context, Duration, Effect, Schedule } from 'effect'
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 
 import {
-    RuntimeCollectorsService,
-    type CollectorTickOutcome,
-    type RuntimeCollectorsServiceRequirements,
-} from './collectors.service'
-import {
     RUNTIME_COLLECTOR_IDS,
     resolveRuntimeCollectorsConfig,
     type RuntimeCollectorId,
 } from './collectors.rules'
+import {
+    RuntimeCollectorsService,
+    type CollectorTickOutcome,
+    type RuntimeCollectorsServiceRequirements,
+} from './collectors.service'
 
 export type RuntimeMetricCollectorsWorkerRequirements =
     RuntimeCollectorsService | RuntimeCollectorsServiceRequirements
@@ -131,9 +131,11 @@ export class RuntimeMetricCollectorsWorker extends Context.Service<
                         error: null,
                     })
                 }
-                const errors = results
-                    .filter((entry) => entry.error !== null)
-                    .map((entry) => `${entry.collectorId}: ${entry.error}`)
+                const errors = results.flatMap((entry) =>
+                    entry.error === null
+                        ? []
+                        : [`${entry.collectorId}: ${entry.error}`]
+                )
                 const anyRan = results.some(
                     (entry) =>
                         entry.ok &&
@@ -145,8 +147,7 @@ export class RuntimeMetricCollectorsWorker extends Context.Service<
                     results.every(
                         (entry) =>
                             entry.ok &&
-                            entry.outcome !== null &&
-                            entry.outcome.skipped
+                            entry.outcome?.skipped
                     )
                 return {
                     ran: anyRan,

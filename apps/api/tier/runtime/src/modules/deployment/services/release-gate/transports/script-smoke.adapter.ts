@@ -3,7 +3,6 @@ import { Context, Effect, Option } from 'effect'
 import { DockerEngine } from '@deployer/docker'
 
 import type { ScriptProbeObservation } from '../release-gate.rules'
-
 import type Docker from 'dockerode'
 
 export type SmokeScriptRequest = {
@@ -17,7 +16,7 @@ export type SmokeScriptRequest = {
 export type SmokeScriptAdapterShape = {
     readonly run: (
         input: SmokeScriptRequest
-    ) => Effect.Effect<ScriptProbeObservation, never>
+    ) => Effect.Effect<ScriptProbeObservation>
 }
 
 const SCRIPT_MANUAL_PATH =

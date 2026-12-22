@@ -1,5 +1,4 @@
 import { imageRegistryHost, normalizeRegistryHost } from '@deployer/docker'
-
 import type {
     ProjectRegistryGcResult,
     ProjectVulnerabilitySummary,

@@ -1,7 +1,8 @@
 import { domainError } from '@n0safe-labs/effect-core'
 
-import type { FleetAdmissionRefusal } from './deployment-fleet-admission.rules'
 import { WorkloadCredentialSyncError } from './workload-token.errors'
+
+import type { FleetAdmissionRefusal } from './deployment-fleet-admission.rules'
 
 /** Typed refusal when the target node set is empty or cannot be resolved. */
 export class WorkloadCredentialTargetError extends domainError(
@@ -77,8 +78,16 @@ export class DeploymentFleetAdmissionError extends WorkloadCredentialTargetError
     declare readonly dependency?: string
     declare readonly manualPath?: string
 
-    constructor(input: FleetAdmissionRefusal) {
+    constructor(
+        input: FleetAdmissionRefusal & {
+            readonly code: Exclude<
+                FleetAdmissionRefusal['code'],
+                DeploymentFleetAdmissionDependencyCode
+            >
+        }
+    ) {
         super(input)
+        this.code = input.code
     }
 
     override publicMessage() {
@@ -130,6 +139,7 @@ export class DeploymentFleetAdmissionDependencyError extends WorkloadCredentialS
         }
     ) {
         super(input)
+        this.code = input.code
     }
 
     override publicMessage() {
@@ -172,9 +182,6 @@ export function fleetAdmissionErrorForRefusal(
     }
     return new DeploymentFleetAdmissionError({
         ...refusal,
-        code: refusal.code as Exclude<
-            FleetAdmissionRefusal['code'],
-            DeploymentFleetAdmissionDependencyCode
-        >,
+        code: refusal.code,
     })
 }

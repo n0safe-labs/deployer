@@ -185,7 +185,7 @@ describe('release gate pure rules', () => {
 
     it('refuses a missing candidate target and missing protocol targets', () => {
         expect(
-            validateCandidateTarget({ network: 'private' } as never)
+            validateCandidateTarget({ network: 'private' })
         ).toMatchObject({ ok: false, code: 'candidate_target_missing' })
 
         expect(

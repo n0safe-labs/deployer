@@ -39,7 +39,7 @@ async function readBoundedText(
 ): Promise<string> {
     const body = response.body
     if (body === null) return ''
-    const reader = body.getReader()
+    const reader = (body as ReadableStream<Uint8Array>).getReader()
     const chunks: Uint8Array[] = []
     let total = 0
     let finished = false

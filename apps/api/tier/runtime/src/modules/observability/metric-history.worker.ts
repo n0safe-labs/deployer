@@ -4,11 +4,11 @@ import { Cause, Context, Duration, Effect, Schedule } from 'effect'
 
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 
+import { resolveMetricHistoryConfig } from './metrics-history/metric-history.model'
 import {
     MetricHistoryService,
     type MetricHistoryTickResult,
 } from './metrics-history/metric-history.service'
-import { resolveMetricHistoryConfig } from './metrics-history/metric-history.model'
 
 export type MetricHistoryWorkerRequirements = MetricHistoryService
 

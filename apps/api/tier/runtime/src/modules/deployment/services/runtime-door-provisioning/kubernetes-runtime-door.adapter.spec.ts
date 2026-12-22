@@ -1,3 +1,4 @@
+/* eslint-disable turbo/no-undeclared-env-vars -- specs exercise runtime env inputs */
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -47,7 +48,7 @@ function adapterWith(input: {
         resolve: input.resolve ?? (() => Effect.succeed(config)),
     }
     const env = {
-        get: (key: string) => (input.env ?? {})[key],
+        get: (key: string) => input.env?.[key],
     }
     const runWith = <A, E>(effect: Effect.Effect<A, E, unknown>) =>
         Effect.runPromise(
@@ -132,8 +133,8 @@ describe('KubernetesRuntimeDoorAdapter config and dependency refusals', () => {
     )
 
     it('falls back to process.env when the env port filters the host path out', async () => {
-        const previous = process.env['KUBERNETES_RUNTIME_DOOR_HOST_PATH']
-        process.env['KUBERNETES_RUNTIME_DOOR_HOST_PATH'] =
+        const previous = process.env.KUBERNETES_RUNTIME_DOOR_HOST_PATH
+        process.env.KUBERNETES_RUNTIME_DOOR_HOST_PATH =
             '/var/lib/deployer/node-agent/runtime'
         try {
             const h = adapterWith({
@@ -144,16 +145,16 @@ describe('KubernetesRuntimeDoorAdapter config and dependency refusals', () => {
             ).toBe('/var/lib/deployer/node-agent/runtime')
         } finally {
             if (previous === undefined) {
-                delete process.env['KUBERNETES_RUNTIME_DOOR_HOST_PATH']
+                delete process.env.KUBERNETES_RUNTIME_DOOR_HOST_PATH
             } else {
-                process.env['KUBERNETES_RUNTIME_DOOR_HOST_PATH'] = previous
+                process.env.KUBERNETES_RUNTIME_DOOR_HOST_PATH = previous
             }
         }
     })
 
     it('prefers the injected env port over process.env', async () => {
-        const previous = process.env['KUBERNETES_RUNTIME_DOOR_HOST_PATH']
-        process.env['KUBERNETES_RUNTIME_DOOR_HOST_PATH'] = '/from/process/env'
+        const previous = process.env.KUBERNETES_RUNTIME_DOOR_HOST_PATH
+        process.env.KUBERNETES_RUNTIME_DOOR_HOST_PATH = '/from/process/env'
         try {
             const h = adapterWith({
                 env: { KUBERNETES_RUNTIME_DOOR_HOST_PATH: '/from/env/port' },
@@ -163,16 +164,16 @@ describe('KubernetesRuntimeDoorAdapter config and dependency refusals', () => {
             ).toBe('/from/env/port')
         } finally {
             if (previous === undefined) {
-                delete process.env['KUBERNETES_RUNTIME_DOOR_HOST_PATH']
+                delete process.env.KUBERNETES_RUNTIME_DOOR_HOST_PATH
             } else {
-                process.env['KUBERNETES_RUNTIME_DOOR_HOST_PATH'] = previous
+                process.env.KUBERNETES_RUNTIME_DOOR_HOST_PATH = previous
             }
         }
     })
 
     it('refuses missing KUBERNETES_RUNTIME_DOOR_HOST_PATH with exact dependency and manual path', async () => {
-        const previous = process.env['KUBERNETES_RUNTIME_DOOR_HOST_PATH']
-        delete process.env['KUBERNETES_RUNTIME_DOOR_HOST_PATH']
+        const previous = process.env.KUBERNETES_RUNTIME_DOOR_HOST_PATH
+        delete process.env.KUBERNETES_RUNTIME_DOOR_HOST_PATH
         try {
             const h = adapterWith({})
             const failure = await h
@@ -196,7 +197,7 @@ describe('KubernetesRuntimeDoorAdapter config and dependency refusals', () => {
             )
         } finally {
             if (previous !== undefined) {
-                process.env['KUBERNETES_RUNTIME_DOOR_HOST_PATH'] = previous
+                process.env.KUBERNETES_RUNTIME_DOOR_HOST_PATH = previous
             }
         }
     })
@@ -204,20 +205,22 @@ describe('KubernetesRuntimeDoorAdapter config and dependency refusals', () => {
 
 describe('KubernetesRuntimeDoorAdapter HTTP operations', () => {
     it('server-side applies resources with bearer auth, CA and field manager', async () => {
-        const calls: Array<{
+        const calls: {
             url: string
             init: RequestInit & { tls?: unknown }
-        }> = []
-        const fetchImpl: KubernetesAdapterFetch = vi.fn(async (url, init) => {
+        }[] = []
+        const fetchImpl: KubernetesAdapterFetch = vi.fn((url, init) => {
             calls.push({ url, init: init ?? {} })
-            return json({
-                metadata: {
-                    name: 'web',
-                    uid: 'uid-1',
-                    generation: 3,
-                    resourceVersion: '42',
-                },
-            })
+            return Promise.resolve(
+                json({
+                    metadata: {
+                        name: 'web',
+                        uid: 'uid-1',
+                        generation: 3,
+                        resourceVersion: '42',
+                    },
+                })
+            )
         })
         const h = adapterWith({ fetchImpl })
         const applied = await h.runWith(
@@ -259,22 +262,28 @@ describe('KubernetesRuntimeDoorAdapter HTTP operations', () => {
     })
 
     it('reads resources, treats 404 as null/delete idempotent and sends UID precondition', async () => {
-        const calls: Array<{ url: string; method: string; body: unknown }> = []
+        const calls: { url: string; method: string; body: unknown }[] = []
         let mode: 'ok' | '404' | '500' = 'ok'
-        const fetchImpl: KubernetesAdapterFetch = vi.fn(async (url, init) => {
+        const fetchImpl: KubernetesAdapterFetch = vi.fn((url, init) => {
             const method = init?.method ?? 'GET'
             const body =
                 typeof init?.body === 'string'
                     ? (JSON.parse(init.body) as unknown)
                     : null
             calls.push({ url, method, body })
-            if (mode === '404') return json({ message: 'not found' }, 404)
-            if (mode === '500') {
-                return json({ message: 'internal boom' }, 500)
+            if (mode === '404') {
+                return Promise.resolve(json({ message: 'not found' }, 404))
             }
-            return json({
-                metadata: { name: 'web', uid: 'uid-1' },
-            })
+            if (mode === '500') {
+                return Promise.resolve(
+                    json({ message: 'internal boom' }, 500)
+                )
+            }
+            return Promise.resolve(
+                json({
+                    metadata: { name: 'web', uid: 'uid-1' },
+                })
+            )
         })
         const h = adapterWith({ fetchImpl })
         const read = await h.runWith(

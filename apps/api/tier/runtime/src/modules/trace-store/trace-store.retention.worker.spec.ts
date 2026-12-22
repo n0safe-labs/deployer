@@ -9,8 +9,9 @@ import {
     TraceRetentionWorker,
     resolveTraceRetentionWorkerConfig,
 } from './trace-store.retention.worker'
-import type { TraceStoreRepositoryShape } from './trace-store.rules'
 import { TraceStoreService } from './trace-store.service'
+
+import type { TraceStoreRepositoryShape } from './trace-store.rules'
 
 const NOW = new Date('2026-12-16T12:00:00.000Z')
 
@@ -29,14 +30,14 @@ function fakeLeader(options: {
 }
 
 function repositoryOf(
-    calls: Array<{ cutoff: Date; limit: number }>
+    calls: { cutoff: Date; limit: number }[]
 ): TraceStoreRepositoryShape {
     return {
-        insertSpans: async () => 0,
-        insertAudit: async () => undefined,
-        pruneOlderThan: async (cutoff, limit) => {
+        insertSpans: () => Promise.resolve(0),
+        insertAudit: () => Promise.resolve(),
+        pruneOlderThan: (cutoff, limit) => {
             calls.push({ cutoff, limit })
-            return { spans: 7, audits: 3 }
+            return Promise.resolve({ spans: 7, audits: 3 })
         },
     }
 }
@@ -45,7 +46,7 @@ async function tickWorker(options: {
     readonly env?: Readonly<Record<string, string | undefined>>
     readonly leader?: ReturnType<typeof fakeLeader>
     readonly now?: Date
-    readonly calls?: Array<{ cutoff: Date; limit: number }>
+    readonly calls?: { cutoff: Date; limit: number }[]
 }) {
     const calls = options.calls ?? []
     const worker = new TraceRetentionWorker.live({
@@ -67,7 +68,7 @@ async function tickWorker(options: {
                 ),
                 Effect.provideService(
                     ControlPlaneLeaderService,
-                    options.leader ?? (fakeLeader({}) as never)
+                    (options.leader ?? fakeLeader({})) as never
                 )
             )
     )
@@ -107,7 +108,7 @@ describe('TraceRetentionWorker', () => {
     })
 
     it('skips when another replica holds the retention lease', async () => {
-        const calls: Array<{ cutoff: Date; limit: number }> = []
+        const calls: { cutoff: Date; limit: number }[] = []
         const result = await tickWorker({
             leader: fakeLeader({ acquired: false }),
             calls,
@@ -122,7 +123,7 @@ describe('TraceRetentionWorker', () => {
     })
 
     it('prunes with the configured retention window when lease acquired', async () => {
-        const calls: Array<{ cutoff: Date; limit: number }> = []
+        const calls: { cutoff: Date; limit: number }[] = []
         const result = await tickWorker({ calls })
         expect(result).toEqual({
             ran: true,
@@ -172,11 +173,9 @@ describe('TraceRetentionWorker', () => {
                     })
                 ),
                 Effect.provideService(TraceStoreRepository, {
-                    insertSpans: async () => 0,
-                    insertAudit: async () => undefined,
-                    pruneOlderThan: async () => {
-                        throw new Error('prune failed')
-                    },
+                    insertSpans: () => Promise.resolve(0),
+                    insertAudit: () => Promise.resolve(),
+                    pruneOlderThan: () => Promise.reject(new Error('prune failed')),
                 }),
                 Effect.provideService(
                     ControlPlaneLeaderService,

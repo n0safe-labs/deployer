@@ -153,7 +153,7 @@ export class DockerNetworkOpsService extends Context.Service<
         create = (input: DockerNetworkCreateBodyInput) =>
             Effect.gen(function* () {
                 const host = yield* DockerHost
-                const driver = input.driver ?? 'bridge'
+                const driver = input.driver
                 if (!ALLOWED_DRIVERS.has(driver)) {
                     return yield* Effect.fail(
                         new DockerInvalid({

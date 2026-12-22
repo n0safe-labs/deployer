@@ -3,10 +3,9 @@ import { Effect } from 'effect'
 import { isRecord } from '@n0safe-labs/type-guards'
 
 import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules/deployment/crud'
-
 import { attempt } from '@deployer/shared/core/utils/effects'
-import { evaluateDeploymentTriggerPolicy } from '../../services/deployment-trigger/deployment-trigger.policy'
 
+import { evaluateDeploymentTriggerPolicy } from '../../services/deployment-trigger/deployment-trigger.policy'
 import { TriggerServiceLinkPort } from '../deployment-trigger.ports'
 import { evaluateTagPolicy } from '../release-policy/release-policy.gate'
 

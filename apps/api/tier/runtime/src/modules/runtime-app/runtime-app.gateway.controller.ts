@@ -66,7 +66,7 @@ function headerOf(context: unknown, name: string): string | null {
 
 function requestIdOf(context: unknown): string | undefined {
     if (context === null || typeof context !== 'object') return undefined
-    const value = Reflect.get(context, 'requestId')
+    const value: unknown = Reflect.get(context, 'requestId')
     return typeof value === 'string' && value.length > 0 ? value : undefined
 }
 
@@ -151,7 +151,7 @@ export class RuntimeAppGatewayController {
                 }
 
                 const body = bodyOf(input) as { readonly token?: unknown }
-                const token = typeof body?.token === 'string' ? body.token : ''
+                const token = typeof body.token === 'string' ? body.token : ''
                 const appInstances = yield* AppInstanceService
                 const result = yield* appInstances
                     .verifyToken(token)

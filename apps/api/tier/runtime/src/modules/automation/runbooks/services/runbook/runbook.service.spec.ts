@@ -187,8 +187,7 @@ function harness(
                 approvals.find(
                     (approval) =>
                         approval.runId === runId &&
-                        (approval.actionRunId === null ||
-                            approval.actionRunId === undefined)
+                        approval.actionRunId === null
                 ) ?? null
             return Effect.succeed(found)
         }),

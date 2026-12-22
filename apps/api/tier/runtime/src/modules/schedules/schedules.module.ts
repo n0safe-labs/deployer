@@ -39,6 +39,7 @@ import {
     startDeploymentScheduleScheduler,
 } from './services/deployment-schedule-scheduler/deployment-schedule-scheduler.service'
 import { ScheduleExecutor } from './services/schedule-executor/schedule-executor.service'
+import { ServiceScheduleService } from './services/service-schedule/service-schedule.service'
 import { ServiceScheduleRunner } from './services/service-schedule-runner/service-schedule-runner.service'
 import {
     SERVICE_SCHEDULE_LOOP,
@@ -50,7 +51,6 @@ import {
     startScheduleWakeupListener,
 } from './services/service-schedule-wakeup.listener'
 import { ServiceScheduleWakeup } from './services/service-schedule-wakeup.service'
-import { ServiceScheduleService } from './services/service-schedule/service-schedule.service'
 
 /**
  * Scheduled one-shot workloads of a service, and the release-policy schedule clock.

@@ -17,12 +17,6 @@ import {
 } from '@deployer/docker'
 
 import {
-    VULNERABILITY_SCAN_TIMEOUT_MS,
-    VULNERABILITY_LOG_TAIL,
-    DEFAULT_IMAGE_SCAN_SCANNER_PARALLELISM,
-    deriveScanStatus,
-} from './docker-image-scanner.types'
-import {
     buildScanEvent,
     mergeVulnerabilityEntries,
     parseDiveLayerEfficiency,
@@ -30,6 +24,13 @@ import {
     parseTrivyVulnerabilities,
     splitScannerOutputLines,
 } from '../scanner-output/scanner-output'
+
+import {
+    VULNERABILITY_SCAN_TIMEOUT_MS,
+    VULNERABILITY_LOG_TAIL,
+    DEFAULT_IMAGE_SCAN_SCANNER_PARALLELISM,
+    deriveScanStatus,
+} from './docker-image-scanner.types'
 
 import type {
     ResolvedImageSecurityScan,

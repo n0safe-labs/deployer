@@ -473,6 +473,7 @@ export function validateObjectListPrefix(
             reason: 'Object prefix must not start with a slash',
         }
     }
+    // eslint-disable-next-line no-control-regex -- reject control characters in bucket values
     if (/[\u0000-\u001f\u007f]/.test(trimmed)) {
         return {
             ok: false,
@@ -501,6 +502,7 @@ export function validateListDelimiter(raw: unknown): RuleResult<string | null> {
     }
     const value = raw.trim()
     if (value === '') return { ok: true, value: null }
+    // eslint-disable-next-line no-control-regex -- reject control characters in bucket values
     if (value.length > 16 || /[\u0000-\u001f\u007f]/.test(value)) {
         return {
             ok: false,
@@ -519,6 +521,7 @@ export function validateContinuationToken(
     }
     const value = raw.trim()
     if (value === '') return { ok: true, value: null }
+    // eslint-disable-next-line no-control-regex -- reject control characters in bucket values
     if (value.length > 2048 || /[\u0000-\u001f\u007f]/.test(value)) {
         return { ok: false, reason: 'Continuation token is invalid' }
     }
@@ -565,6 +568,7 @@ export function validateObjectContentType(
     if (typeof raw !== 'string') {
         return { ok: false, reason: 'Content type must be a string' }
     }
+    // eslint-disable-next-line no-control-regex -- reject control characters in bucket values
     if (/[\u0000-\u001f\u007f]/.test(raw)) {
         return {
             ok: false,
@@ -589,6 +593,7 @@ export function validateExpectedEtag(raw: unknown): RuleResult<string | null> {
     }
     const value = raw.trim().replace(/^"|"$/g, '')
     if (value === '') return { ok: true, value: null }
+    // eslint-disable-next-line no-control-regex -- reject control characters in bucket values
     if (value.length > 256 || /[\u0000-\u001f\u007f]/.test(value)) {
         return { ok: false, reason: 'Expected ETag is invalid' }
     }

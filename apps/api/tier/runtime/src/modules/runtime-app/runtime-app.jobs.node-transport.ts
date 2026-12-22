@@ -150,7 +150,7 @@ export function resolveNodeAdminSocketFromEnv(
     nodeId: string,
     env: Readonly<Record<string, string | undefined>> = process.env
 ): JobNodeAdminSocketResolution {
-    // eslint-disable-next-line turbo/no-undeclared-env-vars -- admin socket map mount, not a build input
+     
     const rawMap = env.NODE_AGENT_ADMIN_SOCKETS
     if (typeof rawMap === 'string' && rawMap.trim().length > 0) {
         const parsed = parseSocketMap(rawMap)
@@ -166,7 +166,7 @@ export function resolveNodeAdminSocketFromEnv(
         }
         return { ok: true, socketPath: mapped }
     }
-    // eslint-disable-next-line turbo/no-undeclared-env-vars -- admin socket map mount, not a build input
+     
     const legacy = env.NODE_AGENT_ADMIN_SOCKET
     if (!usableSocketPath(legacy)) {
         return refusal(
@@ -281,7 +281,7 @@ export function liveJobNodeAdminTransportPort(
                     }
                 )
             }
-            let link: ClientLink<ClientContext> | undefined
+            let link: ClientLink<ClientContext>
             try {
                 link =
                     options.link !== undefined
@@ -291,13 +291,6 @@ export function liveJobNodeAdminTransportPort(
                 return refusal(
                     'node_agent_executor_unavailable',
                     `Could not open the node admin socket for node '${input.nodeId}': ${describeError(cause)}`,
-                    { retryable: true }
-                )
-            }
-            if (link === undefined) {
-                return refusal(
-                    'node_agent_executor_unavailable',
-                    `Node admin socket for node '${input.nodeId}' returned no link`,
                     { retryable: true }
                 )
             }

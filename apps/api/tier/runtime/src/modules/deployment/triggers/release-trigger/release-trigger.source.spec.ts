@@ -2,6 +2,7 @@ import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import { TriggerServiceLinkPort } from '../deployment-trigger.ports'
+
 import { ReleaseTriggerSource } from './release-trigger.source'
 
 const PROJECT_URL = 'https://github.com/acme/app'

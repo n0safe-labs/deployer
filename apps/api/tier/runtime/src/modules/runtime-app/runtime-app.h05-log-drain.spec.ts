@@ -6,8 +6,7 @@ import {
     normalizeLogDrainFilter,
     matchesLogDrainFilters,
 } from '../deployment/log-drains/log-drain/log-drain.rules'
-import type { LogDrainDestination } from '../deployment/log-drains/log-drain/log-drain.types'
-import { prepareLogEmit } from './runtime-app.observability'
+
 import {
     RuntimeAppLogDrainRepository,
     type RuntimeAppLogDrainRepositoryShape,
@@ -28,6 +27,9 @@ import {
     type RuntimeAppLogDrainPortShape,
 } from './runtime-app.h05-log-drain.service'
 import { RuntimeAppLogDrainWorker } from './runtime-app.h05-log-drain.worker'
+import { prepareLogEmit } from './runtime-app.observability'
+
+import type { LogDrainDestination } from '../deployment/log-drains/log-drain/log-drain.types'
 
 const NOW = new Date('2026-12-16T10:00:00.000Z')
 
@@ -81,6 +83,7 @@ class FakeRepository implements RuntimeAppLogDrainRepositoryShape {
         readonly now: Date
         readonly leaseMs: number
     }) {
+        await Promise.resolve();
         if (
             this.state.leaseOwner !== null &&
             this.state.leaseOwner !== input.owner &&
@@ -101,6 +104,7 @@ class FakeRepository implements RuntimeAppLogDrainRepositoryShape {
         readonly after: RuntimeAppLogDrainCursor | null
         readonly limit: number
     }) {
+        await Promise.resolve();
         if (this.failList) throw new Error('db down')
         const after = input.after
         return this.rows
@@ -130,6 +134,7 @@ class FakeRepository implements RuntimeAppLogDrainRepositoryShape {
         readonly lastError: string | null
         readonly run: RuntimeAppLogDrainRunInsert
     }) {
+        await Promise.resolve();
         if (this.state.leaseOwner !== input.owner) return false
         this.state.leaseOwner = null
         this.state.leaseExpiresAt = null
@@ -140,6 +145,7 @@ class FakeRepository implements RuntimeAppLogDrainRepositoryShape {
     }
 
     async releaseLease() {
+        await Promise.resolve();
         this.state.leaseOwner = null
         this.state.leaseExpiresAt = null
     }
@@ -150,11 +156,15 @@ function fakePort(overrides: Partial<RuntimeAppLogDrainPortShape> = {}) {
     let flushCalls = 0
     const port: RuntimeAppLogDrainPortShape = {
         available: true,
-        enabledDestinationCount: async () => 1,
+        enabledDestinationCount: async () => {
+            await Promise.resolve();
+            return 1
+        },
         record: (record) => {
             recorded.push(record)
         },
         flushNow: async () => {
+            await Promise.resolve();
             flushCalls += 1
             return {
                 batches: 1,
@@ -380,7 +390,10 @@ describe('RuntimeAppLogDrainService', () => {
     it('returns honest zero when no drain is configured and keeps the cursor', async () => {
         const repo = new FakeRepository([row()])
         const { port, recorded } = fakePort({
-            enabledDestinationCount: async () => 0,
+            enabledDestinationCount: async () => {
+                await Promise.resolve();
+                return 0
+            },
         })
         const result = await run(repo, port)
         expect(result).toMatchObject({
@@ -545,11 +558,7 @@ describe('RuntimeAppLogDrainWorker', () => {
         const result = await Effect.runPromise(
             worker
                 .tick({ now: NOW })
-                .pipe(Effect.provide(context)) as Effect.Effect<
-                { ran: boolean; result: { status: string } | null },
-                never,
-                never
-            >
+                .pipe(Effect.provide(context))
         )
         expect(result.ran).toBe(true)
         expect(result.result?.status).toBe('succeeded')

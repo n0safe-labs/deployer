@@ -19,7 +19,7 @@ import {
     type RuntimeDatabasePort,
 } from '../../../../core/database/runtime-db'
 import { effectivePolicy } from '../../../runtime-app/runtime-app.model'
-import { DEFAULT_WORKLOAD_TOKEN_SCOPES } from './workload-token'
+
 
 import {
     WorkloadCredentialLifecycleConflictError,
@@ -34,16 +34,17 @@ import {
     type WorkloadCredentialLifecycleProjection,
     type WorkloadCredentialNodeSyncDraft,
 } from './workload-credential-lifecycle.policy'
-import {
-    WorkloadCredentialStoreError,
-    WorkloadCredentialSyncError,
-} from './workload-token.errors'
+import { DEFAULT_WORKLOAD_TOKEN_SCOPES } from './workload-token'
 import {
     deriveDeployedWorkloadTokenScopes,
     hashWorkloadToken,
     type WorkloadTokenClaims,
     type WorkloadTokenScope,
 } from './workload-token'
+import {
+    WorkloadCredentialStoreError,
+    WorkloadCredentialSyncError,
+} from './workload-token.errors'
 import { MAX_WORKLOAD_CREDENTIAL_OVERLAP_MS } from './workload-token.policy'
 
 type WorkloadCredentialDb = RuntimeDb | RuntimeDatabasePort
@@ -267,8 +268,7 @@ export function resolveWorkloadCredentialScopes(input: {
     }
     const applicableRows = input.policyRows.filter(
         (row) =>
-            (row.organizationId === undefined ||
-                row.organizationId === input.organizationId) &&
+            row.organizationId === input.organizationId &&
             ((row.scopeKind === 'organization' &&
                 row.scopeRef === input.organizationId) ||
                 (row.scopeKind === 'project' &&
@@ -466,7 +466,7 @@ export class WorkloadCredentialLifecycleRepository implements WorkloadCredential
                 credentials: outcome.credentials,
                 priorCredential: outcome.prior,
             }
-        }) as ReturnType<WorkloadCredentialLifecycleRepositoryShape['issue']>
+        })
     }
 
     rotate(
@@ -667,7 +667,7 @@ export class WorkloadCredentialLifecycleRepository implements WorkloadCredential
                 credentials: outcome.credentials,
                 priorCredential: outcome.priorCredential,
             }
-        }) as ReturnType<WorkloadCredentialLifecycleRepositoryShape['rotate']>
+        })
     }
 
     revoke(
@@ -753,7 +753,7 @@ export class WorkloadCredentialLifecycleRepository implements WorkloadCredential
                 credential: outcome.credential,
                 credentials: outcome.credentials,
             }
-        }) as ReturnType<WorkloadCredentialLifecycleRepositoryShape['revoke']>
+        })
     }
 
     findById(
@@ -782,7 +782,7 @@ export class WorkloadCredentialLifecycleRepository implements WorkloadCredential
                         reason: describeCause(cause),
                     })
             )
-        ) as ReturnType<WorkloadCredentialLifecycleRepositoryShape['findById']>
+        )
     }
 
     listByWorkload(
@@ -809,9 +809,7 @@ export class WorkloadCredentialLifecycleRepository implements WorkloadCredential
                         reason: describeCause(cause),
                     })
             )
-        ) as ReturnType<
-            WorkloadCredentialLifecycleRepositoryShape['listByWorkload']
-        >
+        )
     }
 
     listDueForRenewal(
@@ -856,9 +854,7 @@ export class WorkloadCredentialLifecycleRepository implements WorkloadCredential
                         reason: describeCause(cause),
                     })
             )
-        ) as ReturnType<
-            WorkloadCredentialLifecycleRepositoryShape['listDueForRenewal']
-        >
+        )
     }
 
     recordNodeSync(
@@ -914,9 +910,7 @@ export class WorkloadCredentialLifecycleRepository implements WorkloadCredential
                         reason: describeCause(cause),
                     })
             )
-        ) as ReturnType<
-            WorkloadCredentialLifecycleRepositoryShape['recordNodeSync']
-        >
+        )
     }
 
     recordEvent(
@@ -949,9 +943,7 @@ export class WorkloadCredentialLifecycleRepository implements WorkloadCredential
                         reason: describeCause(cause),
                     })
             )
-        ) as ReturnType<
-            WorkloadCredentialLifecycleRepositoryShape['recordEvent']
-        >
+        )
     }
 }
 

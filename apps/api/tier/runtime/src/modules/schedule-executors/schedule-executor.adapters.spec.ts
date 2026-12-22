@@ -2,8 +2,9 @@ import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import { RuntimeInvalid } from '../../core/runtime.errors'
-import { RunnerEnvPort } from '../runners/runners.ports'
 import { KubernetesClusterRegistry } from '../runners/kubernetes/registry/kubernetes-cluster-registry.service'
+import { RunnerEnvPort } from '../runners/runners.ports'
+
 import {
     NomadScheduleApi,
     KubernetesScheduleApi,
@@ -39,13 +40,13 @@ function json(body: unknown, status = 200): Response {
     })
 }
 
-function run<A, E>(effect: Effect.Effect<A, E, never>): Promise<A> {
+function run<A, E>(effect: Effect.Effect<A, E>): Promise<A> {
     return Effect.runPromise(effect)
 }
 
 describe('KubernetesScheduleApi', () => {
     it('server-side-applies a CronJob with field manager, bearer token, body and CA', async () => {
-        const fetchImpl = vi.fn(async (_url: string, _init?: RequestInit) =>
+        const fetchImpl = vi.fn((_url: string, _init?: RequestInit) =>
             json({
                 metadata: {
                     name: 'nightly',
@@ -102,7 +103,7 @@ describe('KubernetesScheduleApi', () => {
 
     it('reads CronJob/Job status (404 -> null), suspends/resumes with spec.suspend and deletes idempotently', async () => {
         const calls: { url: string; init: RequestInit }[] = []
-        const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
+        const fetchImpl = vi.fn((url: string, init?: RequestInit) => {
             calls.push({ url, init: init ?? {} })
             if (url.includes('/cronjobs/missing')) return json({}, 404)
             if (init?.method === 'GET' && url.endsWith('/cronjobs/nightly')) {
@@ -184,7 +185,7 @@ describe('KubernetesScheduleApi', () => {
 
     it('creates trigger Jobs and treats 409 as idempotent existing Job', async () => {
         const calls: { url: string; init: RequestInit }[] = []
-        const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
+        const fetchImpl = vi.fn((url: string, init?: RequestInit) => {
             calls.push({ url, init: init ?? {} })
             if (init?.method === 'POST') {
                 return json(
@@ -242,7 +243,7 @@ describe('KubernetesScheduleApi', () => {
 
     it('maps HTTP and network failures to typed upstream failures without leaking tokens', async () => {
         const failed = new KubernetesScheduleApi({
-            fetchImpl: vi.fn(async () =>
+            fetchImpl: vi.fn(() =>
                 json({ message: 'forbidden' }, 403)
             ) as unknown as KubernetesScheduleFetch,
         })
@@ -264,7 +265,7 @@ describe('KubernetesScheduleApi', () => {
 describe('NomadScheduleApi', () => {
     it('submits, reads, stops (purge false/true), reads allocations/deployment, and triggers idempotently', async () => {
         const calls: { url: string; init: RequestInit }[] = []
-        const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
+        const fetchImpl = vi.fn((url: string, init?: RequestInit) => {
             calls.push({ url, init: init ?? {} })
             if (url.includes('/v1/jobs')) {
                 return json({ EvalID: 'eval-1', JobModifyIndex: 3 })
@@ -342,7 +343,7 @@ describe('NomadScheduleApi', () => {
 
     it('maps HTTP failures to typed upstream failures', async () => {
         const api = new NomadScheduleApi({
-            fetchImpl: vi.fn(async () =>
+            fetchImpl: vi.fn(() =>
                 json({ error: 'permission denied' }, 403)
             ) as unknown as NomadScheduleFetch,
         })

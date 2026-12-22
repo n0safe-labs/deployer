@@ -1,16 +1,8 @@
 import { randomUUID } from 'node:crypto'
 
 import { and, asc, desc, eq, inArray, ne, sql } from 'drizzle-orm'
-
 import { Context, Effect } from 'effect'
 
-import {
-    platformBaseBackups,
-    platformPitrConfig,
-    platformPitrEvents,
-    platformRestorePoints,
-    platformWalSegments,
-} from '@deployer/schema/global/runtime/platform-pitr'
 import type {
     PlatformPitrBaseBackup,
     PlatformPitrConfig,
@@ -19,8 +11,18 @@ import type {
     PlatformPitrRestorePoint,
     PlatformPitrWalSegment,
 } from '@deployer/runtime-contracts/modules/platform-db-pitr'
+import {
+    platformBaseBackups,
+    platformPitrConfig,
+    platformPitrEvents,
+    platformRestorePoints,
+    platformWalSegments,
+} from '@deployer/schema/global/runtime/platform-pitr'
 
-import { RuntimeDb } from '../../../../core/database/runtime-db'
+import {
+    RuntimeDatabasePort,
+    RuntimeDb,
+} from '../../../../core/database/runtime-db'
 import {
     RuntimeConflict,
     RuntimeNotFound,
@@ -56,6 +58,12 @@ function refusalCode(value: string | null): PlatformPitrRefusalCode | null {
         ? (value as PlatformPitrRefusalCode)
         : null
 }
+
+type PlatformPitrStoreEffect<A> = Effect.Effect<
+    A,
+    RuntimeConflict,
+    RuntimeDb | RuntimeDatabasePort
+>
 
 function wrap<A, E, R>(
     label: string,
@@ -244,52 +252,43 @@ export type PlatformPitrEventInput = {
 }
 
 export type PlatformPitrStoreShape = {
-    readonly findConfig: () => Effect.Effect<
-        PlatformPitrConfig | null,
-        RuntimeConflict
-    >
+    readonly findConfig: () => PlatformPitrStoreEffect<PlatformPitrConfig | null>
     readonly upsertConfig: (
         input: PlatformPitrConfigInput
-    ) => Effect.Effect<PlatformPitrConfig, RuntimeConflict>
-    readonly listBaseBackups: () => Effect.Effect<
-        PlatformPitrBaseBackup[],
-        RuntimeConflict
-    >
+    ) => PlatformPitrStoreEffect<PlatformPitrConfig>
+    readonly listBaseBackups: () => PlatformPitrStoreEffect<PlatformPitrBaseBackup[]>
     readonly findBaseBackup: (
         id: string
-    ) => Effect.Effect<PlatformPitrBaseBackup | null, RuntimeConflict>
+    ) => PlatformPitrStoreEffect<PlatformPitrBaseBackup | null>
     readonly upsertBaseBackup: (
         input: PlatformPitrBaseBackup
-    ) => Effect.Effect<PlatformPitrBaseBackup, RuntimeConflict>
-    readonly listWalSegments: () => Effect.Effect<
-        PlatformPitrWalSegment[],
-        RuntimeConflict
-    >
+    ) => PlatformPitrStoreEffect<PlatformPitrBaseBackup>
+    readonly listWalSegments: () => PlatformPitrStoreEffect<PlatformPitrWalSegment[]>
     readonly upsertWalSegments: (
         segments: readonly PlatformPitrWalSegmentInput[]
-    ) => Effect.Effect<PlatformPitrWalSegment[], RuntimeConflict>
+    ) => PlatformPitrStoreEffect<PlatformPitrWalSegment[]>
     readonly markWalSegmentsMissing: (
         present: ReadonlySet<string>
-    ) => Effect.Effect<number, RuntimeConflict>
+    ) => PlatformPitrStoreEffect<number>
     readonly createRestorePoint: (
         input: PlatformPitrCreateRestorePointInput
-    ) => Effect.Effect<PlatformPitrRestorePoint, RuntimeConflict>
+    ) => PlatformPitrStoreEffect<PlatformPitrRestorePoint>
     readonly updateRestorePoint: (
         id: string,
         patch: PlatformPitrRestorePointPatch
-    ) => Effect.Effect<PlatformPitrRestorePoint, RuntimeConflict>
+    ) => PlatformPitrStoreEffect<PlatformPitrRestorePoint>
     readonly findRestorePoint: (
         id: string
-    ) => Effect.Effect<PlatformPitrRestorePoint | null, RuntimeConflict>
+    ) => PlatformPitrStoreEffect<PlatformPitrRestorePoint | null>
     readonly listRestorePoints: (
         limit: number
-    ) => Effect.Effect<PlatformPitrRestorePoint[], RuntimeConflict>
+    ) => PlatformPitrStoreEffect<PlatformPitrRestorePoint[]>
     readonly appendEvent: (
         input: PlatformPitrEventInput
-    ) => Effect.Effect<PlatformPitrEvent, RuntimeConflict>
+    ) => PlatformPitrStoreEffect<PlatformPitrEvent>
     readonly listEvents: (
         limit: number
-    ) => Effect.Effect<PlatformPitrEvent[], RuntimeConflict>
+    ) => PlatformPitrStoreEffect<PlatformPitrEvent[]>
 }
 
 export class PlatformPitrStore extends Context.Service<
@@ -297,10 +296,7 @@ export class PlatformPitrStore extends Context.Service<
     PlatformPitrStoreShape
 >()('runtime/PlatformPitrStore') {
     static readonly live = class PlatformPitrStoreImpl implements PlatformPitrStoreShape {
-        findConfig(): Effect.Effect<
-            PlatformPitrConfig | null,
-            RuntimeConflict
-        > {
+        findConfig(): PlatformPitrStoreEffect<PlatformPitrConfig | null> {
             return wrap(
                 'Failed to read the platform PITR configuration',
                 Effect.gen(function* () {
@@ -321,7 +317,7 @@ export class PlatformPitrStore extends Context.Service<
 
         upsertConfig(
             input: PlatformPitrConfigInput
-        ): Effect.Effect<PlatformPitrConfig, RuntimeConflict> {
+        ): PlatformPitrStoreEffect<PlatformPitrConfig> {
             return wrap(
                 'Failed to save the platform PITR configuration',
                 Effect.gen(function* () {
@@ -373,10 +369,7 @@ export class PlatformPitrStore extends Context.Service<
             )
         }
 
-        listBaseBackups(): Effect.Effect<
-            PlatformPitrBaseBackup[],
-            RuntimeConflict
-        > {
+        listBaseBackups(): PlatformPitrStoreEffect<PlatformPitrBaseBackup[]> {
             return wrap(
                 'Failed to list platform PITR base backups',
                 Effect.gen(function* () {
@@ -394,7 +387,7 @@ export class PlatformPitrStore extends Context.Service<
 
         findBaseBackup(
             id: string
-        ): Effect.Effect<PlatformPitrBaseBackup | null, RuntimeConflict> {
+        ): PlatformPitrStoreEffect<PlatformPitrBaseBackup | null> {
             return wrap(
                 'Failed to read the platform PITR base backup',
                 Effect.gen(function* () {
@@ -415,7 +408,7 @@ export class PlatformPitrStore extends Context.Service<
 
         upsertBaseBackup(
             input: PlatformPitrBaseBackup
-        ): Effect.Effect<PlatformPitrBaseBackup, RuntimeConflict> {
+        ): PlatformPitrStoreEffect<PlatformPitrBaseBackup> {
             return wrap(
                 'Failed to record the platform PITR base backup',
                 Effect.gen(function* () {
@@ -478,10 +471,7 @@ export class PlatformPitrStore extends Context.Service<
             )
         }
 
-        listWalSegments(): Effect.Effect<
-            PlatformPitrWalSegment[],
-            RuntimeConflict
-        > {
+        listWalSegments(): PlatformPitrStoreEffect<PlatformPitrWalSegment[]> {
             return wrap(
                 'Failed to list platform PITR WAL segments',
                 Effect.gen(function* () {
@@ -502,7 +492,7 @@ export class PlatformPitrStore extends Context.Service<
 
         upsertWalSegments(
             segments: readonly PlatformPitrWalSegmentInput[]
-        ): Effect.Effect<PlatformPitrWalSegment[], RuntimeConflict> {
+        ): PlatformPitrStoreEffect<PlatformPitrWalSegment[]> {
             return wrap(
                 'Failed to record platform PITR WAL segments',
                 Effect.gen(function* () {
@@ -548,7 +538,7 @@ export class PlatformPitrStore extends Context.Service<
 
         markWalSegmentsMissing(
             present: ReadonlySet<string>
-        ): Effect.Effect<number, RuntimeConflict> {
+        ): PlatformPitrStoreEffect<number> {
             return wrap(
                 'Failed to mark missing platform PITR WAL segments',
                 Effect.gen(function* () {
@@ -589,7 +579,7 @@ export class PlatformPitrStore extends Context.Service<
 
         createRestorePoint(
             input: PlatformPitrCreateRestorePointInput
-        ): Effect.Effect<PlatformPitrRestorePoint, RuntimeConflict> {
+        ): PlatformPitrStoreEffect<PlatformPitrRestorePoint> {
             return wrap(
                 'Failed to record the platform PITR restore point',
                 Effect.gen(function* () {
@@ -635,7 +625,7 @@ export class PlatformPitrStore extends Context.Service<
         updateRestorePoint(
             id: string,
             patch: PlatformPitrRestorePointPatch
-        ): Effect.Effect<PlatformPitrRestorePoint, RuntimeConflict> {
+        ): PlatformPitrStoreEffect<PlatformPitrRestorePoint> {
             return wrap(
                 'Failed to update the platform PITR restore point',
                 Effect.gen(function* () {
@@ -735,7 +725,7 @@ export class PlatformPitrStore extends Context.Service<
 
         findRestorePoint(
             id: string
-        ): Effect.Effect<PlatformPitrRestorePoint | null, RuntimeConflict> {
+        ): PlatformPitrStoreEffect<PlatformPitrRestorePoint | null> {
             return wrap(
                 'Failed to read the platform PITR restore point',
                 Effect.gen(function* () {
@@ -756,7 +746,7 @@ export class PlatformPitrStore extends Context.Service<
 
         listRestorePoints(
             limit: number
-        ): Effect.Effect<PlatformPitrRestorePoint[], RuntimeConflict> {
+        ): PlatformPitrStoreEffect<PlatformPitrRestorePoint[]> {
             return wrap(
                 'Failed to list platform PITR restore history',
                 Effect.gen(function* () {
@@ -778,7 +768,7 @@ export class PlatformPitrStore extends Context.Service<
 
         appendEvent(
             input: PlatformPitrEventInput
-        ): Effect.Effect<PlatformPitrEvent, RuntimeConflict> {
+        ): PlatformPitrStoreEffect<PlatformPitrEvent> {
             return wrap(
                 'Failed to record the platform PITR audit event',
                 Effect.gen(function* () {
@@ -811,7 +801,7 @@ export class PlatformPitrStore extends Context.Service<
 
         listEvents(
             limit: number
-        ): Effect.Effect<PlatformPitrEvent[], RuntimeConflict> {
+        ): PlatformPitrStoreEffect<PlatformPitrEvent[]> {
             return wrap(
                 'Failed to list platform PITR audit events',
                 Effect.gen(function* () {

@@ -21,7 +21,6 @@ import { services } from '@deployer/schema/global/project/deployment'
 import { deployments } from '@deployer/schema/global/runtime/deployment'
 import { localEventOutbox } from '@deployer/schema/global/runtime/runtime'
 import {
-    DEFAULT_SCHEDULE_PLACEMENT,
     serviceScheduleRuns,
     serviceSchedules,
     type SchedulePlacement,
@@ -158,7 +157,7 @@ const toSchedule = (row: ScheduleRow): ServiceSchedule => ({
     overlap: row.overlap,
     command: row.command,
     steps: row.steps ?? null,
-    placement: row.placement ?? DEFAULT_SCHEDULE_PLACEMENT,
+    placement: row.placement,
     retries: row.retries,
     pausedAt: row.pausedAt,
     pausedBy: row.pausedBy,
@@ -614,7 +613,7 @@ export class ServiceScheduleRepositoryImpl implements ServiceScheduleRepositoryS
                     overlap: input.overlap,
                     command: input.command,
                     steps: input.steps,
-                    placement: input.placement ?? DEFAULT_SCHEDULE_PLACEMENT,
+                    placement: input.placement,
                     retries: input.retries,
                     missedRunPolicy: input.missedRunPolicy,
                     retryBackoffSeconds: input.retryBackoffSeconds,

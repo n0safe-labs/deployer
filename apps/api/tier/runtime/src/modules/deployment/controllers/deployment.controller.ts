@@ -25,6 +25,7 @@ import {
 
 import { DeploymentStreamOrchestratorService } from '../mesh/services/deployment-stream-orchestrator.service'
 import { DeploymentQueueLifecycle } from '../queue/deployment-queue-lifecycle/deployment-queue-lifecycle.service'
+import { DeploymentService } from '../services/deployment/deployment.service'
 import { DeploymentImageAutoUpdate } from '../services/deployment-image-auto-update/deployment-image-auto-update.service'
 import { DeploymentPreviewService } from '../services/deployment-preview.service'
 import { DeploymentProbeService } from '../services/deployment-probe/deployment-probe.service'
@@ -32,7 +33,6 @@ import { DeploymentRedeployStatusService } from '../services/deployment-redeploy
 import { DeploymentScalePreviewService } from '../services/deployment-scale/deployment-scale-preview.service'
 import { DeploymentScaleService } from '../services/deployment-scale/deployment-scale.service'
 import { DeploymentSettingsImpact } from '../services/deployment-settings-impact.service'
-import { DeploymentService } from '../services/deployment/deployment.service'
 import { OrphanReconciliationService } from '../services/orphan-reconciliation/orphan-reconciliation.service'
 import { PreviewTeardownService } from '../services/preview-teardown/preview-teardown.service'
 import { DeployHookService } from '../triggers/deploy-hook/deploy-hook.service'

@@ -6,7 +6,6 @@ import {
     buildSandboxJobs,
     buildWorkers,
     type BuildAttestationInsert,
-    type BuildAttestationRow,
     type BuildSandboxJobInsert,
     type BuildWorkerInsert,
 } from '@deployer/schema/global/runtime/build-sandbox'
@@ -668,7 +667,7 @@ export class BuildSandboxRepository extends Context.Service<
                         } catch (cause) {
                             if (isUniqueViolation(cause)) {
                                 throw new Error(
-                                    'Build attestation already exists for this job'
+                                    'Build attestation already exists for this job', { cause: cause }
                                 )
                             }
                             throw cause
@@ -700,7 +699,7 @@ export class BuildSandboxRepository extends Context.Service<
                                 )
                             )
                             .limit(1)
-                        return (row as BuildAttestationRow | undefined) ?? null
+                        return (row) ?? null
                     })
                 )
             })

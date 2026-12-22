@@ -1,6 +1,5 @@
 import { Effect } from 'effect'
 
-import type { BuildAttestationSignerShape } from './build-sandbox.ports'
 import { BuildAttestationInvalid } from './build-sandbox.errors'
 import {
     signBuildAttestation,
@@ -10,6 +9,8 @@ import {
     type BuildAttestationVerificationInput,
     type SignedBuildAttestation,
 } from './build-sandbox.rules'
+
+import type { BuildAttestationSignerShape } from './build-sandbox.ports'
 
 export type Ed25519BuildAttestationSignerOptions = {
     readonly signerKeyId: string

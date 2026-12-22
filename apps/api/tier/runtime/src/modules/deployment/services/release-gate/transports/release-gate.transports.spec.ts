@@ -42,7 +42,7 @@ describe('live release gate adapters', () => {
                 error: null,
             })
         } finally {
-            await new Promise<void>((resolve) => server.close(() => resolve()))
+            await new Promise<void>((resolve) => server.close(() => { resolve(); }))
         }
     })
 
@@ -69,7 +69,7 @@ describe('live release gate adapters', () => {
         }
         const closedPort = closedAddress.port
         await new Promise<void>((resolve) =>
-            closedServer.close(() => resolve())
+            closedServer.close(() => { resolve(); })
         )
         try {
             const adapter = new SmokeTcpProbe.live()
@@ -92,7 +92,7 @@ describe('live release gate adapters', () => {
                 )
             ).toMatchObject({ connected: false })
         } finally {
-            await new Promise<void>((resolve) => server.close(() => resolve()))
+            await new Promise<void>((resolve) => server.close(() => { resolve(); }))
         }
     })
 

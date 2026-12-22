@@ -7,6 +7,7 @@ import {
     domainAppStorageFreeSpaceContract,
     type RuntimeScope,
 } from '@deployer/runtime-app-contracts'
+import type { RuntimeStorageFreeSpaceQueryInput } from '@deployer/runtime-app-contracts'
 
 import {
     G03_DELEGATED_REASON,
@@ -19,7 +20,6 @@ import {
 } from './runtime-app.g03.errors'
 import { RuntimeAppStorageStatService } from './runtime-app.storage-stat.service'
 
-import type { RuntimeStorageFreeSpaceQueryInput } from '@deployer/runtime-app-contracts'
 
 const STORAGE_READ_SCOPES = [
     'storage.read',

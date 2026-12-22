@@ -250,9 +250,10 @@ const sensitiveText = (payload: unknown): string => {
     if (typeof payload === 'string') return payload
     if (payload === undefined) return ''
     try {
-        return JSON.stringify(payload) ?? ''
+        return JSON.stringify(payload)
     } catch {
-        return String(payload)
+        const text: unknown = Object.prototype.toString.call(payload)
+        return typeof text === 'string' ? text : ''
     }
 }
 

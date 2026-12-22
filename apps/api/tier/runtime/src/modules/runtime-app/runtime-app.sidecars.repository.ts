@@ -1,5 +1,5 @@
-import { Context } from 'effect'
 import { and, asc, desc, eq, gte, inArray, lte } from 'drizzle-orm'
+import { Context } from 'effect'
 
 import type { WorkloadAssertionClaims } from '@deployer/runtime-app-contracts'
 import { runtimeAppAuditEvents } from '@deployer/schema/global/runtime/runtime-app-audit'
@@ -14,15 +14,15 @@ import {
 } from '@deployer/schema/global/runtime/runtime-app-processes'
 import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/database/services/global-database.service'
 
-import type {
-    RuntimeAppG04AuditEvent,
-    RuntimeAppProcessPolicy,
-} from './runtime-app.g04.rules'
 import {
     normalizeHardeningPolicy,
     type ProcessHardeningPolicy,
 } from './runtime-app.process-hardening'
-import { defaultProcessPolicyRecord } from './runtime-app.process-policy.repository'
+
+import type {
+    RuntimeAppG04AuditEvent,
+    RuntimeAppProcessPolicy,
+} from './runtime-app.g04.rules'
 import type {
     RuntimeAppSidecarPatch,
     RuntimeAppSidecarRecord,
@@ -100,8 +100,8 @@ function mapSidecarRow(row: RuntimeAppSidecarRow): RuntimeAppSidecarRecord {
         image: row.image,
         imageDigest: row.imageDigest,
         command: Array.isArray(row.command) ? [...row.command] : [],
-        spec: row.spec ?? {},
-        ownershipLabels: row.ownershipLabels ?? {},
+        spec: row.spec,
+        ownershipLabels: row.ownershipLabels,
         status: row.status,
         containerId: row.containerId,
         exitCode: row.exitCode,
@@ -139,22 +139,19 @@ function policyFromRow(row: {
     readonly maxCpuNano: number
     readonly maxMemoryBytes: number
 }): RuntimeAppProcessPolicy {
-    const defaults = defaultProcessPolicyRecord()
     return {
-        maxChildren: row.maxChildren ?? defaults.maxChildren,
-        createRateLimitPerMinute:
-            row.createRateLimitPerMinute ?? defaults.createRateLimitPerMinute,
-        killSwitch: row.killSwitch ?? defaults.killSwitch,
-        execEnabled: row.execEnabled ?? defaults.execEnabled,
-        execRequiresApproval:
-            row.execRequiresApproval ?? defaults.execRequiresApproval,
+        maxChildren: row.maxChildren,
+        createRateLimitPerMinute: row.createRateLimitPerMinute,
+        killSwitch: row.killSwitch,
+        execEnabled: row.execEnabled,
+        execRequiresApproval: row.execRequiresApproval,
         taskCommandAllowlist: Array.isArray(row.taskCommandAllowlist)
             ? row.taskCommandAllowlist.filter(
                   (item): item is string => typeof item === 'string'
               )
             : null,
-        maxCpuNano: Number(row.maxCpuNano ?? defaults.maxCpuNano),
-        maxMemoryBytes: Number(row.maxMemoryBytes ?? defaults.maxMemoryBytes),
+        maxCpuNano: row.maxCpuNano,
+        maxMemoryBytes: row.maxMemoryBytes,
     }
 }
 
@@ -293,7 +290,11 @@ export class RuntimeAppSidecarsRepository extends Context.Service<
                     updatedAt: row.updatedAt,
                 })
                 .returning()
-            return mapSidecarRow(rows[0]!)
+            const inserted = rows[0]
+            if (inserted === undefined) {
+                throw new Error('Sidecar insert returned no row')
+            }
+            return mapSidecarRow(inserted)
         }
 
         async updateSidecar(
@@ -302,9 +303,7 @@ export class RuntimeAppSidecarsRepository extends Context.Service<
             patch: RuntimeAppSidecarPatch
         ): Promise<RuntimeAppSidecarRecord | null> {
             const { updatedAt: patchUpdatedAt, ...rest } = patch
-            const clean = Object.fromEntries(
-                Object.entries(rest).filter(([, value]) => value !== undefined)
-            )
+            const clean = Object.fromEntries(Object.entries(rest))
             const rows = await this.db
                 .update(runtimeAppSidecars)
                 .set({

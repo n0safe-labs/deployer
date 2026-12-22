@@ -1,6 +1,5 @@
 import { Context, Effect, Stream } from 'effect'
 
-import type { BuildAttemptRow } from '@deployer/schema/global/runtime/build-attempt'
 import type {
     BuildArtifact,
     BuildArtifactList,
@@ -11,6 +10,7 @@ import type {
     BuildLogLine,
     BuildLogs,
 } from '@deployer/runtime-contracts/modules/builds'
+import type { BuildAttemptRow } from '@deployer/schema/global/runtime/build-attempt'
 import { ProjectAccessRepository } from '@deployer/shared/core/modules/project/repositories/project-access.repository'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 

@@ -1,9 +1,10 @@
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
+import { ScheduleDeploymentTriggerSource } from './schedule-deployment-trigger.source'
+
 import type { DeploymentTriggerEvent } from '../deployment/triggers/base/deployment-trigger-source.interface'
 
-import { ScheduleDeploymentTriggerSource } from './schedule-deployment-trigger.source'
 
 const event = (payload: unknown): DeploymentTriggerEvent => ({
     provider: 'schedule',

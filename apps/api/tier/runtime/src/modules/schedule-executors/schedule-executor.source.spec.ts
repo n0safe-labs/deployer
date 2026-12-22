@@ -3,10 +3,10 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { RuntimeConfigurationAccessorService } from '@deployer/shared/core/modules/configuration/services/runtime-configuration-accessor/runtime-configuration-accessor.service'
 
+import { SERVICE_DRAFT_REASON } from '../deployment/rules/service-draft.guard'
 import { RunnerEnvPort } from '../runners/runners.ports'
 import { ServiceScheduleRepository } from '../schedules/repositories/service-schedule.repository'
 import { ScheduleDeploymentPort } from '../schedules/schedule.ports'
-import { SERVICE_DRAFT_REASON } from '../deployment/rules/service-draft.guard'
 
 import {
     dependencyMissing,

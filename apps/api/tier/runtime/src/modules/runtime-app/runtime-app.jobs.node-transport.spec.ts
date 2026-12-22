@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
-import type { ClientContext, ClientLink } from '@orpc/client'
-
 import {
     liveJobNodeAdminTransportPort,
     resolveNodeAdminSocketFromEnv,
 } from './runtime-app.jobs.node-transport'
+
+import type { ClientContext, ClientLink } from '@orpc/client'
+
 
 const DIGEST = 'a'.repeat(64)
 
@@ -64,7 +65,7 @@ function successResponse(nodeId = 'node_a', jobId = 'j1') {
 }
 
 function makeLink(options: {
-    readonly onExec: (input: unknown) => unknown | Promise<unknown>
+    readonly onExec: (input: unknown) => unknown
     readonly onHeartbeat?: (input: unknown) => unknown
 }) {
     const calls: Call[] = []
@@ -80,7 +81,7 @@ function makeLink(options: {
             }
             throw new Error(`unexpected path ${path.join('.')}`)
         },
-        closeAll: async () => {
+        closeAll: () => {
             closes += 1
         },
     }

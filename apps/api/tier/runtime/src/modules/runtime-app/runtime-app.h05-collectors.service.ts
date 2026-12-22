@@ -10,7 +10,6 @@ import type {
     RuntimeMetricCollectors,
 } from '@deployer/runtime-app-contracts/modules/collectors/index'
 
-import type { RuntimeCollectorsServiceRequirements } from '../observability/collectors/collectors.service'
 import { RuntimeCollectorsService } from '../observability/collectors/collectors.service'
 import { MetricHistoryService } from '../observability/metrics-history/metric-history.service'
 
@@ -22,6 +21,13 @@ import {
     type RuntimeAppG03Error,
 } from './runtime-app.g03.errors'
 import {
+    RuntimeAppH05CollectorsRepository,
+    type CollectorRunView,
+    type CollectorStateView,
+    type MetricHistoryRunView,
+    type MetricHistoryStateView,
+} from './runtime-app.h05-collectors.repository'
+import {
     RUNTIME_APP_H05_COLLECTOR_DEFINITIONS,
     RuntimeAppH05CollectorExecutionPort,
     isRuntimeAppH05CollectorId,
@@ -29,13 +35,8 @@ import {
     type CollectorExecutionOutcome,
     type CollectorInspection,
 } from './runtime-app.h05-collectors.rules'
-import {
-    RuntimeAppH05CollectorsRepository,
-    type CollectorRunView,
-    type CollectorStateView,
-    type MetricHistoryRunView,
-    type MetricHistoryStateView,
-} from './runtime-app.h05-collectors.repository'
+
+import type { RuntimeCollectorsServiceRequirements } from '../observability/collectors/collectors.service'
 
 export type RuntimeAppH05CollectorsServiceOptions = {
     readonly now?: () => Date
@@ -222,11 +223,10 @@ export class RuntimeAppH05CollectorsService extends Context.Service<
         }
 
         list(): ReturnType<RuntimeAppH05CollectorsServiceShape['list']> {
-            const self = this
-            return Effect.gen(function* () {
+            return Effect.gen({ self: this }, function* () {
                 const repo = yield* RuntimeAppH05CollectorsRepository
                 const port = yield* RuntimeAppH05CollectorExecutionPort
-                const generatedAt = self.now().toISOString()
+                const generatedAt = this.now().toISOString()
                 const states = yield* attemptStore(() =>
                     repo.listCollectorStates()
                 )
@@ -309,8 +309,7 @@ export class RuntimeAppH05CollectorsService extends Context.Service<
             collectorId: string,
             input: RuntimeMetricCollectorRunInput = {}
         ): ReturnType<RuntimeAppH05CollectorsServiceShape['run']> {
-            const self = this
-            return Effect.gen(function* () {
+            return Effect.gen({ self: this }, function* () {
                 if (!isRuntimeAppH05CollectorId(collectorId)) {
                     return yield* Effect.fail(
                         new RuntimeAppG03InvalidArgumentError(
@@ -319,7 +318,7 @@ export class RuntimeAppH05CollectorsService extends Context.Service<
                         )
                     )
                 }
-                const checked = validateCollectorRunAt(input.at, self.now())
+                const checked = validateCollectorRunAt(input.at, this.now())
                 if (!checked.ok) {
                     return yield* Effect.fail(
                         new RuntimeAppG03InvalidArgumentError(
@@ -346,7 +345,7 @@ export class RuntimeAppH05CollectorsService extends Context.Service<
                         failure instanceof Error
                             ? failure.message.slice(0, 500)
                             : String(failure).slice(0, 500)
-                    yield* self.audit(
+                    yield* this.audit(
                         claims,
                         collectorId,
                         {
@@ -379,7 +378,7 @@ export class RuntimeAppH05CollectorsService extends Context.Service<
                 }
                 const outcome = outcomeResult.success
                 if (outcome.leaseConflict) {
-                    yield* self.audit(
+                    yield* this.audit(
                         claims,
                         collectorId,
                         outcome,
@@ -399,7 +398,7 @@ export class RuntimeAppH05CollectorsService extends Context.Service<
                 ) {
                     const reason =
                         outcome.refusalReason ?? 'collector_dependency_missing'
-                    yield* self.audit(
+                    yield* this.audit(
                         claims,
                         collectorId,
                         outcome,
@@ -423,7 +422,7 @@ export class RuntimeAppH05CollectorsService extends Context.Service<
                     const reason = outcome.upstreamFailed
                         ? 'collector_upstream_failed'
                         : 'collector_run_failed'
-                    yield* self.audit(
+                    yield* this.audit(
                         claims,
                         collectorId,
                         outcome,
@@ -443,14 +442,14 @@ export class RuntimeAppH05CollectorsService extends Context.Service<
                         )
                     )
                 }
-                yield* self.audit(
+                yield* this.audit(
                     claims,
                     collectorId,
                     outcome,
                     'allowed',
                     outcome.error
                 )
-                const listed = yield* self.list()
+                const listed = yield* this.list()
                 const collector = listed.collectors.find(
                     (candidate) => candidate.id === collectorId
                 )

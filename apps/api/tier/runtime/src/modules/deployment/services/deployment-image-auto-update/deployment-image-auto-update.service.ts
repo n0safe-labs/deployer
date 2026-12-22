@@ -18,11 +18,10 @@ import {
     DeploymentRepositoryPort,
     ImageAutoUpdateDeploymentsPort,
 } from '../../ports/deployment.ports'
-
 import { RegistryImageDigest } from '../registry-image-digest/registry-image-digest.service'
 
-import type { RegistryImageDigestRequirements } from '../registry-image-digest/registry-image-digest.service'
 import type { ImageAutoUpdateCandidate } from '../../repositories/deployment.repository'
+import type { RegistryImageDigestRequirements } from '../registry-image-digest/registry-image-digest.service'
 
 /**
  * FEAT-069: the per-service prebuilt-image auto-updater.

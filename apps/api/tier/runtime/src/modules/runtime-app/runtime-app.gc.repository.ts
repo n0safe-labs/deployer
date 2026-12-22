@@ -1,4 +1,5 @@
-import { Context } from 'effect'
+import { randomUUID } from 'node:crypto'
+
 import {
     and,
     asc,
@@ -12,7 +13,7 @@ import {
     or,
     sql,
 } from 'drizzle-orm'
-import { randomUUID } from 'node:crypto'
+import { Context } from 'effect'
 
 import { runtimeAppAuditEvents } from '@deployer/schema/global/runtime/runtime-app-audit'
 import { runtimeAppEvents } from '@deployer/schema/global/runtime/runtime-app-events'
@@ -45,15 +46,6 @@ import { runtimeAppSecretLeases } from '@deployer/schema/global/runtime/runtime-
 import { runtimeAppStorageCredentialLeases } from '@deployer/schema/global/runtime/runtime-app-storage-lease'
 import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/database/services/global-database.service'
 
-import type {
-    RuntimeAppAuditOutcome,
-    RuntimeAppProcessRecord,
-    RuntimeAppTaskRecord,
-    RuntimeJobAttemptRecord,
-    RuntimeJobRecord,
-    RuntimePortLeaseRecord,
-    RuntimeScheduleRunRecord,
-} from './runtime-app.g04.rules'
 import {
     emptyRuntimeAppGcCounts,
     isExternalScheduleRun,
@@ -66,6 +58,16 @@ import {
     type RuntimeAppSecretLeaseGcRow,
     type RuntimeAppStorageLeaseGcRow,
 } from './runtime-app.gc.rules'
+
+import type {
+    RuntimeAppAuditOutcome,
+    RuntimeAppProcessRecord,
+    RuntimeAppTaskRecord,
+    RuntimeJobAttemptRecord,
+    RuntimeJobRecord,
+    RuntimePortLeaseRecord,
+    RuntimeScheduleRunRecord,
+} from './runtime-app.g04.rules'
 
 export type RuntimeAppGcPortLeaseCursor = {
     readonly expiresAt: Date
@@ -202,9 +204,9 @@ function mapProcessRow(row: RuntimeAppProcessRow): RuntimeAppProcessRecord {
         name: row.name,
         image: row.image,
         imageDigest: row.imageDigest,
-        command: (row.command as string[]) ?? [],
+        command: row.command as string[],
         spec: row.spec as RuntimeAppProcessRecord['spec'],
-        ownershipLabels: (row.ownershipLabels as Record<string, string>) ?? {},
+        ownershipLabels: row.ownershipLabels as Record<string, string>,
         status: row.status,
         containerId: row.containerId,
         exitCode: row.exitCode,
@@ -234,7 +236,7 @@ function mapJobRow(row: RuntimeJobRow): RuntimeJobRecord {
         workloadId: row.workloadId,
         nodeId: row.nodeId,
         name: row.name,
-        payload: (row.payload as Record<string, unknown>) ?? {},
+        payload: row.payload as Record<string, unknown>,
         idempotencyKey: row.idempotencyKey,
         status: row.status,
         attempts: row.attempts,
@@ -268,7 +270,7 @@ function mapTaskRow(row: RuntimeAppTaskRow): RuntimeAppTaskRecord {
         nodeId: row.nodeId,
         image: row.image,
         imageDigest: row.imageDigest ?? '',
-        command: (row.command as string[]) ?? [],
+        command: row.command as string[],
         commandDigest: row.commandDigest,
         status: row.status,
         exitCode: row.exitCode,
@@ -357,7 +359,7 @@ function mapGcRunRow(row: RuntimeAppGcRunRow): RuntimeAppGcRunRecord {
         dependency: row.dependency,
         manualPath: row.manualPath,
         error: row.error,
-        details: (row.details as Record<string, unknown>) ?? {},
+        details: row.details,
         actorId: row.actorId,
         startedAt: row.startedAt,
         finishedAt: row.finishedAt,
@@ -500,7 +502,11 @@ export class RuntimeAppGcRepository extends Context.Service<
                     details: input.details ?? {},
                 })
                 .returning()
-            return mapGcRunRow(rows[0]!)
+            const row = rows[0]
+            if (row === undefined) {
+                throw new Error('runtime-app gc insert returned no row')
+            }
+            return mapGcRunRow(row)
         }
 
         async finishRun(
@@ -616,15 +622,14 @@ export class RuntimeAppGcRepository extends Context.Service<
         ): Promise<RuntimeAppProcessRecord[]> {
             const filters = [isNotNull(runtimeAppProcesses.containerId)]
             if (cursor !== undefined) {
-                filters.push(
-                    or(
-                        gt(runtimeAppProcesses.createdAt, cursor.createdAt),
-                        and(
-                            eq(runtimeAppProcesses.createdAt, cursor.createdAt),
-                            gt(runtimeAppProcesses.id, cursor.id)
-                        )
-                    )!
+                const filter = or(
+                    gt(runtimeAppProcesses.createdAt, cursor.createdAt),
+                    and(
+                        eq(runtimeAppProcesses.createdAt, cursor.createdAt),
+                        gt(runtimeAppProcesses.id, cursor.id)
+                    )
                 )
+                if (filter !== undefined) filters.push(filter)
             }
             const rows = await this.db
                 .select()
@@ -642,7 +647,7 @@ export class RuntimeAppGcRepository extends Context.Service<
             const rows = await this.db
                 .select({ count: sql<number>`count(*)::int` })
                 .from(runtimeAppProcesses)
-            return Number(rows[0]?.count ?? 0)
+            return (rows[0]?.count ?? 0)
         }
 
         async markOrphanProcessReaped(input: {
@@ -826,15 +831,14 @@ export class RuntimeAppGcRepository extends Context.Service<
                 lte(runtimePortLeases.expiresAt, now),
             ]
             if (cursor !== undefined) {
-                filters.push(
-                    or(
-                        gt(runtimePortLeases.expiresAt, cursor.expiresAt),
-                        and(
-                            eq(runtimePortLeases.expiresAt, cursor.expiresAt),
-                            gt(runtimePortLeases.id, cursor.id)
-                        )
-                    )!
+                const filter = or(
+                    gt(runtimePortLeases.expiresAt, cursor.expiresAt),
+                    and(
+                        eq(runtimePortLeases.expiresAt, cursor.expiresAt),
+                        gt(runtimePortLeases.id, cursor.id)
+                    )
                 )
+                if (filter !== undefined) filters.push(filter)
             }
             const rows = await this.db
                 .select()
@@ -1106,7 +1110,7 @@ export class RuntimeAppGcRepository extends Context.Service<
                 .select({ count: sql<number>`count(*)::int` })
                 .from(runtimeAppEvents)
                 .where(lt(runtimeAppEvents.publishedAt, cutoff))
-            return Number(rows[0]?.count ?? 0)
+            return (rows[0]?.count ?? 0)
         }
     }
 }
@@ -1191,6 +1195,7 @@ export class InMemoryRuntimeAppGcRepository implements RuntimeAppGcRepositorySha
     }
 
     async getState(): Promise<RuntimeAppGcStateRecord> {
+        await Promise.resolve();
         this.check('getState')
         return { ...this.state.state }
     }
@@ -1200,6 +1205,7 @@ export class InMemoryRuntimeAppGcRepository implements RuntimeAppGcRepositorySha
         readonly now: Date
         readonly leaseMs: number
     }): Promise<boolean> {
+        await Promise.resolve();
         this.check('claimLease')
         const current = this.state.state
         if (
@@ -1223,6 +1229,7 @@ export class InMemoryRuntimeAppGcRepository implements RuntimeAppGcRepositorySha
         readonly now: Date
         readonly leaseMs: number
     }): Promise<boolean> {
+        await Promise.resolve();
         this.check('renewLease')
         const current = this.state.state
         if (
@@ -1244,6 +1251,7 @@ export class InMemoryRuntimeAppGcRepository implements RuntimeAppGcRepositorySha
         readonly owner: string
         readonly now: Date
     }): Promise<boolean> {
+        await Promise.resolve();
         this.check('releaseLease')
         const current = this.state.state
         if (current.leaseOwner !== input.owner) return false
@@ -1260,6 +1268,7 @@ export class InMemoryRuntimeAppGcRepository implements RuntimeAppGcRepositorySha
     async insertRun(
         input: RuntimeAppGcRunInsert
     ): Promise<RuntimeAppGcRunRecord> {
+        await Promise.resolve();
         this.check('insertRun')
         const row: RuntimeAppGcRunRecord = {
             id: input.id ?? randomUUID(),
@@ -1284,10 +1293,12 @@ export class InMemoryRuntimeAppGcRepository implements RuntimeAppGcRepositorySha
     async finishRun(
         input: RuntimeAppGcRunFinish
     ): Promise<RuntimeAppGcRunRecord | null> {
+        await Promise.resolve();
         this.check('finishRun')
         const index = this.state.runs.findIndex((row) => row.id === input.id)
         if (index < 0) return null
-        const current = this.state.runs[index]!
+        const current = this.state.runs[index]
+        if (current === undefined) return null
         const next: RuntimeAppGcRunRecord = {
             ...current,
             status: input.status,
@@ -1304,6 +1315,7 @@ export class InMemoryRuntimeAppGcRepository implements RuntimeAppGcRepositorySha
     }
 
     async insertAudit(event: RuntimeAppGcAuditEvent): Promise<void> {
+        await Promise.resolve();
         this.check('insertAudit')
         this.state.audits.push(event)
     }
@@ -1312,6 +1324,7 @@ export class InMemoryRuntimeAppGcRepository implements RuntimeAppGcRepositorySha
         now: Date,
         limit: number
     ): Promise<RuntimeAppProcessRecord[]> {
+        await Promise.resolve();
         this.check('listExpiredProcesses')
         return this.state.processes
             .filter(
@@ -1333,12 +1346,14 @@ export class InMemoryRuntimeAppGcRepository implements RuntimeAppGcRepositorySha
         readonly processId: string
         readonly now: Date
     }): Promise<RuntimeAppProcessRecord | null> {
+        await Promise.resolve();
         this.check('markProcessExpired')
         const index = this.state.processes.findIndex(
             (row) => row.id === input.processId
         )
         if (index < 0) return null
-        const row = this.state.processes[index]!
+        const row = this.state.processes[index]
+        if (row === undefined) return null
         if (
             (row.status !== 'starting' && row.status !== 'running') ||
             row.expiresAt === null ||
@@ -1359,6 +1374,7 @@ export class InMemoryRuntimeAppGcRepository implements RuntimeAppGcRepositorySha
         limit: number,
         cursor?: RuntimeAppGcProcessCursor
     ): Promise<RuntimeAppProcessRecord[]> {
+        await Promise.resolve();
         this.check('listProcessesForOrphanCheck')
         return [...this.state.processes]
             .filter((row) => row.containerId !== null)
@@ -1378,6 +1394,7 @@ export class InMemoryRuntimeAppGcRepository implements RuntimeAppGcRepositorySha
     }
 
     async countProcessRows(): Promise<number> {
+        await Promise.resolve();
         this.check('countProcessRows')
         return this.state.processes.length
     }
@@ -1388,12 +1405,14 @@ export class InMemoryRuntimeAppGcRepository implements RuntimeAppGcRepositorySha
         readonly now: Date
         readonly reason: string
     }): Promise<RuntimeAppProcessRecord | null> {
+        await Promise.resolve();
         this.check('markOrphanProcessReaped')
         const index = this.state.processes.findIndex(
             (row) => row.id === input.processId
         )
         if (index < 0) return null
-        const row = this.state.processes[index]!
+        const row = this.state.processes[index]
+        if (row === undefined) return null
         const terminal = row.status === 'stopped' || row.status === 'failed'
         const expired =
             row.expiresAt !== null &&
@@ -1415,6 +1434,7 @@ export class InMemoryRuntimeAppGcRepository implements RuntimeAppGcRepositorySha
         now: Date,
         limit: number
     ): Promise<RuntimeJobRecord[]> {
+        await Promise.resolve();
         this.check('listExpiredJobs')
         return this.state.jobs
             .filter(
@@ -1434,10 +1454,12 @@ export class InMemoryRuntimeAppGcRepository implements RuntimeAppGcRepositorySha
         readonly jobId: string
         readonly now: Date
     }): Promise<RuntimeJobRecord | null> {
+        await Promise.resolve();
         this.check('expireJob')
         const index = this.state.jobs.findIndex((row) => row.id === input.jobId)
         if (index < 0) return null
-        const row = this.state.jobs[index]!
+        const row = this.state.jobs[index]
+        if (row === undefined) return null
         if (
             (row.status !== 'queued' && row.status !== 'leased') ||
             row.expiresAt.getTime() > input.now.getTime()
@@ -1459,7 +1481,8 @@ export class InMemoryRuntimeAppGcRepository implements RuntimeAppGcRepositorySha
             attemptIndex < this.state.jobAttempts.length;
             attemptIndex += 1
         ) {
-            const attempt = this.state.jobAttempts[attemptIndex]!
+            const attempt = this.state.jobAttempts[attemptIndex]
+            if (attempt === undefined) continue
             if (attempt.jobId === input.jobId && attempt.status === 'leased') {
                 this.state.jobAttempts[attemptIndex] = {
                     ...attempt,
@@ -1475,6 +1498,7 @@ export class InMemoryRuntimeAppGcRepository implements RuntimeAppGcRepositorySha
     async listOrphanScheduleRuns(
         limit: number
     ): Promise<RuntimeAppScheduleRunOrphan[]> {
+        await Promise.resolve();
         this.check('listOrphanScheduleRuns')
         const orphans: RuntimeAppScheduleRunOrphan[] = []
         for (const run of this.state.scheduleRuns
@@ -1514,12 +1538,14 @@ export class InMemoryRuntimeAppGcRepository implements RuntimeAppGcRepositorySha
         readonly status: 'succeeded' | 'failed'
         readonly error: string | null
     }): Promise<RuntimeScheduleRunRecord | null> {
+        await Promise.resolve();
         this.check('reconcileScheduleRun')
         const index = this.state.scheduleRuns.findIndex(
             (row) => row.id === input.runId
         )
         if (index < 0) return null
-        const row = this.state.scheduleRuns[index]!
+        const row = this.state.scheduleRuns[index]
+        if (row === undefined) return null
         if (row.status !== 'enqueued' || isExternalScheduleRun(row)) return null
         const next: RuntimeScheduleRunRecord = {
             ...row,
@@ -1537,6 +1563,7 @@ export class InMemoryRuntimeAppGcRepository implements RuntimeAppGcRepositorySha
         limit: number,
         cursor?: RuntimeAppGcPortLeaseCursor
     ): Promise<RuntimePortLeaseRecord[]> {
+        await Promise.resolve();
         this.check('listExpiredPortLeases')
         return this.state.portLeases
             .filter(
@@ -1566,6 +1593,7 @@ export class InMemoryRuntimeAppGcRepository implements RuntimeAppGcRepositorySha
     async getProcessById(
         processId: string
     ): Promise<RuntimeAppProcessRecord | null> {
+        await Promise.resolve();
         this.check('getProcessById')
         return this.state.processes.find((row) => row.id === processId) ?? null
     }
@@ -1575,12 +1603,14 @@ export class InMemoryRuntimeAppGcRepository implements RuntimeAppGcRepositorySha
         readonly now: Date
         readonly reason: string
     }): Promise<RuntimePortLeaseRecord | null> {
+        await Promise.resolve();
         this.check('expirePortLease')
         const index = this.state.portLeases.findIndex(
             (row) => row.id === input.leaseId
         )
         if (index < 0) return null
-        const row = this.state.portLeases[index]!
+        const row = this.state.portLeases[index]
+        if (row === undefined) return null
         if (
             row.status !== 'active' ||
             row.expiresAt === null ||
@@ -1603,6 +1633,7 @@ export class InMemoryRuntimeAppGcRepository implements RuntimeAppGcRepositorySha
         now: Date,
         limit: number
     ): Promise<RuntimeAppTaskRecord[]> {
+        await Promise.resolve();
         this.check('listExpiredTasks')
         return this.state.tasks
             .filter(
@@ -1624,12 +1655,14 @@ export class InMemoryRuntimeAppGcRepository implements RuntimeAppGcRepositorySha
         readonly taskId: string
         readonly now: Date
     }): Promise<RuntimeAppTaskRecord | null> {
+        await Promise.resolve();
         this.check('expireTask')
         const index = this.state.tasks.findIndex(
             (row) => row.taskId === input.taskId
         )
         if (index < 0) return null
-        const row = this.state.tasks[index]!
+        const row = this.state.tasks[index]
+        if (row === undefined) return null
         if (
             (row.status !== 'pending' && row.status !== 'running') ||
             row.expiresAt === null ||
@@ -1652,6 +1685,7 @@ export class InMemoryRuntimeAppGcRepository implements RuntimeAppGcRepositorySha
         now: Date,
         limit: number
     ): Promise<RuntimeAppStorageLeaseGcRow[]> {
+        await Promise.resolve();
         this.check('listExpiredStorageLeases')
         return this.state.storageLeases
             .filter(
@@ -1671,12 +1705,14 @@ export class InMemoryRuntimeAppGcRepository implements RuntimeAppGcRepositorySha
         readonly leaseId: string
         readonly now: Date
     }): Promise<RuntimeAppStorageLeaseGcRow | null> {
+        await Promise.resolve();
         this.check('expireStorageLease')
         const index = this.state.storageLeases.findIndex(
             (row) => row.id === input.leaseId
         )
         if (index < 0) return null
-        const row = this.state.storageLeases[index]!
+        const row = this.state.storageLeases[index]
+        if (row === undefined) return null
         if (
             row.status !== 'active' ||
             row.expiresAt.getTime() > input.now.getTime()
@@ -1695,6 +1731,7 @@ export class InMemoryRuntimeAppGcRepository implements RuntimeAppGcRepositorySha
         now: Date,
         limit: number
     ): Promise<RuntimeAppSecretLeaseGcRow[]> {
+        await Promise.resolve();
         this.check('listExpiredSecretLeases')
         return this.state.secretLeases
             .filter(
@@ -1714,12 +1751,14 @@ export class InMemoryRuntimeAppGcRepository implements RuntimeAppGcRepositorySha
         readonly leaseId: string
         readonly now: Date
     }): Promise<RuntimeAppSecretLeaseGcRow | null> {
+        await Promise.resolve();
         this.check('expireSecretLease')
         const index = this.state.secretLeases.findIndex(
             (row) => row.id === input.leaseId
         )
         if (index < 0) return null
-        const row = this.state.secretLeases[index]!
+        const row = this.state.secretLeases[index]
+        if (row === undefined) return null
         if (
             (row.status !== 'active' && row.status !== 'used') ||
             row.expiresAt.getTime() > input.now.getTime()
@@ -1738,6 +1777,7 @@ export class InMemoryRuntimeAppGcRepository implements RuntimeAppGcRepositorySha
         readonly cutoff: Date
         readonly limit: number
     }): Promise<number> {
+        await Promise.resolve();
         this.check('pruneEvents')
         const eligible = this.state.events
             .filter((row) => row.publishedAt.getTime() < input.cutoff.getTime())
@@ -1755,6 +1795,7 @@ export class InMemoryRuntimeAppGcRepository implements RuntimeAppGcRepositorySha
     }
 
     async countEventsBefore(cutoff: Date): Promise<number> {
+        await Promise.resolve();
         this.check('countEventsBefore')
         return this.state.events.filter(
             (row) => row.publishedAt.getTime() < cutoff.getTime()

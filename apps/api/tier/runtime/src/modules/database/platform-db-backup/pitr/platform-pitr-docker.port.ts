@@ -6,6 +6,7 @@ import { DockerEngine, type DockerEngineShape } from '@deployer/docker'
 
 import { PITR_EXTRACT_SCRIPT, safePitrError } from '../../pitr/pitr.rules'
 
+import { PlatformPitrCommandPort } from './platform-pitr-command.port'
 import {
     PLATFORM_PITR_ARCHIVE_MANUAL_PATH,
     PLATFORM_PITR_BASE_MANUAL_PATH,
@@ -16,7 +17,7 @@ import {
     platformPitrRollbackVolumeName,
     platformPitrScratchVolumeName,
 } from './platform-pitr.rules'
-import { PlatformPitrCommandPort } from './platform-pitr-command.port'
+
 import type { PlatformDbConnection } from '../platform-db-backup.rules'
 import type {
     PlatformPitrArchiveScanOutcome,
@@ -57,23 +58,41 @@ export type PlatformPitrDockerShape = {
     readonly scanArchive: (input: {
         readonly archiveVolume: string
         readonly image: string
-    }) => Effect.Effect<PlatformPitrArchiveScanOutcome>
+    }) => Effect.Effect<
+        PlatformPitrArchiveScanOutcome,
+        never,
+        DockerEngine | PlatformPitrCommandPort
+    >
     readonly readArchiveFile: (input: {
         readonly archiveVolume: string
         readonly image: string
         readonly relativePath: string
-    }) => Effect.Effect<string | null>
+    }) => Effect.Effect<
+        string | null,
+        never,
+        DockerEngine | PlatformPitrCommandPort
+    >
     readonly prepareRecoveryScratch: (
         input: PlatformPitrRecoveryScratchInput
-    ) => Effect.Effect<PlatformPitrScratchOutcome>
-    readonly stopRecoveryContainer: (containerId: string) => Effect.Effect<void>
+    ) => Effect.Effect<
+        PlatformPitrScratchOutcome,
+        never,
+        DockerEngine | PlatformPitrCommandPort
+    >
+    readonly stopRecoveryContainer: (
+        containerId: string
+    ) => Effect.Effect<void, never, DockerEngine>
     readonly cleanupScratch: (input: {
         readonly scratchVolume: string | null
         readonly recoveryContainerId: string | null
-    }) => Effect.Effect<void>
+    }) => Effect.Effect<void, never, DockerEngine>
     readonly cutover: (
         input: PlatformPitrCutoverInput
-    ) => Effect.Effect<PlatformPitrCutoverOutcome>
+    ) => Effect.Effect<
+        PlatformPitrCutoverOutcome,
+        never,
+        DockerEngine | PlatformPitrCommandPort
+    >
 }
 
 function safeCause(cause: unknown): string {
@@ -195,7 +214,7 @@ function resolveTargetContainer(
         )
         if (match === undefined) {
             return {
-                ok: false,
+                ok: false as const,
                 reason: `No Docker container matching the platform database '${connection.host}' on network '${connection.network}' was found`,
             }
         }
@@ -204,7 +223,7 @@ function resolveTargetContainer(
             .pipe(Effect.result)
         if (inspected._tag === 'Failure') {
             return {
-                ok: false,
+                ok: false as const,
                 reason: `The platform database container '${connection.host}' could not be inspected: ${safeCause(inspected.failure)}`,
             }
         }
@@ -227,7 +246,11 @@ export class PlatformPitrDockerPort extends Context.Service<
         scanArchive(input: {
             readonly archiveVolume: string
             readonly image: string
-        }): Effect.Effect<PlatformPitrArchiveScanOutcome> {
+        }): Effect.Effect<
+            PlatformPitrArchiveScanOutcome,
+            never,
+            DockerEngine | PlatformPitrCommandPort
+        > {
             return Effect.gen(function* () {
                 const docker = yield* DockerEngine
                 const exists = yield* docker.volumes
@@ -295,7 +318,11 @@ export class PlatformPitrDockerPort extends Context.Service<
             readonly archiveVolume: string
             readonly image: string
             readonly relativePath: string
-        }): Effect.Effect<string | null> {
+        }): Effect.Effect<
+            string | null,
+            never,
+            DockerEngine | PlatformPitrCommandPort
+        > {
             return Effect.gen(function* () {
                 const relative = input.relativePath.replace(/^\.?\//, '')
                 if (
@@ -331,7 +358,11 @@ export class PlatformPitrDockerPort extends Context.Service<
 
         prepareRecoveryScratch(
             input: PlatformPitrRecoveryScratchInput
-        ): Effect.Effect<PlatformPitrScratchOutcome> {
+        ): Effect.Effect<
+            PlatformPitrScratchOutcome,
+            never,
+            DockerEngine | PlatformPitrCommandPort
+        > {
             return Effect.gen(function* () {
                 const docker = yield* DockerEngine
                 const command = yield* PlatformPitrCommandPort
@@ -497,7 +528,9 @@ export class PlatformPitrDockerPort extends Context.Service<
             )
         }
 
-        stopRecoveryContainer(containerId: string): Effect.Effect<void> {
+        stopRecoveryContainer(
+            containerId: string
+        ): Effect.Effect<void, never, DockerEngine> {
             return Effect.gen(function* () {
                 const docker = yield* DockerEngine
                 yield* docker.containers.remove(containerId).pipe(Effect.ignore)
@@ -507,7 +540,7 @@ export class PlatformPitrDockerPort extends Context.Service<
         cleanupScratch(input: {
             readonly scratchVolume: string | null
             readonly recoveryContainerId: string | null
-        }): Effect.Effect<void> {
+        }): Effect.Effect<void, never, DockerEngine> {
             return Effect.gen(function* () {
                 const docker = yield* DockerEngine
                 if (input.recoveryContainerId !== null) {
@@ -525,7 +558,11 @@ export class PlatformPitrDockerPort extends Context.Service<
 
         cutover(
             input: PlatformPitrCutoverInput
-        ): Effect.Effect<PlatformPitrCutoverOutcome> {
+        ): Effect.Effect<
+            PlatformPitrCutoverOutcome,
+            never,
+            DockerEngine | PlatformPitrCommandPort
+        > {
             return Effect.gen(function* () {
                 const docker = yield* DockerEngine
                 const command = yield* PlatformPitrCommandPort

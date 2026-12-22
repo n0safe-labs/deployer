@@ -1,12 +1,13 @@
 import { Effect } from 'effect'
 import { beforeEach, describe, expect, it } from 'vitest'
 
+import { InMemoryDeploymentJobLedger } from '../repositories/in-memory-deployment-job-ledger'
+
 import {
     DeploymentJobConflict,
     type DeploymentJobClaimInput,
     type DeploymentJobLedgerShape,
 } from './deployment-job-ledger'
-import { InMemoryDeploymentJobLedger } from '../repositories/in-memory-deployment-job-ledger'
 
 describe('DeploymentJobLedger (in-memory)', () => {
     const deploymentId = '11111111-1111-4111-8111-111111111111'

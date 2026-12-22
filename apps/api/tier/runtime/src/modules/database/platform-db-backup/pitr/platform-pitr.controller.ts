@@ -10,6 +10,7 @@ import {
 } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { PLATFORM_DB_BACKUP_ROLES } from '../../services/platform-db-backup/platform-db-backup.service'
+
 import { toPlatformPitrOrpcError } from './platform-pitr.errors'
 import { PlatformPitrService } from './platform-pitr.service'
 
@@ -69,7 +70,7 @@ export class PlatformPitrController {
                 return yield* mapRefusals(
                     pitr.configure({
                         actor: actorOf(context),
-                        ...input.body,
+                        ...input,
                     })
                 )
             })
@@ -124,7 +125,7 @@ export class PlatformPitrController {
                 return yield* mapRefusals(
                     pitr.planRestore({
                         actor: actorOf(context),
-                        targetTime: input.body.targetTime,
+                        targetTime: input.targetTime,
                     })
                 )
             })

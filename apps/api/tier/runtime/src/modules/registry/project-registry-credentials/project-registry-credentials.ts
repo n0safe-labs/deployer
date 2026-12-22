@@ -6,8 +6,8 @@ import {
     normalizeRegistryHost,
     type RegistryCredential,
 } from '@deployer/docker'
-import { services } from '@deployer/schema/global/project/deployment'
 import { registries } from '@deployer/schema/global/fleet/registries'
+import { services } from '@deployer/schema/global/project/deployment'
 import { projectRegistryCredentials } from '@deployer/schema/global/runtime/project-registry-credential'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 

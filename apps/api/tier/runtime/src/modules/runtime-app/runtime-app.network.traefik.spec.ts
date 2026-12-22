@@ -2,13 +2,19 @@ import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import type { WorkloadAssertionClaims } from '@deployer/runtime-app-contracts'
-import { StorageFailure } from '@deployer/shared/core/modules/database/storage'
+import {
+    DatabasePort,
+    StorageFailure,
+} from '@deployer/shared/core/modules/database/storage'
 import type { TraefikRepositoryShape } from '@deployer/shared/core/modules/traefik/repositories/traefik.repository'
 import { TraefikRepository } from '@deployer/shared/core/modules/traefik/repositories/traefik.repository'
 import type { TraefikConfigRefresherShape } from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher/traefik-config-refresher.service'
 import { TraefikConfigRefresher } from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher/traefik-config-refresher.service'
 
-import { RuntimeAppHostnameRoutePort } from './runtime-app.network.hostname-port'
+import {
+    RuntimeAppHostnameRoutePort,
+    type RuntimeAppHostnameRouteRequirements,
+} from './runtime-app.network.hostname-port'
 
 const claims: WorkloadAssertionClaims = {
     v: 1,
@@ -60,8 +66,8 @@ class TraefikMemory {
     configs = new Map<string, ConfigRow>()
     targets = new Map<string, TargetRow[]>()
     routes = new Map<string, RouteRow[]>()
-    createdRoutes: Array<Record<string, unknown>> = []
-    updatedRoutes: Array<{ id: string; patch: Record<string, unknown> }> = []
+    createdRoutes: Record<string, unknown>[] = []
+    updatedRoutes: { id: string; patch: Record<string, unknown> }[] = []
     failMethods = new Set<string>()
     private nextRouteId = 0
 
@@ -79,87 +85,90 @@ class TraefikMemory {
         )
     }
 
-    repository(): TraefikRepositoryShape {
-        const state = this
-        return {
-            getServiceConfigByServiceId(serviceId: string) {
-                const failure = state.failIf('getServiceConfigByServiceId')
-                if (failure) return failure
-                return Effect.succeed(
-                    [...state.configs.values()].find(
-                        (config) => config.serviceId === serviceId
-                    )
+    repository = (): TraefikRepositoryShape => ({
+        getServiceConfigByServiceId: (serviceId: string) => {
+            const failure = this.failIf('getServiceConfigByServiceId')
+            if (failure) return failure
+            return Effect.succeed(
+                [...this.configs.values()].find(
+                    (config) => config.serviceId === serviceId
                 )
-            },
-            getServiceTargetsByConfigId(configId: string, isActive?: boolean) {
-                const failure = state.failIf('getServiceTargetsByConfigId')
-                if (failure) return failure
-                return Effect.succeed(
-                    (state.targets.get(configId) ?? []).filter(
-                        (target) =>
-                            isActive === undefined ||
-                            target.isActive === isActive
-                    )
+            )
+        },
+        getServiceTargetsByConfigId: (
+            configId: string,
+            isActive?: boolean
+        ) => {
+            const failure = this.failIf('getServiceTargetsByConfigId')
+            if (failure) return failure
+            return Effect.succeed(
+                (this.targets.get(configId) ?? []).filter(
+                    (target) =>
+                        isActive === undefined || target.isActive === isActive
                 )
-            },
-            getDomainRoutesByConfigId(configId: string, isActive?: boolean) {
-                const failure = state.failIf('getDomainRoutesByConfigId')
-                if (failure) return failure
-                return Effect.succeed(
-                    (state.routes.get(configId) ?? []).filter(
-                        (route) =>
-                            isActive === undefined ||
-                            route.isActive === isActive
-                    )
+            )
+        },
+        getDomainRoutesByConfigId: (
+            configId: string,
+            isActive?: boolean
+        ) => {
+            const failure = this.failIf('getDomainRoutesByConfigId')
+            if (failure) return failure
+            return Effect.succeed(
+                (this.routes.get(configId) ?? []).filter(
+                    (route) =>
+                        isActive === undefined || route.isActive === isActive
                 )
-            },
-            createDomainRoute(input: Record<string, unknown>) {
-                const failure = state.failIf('createDomainRoute')
-                if (failure) return failure
-                state.createdRoutes.push(input)
-                const id = `route-${String(++state.nextRouteId)}`
-                const route: RouteRow = {
-                    id,
-                    configId: String(input.configId),
-                    hostRule: String(input.hostRule),
-                    pathRule:
-                        typeof input.pathRule === 'string'
-                            ? input.pathRule
-                            : null,
-                    entryPoint:
-                        typeof input.entryPoint === 'string'
-                            ? input.entryPoint
-                            : null,
-                    priority:
-                        typeof input.priority === 'number' ? input.priority : 1,
-                    isActive: input.isActive !== false,
+            )
+        },
+        createDomainRoute: (input: Record<string, unknown>) => {
+            const failure = this.failIf('createDomainRoute')
+            if (failure) return failure
+            this.createdRoutes.push(input)
+            const id = `route-${String(++this.nextRouteId)}`
+            const route: RouteRow = {
+                id,
+                configId: String(input.configId),
+                hostRule: String(input.hostRule),
+                pathRule:
+                    typeof input.pathRule === 'string'
+                        ? input.pathRule
+                        : null,
+                entryPoint:
+                    typeof input.entryPoint === 'string'
+                        ? input.entryPoint
+                        : null,
+                priority:
+                    typeof input.priority === 'number' ? input.priority : 1,
+                isActive: input.isActive !== false,
+            }
+            this.routes.set(route.configId, [
+                ...(this.routes.get(route.configId) ?? []),
+                route,
+            ])
+            return Effect.succeed(route)
+        },
+        updateDomainRoute: (id: string, patch: Record<string, unknown>) => {
+            const failure = this.failIf('updateDomainRoute')
+            if (failure) return failure
+            this.updatedRoutes.push({ id, patch })
+            for (const [configId, routes] of this.routes) {
+                const index = routes.findIndex((route) => route.id === id)
+                if (index < 0) continue
+                const current = routes[index]
+                if (current === undefined) continue
+                const next = {
+                    ...current,
+                    ...patch,
                 }
-                state.routes.set(route.configId, [
-                    ...(state.routes.get(route.configId) ?? []),
-                    route,
-                ])
-                return Effect.succeed(route)
-            },
-            updateDomainRoute(id: string, patch: Record<string, unknown>) {
-                const failure = state.failIf('updateDomainRoute')
-                if (failure) return failure
-                state.updatedRoutes.push({ id, patch })
-                for (const [configId, routes] of state.routes) {
-                    const index = routes.findIndex((route) => route.id === id)
-                    if (index < 0) continue
-                    const next = {
-                        ...routes[index]!,
-                        ...patch,
-                    } as RouteRow
-                    const copied = [...routes]
-                    copied[index] = next
-                    state.routes.set(configId, copied)
-                    return Effect.succeed(next)
-                }
-                return Effect.succeed(undefined)
-            },
-        } as unknown as TraefikRepositoryShape
-    }
+                const copied = [...routes]
+                copied[index] = next
+                this.routes.set(configId, copied)
+                return Effect.succeed(next)
+            }
+            return Effect.succeed(undefined)
+        },
+    }) as unknown as TraefikRepositoryShape
 }
 
 function harness(options: { readonly env?: Record<string, string> } = {}) {
@@ -172,13 +181,14 @@ function harness(options: { readonly env?: Record<string, string> } = {}) {
     }
     const port = new RuntimeAppHostnameRoutePort.live(options.env ?? {})
     const run = <A, E>(
-        effect: Effect.Effect<A, E, TraefikRepository | TraefikConfigRefresher>
+        effect: Effect.Effect<A, E, RuntimeAppHostnameRouteRequirements>
     ): Promise<A> =>
         Effect.runPromise(
             effect.pipe(
                 Effect.provideService(TraefikRepository, state.repository()),
-                Effect.provideService(TraefikConfigRefresher, refresher)
-            ) as Effect.Effect<A, never, never>
+                Effect.provideService(TraefikConfigRefresher, refresher),
+                Effect.provideService(DatabasePort, {} as never)
+            ) as Effect.Effect<A>
         )
     state.configs.set('cfg-1', {
         id: 'cfg-1',
@@ -262,7 +272,7 @@ describe('RuntimeAppHostnameRoutePort (Traefik adapter)', () => {
             priority: 100,
             isActive: true,
         })
-        expect(h.state.createdRoutes[0]?.['pathRule']).toBeUndefined()
+        expect(h.state.createdRoutes[0]?.pathRule).toBeUndefined()
     })
 
     it('updates and reactivates an existing matching route instead of duplicating it', async () => {

@@ -1,16 +1,15 @@
 import { Context, Effect } from 'effect'
 
 import {
+    KubernetesClusterRegistry,
+    type KubernetesClusterRegistryRequirements,
+} from '../runners/kubernetes/registry/kubernetes-cluster-registry.service'
+import {
     resolveNomadClusterConfig,
     type NomadEnvReader,
     type NomadClusterConfig,
 } from '../runners/nomad/nomad-cluster-config'
 import { RunnerEnvPort } from '../runners/runners.ports'
-import {
-    KubernetesClusterRegistry,
-    type KubernetesClusterRegistryRequirements,
-} from '../runners/kubernetes/registry/kubernetes-cluster-registry.service'
-import type { KubernetesClusterConfig } from '../runners/kubernetes/kubernetes-cluster-config'
 
 import {
     dependencyMissing,
@@ -21,6 +20,9 @@ import {
     type ScheduleExecutorProvider,
     type ScheduleExecutorUpstreamFailed,
 } from './schedule-executor.errors'
+
+import type { KubernetesClusterConfig } from '../runners/kubernetes/kubernetes-cluster-config'
+
 
 type KubernetesRequestInit = RequestInit & {
     readonly tls?: { readonly ca?: string }
@@ -750,11 +752,7 @@ export class ScheduleExecutorAdapters extends Context.Service<
                         })
                     )
                 )
-            }) as Effect.Effect<
-                KubernetesClusterConfig,
-                ScheduleExecutorDependencyMissing,
-                ScheduleExecutorAdaptersRequirements
-            >
+            })
         }
 
         resolveNomad(): ReturnType<
@@ -768,7 +766,7 @@ export class ScheduleExecutorAdapters extends Context.Service<
                 }).pipe(
                     Effect.mapError((error) =>
                         dependencyMissing({
-                            dependency: /NOMAD_ADDR/.test(error.reason)
+                            dependency: error.reason.includes('NOMAD_ADDR')
                                 ? 'NOMAD_ADDR'
                                 : 'nomad-config',
                             manualPath: NOMAD_MANUAL_PATH,
@@ -786,11 +784,7 @@ export class ScheduleExecutorAdapters extends Context.Service<
                     )
                 }
                 return { ...config, token: config.token }
-            }) as Effect.Effect<
-                NomadExecutorConfig,
-                ScheduleExecutorDependencyMissing,
-                ScheduleExecutorAdaptersRequirements
-            >
+            })
         }
 
         applyKubernetesCronJob(

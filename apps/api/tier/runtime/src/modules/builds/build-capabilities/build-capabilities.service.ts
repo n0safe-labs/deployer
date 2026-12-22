@@ -19,8 +19,8 @@ import {
     type SbomToolProbe,
 } from '../../deployment/builders/image-supply-chain/image-supply-chain'
 import { registryPushConfig } from '../../deployment/builders/registry-config'
-import { sbomManualCommand } from '../build-provenance'
 import { RegistryCredentials } from '../../runners/registry-credentials.service'
+import { sbomManualCommand } from '../build-provenance'
 
 /** The binary/mechanism each registered builder kind needs on this node. */
 const BUILDER_TOOLS: Readonly<Record<string, string | null>> = {

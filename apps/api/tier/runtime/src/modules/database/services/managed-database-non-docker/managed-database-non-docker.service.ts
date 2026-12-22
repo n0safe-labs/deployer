@@ -1,5 +1,6 @@
 import { Context, Effect, Option } from 'effect'
 
+import { KubernetesManagedDatabaseAdapter } from './kubernetes-managed-database.adapter'
 import {
     ManagedDatabaseNotFoundError,
     ManagedDatabaseRuntimeDependencyError,
@@ -10,8 +11,6 @@ import {
     ManagedDatabaseRuntimeValidationError,
     type ManagedDatabaseRuntimeAdapterError,
 } from './managed-database-non-docker.errors'
-import { KubernetesManagedDatabaseAdapter } from './kubernetes-managed-database.adapter'
-import { NomadManagedDatabaseAdapter } from './nomad-managed-database.adapter'
 import {
     ManagedDatabaseNonDockerRepository,
     ManagedDatabaseNonDockerSourcePort,
@@ -32,6 +31,7 @@ import {
     type ManagedDatabaseRuntimeOperationKind,
     type ManagedDatabaseRuntimeProvider,
 } from './managed-database-non-docker.rules'
+import { NomadManagedDatabaseAdapter } from './nomad-managed-database.adapter'
 
 export type ManagedDatabaseNonDockerLifecycleServiceOptions = {
     readonly now?: () => Date
@@ -126,6 +126,15 @@ type ValidatedRequest = {
     readonly requestHash: string
 }
 
+function replaceControlCharacters(value: string): string {
+    let result = ''
+    for (const char of value) {
+        const code = char.charCodeAt(0)
+        result += code < 0x20 || code === 0x7f ? ' ' : char
+    }
+    return result
+}
+
 function safeErrorText(error: unknown, max = 300): string {
     let text: string
     if (error instanceof Error && error.message.length > 0) {
@@ -139,8 +148,7 @@ function safeErrorText(error: unknown, max = 300): string {
     } else {
         text = String(error)
     }
-    const clean = text
-        .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    const clean = replaceControlCharacters(text)
         .replace(/\s+/g, ' ')
         .trim()
     return clean.length > max ? clean.slice(0, max) : clean
@@ -197,8 +205,8 @@ class ManagedDatabaseNonDockerLifecycleServiceImpl implements ManagedDatabaseNon
                 const idempotencyKey = normalizeRuntimeIdempotencyKey(
                     input.idempotencyKey
                 )
-                const clusterId = input.clusterId?.trim() || undefined
-                const namespace = input.namespace?.trim() || undefined
+                const clusterId = input.clusterId?.trim() ?? undefined
+                const namespace = input.namespace?.trim() ?? undefined
                 const externalName =
                     managedDatabaseRuntimeExternalName(managedDatabaseId)
                 return {
@@ -548,7 +556,7 @@ class ManagedDatabaseNonDockerLifecycleServiceImpl implements ManagedDatabaseNon
             }
             const database = sourceOutcome.database
             if (database === null) {
-                const failed = yield* store(() =>
+                yield* store(() =>
                     repository.finishOperation({
                         organizationId: request.organizationId,
                         operationId: operation.id,
@@ -559,7 +567,6 @@ class ManagedDatabaseNonDockerLifecycleServiceImpl implements ManagedDatabaseNon
                         finishedAt: this.now(),
                     })
                 )
-                void failed
                 return yield* Effect.fail(new ManagedDatabaseNotFoundError())
             }
             if (database.id !== request.managedDatabaseId) {

@@ -28,7 +28,6 @@ import { RuntimeAppG04Config } from './runtime-app.g04.config'
 import { ProcessEnginePort } from './runtime-app.g04.engine'
 import { DEFAULT_G04_CONFIG } from './runtime-app.g04.rules'
 import { G04_TEST_IMAGE, makeFakeEngine } from './runtime-app.g04.test-helpers'
-import { bindingMatchesClaims } from './runtime-app.platform-secret-bindings.rules'
 import {
     RuntimeAppPlatformSecretBindingsRepository,
     type RuntimeAppPlatformSecretBindingsRepositoryShape,
@@ -36,6 +35,7 @@ import {
     type RuntimePlatformSecretRecord,
     type RuntimePlatformSecretVersionRecord,
 } from './runtime-app.platform-secret-bindings.repository'
+import { bindingMatchesClaims } from './runtime-app.platform-secret-bindings.rules'
 import {
     RuntimeAppPlatformSecretBindingsService,
     type RuntimeAppPlatformSecretBindingsServiceShape,
@@ -44,17 +44,21 @@ import {
     RuntimeAppSidecarEnvResolver,
     type RuntimeAppSidecarEnvResolverShape,
 } from './runtime-app.sidecars.env'
-import type { RuntimeAppSidecarAuditEvent } from './runtime-app.sidecars.repository'
-import { RuntimeAppSidecarsRepository } from './runtime-app.sidecars.repository'
+import {
+    RuntimeAppSidecarsRepository,
+    type RuntimeAppSidecarsRepositoryShape,
+} from './runtime-app.sidecars.repository'
 import { RuntimeAppSidecarsService } from './runtime-app.sidecars.service'
-import type {
-    RuntimeAppSidecarPatch,
-    RuntimeAppSidecarRecord,
-} from './runtime-app.sidecars.rules'
 import {
     RuntimeAppStepUpService,
     type RuntimeAppStepUpServiceShape,
 } from './runtime-app.step-up.service'
+
+import type { RuntimeAppSidecarAuditEvent } from './runtime-app.sidecars.repository'
+import type {
+    RuntimeAppSidecarPatch,
+    RuntimeAppSidecarRecord,
+} from './runtime-app.sidecars.rules'
 
 const NOW = new Date('2026-01-05T00:00:00.000Z')
 const SECRET_KEY = 'DATABASE_URL'
@@ -224,34 +228,51 @@ function makeWorld(
     const proofs = new Map<string, RuntimeAppStepUpProofRow>()
 
     const repository: RuntimeAppPlatformSecretBindingsRepositoryShape = {
-        listBindings: async (scopeClaims) =>
-            bindings.filter((row) => bindingMatchesClaims(row, scopeClaims)),
-        findBindingById: async (scopeClaims, id) =>
-            bindings.find(
-                (row) => row.id === id && bindingMatchesClaims(row, scopeClaims)
-            ) ?? null,
-        findBindingByKey: async (scopeClaims, key) =>
-            bindings.find(
-                (row) =>
-                    row.platformSecretKey === key &&
+        listBindings: (scopeClaims) =>
+            Promise.resolve(
+                bindings.filter((row) =>
                     bindingMatchesClaims(row, scopeClaims)
-            ) ?? null,
-        findGrantById: async (grantId, organizationId) =>
-            grants.find(
-                (grant) =>
-                    grant.id === grantId &&
-                    grant.organizationId === organizationId
-            ) ?? null,
-        findPlatformSecretById: async (id, organizationId) =>
-            secrets.find(
-                (secret) =>
-                    secret.id === id && secret.organizationId === organizationId
-            ) ?? null,
-        findPlatformSecretVersion: async (secretId, version) =>
-            versions.find(
-                (row) => row.secretId === secretId && row.version === version
-            ) ?? null,
-        insertLease: async (input) => {
+                )
+            ),
+        findBindingById: (scopeClaims, id) =>
+            Promise.resolve(
+                bindings.find(
+                    (row) =>
+                        row.id === id && bindingMatchesClaims(row, scopeClaims)
+                ) ?? null
+            ),
+        findBindingByKey: (scopeClaims, key) =>
+            Promise.resolve(
+                bindings.find(
+                    (row) =>
+                        row.platformSecretKey === key &&
+                        bindingMatchesClaims(row, scopeClaims)
+                ) ?? null
+            ),
+        findGrantById: (grantId, organizationId) =>
+            Promise.resolve(
+                grants.find(
+                    (grant) =>
+                        grant.id === grantId &&
+                        grant.organizationId === organizationId
+                ) ?? null
+            ),
+        findPlatformSecretById: (id, organizationId) =>
+            Promise.resolve(
+                secrets.find(
+                    (secret) =>
+                        secret.id === id &&
+                        secret.organizationId === organizationId
+                ) ?? null
+            ),
+        findPlatformSecretVersion: (secretId, version) =>
+            Promise.resolve(
+                versions.find(
+                    (row) =>
+                        row.secretId === secretId && row.version === version
+                ) ?? null
+            ),
+        insertLease: (input) => {
             leases.push(input)
             const row: RuntimeAppSecretLeaseRow = {
                 id: input.id ?? '00000000-0000-4000-8000-0000000000aa',
@@ -276,12 +297,13 @@ function makeWorld(
                 metadata: input.metadata ?? null,
                 createdAt: input.createdAt ?? NOW,
             }
-            return row
+            return Promise.resolve(row)
         },
-        recordAudit: async (event) => {
+        recordAudit: (event) => {
             audits.push(event)
+            return Promise.resolve()
         },
-        insertStepUpProof: async (input: RuntimeAppStepUpProofInsert) => {
+        insertStepUpProof: (input: RuntimeAppStepUpProofInsert) => {
             const row: RuntimeAppStepUpProofRow = {
                 id: input.id ?? '00000000-0000-4000-8000-0000000000bb',
                 organizationId: input.organizationId,
@@ -304,11 +326,11 @@ function makeWorld(
                 metadata: input.metadata ?? {},
             }
             proofs.set(row.tokenHash, row)
-            return row
+            return Promise.resolve(row)
         },
-        findStepUpProofByTokenHash: async (tokenHash) =>
-            proofs.get(tokenHash) ?? null,
-        consumeStepUpProof: async ({ id, now }) => {
+        findStepUpProofByTokenHash: (tokenHash) =>
+            Promise.resolve(proofs.get(tokenHash) ?? null),
+        consumeStepUpProof: ({ id, now }) => {
             for (const [hash, row] of proofs) {
                 if (
                     row.id === id &&
@@ -316,10 +338,10 @@ function makeWorld(
                     row.expiresAt.getTime() > now.getTime()
                 ) {
                     proofs.set(hash, { ...row, status: 'used', usedAt: now })
-                    return true
+                    return Promise.resolve(true)
                 }
             }
-            return false
+            return Promise.resolve(false)
         },
     }
 
@@ -424,12 +446,13 @@ describe('RuntimeAppSidecarEnvResolver.live', () => {
 
     it('refuses a missing or blank step-up proof without returning values', async () => {
         const world = makeWorld()
-        for (const proofs of [
+        const proofCases: (Readonly<Record<string, string>> | undefined)[] = [
             undefined,
             {},
             { DATABASE_URL: '' },
             { DATABASE_URL: '   ' },
-        ]) {
+        ]
+        for (const proofs of proofCases) {
             const result = await resolveWorld(
                 world,
                 claims(),
@@ -566,12 +589,12 @@ describe('RuntimeAppSidecarEnvResolver.live', () => {
     })
 
     it('refuses revoked/expired bindings, revoked/read-denied grants and retired versions', async () => {
-        const cases: Array<{
+        const cases: {
             readonly binding?: Partial<RuntimePlatformSecretBindingRecord>
             readonly grant?: Partial<RuntimeAppSecretGrantRow>
             readonly versions?: readonly RuntimePlatformSecretVersionRecord[]
             readonly reason: string
-        }> = [
+        }[] = [
             {
                 binding: { status: 'revoked' },
                 reason: 'binding_revoked',
@@ -660,65 +683,74 @@ function makeSidecarRepo() {
         state: typeof state
     } = {
         state,
-        async listSidecars(c) {
-            return state.rows.filter((row) => inScope(row, c))
+        listSidecars(c) {
+            return Promise.resolve(
+                state.rows.filter((row) => inScope(row, c))
+            )
         },
-        async findSidecar(c, sidecarId) {
-            return (
+        findSidecar(c, sidecarId) {
+            return Promise.resolve(
                 state.rows.find(
                     (row) => inScope(row, c) && row.id === sidecarId
                 ) ?? null
             )
         },
-        async findSidecarByName(c, name) {
-            return (
+        findSidecarByName(c, name) {
+            return Promise.resolve(
                 state.rows.find(
                     (row) => inScope(row, c) && row.name === name
                 ) ?? null
             )
         },
-        async countActiveSidecars(c) {
-            return state.rows.filter(
-                (row) =>
-                    inScope(row, c) &&
-                    (row.status === 'starting' || row.status === 'running')
-            ).length
+        countActiveSidecars(c) {
+            return Promise.resolve(
+                state.rows.filter(
+                    (row) =>
+                        inScope(row, c) &&
+                        (row.status === 'starting' || row.status === 'running')
+                ).length
+            )
         },
-        async countCreatesSince(c, since) {
-            return state.rows.filter(
-                (row) =>
-                    inScope(row, c) &&
-                    row.createdAt.getTime() >= since.getTime()
-            ).length
+        countCreatesSince(c, since) {
+            return Promise.resolve(
+                state.rows.filter(
+                    (row) =>
+                        inScope(row, c) &&
+                        row.createdAt.getTime() >= since.getTime()
+                ).length
+            )
         },
-        async insertSidecar(row) {
+        insertSidecar(row) {
             state.rows.push(row)
-            return row
+            return Promise.resolve(row)
         },
-        async updateSidecar(c, sidecarId, patch: RuntimeAppSidecarPatch) {
+        updateSidecar(c, sidecarId, patch: RuntimeAppSidecarPatch) {
             const index = state.rows.findIndex(
                 (row) => inScope(row, c) && row.id === sidecarId
             )
-            if (index < 0) return null
+            if (index < 0) return Promise.resolve(null)
+            const current = state.rows[index]
+            if (current === undefined) return Promise.resolve(null)
             const next = {
-                ...state.rows[index]!,
+                ...current,
                 ...patch,
                 updatedAt: patch.updatedAt ?? NOW,
             } as RuntimeAppSidecarRecord
             state.rows[index] = next
-            return next
+            return Promise.resolve(next)
         },
-        async findParentProcess() {
-            return null
+        findParentProcess() {
+            return Promise.resolve(null)
         },
-        async getWorkloadPolicy() {
-            return { base: null, hardening: null }
+        getWorkloadPolicy() {
+            return Promise.resolve({ base: null, hardening: null })
         },
-        async listExpiredSidecars() {
-            return []
+        listExpiredSidecars() {
+            return Promise.resolve([])
         },
-        async recordAudit(event) {
+        recordAudit(event) {
             state.audits.push(event)
+            return Promise.resolve()
         },
     }
     return repository
@@ -739,7 +771,7 @@ function makeSidecarHarness(world: World = makeWorld()) {
     })
     const run = <A, E>(effect: Effect.Effect<A, E, unknown>) =>
         Effect.runPromise(
-            (effect as Effect.Effect<A, E, never>).pipe(
+            (effect as Effect.Effect<A, E>).pipe(
                 Effect.provideService(RuntimeAppSidecarsRepository, repository),
                 Effect.provideService(ProcessEnginePort, engine),
                 Effect.provideService(RuntimeAppG04Config, config),
@@ -855,7 +887,7 @@ describe('sidecar env resolution integration', () => {
         expect(stale.ok).toBe(false)
         if (!stale.ok) {
             expect(stale.error).toBeInstanceOf(RuntimeAppG03PreconditionError)
-            expect((stale.error as RuntimeAppG03PreconditionError).reason).toBe(
+            expect((stale.error).reason).toBe(
                 'secret_binding_unavailable'
             )
         }

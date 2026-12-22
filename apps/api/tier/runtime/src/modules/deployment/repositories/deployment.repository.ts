@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto'
 
+import { Logger } from '@nestjs/common'
 import {
     and,
     asc,
@@ -21,7 +22,6 @@ import {
 } from 'drizzle-orm'
 import { Cause, Effect, Exit } from 'effect'
 
-import { Logger } from '@nestjs/common'
 
 import { isRecord } from '@n0safe-labs/type-guards'
 
@@ -41,6 +41,18 @@ import {
 } from '@deployer/contracts-entities'
 import { DbError, type DbShape } from '@deployer/effect-infra'
 import { resolveNodeId } from '@deployer/env'
+import type {
+    DeploymentApproval,
+    DeploymentApprovalStatus,
+    DeploymentApprovalVote,
+} from '@deployer/runtime-contracts/modules/deployment/approval'
+import { deploymentTriggerSourceSchema } from '@deployer/runtime-contracts/modules/deployment/crud'
+import type {
+    DeploymentHealthProbe,
+    DeploymentTriggerSource,
+} from '@deployer/runtime-contracts/modules/deployment/crud'
+import type { DeploymentListInput } from '@deployer/runtime-contracts/modules/deployment/list'
+import type { DeploymentStreamListInput } from '@deployer/runtime-contracts/modules/deployment/stream'
 import { resourceOwnershipIndex } from '@deployer/schema/global/fleet/cluster'
 import { previewEnvironments } from '@deployer/schema/global/fleet/deployment'
 import { platformPlans } from '@deployer/schema/global/platform/app-config'
@@ -68,6 +80,7 @@ import {
     groups,
 } from '@deployer/schema/global/project/group'
 import { serviceSettings } from '@deployer/schema/global/project/service-settings'
+import { buildAttempts } from '@deployer/schema/global/runtime/build-attempt'
 import {
     deployments,
     deploymentApprovals,
@@ -77,25 +90,12 @@ import {
     deploymentStreams,
     environmentPromotions,
 } from '@deployer/schema/global/runtime/deployment'
-import { buildAttempts } from '@deployer/schema/global/runtime/build-attempt'
 import { deploymentJobs } from '@deployer/schema/global/runtime/deployment-job'
 import { deploymentManifests } from '@deployer/schema/global/runtime/deployment-manifest'
 import { deploymentQueueJobs } from '@deployer/schema/global/runtime/deployment-queue'
 import { dockerImageSboms } from '@deployer/schema/global/runtime/docker-security-scan'
 import { meteringRollups } from '@deployer/schema/global/runtime/metering'
 import { localEventOutbox } from '@deployer/schema/global/runtime/runtime'
-import type {
-    DeploymentApproval,
-    DeploymentApprovalStatus,
-    DeploymentApprovalVote,
-} from '@deployer/runtime-contracts/modules/deployment/approval'
-import { deploymentTriggerSourceSchema } from '@deployer/runtime-contracts/modules/deployment/crud'
-import type {
-    DeploymentHealthProbe,
-    DeploymentTriggerSource,
-} from '@deployer/runtime-contracts/modules/deployment/crud'
-import type { DeploymentListInput } from '@deployer/runtime-contracts/modules/deployment/list'
-import type { DeploymentStreamListInput } from '@deployer/runtime-contracts/modules/deployment/stream'
 import {
     type GlobalDatabaseServiceShape,
     type GlobalDatabase,
@@ -112,7 +112,7 @@ import {
 } from '@deployer/shared/core/utils/keyset-cursor.utils'
 
 import { runtimeDbOver } from '../../../core/database/runtime-db'
-import { RuntimeConflict, RuntimeInvalid } from '../../../core/runtime.errors'
+import { RuntimeConflict } from '../../../core/runtime.errors'
 import { truncateLogMessage } from '../log-limits'
 import { toQueueJob } from '../queue/repositories/deployment-queue.repository'
 import {
@@ -125,7 +125,6 @@ import { resolveGroupSettingSeed } from './group-setting-seed'
 import { assertServiceDeployable } from './service-draft-gate'
 
 import type { ProjectActivityClientShape } from '../activity/project-activity.client'
-
 import type { DeploymentLogSink } from '../log-drains/log-drain/log-drain.sink'
 import type { DynamicEnvironmentRow } from '../services/dynamic-environment/dynamic-environment'
 
@@ -2065,13 +2064,13 @@ export class DeploymentRepository {
 
     /** F05: the preview-scoped secret bindings configured for a service. */
     async getPreviewSecretBindings(serviceId: string): Promise<
-        Array<{
+        {
             key: string
             source: 'literal' | 'environment-variable' | 'platform-secret'
             value: string | null
             secretRef: string | null
             required: boolean
-        }>
+        }[]
     > {
         const db = this.databaseService.db
         return db
@@ -2088,14 +2087,14 @@ export class DeploymentRepository {
 
     /** F05: the preview dependency bindings configured for a service. */
     async getPreviewDependencyBindings(serviceId: string): Promise<
-        Array<{
+        {
             dependencyKey: string
             dependencyServiceId: string | null
             mode: string
             seed: string
             externalUrl: string | null
             linkConfig: Record<string, string> | null
-        }>
+        }[]
     > {
         const db = this.databaseService.db
         const rows = await db
@@ -2112,7 +2111,7 @@ export class DeploymentRepository {
             .where(eq(previewDependencyBindings.serviceId, serviceId))
         return rows.map((row) => ({
             ...row,
-            linkConfig: row.linkConfig ?? null,
+            linkConfig: row.linkConfig,
         }))
     }
 

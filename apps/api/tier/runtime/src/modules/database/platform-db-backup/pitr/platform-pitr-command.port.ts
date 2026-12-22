@@ -1,7 +1,6 @@
 import { Cause, Context, Effect } from 'effect'
 
 import { DockerEngine } from '@deployer/docker'
-
 import type { CreateContainerOptions } from '@deployer/docker'
 
 import type { PlatformPitrCommandResult } from './platform-pitr.rules'
@@ -30,11 +29,11 @@ export type PlatformPitrOneShotCommand = {
 export type PlatformPitrCommandShape = {
     readonly run: (
         input: PlatformPitrOneShotCommand
-    ) => Effect.Effect<PlatformPitrCommandResult>
+    ) => Effect.Effect<PlatformPitrCommandResult, never, DockerEngine>
     readonly exec: (
         containerId: string,
         argv: readonly string[]
-    ) => Effect.Effect<PlatformPitrCommandResult>
+    ) => Effect.Effect<PlatformPitrCommandResult, never, DockerEngine>
 }
 
 function errorMessage(cause: unknown): string {
@@ -57,7 +56,7 @@ export class PlatformPitrCommandPort extends Context.Service<
     static readonly live = class PlatformPitrCommandImpl implements PlatformPitrCommandShape {
         run(
             input: PlatformPitrOneShotCommand
-        ): Effect.Effect<PlatformPitrCommandResult> {
+        ): Effect.Effect<PlatformPitrCommandResult, never, DockerEngine> {
             return Effect.gen(function* () {
                 const docker = yield* DockerEngine
                 const mounts = (input.mounts ?? []).map((mount) => ({
@@ -117,7 +116,7 @@ export class PlatformPitrCommandPort extends Context.Service<
         exec(
             containerId: string,
             argv: readonly string[]
-        ): Effect.Effect<PlatformPitrCommandResult> {
+        ): Effect.Effect<PlatformPitrCommandResult, never, DockerEngine> {
             return Effect.gen(function* () {
                 const docker = yield* DockerEngine
                 return yield* docker.exec.capture(containerId, [...argv])

@@ -18,10 +18,6 @@ import {
     DevSessionRefused,
 } from './dev-sessions.errors'
 import {
-    DevSessionRepositoryImpl,
-    serviceEnvironmentCapabilityId,
-} from './dev-sessions.repository'
-import {
     allowAllDevSessionAccess,
     DevSessionAccessPort,
     DevSessionClockPort,
@@ -33,6 +29,10 @@ import {
     DevSessionWorkloadProvisionerPort,
     type DevSessionWorkloadProvisionerShape,
 } from './dev-sessions.ports'
+import {
+    DevSessionRepositoryImpl,
+    serviceEnvironmentCapabilityId,
+} from './dev-sessions.repository'
 import { DevSessionsService } from './dev-sessions.service'
 import {
     DEV_SESSION_SESSION_TTL_MS,

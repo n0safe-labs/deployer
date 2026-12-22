@@ -29,7 +29,6 @@ import {
     type ServiceScheduleRunStatus,
     type ServiceScheduleRunTrigger,
 } from '../../repositories/service-schedule.repository'
-
 import { ServiceScheduleRunner } from '../service-schedule-runner/service-schedule-runner.service'
 import { ServiceScheduleWakeup } from '../service-schedule-wakeup.service'
 

@@ -15,17 +15,12 @@ import {
     type RuntimeAppWebhookDeliveryRecord,
     type RuntimeAppWebhookEndpointPatch,
     type RuntimeAppWebhookEndpointRecord,
-    type RuntimeAppWebhookEndpointView,
     type RuntimeAppWebhookInboundDeliveryPatch,
     type RuntimeAppWebhookInboundDeliveryRecord,
     type RuntimeAppWebhookSubscriptionRecord,
-    type RuntimeAppWebhookSubscriptionView,
     type RuntimeAppWebhooksRepositoryShape,
 } from './runtime-app.webhooks.repository'
-import {
-    encodeWebhookDeliveryCursor,
-    signWebhookPayload,
-} from './runtime-app.webhooks.rules'
+import { signWebhookPayload } from './runtime-app.webhooks.rules'
 import {
     RuntimeAppWebhooksService,
     type PublicInboundDeliveryResult,
@@ -104,7 +99,7 @@ function makeFakeRepository(): {
         audits: [],
     }
     const repo = {
-        async listEndpoints(c: WorkloadAssertionClaims) {
+        listEndpoints(c: WorkloadAssertionClaims) {
             return state.endpoints
                 .filter((row) => inScope(row, c))
                 .sort(
@@ -114,23 +109,23 @@ function makeFakeRepository(): {
                 )
                 .map(omitSecret)
         },
-        async findEndpoint(c: WorkloadAssertionClaims, id: string) {
+        findEndpoint(c: WorkloadAssertionClaims, id: string) {
             const row = state.endpoints.find(
                 (entry) => entry.id === id && inScope(entry, c)
             )
             return row === undefined ? null : omitSecret(row)
         },
-        async findEndpointByTokenHash(tokenHash: string) {
+        findEndpointByTokenHash(tokenHash: string) {
             return (
                 state.endpoints.find((row) => row.tokenHash === tokenHash) ??
                 null
             )
         },
-        async insertEndpoint(row: RuntimeAppWebhookEndpointRecord) {
+        insertEndpoint(row: RuntimeAppWebhookEndpointRecord) {
             state.endpoints.push(row)
             return omitSecret(row)
         },
-        async updateEndpoint(
+        updateEndpoint(
             c: WorkloadAssertionClaims,
             id: string,
             patch: RuntimeAppWebhookEndpointPatch
@@ -140,9 +135,7 @@ function makeFakeRepository(): {
             )
             if (index < 0) return null
             const { updatedAt: _u, ...rest } = patch
-            const defined = Object.fromEntries(
-                Object.entries(rest).filter(([, v]) => v !== undefined)
-            )
+            const defined = Object.fromEntries(Object.entries(rest))
             const next: RuntimeAppWebhookEndpointRecord = {
                 ...state.endpoints[index]!,
                 ...(defined as Partial<RuntimeAppWebhookEndpointRecord>),
@@ -151,7 +144,7 @@ function makeFakeRepository(): {
             state.endpoints[index] = next
             return omitSecret(next)
         },
-        async deleteEndpoint(
+        deleteEndpoint(
             c: WorkloadAssertionClaims,
             id: string,
             _now: Date
@@ -164,17 +157,17 @@ function makeFakeRepository(): {
             state.inbound = state.inbound.filter((row) => row.endpointId !== id)
             return removed === undefined ? null : omitSecret(removed)
         },
-        async countActiveEndpoints(c: WorkloadAssertionClaims) {
+        countActiveEndpoints(c: WorkloadAssertionClaims) {
             return state.endpoints.filter((row) => inScope(row, c)).length
         },
-        async countCreatesSince(c: WorkloadAssertionClaims, since: Date) {
+        countCreatesSince(c: WorkloadAssertionClaims, since: Date) {
             return state.endpoints.filter(
                 (row) =>
                     inScope(row, c) &&
                     row.createdAt.getTime() >= since.getTime()
             ).length
         },
-        async insertInboundDelivery(
+        insertInboundDelivery(
             row: RuntimeAppWebhookInboundDeliveryRecord
         ) {
             if (
@@ -193,7 +186,7 @@ function makeFakeRepository(): {
             state.inbound.push(row)
             return row
         },
-        async findInboundByIdempotency(
+        findInboundByIdempotency(
             endpointId: string,
             idempotencyKey: string
         ) {
@@ -205,15 +198,13 @@ function makeFakeRepository(): {
                 ) ?? null
             )
         },
-        async updateInboundDelivery(
+        updateInboundDelivery(
             id: string,
             patch: RuntimeAppWebhookInboundDeliveryPatch
         ) {
             const index = state.inbound.findIndex((row) => row.id === id)
             if (index < 0) return null
-            const defined = Object.fromEntries(
-                Object.entries(patch).filter(([, v]) => v !== undefined)
-            )
+            const defined = Object.fromEntries(Object.entries(patch))
             const next: RuntimeAppWebhookInboundDeliveryRecord = {
                 ...state.inbound[index]!,
                 ...(defined as Partial<RuntimeAppWebhookInboundDeliveryRecord>),
@@ -222,7 +213,7 @@ function makeFakeRepository(): {
             state.inbound[index] = next
             return next
         },
-        async listInboundDeliveries(
+        listInboundDeliveries(
             c: WorkloadAssertionClaims,
             filter: {
                 readonly cursor?: {
@@ -263,14 +254,14 @@ function makeFakeRepository(): {
                 )
                 .slice(0, filter.limit)
         },
-        async countReceivedSince(endpointId: string, since: Date) {
+        countReceivedSince(endpointId: string, since: Date) {
             return state.inbound.filter(
                 (row) =>
                     row.endpointId === endpointId &&
                     row.receivedAt.getTime() >= since.getTime()
             ).length
         },
-        async listSubscriptions(c: WorkloadAssertionClaims) {
+        listSubscriptions(c: WorkloadAssertionClaims) {
             return state.subscriptions
                 .filter((row) => inScope(row, c))
                 .sort(
@@ -280,20 +271,20 @@ function makeFakeRepository(): {
                 )
                 .map(omitSecret)
         },
-        async findSubscription(c: WorkloadAssertionClaims, id: string) {
+        findSubscription(c: WorkloadAssertionClaims, id: string) {
             const row = state.subscriptions.find(
                 (entry) => entry.id === id && inScope(entry, c)
             )
             return row === undefined ? null : omitSecret(row)
         },
-        async findSubscriptionForDelivery(id: string) {
+        findSubscriptionForDelivery(id: string) {
             return state.subscriptions.find((row) => row.id === id) ?? null
         },
-        async insertSubscription(row: RuntimeAppWebhookSubscriptionRecord) {
+        insertSubscription(row: RuntimeAppWebhookSubscriptionRecord) {
             state.subscriptions.push(row)
             return omitSecret(row)
         },
-        async deleteSubscription(c: WorkloadAssertionClaims, id: string) {
+        deleteSubscription(c: WorkloadAssertionClaims, id: string) {
             const index = state.subscriptions.findIndex(
                 (row) => row.id === id && inScope(row, c)
             )
@@ -304,10 +295,10 @@ function makeFakeRepository(): {
             )
             return removed === undefined ? null : omitSecret(removed)
         },
-        async countSubscriptions(c: WorkloadAssertionClaims) {
+        countSubscriptions(c: WorkloadAssertionClaims) {
             return state.subscriptions.filter((row) => inScope(row, c)).length
         },
-        async countSubscriptionCreatesSince(
+        countSubscriptionCreatesSince(
             c: WorkloadAssertionClaims,
             since: Date
         ) {
@@ -317,28 +308,28 @@ function makeFakeRepository(): {
                     row.createdAt.getTime() >= since.getTime()
             ).length
         },
-        async listActiveSubscriptions() {
+        listActiveSubscriptions() {
             return state.subscriptions
                 .filter((row) => row.enabled)
                 .map(omitSecret)
         },
-        async listEventsAfterCursor() {
+        listEventsAfterCursor() {
             return []
         },
-        async updateSubscriptionCursor() {},
-        async enqueueDeliveries() {
+        async updateSubscriptionCursor() { /* empty */ },
+        enqueueDeliveries() {
             return []
         },
-        async claimDueDeliveries() {
+        claimDueDeliveries() {
             return []
         },
-        async recoverExpiredLeases() {
+        recoverExpiredLeases() {
             return []
         },
-        async completeDelivery() {
+        completeDelivery() {
             return null
         },
-        async listOutboundDeliveries(
+        listOutboundDeliveries(
             c: WorkloadAssertionClaims,
             filter: {
                 readonly cursor?: {
@@ -379,14 +370,14 @@ function makeFakeRepository(): {
                 )
                 .slice(0, filter.limit)
         },
-        async findOutboundDelivery(c: WorkloadAssertionClaims, id: string) {
+        findOutboundDelivery(c: WorkloadAssertionClaims, id: string) {
             return (
                 state.deliveries.find(
                     (row) => row.id === id && inScope(row, c)
                 ) ?? null
             )
         },
-        async recordAudit(event: RuntimeAppWebhookAuditEvent) {
+        recordAudit(event: RuntimeAppWebhookAuditEvent) {
             state.audits.push(event)
         },
     } as unknown as RuntimeAppWebhooksRepositoryShape
@@ -402,11 +393,12 @@ type FakeForward = {
 function makeFakeForward(
     handler: (
         input: WebhookForwardInput
-    ) => Promise<WebhookForwardResult> = async () => ({
-        ok: true,
-        statusCode: 200,
-        durationMs: 7,
-    })
+    ) => Promise<WebhookForwardResult> = () =>
+        Promise.resolve({
+            ok: true,
+            statusCode: 200,
+            durationMs: 7,
+        })
 ): FakeForward {
     const calls: WebhookForwardInput[] = []
     const forward = vi.fn(async (input: WebhookForwardInput) => {
@@ -415,7 +407,7 @@ function makeFakeForward(
     })
     return {
         forward,
-        port: { forward } as unknown as RuntimeAppWebhookForwardPort['Service'],
+        port: { forward },
         calls,
     }
 }
@@ -609,7 +601,7 @@ describe('runtime-app webhooks service: inbound CRUD', () => {
         expect(rotatedToken.publicToken).toMatch(/^whk_/)
         expect(rotatedToken.publicToken).not.toBe(created.publicToken)
         expect(rotatedToken.publicPath).toBe(
-            `/app-webhooks/inbound/${rotatedToken.publicToken}`
+            `/app-webhooks/inbound/${rotatedToken.publicToken ?? ''}`
         )
         expect(rotatedToken.endpoint.publicPath).toBe(rotatedToken.publicPath)
         expect(state.endpoints[0]?.tokenHash).not.toBe(oldHash)
@@ -973,11 +965,12 @@ describe('runtime-app webhooks service: public inbound receiver', () => {
         const { service, repo, state, forward, created } = await setup(
             { name: 'failing' },
             {
-                forward: async () => ({
-                    ok: true,
-                    statusCode: 500,
-                    durationMs: 11,
-                }),
+                forward: () =>
+                    Promise.resolve({
+                        ok: true,
+                        statusCode: 500,
+                        durationMs: 11,
+                    }),
             }
         )
         const body = '{"x":1}'
@@ -1004,18 +997,19 @@ describe('runtime-app webhooks service: public inbound receiver', () => {
         const { service, repo, state, forward, created } = await setup(
             { name: 'refused' },
             {
-                forward: async () => ({
-                    ok: false,
-                    refusal: {
-                        code: 'webhook_forward_unavailable',
-                        dependency: 'app-workload-forward',
-                        manualPath:
-                            'Ensure the workload container is running on this node and configure forwarding.',
-                        message:
-                            'Workload container missing for https://user:pass@example.com',
-                    },
-                    durationMs: 4,
-                }),
+                forward: () =>
+                    Promise.resolve({
+                        ok: false,
+                        refusal: {
+                            code: 'webhook_forward_unavailable',
+                            dependency: 'app-workload-forward',
+                            manualPath:
+                                'Ensure the workload container is running on this node and configure forwarding.',
+                            message:
+                                'Workload container missing for https://user:pass@example.com',
+                        },
+                        durationMs: 4,
+                    }),
             }
         )
         const body = '{"x":2}'
@@ -1054,7 +1048,7 @@ describe('runtime-app webhooks service: public inbound receiver', () => {
         const throwing = await setup(
             { name: 'throws' },
             {
-                forward: async () => {
+                forward: () => {
                     throw new Error('connect ECONNREFUSED whsec_secret')
                 },
             }
@@ -1131,7 +1125,8 @@ describe('runtime-app webhooks service: public inbound receiver', () => {
 })
 
 describe('runtime-app webhooks service: outbound subscriptions', () => {
-    const publicResolve = async () => [{ address: '93.184.216.34', family: 4 }]
+    const publicResolve = () =>
+        Promise.resolve([{ address: '93.184.216.34', family: 4 }])
 
     it('creates subscription with SSRF validation, secret once, audit and redacted list', async () => {
         const service = makeService({ resolveHost: publicResolve })
@@ -1196,7 +1191,8 @@ describe('runtime-app webhooks service: outbound subscriptions', () => {
 
     it('rejects SSRF-blocked and invalid URLs and enforces quota/rate', async () => {
         const blocked = makeService({
-            resolveHost: async () => [{ address: '10.0.0.2', family: 4 }],
+            resolveHost: () =>
+                Promise.resolve([{ address: '10.0.0.2', family: 4 }]),
         })
         const { repo } = makeFakeRepository()
         const forward = makeFakeForward()
@@ -1361,7 +1357,3 @@ describe('runtime-app webhooks service: outbound subscriptions', () => {
         ).toBe(true)
     })
 })
-
-// Shared helper sanity: cursor produced by rules decodes for repo filtering.
-void encodeWebhookDeliveryCursor
-void encodeWebhookDeliveryCursor({ createdAt: NOW, id: 'x' })

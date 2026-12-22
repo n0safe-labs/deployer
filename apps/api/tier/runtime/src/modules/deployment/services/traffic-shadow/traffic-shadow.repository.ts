@@ -1,12 +1,6 @@
 import { and, eq } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { services } from '@deployer/schema/global/project/deployment'
-import {
-    trafficShadowPolicies,
-    trafficShadowStates,
-} from '@deployer/schema/global/runtime/release-gate'
-import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/database/services/global-database.service'
 import type {
     ReleaseGateCandidateTarget,
     ReleaseGateHttpMethod,
@@ -14,6 +8,12 @@ import type {
     TrafficShadowPolicy,
     TrafficShadowState,
 } from '@deployer/runtime-contracts/modules/deployment/release-gate'
+import { services } from '@deployer/schema/global/project/deployment'
+import {
+    trafficShadowPolicies,
+    trafficShadowStates,
+} from '@deployer/schema/global/runtime/release-gate'
+import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/database/services/global-database.service'
 
 import {
     trafficShadowStorageFailed,
@@ -98,7 +98,7 @@ function toPolicy(
         serviceId: row.serviceId,
         environment: row.environment,
         enabled: row.enabled,
-        candidate: row.candidate as ReleaseGateCandidateTarget,
+        candidate: row.candidate,
         samplePercent: row.samplePercent,
         headerMatches: row.headerMatches ?? null,
         methods: (row.methods as ReleaseGateHttpMethod[] | null) ?? null,
@@ -153,7 +153,8 @@ export class TrafficShadowRepository extends Context.Service<
             serviceId: string
         ): ReturnType<TrafficShadowRepositoryShape['findServiceScope']> {
             return Effect.tryPromise({
-                try: async () => {
+                try: async (signal) => {
+                    signal.throwIfAborted()
                     const rows = await this.databaseService.db
                         .select({
                             organizationId: services.organizationId,
@@ -179,7 +180,8 @@ export class TrafficShadowRepository extends Context.Service<
             environment: string
         ): ReturnType<TrafficShadowRepositoryShape['findPolicy']> {
             return Effect.tryPromise({
-                try: async () => {
+                try: async (signal) => {
+                    signal.throwIfAborted()
                     const rows = await this.databaseService.db
                         .select()
                         .from(trafficShadowPolicies)
@@ -211,7 +213,8 @@ export class TrafficShadowRepository extends Context.Service<
             input: TrafficShadowPolicyUpsertRecord
         ): ReturnType<TrafficShadowRepositoryShape['upsertPolicy']> {
             return Effect.tryPromise({
-                try: async () => {
+                try: async (signal) => {
+                    signal.throwIfAborted()
                     const rows = await this.databaseService.db
                         .insert(trafficShadowPolicies)
                         .values({
@@ -267,7 +270,8 @@ export class TrafficShadowRepository extends Context.Service<
             environment: string
         ): ReturnType<TrafficShadowRepositoryShape['findState']> {
             return Effect.tryPromise({
-                try: async () => {
+                try: async (signal) => {
+                    signal.throwIfAborted()
                     const rows = await this.databaseService.db
                         .select()
                         .from(trafficShadowStates)
@@ -296,7 +300,8 @@ export class TrafficShadowRepository extends Context.Service<
             input: TrafficShadowStateUpsertRecord
         ): ReturnType<TrafficShadowRepositoryShape['upsertState']> {
             return Effect.tryPromise({
-                try: async () => {
+                try: async (signal) => {
+                    signal.throwIfAborted()
                     const rows = await this.databaseService.db
                         .insert(trafficShadowStates)
                         .values({

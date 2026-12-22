@@ -19,7 +19,6 @@ import {
 import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 
 import { BackupDestinationNotConfigured } from '../../../core/backup/backup-destination/backup-destination.errors'
-import { DatabaseBackupDestinationNotConfigured } from '../backup/backup-destination.error'
 import { safeBackupRemoteError } from '../../../core/backup/backup-destination/backup-destination.rules'
 import {
     BackupDestination,
@@ -31,6 +30,7 @@ import {
     RuntimeInvalid,
     RuntimeNotFound,
 } from '../../../core/runtime.errors'
+import { DatabaseBackupDestinationNotConfigured } from '../backup/backup-destination.error'
 import {
     backupChecksum,
     nextCronRun,
@@ -728,14 +728,17 @@ export class DatabaseBackupServiceImpl {
             })
             const target = join(root, storageKey)
             yield* Effect.tryPromise({
-                try: async () => {
+                try: async (signal) => {
+                    signal.throwIfAborted()
                     await mkdir(dirname(target), {
                         recursive: true,
                         mode: 0o700,
                     })
+                    signal.throwIfAborted()
                     const handle = await open(target, 'w', 0o600)
                     try {
                         await handle.writeFile(sealed)
+                        signal.throwIfAborted()
                     } finally {
                         await handle.close()
                     }

@@ -7,6 +7,7 @@
  * that workload identity (mode 0400).
  */
 import { RuntimeInvalid } from '../../../core/runtime.errors'
+
 import {
     DEFAULT_RUNTIME_TOKEN_DIR,
     DEFAULT_RUNTIME_TOKEN_PATH,

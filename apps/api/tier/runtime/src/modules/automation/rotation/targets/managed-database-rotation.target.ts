@@ -8,14 +8,12 @@ import {
     RuntimeDatabasePort,
     RuntimeDb,
 } from '../../../../core/database/runtime-db'
-
 import { managedDatabaseTargetServiceName } from '../../../database/managed-database/managed-database.rules'
-
+import { SecretRotationRepository } from '../repositories/secret-rotation.repository'
 import {
     managedDatabasePasswordCommand,
     type RotationTarget,
 } from '../rotation.rules'
-import { SecretRotationRepository } from '../repositories/secret-rotation.repository'
 
 import type {
     RotationAttemptContext,

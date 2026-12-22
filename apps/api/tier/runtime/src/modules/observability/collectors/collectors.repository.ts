@@ -1,6 +1,7 @@
 import { and, desc, eq, isNull, lte, or } from 'drizzle-orm'
 import { Context } from 'effect'
 
+import { services } from '@deployer/schema/global/project/deployment'
 import {
     runtimeLogs,
     type NewRuntimeLogRow,
@@ -19,7 +20,6 @@ import {
     type RuntimeCollectorRunStatus,
     type RuntimeCollectorStateRow,
 } from '@deployer/schema/global/runtime/runtime-app-h05-collectors'
-import { services } from '@deployer/schema/global/project/deployment'
 import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/database/services/global-database.service'
 
 import {
@@ -154,7 +154,7 @@ function mapStateRow(row: RuntimeCollectorStateRow): CollectorStateRecord {
 
 function mapRunRow(row: RuntimeCollectorRunRow): CollectorRunRecord {
     const counts =
-        typeof row.counts === 'object' && row.counts !== null
+        typeof row.counts === 'object'
             ? (row.counts as CollectorRunCounts)
             : {}
     return {

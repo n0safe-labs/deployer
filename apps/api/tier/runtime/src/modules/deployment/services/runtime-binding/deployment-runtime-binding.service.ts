@@ -28,6 +28,7 @@ import {
     DEFAULT_WORKLOAD_GID,
     DEFAULT_WORKLOAD_UID,
 } from '../../../runners/base/workload-hardening'
+
 import type { WorkloadRuntimeProvisioning } from '../../../runners/base/workload-runtime.guard'
 
 export type DeploymentRuntimeBindingRecord = {
@@ -474,10 +475,9 @@ export class InMemoryDeploymentRuntimeBindingRepository implements DeploymentRun
         DeploymentRuntimeBindingError,
         RuntimeDb | RuntimeDatabasePort
     > {
-        const self = this
-        return Effect.gen(function* () {
-            const key = self.key(input)
-            const existing = self.rows.get(key)
+        return Effect.gen({ self: this }, function* () {
+            const key = this.key(input)
+            const existing = this.rows.get(key)
             if (existing === undefined && input.expectedRevision !== 1) {
                 return yield* Effect.fail(
                     new DeploymentRuntimeBindingError(
@@ -505,8 +505,8 @@ export class InMemoryDeploymentRuntimeBindingRepository implements DeploymentRun
                 createdAt: existing?.createdAt ?? now,
                 updatedAt: now,
             }
-            self.rows.set(key, next)
-            return rowToRecord(next as DeploymentRuntimeBindingRow)
+            this.rows.set(key, next)
+            return rowToRecord(next)
         })
     }
 }
@@ -522,11 +522,9 @@ export class DeploymentRuntimeBindingService {
         input: RecordDeploymentRuntimeBindingInput
     ): Effect.Effect<
         DeploymentRuntimeBindingRecord,
-        DeploymentRuntimeBindingError,
-        never
+        DeploymentRuntimeBindingError
     > {
-        const self = this
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             try {
                 validateBindingInput(input)
             } catch (cause) {
@@ -545,7 +543,7 @@ export class DeploymentRuntimeBindingService {
                 workloadId: input.workloadId,
                 nodeId: input.nodeId,
             }
-            const existing = yield* self.repository.findByScope(scope).pipe(
+            const existing = yield* this.repository.findByScope(scope).pipe(
                 Effect.provideService(RuntimeDb, {} as never),
                 Effect.provideService(RuntimeDatabasePort, {} as never),
                 Effect.mapError((cause) => cause)
@@ -553,9 +551,9 @@ export class DeploymentRuntimeBindingService {
             const expectedRevision = existing === null ? 1 : existing.revision
             const boundAt =
                 input.status === 'bound'
-                    ? self.now()
+                    ? this.now()
                     : (existing?.boundAt ?? null)
-            return yield* self.repository
+            return yield* this.repository
                 .persist({
                     id: existing?.id ?? BINDING_ID_PLACEHOLDER,
                     organizationId: input.organizationId,
@@ -590,7 +588,7 @@ export class DeploymentRuntimeBindingService {
 export type RuntimeBindingRecorderShape = {
     readonly record: (
         input: RecordDeploymentRuntimeBindingInput
-    ) => Effect.Effect<DeploymentRuntimeBindingRecord, unknown, never>
+    ) => Effect.Effect<DeploymentRuntimeBindingRecord, unknown>
 }
 
 export class RuntimeBindingRecorder extends Context.Service<
@@ -604,7 +602,7 @@ export class RuntimeBindingRecorder extends Context.Service<
  */
 export function recordRuntimeBindingOptional(
     input: RecordDeploymentRuntimeBindingInput
-): Effect.Effect<void, never, never> {
+): Effect.Effect<void> {
     return Effect.serviceOption(RuntimeBindingRecorder).pipe(
         Effect.flatMap((recorder) =>
             Option.isSome(recorder)

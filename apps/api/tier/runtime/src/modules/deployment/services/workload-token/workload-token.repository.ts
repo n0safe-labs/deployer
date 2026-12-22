@@ -12,6 +12,7 @@ import {
     type RuntimeDatabasePort,
 } from '../../../../core/database/runtime-db'
 
+import { hashWorkloadToken, type WorkloadTokenClaims } from './workload-token'
 import {
     WorkloadCredentialNotFoundError,
     WorkloadCredentialStoreError,
@@ -24,7 +25,6 @@ import {
     type WorkloadCredentialProjection,
     type WorkloadCredentialSyncSnapshot,
 } from './workload-token.policy'
-import { hashWorkloadToken, type WorkloadTokenClaims } from './workload-token'
 
 export type MintWorkloadTokenForPersistence = (input: {
     readonly generation: number

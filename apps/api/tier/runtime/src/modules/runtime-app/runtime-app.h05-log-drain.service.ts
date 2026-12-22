@@ -11,14 +11,14 @@ import {
     toAppLogDrainRecord,
 } from './runtime-app.h05-log-drain.rules'
 
-import type { LogDrainRecord } from '../deployment/log-drains/log-drain/log-drain.types'
+import type { RuntimeAppLogDrainRunInsert } from './runtime-app.h05-log-drain.repository'
 import type {
     RuntimeAppLogDrainCursor,
     RuntimeAppLogDrainRunResult,
     RuntimeAppLogDrainRunStatus,
     RuntimeAppLogDrainSourceRow,
 } from './runtime-app.h05-log-drain.rules'
-import type { RuntimeAppLogDrainRunInsert } from './runtime-app.h05-log-drain.repository'
+import type { LogDrainRecord } from '../deployment/log-drains/log-drain/log-drain.types'
 
 export type RuntimeAppLogDrainPortShape = {
     /** False when the production dispatcher is not wired. */
@@ -128,11 +128,10 @@ export class RuntimeAppLogDrainService extends Context.Service<
         runOnce(
             input: RuntimeAppLogDrainRunInput = {}
         ): ReturnType<RuntimeAppLogDrainServiceShape['runOnce']> {
-            const self = this
-            return Effect.gen(function* () {
+            return Effect.gen({ self: this }, function* () {
                 const repository = yield* RuntimeAppLogDrainRepository
-                const now = input.now ?? self.now()
-                const owner = input.owner ?? self.defaultOwner
+                const now = input.now ?? this.now()
+                const owner = input.owner ?? this.defaultOwner
                 const source =
                     input.source === undefined ? 'emit' : input.source
                 const batchSize = Math.max(
@@ -399,9 +398,11 @@ export class RuntimeAppLogDrainService extends Context.Service<
                     })
                 }
 
-                const nextCursor = cursorOfRow(
-                    unique[unique.length - 1] as RuntimeAppLogDrainSourceRow
-                )
+                const lastUnique = unique.at(-1)
+                if (lastUnique === undefined) {
+                    throw new Error('log drain batch is empty')
+                }
+                const nextCursor = cursorOfRow(lastUnique)
                 const finishError = yield* safe(() =>
                     finish({
                         status: 'succeeded',

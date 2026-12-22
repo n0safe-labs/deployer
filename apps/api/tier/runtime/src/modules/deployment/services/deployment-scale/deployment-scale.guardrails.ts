@@ -16,11 +16,12 @@ import { isRecord } from '@n0safe-labs/type-guards'
 
 import { autoscalingPolicySchema } from '@deployer/contracts-entities'
 
-import type { QuotaViolation } from '../../../metering/quota.policy'
 import {
     isServiceDraft,
     SERVICE_DRAFT_REASON,
 } from '../../rules/service-draft.guard'
+
+import type { QuotaViolation } from '../../../metering/quota.policy'
 
 export type ScaleRefusalCode =
     | 'service_draft'

@@ -9,8 +9,9 @@ import {
 } from '@deployer/mesh-client'
 
 import { WorkloadCredentialTargetError } from './workload-credential-lifecycle.errors'
-import { WorkloadCredentialSyncError } from './workload-token.errors'
 import { normalizeTargetNodeIds } from './workload-credential-lifecycle.policy'
+import { WorkloadCredentialSyncError } from './workload-token.errors'
+
 import type {
     WorkloadCredentialProjection,
     WorkloadCredentialSyncSnapshot,
@@ -233,14 +234,15 @@ export class MultiNodeWorkloadCredentialGateway implements MultiNodeWorkloadCred
                 reason: `node ${nodeId}: admin socket ${socketPath} is not available`,
             })
         }
-        const link = injected
-            ? this.options.link?.(socketPath)
+        const rawLink: unknown = injected
+            ? this.options.link(socketPath)
             : agentLink(socketPath)
-        if (link === undefined) {
+        if (rawLink === undefined) {
             throw new WorkloadCredentialSyncError({
                 reason: `node ${nodeId}: admin socket ${socketPath} returned no link`,
             })
         }
+        const link = rawLink as ClientLink<ClientContext>
         try {
             const client = createMeshClient<AdminNodeAgentApi>(link)
             const result: unknown = await withTimeout(
@@ -286,14 +288,15 @@ export class MultiNodeWorkloadCredentialGateway implements MultiNodeWorkloadCred
                 reason: `could not resolve node identity: admin socket ${socketPath} is not available`,
             })
         }
-        const link = injected
-            ? this.options.link?.(socketPath)
+        const rawLink: unknown = injected
+            ? this.options.link(socketPath)
             : agentLink(socketPath)
-        if (link === undefined) {
+        if (rawLink === undefined) {
             throw new WorkloadCredentialSyncError({
                 reason: 'could not resolve node identity: no admin link',
             })
         }
+        const link = rawLink as ClientLink<ClientContext>
         try {
             const client = createMeshClient<AdminNodeAgentApi>(link)
             const state: unknown = await withTimeout(
@@ -343,7 +346,7 @@ export class MultiNodeWorkloadCredentialGateway implements MultiNodeWorkloadCred
     private defaultSocketPath(): string {
         const configured = this.options.defaultSocketPath?.()
         if (configured !== undefined && configured.length > 0) return configured
-        // eslint-disable-next-line turbo/no-undeclared-env-vars -- admin socket mount, not a build input
+         
         const fromEnv = process.env.NODE_AGENT_ADMIN_SOCKET
         if (typeof fromEnv === 'string' && fromEnv.length > 0) return fromEnv
         return DEFAULT_AGENT_ADMIN_SOCKET

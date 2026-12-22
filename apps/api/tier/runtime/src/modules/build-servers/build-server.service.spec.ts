@@ -1,11 +1,11 @@
 import { Effect } from 'effect'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
-import { configureSchemaCodecs } from '@deployer/schema/codecs/codec-registry'
 import {
     buildServerConfigSchema,
     type BuildServerConfig,
 } from '@deployer/runtime-contracts'
+import { configureSchemaCodecs } from '@deployer/schema/codecs/codec-registry'
 
 import { RuntimeDatabasePort, RuntimeDb } from '../../core/database/runtime-db'
 import { RuntimeInvalid } from '../../core/runtime.errors'

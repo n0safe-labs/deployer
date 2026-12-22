@@ -121,7 +121,7 @@ class InMemoryBuildSandboxRepository implements BuildSandboxRepositoryShape {
     findWorkerById(organizationId: string, workerId: string) {
         const row = this.workers.get(workerId)
         return Effect.succeed(
-            row !== undefined && row.organizationId === organizationId
+            row?.organizationId === organizationId
                 ? cloneWorker(row)
                 : null
         )
@@ -178,8 +178,7 @@ class InMemoryBuildSandboxRepository implements BuildSandboxRepositoryShape {
     updateWorkerHeartbeat(input: BuildWorkerHeartbeatPatch) {
         const existing = this.workers.get(input.workerId)
         if (
-            existing === undefined ||
-            existing.organizationId !== input.organizationId ||
+            existing?.organizationId !== input.organizationId ||
             existing.status === 'revoked'
         ) {
             return Effect.succeed(null)
@@ -203,8 +202,7 @@ class InMemoryBuildSandboxRepository implements BuildSandboxRepositoryShape {
     claimWorkerSlot(input: BuildWorkerClaimInput) {
         const existing = this.workers.get(input.workerId)
         if (
-            existing === undefined ||
-            existing.organizationId !== input.organizationId ||
+            existing?.organizationId !== input.organizationId ||
             existing.status !== 'online' ||
             existing.activeJobs >= existing.maxJobs
         ) {
@@ -223,8 +221,7 @@ class InMemoryBuildSandboxRepository implements BuildSandboxRepositoryShape {
     releaseWorkerSlot(input: BuildWorkerClaimInput) {
         const existing = this.workers.get(input.workerId)
         if (
-            existing === undefined ||
-            existing.organizationId !== input.organizationId ||
+            existing?.organizationId !== input.organizationId ||
             existing.activeJobs <= 0
         ) {
             return Effect.succeed(null)
@@ -254,7 +251,7 @@ class InMemoryBuildSandboxRepository implements BuildSandboxRepositoryShape {
     findJobById(organizationId: string, jobId: string) {
         const row = this.jobs.get(jobId)
         return Effect.succeed(
-            row !== undefined && row.organizationId === organizationId
+            row?.organizationId === organizationId
                 ? cloneJob(row)
                 : null
         )
@@ -281,9 +278,9 @@ class InMemoryBuildSandboxRepository implements BuildSandboxRepositoryShape {
             workerId: values.workerId ?? null,
             status: values.status ?? 'queued',
             priority: values.priority ?? 0,
-            payload: { ...(values.payload as Record<string, unknown>) },
+            payload: { ...(values.payload) },
             egressPolicy: {
-                ...(values.egressPolicy as Record<string, unknown>),
+                ...(values.egressPolicy),
             },
             leaseOwner: values.leaseOwner ?? null,
             leaseExpiresAt: values.leaseExpiresAt ?? null,
@@ -357,7 +354,7 @@ class InMemoryBuildSandboxRepository implements BuildSandboxRepositoryShape {
             organizationId: values.organizationId,
             jobId: values.jobId,
             buildAttemptId: values.buildAttemptId,
-            statement: { ...(values.statement as Record<string, unknown>) },
+            statement: { ...(values.statement) },
             statementHash: values.statementHash,
             signerKeyId: values.signerKeyId,
             signerPublicKey: values.signerPublicKey,
@@ -374,8 +371,7 @@ class InMemoryBuildSandboxRepository implements BuildSandboxRepositoryShape {
     completeJob(input: BuildJobCompleteRecord) {
         const row = this.jobs.get(input.jobId)
         if (
-            row === undefined ||
-            row.organizationId !== input.organizationId ||
+            row?.organizationId !== input.organizationId ||
             row.status === 'succeeded' ||
             row.status === 'failed' ||
             row.status === 'cancelled'
@@ -418,8 +414,7 @@ class InMemoryBuildSandboxRepository implements BuildSandboxRepositoryShape {
     failJob(input: BuildJobFailRecord) {
         const row = this.jobs.get(input.jobId)
         if (
-            row === undefined ||
-            row.organizationId !== input.organizationId ||
+            row?.organizationId !== input.organizationId ||
             row.leaseOwner !== input.leaseOwner ||
             !['dispatched', 'running'].includes(row.status)
         ) {
@@ -443,8 +438,7 @@ class InMemoryBuildSandboxRepository implements BuildSandboxRepositoryShape {
     cancelJob(input: BuildJobCancelRecord) {
         const row = this.jobs.get(input.jobId)
         if (
-            row === undefined ||
-            row.organizationId !== input.organizationId ||
+            row?.organizationId !== input.organizationId ||
             !['queued', 'dispatched', 'running'].includes(row.status)
         ) {
             return Effect.succeed(null)
@@ -479,7 +473,7 @@ class InMemoryBuildSandboxRepository implements BuildSandboxRepositoryShape {
     getAttestationByJob(organizationId: string, jobId: string) {
         const row = this.attestations.get(jobId)
         return Effect.succeed(
-            row !== undefined && row.organizationId === organizationId
+            row?.organizationId === organizationId
                 ? cloneAttestation(row)
                 : null
         )
@@ -489,10 +483,8 @@ class InMemoryBuildSandboxRepository implements BuildSandboxRepositoryShape {
 const KEY_PAIR = generateKeyPairSync('ed25519')
 const PRIVATE_KEY_PEM = KEY_PAIR.privateKey
     .export({ type: 'pkcs8', format: 'pem' })
-    .toString()
 const PUBLIC_KEY_PEM = KEY_PAIR.publicKey
     .export({ type: 'spki', format: 'pem' })
-    .toString()
 
 function makeHarness() {
     const repo = new InMemoryBuildSandboxRepository()
@@ -518,7 +510,7 @@ function makeHarness() {
                 ),
                 Effect.provideService(RuntimeDb, {} as never),
                 Effect.provideService(RuntimeDatabasePort, {} as never)
-            ) as Effect.Effect<A, E, never>
+            ) as Effect.Effect<A, E>
         )
     return {
         repo,
@@ -692,7 +684,7 @@ describe('BuildSandboxPool register/heartbeat', () => {
                 h.run(h.service.registerBuilder(bad as never)),
                 JSON.stringify(bad).slice(0, 100)
             ).rejects.toBeInstanceOf(
-                bad.capabilities?.[0] === 'sbom'
+                bad.capabilities[0] === 'sbom'
                     ? BuildWorkerCapabilityMissing
                     : BuildWorkerIsolationViolation
             )

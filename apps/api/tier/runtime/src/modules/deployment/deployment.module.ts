@@ -109,6 +109,16 @@ import { LogDrainController } from './controllers/log-drain.controller'
 import { PreviewGatewayController } from './controllers/preview-gateway.controller'
 import { VolumeBackupController } from './controllers/volume-backup.controller'
 import { DatabaseBranchModule } from './database/database-branch.module'
+import { DeploymentEventService } from './events/deployment-event.service'
+import { DeploymentReadModelProjectorService } from './events/deployment-read-model-projector.service'
+import {
+    registerServiceDeletionConsumer,
+    SERVICE_DELETION_CONSUMER_NAME,
+} from './events/service-deletion.consumer'
+import { LogDrainDispatcher } from './log-drains/log-drain/log-drain.dispatcher'
+import { LogDrainRepository } from './log-drains/log-drain/log-drain.repository'
+import { LogDrainService } from './log-drains/log-drain/log-drain.service'
+import { DeploymentStreamOrchestratorService } from './mesh/services/deployment-stream-orchestrator.service'
 import {
     DeploymentImageScanPort,
     DeploymentLogsPort,
@@ -121,25 +131,16 @@ import {
     QueueDeploymentsPort,
     ServiceVolumeAccessPort,
 } from './ports/deployment.ports'
-import { DeploymentEventService } from './events/deployment-event.service'
-import { DeploymentReadModelProjectorService } from './events/deployment-read-model-projector.service'
-import {
-    registerServiceDeletionConsumer,
-    SERVICE_DELETION_CONSUMER_NAME,
-} from './events/service-deletion.consumer'
-import { LogDrainDispatcher } from './log-drains/log-drain/log-drain.dispatcher'
-import { LogDrainRepository } from './log-drains/log-drain/log-drain.repository'
-import { LogDrainService } from './log-drains/log-drain/log-drain.service'
-import { DeploymentStreamOrchestratorService } from './mesh/services/deployment-stream-orchestrator.service'
 import { DeploymentJobLedger } from './queue/deployment-job-ledger/deployment-job-ledger'
+import { DeploymentQueueWorker } from './queue/deployment-queue/deployment-queue.worker.service'
 import { resolveProjectConcurrencyLimit } from './queue/deployment-queue-concurrency/deployment-queue-concurrency'
 import { DeploymentQueueEventService } from './queue/deployment-queue-event.service'
 import { DeploymentQueueLifecycle } from './queue/deployment-queue-lifecycle/deployment-queue-lifecycle.service'
 import { DeploymentQueueReconciliation } from './queue/deployment-queue-reconciliation/deployment-queue-reconciliation.service'
-import { DeploymentQueueWorker } from './queue/deployment-queue/deployment-queue.worker.service'
 import { DeploymentQueueRepository } from './queue/repositories/deployment-queue.repository'
 import { DeploymentRunRepository } from './repositories/deployment-run.repository'
 import { DeploymentRepository } from './repositories/deployment.repository'
+import { DeploymentService } from './services/deployment/deployment.service'
 import { DeploymentAutoscaler } from './services/deployment-autoscaler.service'
 import { DeploymentCommand } from './services/deployment-command/deployment-command.service'
 import { DeploymentExecutionWorkflow } from './services/deployment-execution-workflow/deployment-execution-workflow.service'
@@ -157,7 +158,6 @@ import { DeploymentScalePreviewService } from './services/deployment-scale/deplo
 import { DeploymentScaleService } from './services/deployment-scale/deployment-scale.service'
 import { DeploymentSettingsImpact } from './services/deployment-settings-impact.service'
 import { DeploymentWindowService } from './services/deployment-window/deployment-window.service'
-import { DeploymentService } from './services/deployment/deployment.service'
 import {
     IMAGE_GARBAGE_COLLECTION,
     ImageGarbageCollectionService,
@@ -171,21 +171,21 @@ import {
 import { PreviewGatewayService } from './services/preview-gateway/preview-gateway.service'
 import { PreviewIdleSweeper } from './services/preview-idle-sweeper/preview-idle-sweeper.service'
 import { PreviewTeardownService } from './services/preview-teardown/preview-teardown.service'
+import { RegistryImageDigest } from './services/registry-image-digest/registry-image-digest.service'
 import { ReleaseGateModule } from './services/release-gate/release-gate.module'
-import { TrafficShadowModule } from './services/traffic-shadow/traffic-shadow.module'
 import { KubernetesRuntimeDoorAdapter } from './services/runtime-door-provisioning/kubernetes-runtime-door.adapter'
 import { NomadRuntimeDoorAdapter } from './services/runtime-door-provisioning/nomad-runtime-door.adapter'
 import { RuntimeDoorProvisioningRepository } from './services/runtime-door-provisioning/runtime-door-provisioning.repository'
 import { RuntimeDoorProvisioningService } from './services/runtime-door-provisioning/runtime-door-provisioning.service'
-import { RegistryImageDigest } from './services/registry-image-digest/registry-image-digest.service'
 import { ServiceTeardownService } from './services/service-teardown.service'
-import { VolumeBackupConfig } from './services/volume-backup/volume-backup.config'
-import { VolumeBackupConfigPort } from './services/volume-backup/volume-backup.ports'
-import { ServiceVolumeBackupScheduleStore } from './services/volume-backup/volume-backup-schedule.store'
+import { TrafficShadowModule } from './services/traffic-shadow/traffic-shadow.module'
 import {
     VolumeBackupScheduleScheduler,
     VolumeBackupScheduleService,
 } from './services/volume-backup/volume-backup-schedule.service'
+import { ServiceVolumeBackupScheduleStore } from './services/volume-backup/volume-backup-schedule.store'
+import { VolumeBackupConfig } from './services/volume-backup/volume-backup.config'
+import { VolumeBackupConfigPort } from './services/volume-backup/volume-backup.ports'
 import { VolumeBackupService } from './services/volume-backup/volume-backup.service'
 import { StorageBucketsModule } from './storage/buckets/storage-buckets.module'
 import { StoragePolicyResolverRegistry } from './storage/policy/storage-policy-resolver-registry.service'
@@ -193,8 +193,8 @@ import { StorageProviderRegistry } from './storage/storage-provider-registry.ser
 import { DeploymentStorageProvidersModule } from './storage/storage-providers.module'
 import { ApiTriggerSource } from './triggers/api-trigger.source'
 import { BitbucketPushTriggerSource } from './triggers/bitbucket-push-trigger/bitbucket-push-trigger.source'
-import { DeployHookTriggerSource } from './triggers/deploy-hook-trigger.source'
 import { DeployHookService } from './triggers/deploy-hook/deploy-hook.service'
+import { DeployHookTriggerSource } from './triggers/deploy-hook-trigger.source'
 import { DeploymentEventTriggerService } from './triggers/deployment-event-trigger/deployment-event-trigger.service'
 import { DeploymentTriggerRegistry } from './triggers/deployment-trigger-registry/deployment-trigger-registry.service'
 import {

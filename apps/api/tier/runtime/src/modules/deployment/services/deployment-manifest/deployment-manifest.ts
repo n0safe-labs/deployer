@@ -1,5 +1,3 @@
-import { canonicalJson as canonicalManifestJson } from '@deployer/shared-utils/canonical-json'
-import { sha256Hex } from '@deployer/shared-utils/hash-node'
 import { isRecord } from '@n0safe-labs/type-guards'
 
 import type { DeploymentStatus } from '@deployer/contracts-entities'
@@ -10,6 +8,8 @@ import type {
     DeploymentPassport,
     DeploymentPassportStep,
 } from '@deployer/runtime-contracts/modules/deployment/passport'
+import { canonicalJson as canonicalManifestJson } from '@deployer/shared-utils/canonical-json'
+import { sha256Hex } from '@deployer/shared-utils/hash-node'
 
 import { hashDeployableConfig } from '../deployment-request-resolution/deployment-request-resolution'
 

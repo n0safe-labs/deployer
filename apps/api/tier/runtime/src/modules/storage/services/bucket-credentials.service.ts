@@ -4,6 +4,7 @@ import type {
     BucketCredentialRevokeInput,
     BucketCredentialView,
 } from '@deployer/runtime-contracts/modules/storage/index'
+import type { BucketCredentialOrigin } from '@deployer/schema/global/runtime/bucket-policy'
 
 import { RuntimeInvalid, RuntimeNotFound } from '../../../core/runtime.errors'
 import { StorageBucketService } from '../../deployment/storage/buckets/storage-bucket.service'
@@ -13,7 +14,6 @@ import {
 } from '../repositories/bucket-credentials.repository'
 import { StorageProductTransport } from '../storage-product.ports'
 
-import type { BucketCredentialOrigin } from '@deployer/schema/global/runtime/bucket-policy'
 
 function toView(
     row: BucketCredentialRecord,

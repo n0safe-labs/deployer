@@ -14,7 +14,6 @@ import { ManagedDatabaseRotationTarget } from './managed-database-rotation.targe
 
 import type { RotationTargetResult } from './rotation-target.types'
 
-const NOW = new Date('2026-12-09T12:00:00.000Z')
 const DB_ID = '11111111-1111-4111-8111-111111111111'
 
 type Row = {
@@ -90,7 +89,7 @@ function harness(options: {
     const target = new ManagedDatabaseRotationTarget.live()
 
     const execute = (): Promise<RotationTargetResult> =>
-        Effect.runPromise(
+        Effect.runPromise<RotationTargetResult, never>(
             target
                 .rotate({
                     target: {
@@ -110,7 +109,7 @@ function harness(options: {
                     Effect.provideService(DockerEngine, docker as never),
                     Effect.provideService(RuntimeDb, {} as never),
                     Effect.provideService(RuntimeDatabasePort, {} as never)
-                ) as Effect.Effect<RotationTargetResult>
+                )
         )
     return { execute, repository, docker, execCalls }
 }
@@ -139,7 +138,7 @@ describe('ManagedDatabaseRotationTarget', () => {
             world.repository.updateManagedDatabasePassword
         ).toHaveBeenCalledTimes(1)
         const newPassword = world.repository.updateManagedDatabasePassword.mock
-            .calls[0]![1] as string
+            .calls[0]![1]
         expect(script).toContain(newPassword)
         expect(JSON.stringify(result)).not.toContain(newPassword)
     })
@@ -191,7 +190,7 @@ describe('ManagedDatabaseRotationTarget', () => {
         const rollback = (world.execCalls[1]![1] as string[]).join(' ')
         expect(rollback).toContain('b'.repeat(48))
         const attemptedNew = world.repository.updateManagedDatabasePassword.mock
-            .calls[0]![1] as string
+            .calls[0]![1]
         expect(rollback).toContain(attemptedNew)
     })
 })

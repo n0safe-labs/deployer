@@ -8,8 +8,8 @@ import {
     type RuntimeGovernanceQuotaPolicy,
     type RuntimeGovernanceQuotaScopeKind,
 } from '@deployer/runtime-contracts'
-import { environments } from '@deployer/schema/global/project/environment'
 import { projects, services } from '@deployer/schema/global/project/deployment'
+import { environments } from '@deployer/schema/global/project/environment'
 import {
     runtimeAuditCheckpoints,
     runtimeAuditExports,
@@ -195,7 +195,7 @@ const toCheckpoint = (
     row: RuntimeAuditCheckpointRow
 ): RuntimeGovernanceAuditCheckpoint => ({
     checkpointId: row.checkpointId,
-    headSeq: Number(row.headSeq),
+    headSeq: row.headSeq,
     headHash: row.headHash,
     digest: row.digest,
     createdAt: row.createdAt.toISOString(),
@@ -209,9 +209,9 @@ const toRetentionPolicy = (
     id: row.id,
     organizationId: row.organizationId,
     nodeId: row.nodeId,
-    maxAgeMs: row.maxAgeMs === null ? null : Number(row.maxAgeMs),
+    maxAgeMs: row.maxAgeMs ?? null,
     maxEvents: row.maxEvents,
-    maxBytes: row.maxBytes === null ? null : Number(row.maxBytes),
+    maxBytes: row.maxBytes ?? null,
     enabled: row.enabled,
     revision: row.revision,
     createdBy: row.createdBy,
@@ -310,42 +310,55 @@ export class RuntimeAppGovernanceRepository extends Context.Service<
         async quotaPolicyCandidates(
             input: RuntimeGovernanceQuotaPolicyCandidates
         ): Promise<RuntimeGovernanceQuotaPolicy[]> {
-            const conditions: SQL[] = [
+            const scoped = (
+                scopeKind:
+                    | 'organization'
+                    | 'project'
+                    | 'environment'
+                    | 'service'
+                    | 'workload',
+                condition: SQL
+            ): SQL =>
                 and(
-                    eq(runtimeQuotaPolicies.scopeKind, 'organization'),
+                    eq(runtimeQuotaPolicies.scopeKind, scopeKind),
+                    condition
+                ) ?? sql`false`
+            const conditions: SQL[] = [
+                scoped(
+                    'organization',
                     eq(runtimeQuotaPolicies.scopeRef, input.organizationId)
-                ) as SQL,
+                ),
             ]
             if (input.projectId !== null)
                 conditions.push(
-                    and(
-                        eq(runtimeQuotaPolicies.scopeKind, 'project'),
+                    scoped(
+                        'project',
                         eq(runtimeQuotaPolicies.projectId, input.projectId)
-                    ) as SQL
+                    )
                 )
             if (input.environmentId !== null)
                 conditions.push(
-                    and(
-                        eq(runtimeQuotaPolicies.scopeKind, 'environment'),
+                    scoped(
+                        'environment',
                         eq(
                             runtimeQuotaPolicies.environmentId,
                             input.environmentId
                         )
-                    ) as SQL
+                    )
                 )
             if (input.serviceId !== null)
                 conditions.push(
-                    and(
-                        eq(runtimeQuotaPolicies.scopeKind, 'service'),
+                    scoped(
+                        'service',
                         eq(runtimeQuotaPolicies.serviceId, input.serviceId)
-                    ) as SQL
+                    )
                 )
             if (input.workloadId !== null)
                 conditions.push(
-                    and(
-                        eq(runtimeQuotaPolicies.scopeKind, 'workload'),
+                    scoped(
+                        'workload',
                         eq(runtimeQuotaPolicies.workloadId, input.workloadId)
-                    ) as SQL
+                    )
                 )
             const rows = await this.db
                 .select()

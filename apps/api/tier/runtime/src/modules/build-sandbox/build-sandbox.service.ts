@@ -52,7 +52,9 @@ const MAX_PAYLOAD_BYTES = 256 * 1024
 const MAX_RESULT_BYTES = 256 * 1024
 const NODE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/
 const LABEL_KEY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_./-]{0,127}$/
-const FORBIDDEN_LABEL_VALUE = /[\r\n\u0000]/
+function hasForbiddenLabelValue(value: string): boolean {
+    return value.includes('\r') || value.includes('\n') || value.includes('\u0000')
+}
 const DEFAULT_REQUIRED_CAPABILITIES = ['buildkit-rootless'] as const
 
 export type RegisterBuilderInput = BuilderIsolationSpec & {
@@ -278,10 +280,11 @@ function normalizeLabels(
     labels: Readonly<Record<string, string>> | undefined
 ): Record<string, string> {
     if (labels === undefined) return {}
+    const raw: unknown = labels
     if (
-        labels === null ||
-        typeof labels !== 'object' ||
-        Array.isArray(labels)
+        raw === null ||
+        typeof raw !== 'object' ||
+        Array.isArray(raw)
     ) {
         throw isolationError('labels', 'Builder labels must be an object')
     }
@@ -303,7 +306,7 @@ function normalizeLabels(
         if (
             typeof raw !== 'string' ||
             raw.length > 512 ||
-            FORBIDDEN_LABEL_VALUE.test(raw)
+            hasForbiddenLabelValue(raw)
         ) {
             throw isolationError(
                 'labels',
@@ -322,7 +325,7 @@ function normalizeEndpoint(value: unknown): string | null {
     }
     const trimmed = value.trim()
     if (trimmed.length === 0) return null
-    if (trimmed.length > 512 || FORBIDDEN_LABEL_VALUE.test(trimmed)) {
+    if (trimmed.length > 512 || hasForbiddenLabelValue(trimmed)) {
         throw isolationError(
             'endpoint',
             'Builder endpoint must be a single line of at most 512 characters'
@@ -342,7 +345,7 @@ function normalizeOptionalText(
     }
     const trimmed = value.trim()
     if (trimmed.length === 0) return null
-    if (trimmed.length > max || FORBIDDEN_LABEL_VALUE.test(trimmed)) {
+    if (trimmed.length > max || hasForbiddenLabelValue(trimmed)) {
         throw isolationError(
             field,
             `${field} must be at most ${String(max)} characters`
@@ -467,7 +470,7 @@ export class BuildSandboxPool extends Context.Service<
                         input.capabilities,
                         null
                     )
-                    const status = input.status ?? 'offline'
+                    const status: unknown = input.status ?? 'offline'
                     if (status !== 'online' && status !== 'offline') {
                         throw isolationError(
                             'status',
@@ -594,7 +597,7 @@ export class BuildSandboxPool extends Context.Service<
                         input.capabilities ?? existing.capabilities,
                         id
                     )
-                    const status = input.status ?? 'online'
+                    const status: unknown = input.status ?? 'online'
                     if (
                         status !== 'online' &&
                         status !== 'draining' &&
@@ -887,7 +890,7 @@ export class BuildSandboxPool extends Context.Service<
                             })
                         )
                     }
-                    const payloadRecord = job.payload as Record<string, unknown>
+                    const payloadRecord = job.payload
                     const imageDigestCandidate =
                         input.imageDigest ??
                         (typeof payloadRecord.imageDigest === 'string'
@@ -1042,7 +1045,7 @@ export class BuildSandboxPool extends Context.Service<
                     if (
                         typeof input.errorMessage !== 'string' ||
                         input.errorMessage.length > 1_000 ||
-                        FORBIDDEN_LABEL_VALUE.test(input.errorMessage)
+                        hasForbiddenLabelValue(input.errorMessage)
                     ) {
                         throw dispatchRefused(
                             'error_message_invalid',
@@ -1111,7 +1114,7 @@ export class BuildSandboxPool extends Context.Service<
                     if (
                         typeof input.reason !== 'string' ||
                         input.reason.length > 500 ||
-                        FORBIDDEN_LABEL_VALUE.test(input.reason)
+                        hasForbiddenLabelValue(input.reason)
                     ) {
                         throw dispatchRefused(
                             'reason_invalid',

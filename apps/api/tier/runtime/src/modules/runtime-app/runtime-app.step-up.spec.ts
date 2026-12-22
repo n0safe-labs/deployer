@@ -70,22 +70,23 @@ function makeWorld(options: { now?: () => Date } = {}): World {
     const audits: RuntimeAppAuditEventInsert[] = []
     const accepted = { value: [SECRET] as readonly string[] }
     const signingSecret = { value: SECRET as string | null }
-    const unsupported = async (): Promise<never> => {
+    const unsupported = (): never => {
         throw new Error('unused repository method')
     }
     const repository: RuntimeAppPlatformSecretBindingsRepositoryShape = {
         listBindings: unsupported,
         findBindingById: unsupported,
         findBindingByKey: unsupported,
-        expireExpiredBindings: async () => [],
+        expireExpiredBindings: () => Promise.resolve([]),
         findGrantById: unsupported,
         findPlatformSecretById: unsupported,
         findPlatformSecretVersion: unsupported,
         insertLease: unsupported,
-        recordAudit: async (event) => {
+        recordAudit: (event) => {
             audits.push(event)
+            return Promise.resolve()
         },
-        insertStepUpProof: async (input: RuntimeAppStepUpProofInsert) => {
+        insertStepUpProof: (input: RuntimeAppStepUpProofInsert) => {
             const row: RuntimeAppStepUpProofRow = {
                 id: input.id ?? '00000000-0000-4000-8000-000000000099',
                 organizationId: input.organizationId,
@@ -108,11 +109,11 @@ function makeWorld(options: { now?: () => Date } = {}): World {
                 metadata: input.metadata ?? {},
             }
             proofs.set(row.tokenHash, row)
-            return row
+            return Promise.resolve(row)
         },
-        findStepUpProofByTokenHash: async (tokenHash) =>
-            proofs.get(tokenHash) ?? null,
-        consumeStepUpProof: async ({ id, now }) => {
+        findStepUpProofByTokenHash: (tokenHash) =>
+            Promise.resolve(proofs.get(tokenHash) ?? null),
+        consumeStepUpProof: ({ id, now }) => {
             for (const [hash, row] of proofs) {
                 if (
                     row.id === id &&
@@ -125,10 +126,10 @@ function makeWorld(options: { now?: () => Date } = {}): World {
                         usedAt: now,
                     }
                     proofs.set(hash, updated)
-                    return true
+                    return Promise.resolve(true)
                 }
             }
-            return false
+            return Promise.resolve(false)
         },
     }
     const service = new RuntimeAppStepUpService.live({

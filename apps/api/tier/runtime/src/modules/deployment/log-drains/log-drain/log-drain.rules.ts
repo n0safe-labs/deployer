@@ -174,24 +174,18 @@ export function matchesLogDrainFilters(
     if (
         extended.source !== undefined &&
         extended.source !== null &&
-        (record.source === undefined ||
-            record.source === null ||
-            record.source.toLowerCase() !== extended.source.toLowerCase())
+        (record.source?.toLowerCase() !== extended.source.toLowerCase())
     )
         return false
     if (
         extended.stream !== undefined &&
         extended.stream !== null &&
-        (record.stream === undefined ||
-            record.stream === null ||
-            record.stream.toLowerCase() !== extended.stream.toLowerCase())
+        (record.stream?.toLowerCase() !== extended.stream.toLowerCase())
     )
         return false
     if (
         filters.environment !== null &&
-        (record.environment === null ||
-            record.environment.toLowerCase() !==
-                filters.environment.toLowerCase())
+        (record.environment?.toLowerCase() !== filters.environment.toLowerCase())
     )
         return false
     if (LEVEL_RANK[record.level] < LEVEL_RANK[filters.minLevel]) return false

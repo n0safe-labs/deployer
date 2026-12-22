@@ -30,7 +30,7 @@ export type VolumeFreeSpaceStatValue = {
 export type VolumeFreeSpaceStatPortShape = {
     readonly stat: (
         input: VolumeFreeSpaceStatInput
-    ) => Effect.Effect<VolumeFreeSpaceStatValue, never>
+    ) => Effect.Effect<VolumeFreeSpaceStatValue>
 }
 
 export type StatsFsLike = {
@@ -62,8 +62,11 @@ function unavailableValue(reason: string): VolumeFreeSpaceStatValue {
 
 function unknownReasonFor(error: unknown): string {
     const code =
-        typeof error === 'object' && error !== null && 'code' in error
-            ? String((error as { code?: unknown }).code ?? '')
+        typeof error === 'object' &&
+        error !== null &&
+        'code' in error &&
+        typeof error.code === 'string'
+            ? error.code
             : ''
     if (
         [
@@ -96,11 +99,11 @@ export class VolumeFreeSpaceStatPort extends Context.Service<
                 (async (path) => {
                     const stats = await statfs(path)
                     return {
-                        bsize: Number(stats.bsize),
-                        blocks: Number(stats.blocks),
-                        bavail: Number(stats.bavail),
-                        files: Number(stats.files),
-                        ffree: Number(stats.ffree),
+                        bsize: stats.bsize,
+                        blocks: stats.blocks,
+                        bavail: stats.bavail,
+                        files: stats.files,
+                        ffree: stats.ffree,
                     }
                 })
         }

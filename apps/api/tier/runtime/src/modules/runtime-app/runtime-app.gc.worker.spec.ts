@@ -6,7 +6,6 @@ import {
     InMemoryRuntimeAppGcRepository,
     RuntimeAppGcRepository,
 } from './runtime-app.gc.repository'
-import { RuntimeAppGcService } from './runtime-app.gc.service'
 import {
     RUNTIME_APP_GC_DEFAULT_BATCH_LIMIT,
     RUNTIME_APP_GC_DEFAULT_EVENT_RETENTION_HOURS,
@@ -15,12 +14,13 @@ import {
     RUNTIME_APP_GC_DEFAULT_MAX_BATCHES,
     resolveRuntimeAppGcConfig,
 } from './runtime-app.gc.rules'
-import { RuntimeAppGcWorker } from './runtime-app.gc.worker'
+import { RuntimeAppGcService } from './runtime-app.gc.service'
 import {
     GC_NOW,
     makeGcEngine,
     makeProcess,
 } from './runtime-app.gc.test-helpers'
+import { RuntimeAppGcWorker } from './runtime-app.gc.worker'
 
 function makeWorkerWorld(
     options: {
@@ -50,7 +50,7 @@ function makeWorkerWorld(
     )
     const run = <A, E>(effect: Effect.Effect<A, E, unknown>) =>
         Effect.runPromise(
-            (effect as Effect.Effect<A, E, never>).pipe(
+            (effect as Effect.Effect<A, E>).pipe(
                 Effect.provide(context as never)
             )
         )

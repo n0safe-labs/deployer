@@ -151,7 +151,7 @@ export class RuntimeAppH05MetricsController {
                 )
                 const service = yield* RuntimeH05MetricsService
                 return yield* service
-                    .stream(claims, queryOf(input ?? {}, {}))
+                    .stream(claims, queryOf(input, {}))
                     .pipe(
                         Effect.mapError((error) =>
                             mapH05Error(

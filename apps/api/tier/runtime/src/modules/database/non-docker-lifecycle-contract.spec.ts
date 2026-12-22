@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
+import { databaseContract } from '@deployer/runtime-contracts'
 import {
     managedDatabaseNonDockerOperationBodySchema,
     managedDatabaseRuntimeResourceSchema,
 } from '@deployer/runtime-contracts/modules/database/non-docker-lifecycle'
-import { databaseContract } from '@deployer/runtime-contracts'
 import {
     collectContractRoutes,
     routeKey,

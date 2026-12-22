@@ -1,9 +1,9 @@
 import '@orpc/effect/extensions/effect'
 
+import { getEventMeta } from '@orpc/server'
 import { Context, Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { getEventMeta } from '@orpc/server'
 import { effectContext } from '@deployer/nest-effect/testing'
 import { callProcedure } from '@deployer/orpc-utils/testing'
 import {
@@ -13,8 +13,8 @@ import {
     type WorkloadAssertionClaims,
     type WorkloadAssertionInput,
 } from '@deployer/runtime-app-contracts'
-import type { RuntimeLogRow } from '@deployer/schema/global/runtime/logs'
 import type { RuntimeCapabilityPolicyRow } from '@deployer/schema/global/runtime/capability-policy'
+import type { RuntimeLogRow } from '@deployer/schema/global/runtime/logs'
 import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 
 import { RuntimeAppController } from './runtime-app.controller'
@@ -255,27 +255,75 @@ function createRepo(overrides: Partial<FakeState> = {}) {
         })
 
     const repo: RuntimeAppRepositoryShape = {
-        deployment: async () => null,
-        nonSecretEnvironmentValues: async () => [],
-        flagsForWorkload: async () => [],
-        flagsForKey: async () => [],
-        policiesForWorkload: async () => [] as RuntimeCapabilityPolicyRow[],
-        listenRuntimeAppChanges: async () => async () => undefined,
-        watchHead: async () => null,
-        latestWatchEvent: async () => null,
-        latestWatchEventAfter: async () => null,
-        listWatchEventsAfter: async () => [],
-        oldestWatchEventSequence: async () => null,
+        deployment: async () => {
+            await Promise.resolve();
+            return null
+        },
+        nonSecretEnvironmentValues: async () => {
+            await Promise.resolve();
+            return []
+        },
+        flagsForWorkload: async () => {
+            await Promise.resolve();
+            return []
+        },
+        flagsForKey: async () => {
+            await Promise.resolve();
+            return []
+        },
+        policiesForWorkload: async () => {
+            await Promise.resolve();
+            return [] as RuntimeCapabilityPolicyRow[]
+        },
+        listenRuntimeAppChanges: async () => {
+            await Promise.resolve();
+            return async () => {
+                await Promise.resolve();
+                return undefined
+            }
+        },
+        watchHead: async () => {
+            await Promise.resolve();
+            return null
+        },
+        latestWatchEvent: async () => {
+            await Promise.resolve();
+            return null
+        },
+        latestWatchEventAfter: async () => {
+            await Promise.resolve();
+            return null
+        },
+        listWatchEventsAfter: async () => {
+            await Promise.resolve();
+            return []
+        },
+        oldestWatchEventSequence: async () => {
+            await Promise.resolve();
+            return null
+        },
         commitWatchSnapshot: async () => {
+            await Promise.resolve();
             throw new Error('watch persistence unused in observability spec')
         },
         createWatchCursor: async () => {
+            await Promise.resolve();
             throw new Error('watch persistence unused in observability spec')
         },
-        getWatchCursor: async () => null,
-        pruneWatch: async () => ({ eventsDeleted: 0, cursorsDeleted: 0 }),
-        prune: async () => ({ eventsDeleted: 0, cursorsDeleted: 0 }),
+        getWatchCursor: async () => {
+            await Promise.resolve();
+            return null
+        },
+        pruneWatch: async () => {
+            await Promise.resolve();
+            return { eventsDeleted: 0, cursorsDeleted: 0 }
+        },
+        prune: async () => {
+            await Promise.resolve();
+            return { eventsDeleted: 0, cursorsDeleted: 0 }
+        },
         emitLogs: async (claims, records) => {
+            await Promise.resolve();
             if (state.failEmit) throw new Error('database unavailable')
             const inserted: { id: string; fingerprint: string }[] = []
             for (const record of records) {
@@ -314,11 +362,15 @@ function createRepo(overrides: Partial<FakeState> = {}) {
             }
             return inserted
         },
-        readLogRetentionPolicy: async () => state.retentionPolicy,
+        readLogRetentionPolicy: async () => {
+            await Promise.resolve();
+            return state.retentionPolicy
+        },
         logHistoryPage: async (
             claims,
             params: RuntimeLogHistoryQueryParams
         ) => {
+            await Promise.resolve();
             if (state.failHistory) throw new Error('database unavailable')
             let rows = filtered(claims, params)
             if (params.cursor !== undefined && params.cursor !== null) {
@@ -334,6 +386,7 @@ function createRepo(overrides: Partial<FakeState> = {}) {
             }
         },
         logHistoryTail: async (claims, params: RuntimeLogHistoryTailParams) => {
+            await Promise.resolve();
             if (state.failHistory) throw new Error('database unavailable')
             let rows = filtered(claims, params)
             if (params.after !== undefined && params.after !== null) {
@@ -352,6 +405,7 @@ function createRepo(overrides: Partial<FakeState> = {}) {
             claims,
             params: RuntimeLogHistoryAfterParams
         ) => {
+            await Promise.resolve();
             if (state.failHistory) throw new Error('database unavailable')
             const rows = filtered(claims, params).filter((candidate) =>
                 afterKeyset(candidate, params.cursor)
@@ -359,14 +413,17 @@ function createRepo(overrides: Partial<FakeState> = {}) {
             return sortAsc(rows).slice(0, params.limit)
         },
         listenLogChanges: async (onChange) => {
+            await Promise.resolve();
             if (state.failListen) throw new Error('listener unavailable')
             state.logListener = onChange
             return async () => {
+                await Promise.resolve();
                 state.closeListeners += 1
                 state.logListener = null
             }
         },
         scrapeSettings: async (claims) => {
+            await Promise.resolve();
             if (state.failScrape) throw new Error('database unavailable')
             if (
                 state.scrapeOrganizationId !== null &&
@@ -384,6 +441,7 @@ function createRepo(overrides: Partial<FakeState> = {}) {
             return state.scrapeSettings
         },
         metricCatalog: async (claims) => {
+            await Promise.resolve();
             if (state.failMetric) throw new Error('database unavailable')
             const rows: RuntimeMetricCatalogRow[] = []
             for (const dataset of state.metricDatasets) {
@@ -425,6 +483,7 @@ function createRepo(overrides: Partial<FakeState> = {}) {
             claims,
             params
         ): Promise<RuntimeMetricSeriesData> => {
+            await Promise.resolve();
             if (state.failMetric) throw new Error('database unavailable')
             const dataset = state.metricDatasets.find(
                 (entry) =>
@@ -464,6 +523,7 @@ function createRepo(overrides: Partial<FakeState> = {}) {
             }
         },
         recordUsageSamples: async (claims, samples) => {
+            await Promise.resolve();
             if (state.failUsageRecord) throw new Error('database unavailable')
             for (const sample of samples) {
                 state.usage.set(sample.sampleKey, {
@@ -484,6 +544,7 @@ function createRepo(overrides: Partial<FakeState> = {}) {
             return samples.length
         },
         usageSeries: async (claims, from) => {
+            await Promise.resolve();
             if (state.failUsageRead) throw new Error('database unavailable')
             return [...state.usage.values()]
                 .filter(

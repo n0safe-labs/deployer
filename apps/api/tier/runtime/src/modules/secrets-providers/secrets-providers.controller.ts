@@ -15,8 +15,8 @@ import {
     requirePlatformRole,
 } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
-import { PlatformSecretAccess } from './secrets-providers.access'
 import { SecretsProviders } from './secrets-provider.service'
+import { PlatformSecretAccess } from './secrets-providers.access'
 
 /**
  * Registering an external secrets provider is an operational act: its token can

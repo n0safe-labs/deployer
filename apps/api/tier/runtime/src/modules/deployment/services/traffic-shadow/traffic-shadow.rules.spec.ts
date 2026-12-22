@@ -104,7 +104,7 @@ describe('traffic shadow pure rules', () => {
         expect(
             validateShadowPolicy({
                 environment: 'production',
-                candidate: { network: 'private' } as never,
+                candidate: { network: 'private' },
                 samplePercent: 10,
             })
         ).toMatchObject({ ok: false, code: 'shadow_target_invalid' })

@@ -3,8 +3,9 @@ import { Context, Effect, Option } from 'effect'
 import { DockerEngine } from '@deployer/docker'
 import type { ReleaseGateCandidateTarget } from '@deployer/runtime-contracts/modules/deployment/release-gate'
 
-import type { TrafficShadowRefusalCode } from './traffic-shadow.errors'
 import { resolveShadowBackendUrl } from './traffic-shadow.rules'
+
+import type { TrafficShadowRefusalCode } from './traffic-shadow.errors'
 
 export type TrafficShadowTargetResolution =
     | {
@@ -24,7 +25,7 @@ export type TrafficShadowTargetResolution =
 export type TrafficShadowTargetResolverShape = {
     readonly resolve: (input: {
         readonly candidate: ReleaseGateCandidateTarget
-    }) => Effect.Effect<TrafficShadowTargetResolution, never>
+    }) => Effect.Effect<TrafficShadowTargetResolution>
 }
 
 const SHADOW_TARGET_MANUAL_PATH =
@@ -102,7 +103,7 @@ export class TrafficShadowTargetResolver extends Context.Service<
                         .pipe(
                             Effect.map((info) => ({
                                 ok: true as const,
-                                running: info.State?.Running ?? true,
+                                running: info.State.Running,
                             })),
                             Effect.catch((error) =>
                                 Effect.succeed({

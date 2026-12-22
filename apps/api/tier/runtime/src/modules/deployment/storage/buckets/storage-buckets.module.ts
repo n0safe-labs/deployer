@@ -9,11 +9,11 @@ import { BucketCredentialIssuerPort } from './bucket-credential-issuer.port'
 import { StorageBucketLookupPort } from './bucket-lookup.port'
 import { BucketS3Transport } from './bucket-s3-transport.port'
 import { createMinioAdminClient } from './minio-admin/minio-admin.client'
-import { ObjectStorageConfigPort } from './object-storage-config.port'
 import {
     resolveObjectStorageConfig,
     type ObjectStorageConfig,
 } from './object-storage/object-storage.config'
+import { ObjectStorageConfigPort } from './object-storage-config.port'
 import { StorageBucketController } from './storage-bucket.controller'
 import { StorageBucketRepository } from './storage-bucket.repository'
 import { StorageBucketService } from './storage-bucket.service'

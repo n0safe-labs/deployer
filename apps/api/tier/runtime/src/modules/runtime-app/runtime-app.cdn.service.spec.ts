@@ -16,12 +16,6 @@ import {
 } from '../cdn/cdn.provider'
 
 import {
-    CDN_CONFIGURATION_DEPENDENCY,
-    CDN_CONFIGURATION_MANUAL_PATH,
-    CDN_PROVIDER_DEPENDENCY,
-    CDN_PROVIDER_MANUAL_PATH,
-} from './runtime-app.cdn.rules'
-import {
     RuntimeAppCdnRepository,
     type RuntimeAppCdnAuditOutcome,
     type RuntimeAppCdnConfigRecord,
@@ -29,6 +23,12 @@ import {
     type RuntimeAppCdnPurgeUpdatePatch,
     type RuntimeAppCdnRepositoryShape,
 } from './runtime-app.cdn.repository'
+import {
+    CDN_CONFIGURATION_DEPENDENCY,
+    CDN_CONFIGURATION_MANUAL_PATH,
+    CDN_PROVIDER_DEPENDENCY,
+    CDN_PROVIDER_MANUAL_PATH,
+} from './runtime-app.cdn.rules'
 import {
     RuntimeAppCdnPurgeService,
     type RuntimeAppCdnPurgeServiceOptions,
@@ -98,6 +98,7 @@ class MemoryCdnRepository implements RuntimeAppCdnRepositoryShape {
     failAudit = false
 
     async resolveAppHostsAndConfigs() {
+        await Promise.resolve();
         if (this.failResolve) throw new Error('db down')
         return {
             hosts: [...this.hosts],
@@ -108,6 +109,7 @@ class MemoryCdnRepository implements RuntimeAppCdnRepositoryShape {
     async insertPurgeRequest(
         input: RuntimeAppCdnPurgeRequestInsert
     ): Promise<RuntimeAppCdnPurgeRequestRow> {
+        await Promise.resolve();
         if (this.failInsert) throw new Error('insert failed')
         if (
             input.idempotencyKey !== null &&
@@ -161,6 +163,7 @@ class MemoryCdnRepository implements RuntimeAppCdnRepositoryShape {
         claims: WorkloadAssertionClaims,
         idempotencyKey: string
     ) {
+        await Promise.resolve();
         if (this.failFind) throw new Error('find failed')
         return (
             [...this.rows.values()].find(
@@ -175,11 +178,11 @@ class MemoryCdnRepository implements RuntimeAppCdnRepositoryShape {
     }
 
     async findPurge(claims: WorkloadAssertionClaims, id: string) {
+        await Promise.resolve();
         if (this.failFind) throw new Error('find failed')
         const row = this.rows.get(id)
         if (
-            row === undefined ||
-            row.organizationId !== claims.organizationId ||
+            row?.organizationId !== claims.organizationId ||
             row.serviceId !== claims.serviceId ||
             row.deploymentId !== claims.deploymentId ||
             row.workloadId !== claims.sub
@@ -193,6 +196,7 @@ class MemoryCdnRepository implements RuntimeAppCdnRepositoryShape {
         claims: WorkloadAssertionClaims,
         filters: RuntimeAppCdnPurgeListFilters
     ) {
+        await Promise.resolve();
         if (this.failList) throw new Error('list failed')
         return [...this.rows.values()]
             .filter(
@@ -224,6 +228,7 @@ class MemoryCdnRepository implements RuntimeAppCdnRepositoryShape {
         id: string,
         patch: RuntimeAppCdnPurgeUpdatePatch
     ) {
+        await Promise.resolve();
         if (this.failUpdate) throw new Error('update failed')
         const row = await this.findPurge(claims, id)
         if (row === null) return null
@@ -264,6 +269,7 @@ class MemoryCdnRepository implements RuntimeAppCdnRepositoryShape {
         claims: WorkloadAssertionClaims,
         since: Date
     ): Promise<number> {
+        await Promise.resolve();
         return [...this.rows.values()].filter(
             (row) =>
                 row.organizationId === claims.organizationId &&
@@ -283,6 +289,7 @@ class MemoryCdnRepository implements RuntimeAppCdnRepositoryShape {
         reason?: string | null,
         metadata?: Record<string, unknown> | null
     ): Promise<void> {
+        await Promise.resolve();
         if (this.failAudit) throw new Error('audit failed')
         this.audits.push({
             claims,
@@ -827,7 +834,7 @@ describe('RuntimeAppCdnPurgeService create/list/get', () => {
             repo.audits.some(
                 (audit) =>
                     audit.reason === null &&
-                    audit.metadata?.['idempotentReplay'] === true
+                    audit.metadata?.idempotentReplay === true
             )
         ).toBe(true)
     })

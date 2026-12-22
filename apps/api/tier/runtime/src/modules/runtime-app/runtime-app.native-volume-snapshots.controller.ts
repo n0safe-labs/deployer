@@ -11,6 +11,7 @@ import {
     domainAppVolumeSnapshotsListContract,
     runtimeVolumeSnapshotsListQuerySchema,
 } from '@deployer/runtime-app-contracts/modules/volume-snapshots/index'
+import type { RuntimeVolumeSnapshotBackupInput } from '@deployer/runtime-app-contracts/modules/volume-snapshots/index'
 
 import {
     G03_DELEGATED_REASON,
@@ -26,7 +27,6 @@ import {
 } from './runtime-app.g03.errors'
 import { RuntimeAppNativeVolumeSnapshotsService } from './runtime-app.native-volume-snapshots.service'
 
-import type { RuntimeVolumeSnapshotBackupInput } from '@deployer/runtime-app-contracts/modules/volume-snapshots/index'
 
 const SNAPSHOT_READ_SCOPES = [
     'storage.read',
@@ -117,7 +117,7 @@ export class RuntimeAppNativeVolumeSnapshotsController {
                 )
                 const service = yield* RuntimeAppNativeVolumeSnapshotsService
                 const builders = errors as unknown as G03ErrorBuilders
-                const body = bodyOf(input) as RuntimeVolumeSnapshotBackupInput
+                const body = bodyOf<RuntimeVolumeSnapshotBackupInput>(input)
                 return yield* service
                     .backupOperation(
                         claims,

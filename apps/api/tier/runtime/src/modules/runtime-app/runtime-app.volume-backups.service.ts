@@ -36,24 +36,6 @@ import {
     NativeVolumeSnapshotError,
     NativeVolumeSnapshotPort,
 } from './runtime-app.native-volume-snapshots.port'
-import type {
-    RuntimeAppNativeVolumeSnapshotsService,
-    RuntimeNativeVolumeSnapshotRequirements,
-} from './runtime-app.native-volume-snapshots.service'
-import {
-    RuntimeAppVolumeBackupsRepository,
-    type RuntimeAppVolumeBackupAuditEvent,
-    type RuntimeAppVolumeBackupsRepositoryShape,
-    recordRuntimeAppVolumeBackupAudit,
-} from './runtime-app.volume-backups.repository'
-import {
-    RuntimeVolumeBackupStorePort,
-    RuntimeVolumeBackupStatePort,
-    type RuntimeVolumeBackupStoreShape,
-    type VolumeBackupArtifactRef,
-    type VolumeBackupStoreCreateResult,
-    type VolumeBackupStoreDrillResult,
-} from './runtime-app.volume-backups.ports'
 import {
     backupConflict,
     backupForbidden,
@@ -64,7 +46,20 @@ import {
     invalidBackupArgument,
 } from './runtime-app.volume-backups.errors'
 import {
-    DRILL_TARGET_MANUAL_PATH,
+    RuntimeVolumeBackupStorePort,
+    RuntimeVolumeBackupStatePort,
+    type VolumeBackupArtifactRef,
+    type VolumeBackupStoreCreateResult,
+    type VolumeBackupStoreDrillResult,
+} from './runtime-app.volume-backups.ports'
+import {
+    RuntimeAppVolumeBackupsRepository,
+    type RuntimeAppVolumeBackupAuditEvent,
+    type RuntimeAppVolumeBackupsRepositoryShape,
+    recordRuntimeAppVolumeBackupAudit,
+} from './runtime-app.volume-backups.repository'
+import {
+    
     NATIVE_SNAPSHOT_MANUAL_PATH,
     RUNTIME_VOLUME_BACKUP_QUOTA_PER_VOLUME,
     VOLUME_BACKUP_PROVIDERS,
@@ -87,6 +82,11 @@ import {
     validateVolumeBackupName,
     volumeBackupRequestHash,
 } from './runtime-app.volume-backups.rules'
+
+import type {
+    RuntimeAppNativeVolumeSnapshotsService,
+    RuntimeNativeVolumeSnapshotRequirements,
+} from './runtime-app.native-volume-snapshots.service'
 
 export type RuntimeAppVolumeBackupsServiceOptions = {
     readonly now?: () => Date
@@ -204,7 +204,7 @@ function artifactRefOf(
         storageLocation: row.storageLocation,
         credentialRef: row.credentialRef,
         checksum: row.checksum,
-        manifest: row.manifest ?? {},
+        manifest: row.manifest,
     }
 }
 
@@ -245,7 +245,7 @@ function auditOf(
         readonly metadata?: Record<string, unknown>
         readonly createdAt: Date
     }
-): Effect.Effect<void, never> {
+): Effect.Effect<void> {
     const event: RuntimeAppVolumeBackupAuditEvent = {
         claims,
         action: input.action,
@@ -479,12 +479,13 @@ function checkIdempotentReplay<T>(input: {
     RuntimeAppG03Error
 > {
     if (input.key === null) return Effect.succeed({ kind: 'none' as const })
+    const idempotencyKey = input.key
     return Effect.gen(function* () {
         const existing = yield* attemptStore(() =>
             input.repository.findRunByIdempotency({
                 claims: input.claims,
                 kind: input.kind,
-                idempotencyKey: input.key as string,
+                idempotencyKey,
             })
         )
         if (existing === null) return { kind: 'none' as const }
@@ -572,11 +573,12 @@ function storeFailure(
                 },
             })
         ).pipe(Effect.catch(() => Effect.succeed(null)))
-        if (input.markBackupFailed === true && input.backupId !== null) {
+        const backupId = input.backupId
+        if (input.markBackupFailed === true && backupId !== null) {
             yield* attemptStore(() =>
                 repository.markBackupFailed({
                     claims,
-                    backupId: input.backupId as string,
+                    backupId,
                     error: safeBackupErrorText(input.error),
                     updatedAt: input.now,
                 })
@@ -906,7 +908,7 @@ export class RuntimeAppVolumeBackupsService extends Context.Service<
                 const now = this.now()
                 const repository = yield* RuntimeAppVolumeBackupsRepository
                 const action = 'storage.volume_backup.create'
-                const validation = validateBackupCreateInput(input ?? {})
+                const validation = validateBackupCreateInput(input)
                 if (!validation.ok) {
                     yield* auditOf(repository, claims, {
                         action,
@@ -1315,10 +1317,19 @@ export class RuntimeAppVolumeBackupsService extends Context.Service<
                     return completed.result
                 }
 
-                const binding = localBinding as Extract<
-                    ResolvedStorageBinding,
-                    { storageType: 'volume' | 'local' | 'nfs' }
-                >
+                if (localBinding === null) {
+                    return yield* Effect.fail(
+                        backupUnavailable(
+                            'volume_backup_store_unavailable',
+                            'The storage binding for this volume is unavailable',
+                            {
+                                dependency: 'storage-provider',
+                                manualPath: VOLUME_BACKUP_STORE_MANUAL_PATH,
+                            }
+                        )
+                    )
+                }
+                const binding = localBinding
                 const store = yield* RuntimeVolumeBackupStorePort
                 const createResult = yield* Effect.result(
                     store.create({
@@ -1421,26 +1432,9 @@ export class RuntimeAppVolumeBackupsService extends Context.Service<
                         invalidBackupArgument(idResult.reason, idResult.message)
                     )
                 }
-                if (input?.confirm !== true) {
-                    yield* auditOf(repository, claims, {
-                        action,
-                        resourceId: idResult.value,
-                        outcome: 'denied',
-                        reason: 'invalid_backup_input',
-                        metadata: {},
-                        createdAt: now,
-                    })
-                    return yield* Effect.fail(
-                        invalidBackupArgument(
-                            'invalid_backup_input',
-                            'Restore requires confirm: true'
-                        )
-                    )
-                }
                 let targetVolumeName: string | null = null
                 if (
-                    input.targetVolumeName !== undefined &&
-                    input.targetVolumeName !== null
+                    input.targetVolumeName !== undefined
                 ) {
                     const targetResult = validateVolumeBackupName(
                         input.targetVolumeName
@@ -1702,7 +1696,7 @@ export class RuntimeAppVolumeBackupsService extends Context.Service<
                         })
                     }
                     const snapshotRef = nativeSnapshotRefOf(
-                        artifact.manifest ?? {}
+                        artifact.manifest
                     )
                     const outcomeResult = yield* Effect.result(
                         nativeOption.value
@@ -2123,9 +2117,7 @@ export class RuntimeAppVolumeBackupsService extends Context.Service<
                     })
                 }
                 if (!drill.manifestValid) {
-                    const failedMessage =
-                        drill.message ??
-                        'The restored archive does not match the recorded backup manifest'
+                    const failedMessage = drill.message
                     const completed =
                         yield* completeRun<RuntimeVolumeBackupDrill>(
                             repository,
@@ -2161,9 +2153,7 @@ export class RuntimeAppVolumeBackupsService extends Context.Service<
                     })
                     return completed.result
                 }
-                const message =
-                    drill.message ??
-                    `Restore drill extracted ${String(drill.restoredFileCount ?? 0)} files into an isolated directory; the live volume was not touched`
+                const message = drill.message
                 const completed = yield* completeRun<RuntimeVolumeBackupDrill>(
                     repository,
                     claims,
@@ -2347,7 +2337,7 @@ export class RuntimeAppVolumeBackupsService extends Context.Service<
                         })
                     }
                     const snapshotRef = nativeSnapshotRefOf(
-                        artifact.manifest ?? {}
+                        artifact.manifest
                     )
                     const outcomeResult = yield* Effect.result(
                         nativeOption.value

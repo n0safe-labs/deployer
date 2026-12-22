@@ -5,11 +5,6 @@ import { ControlPlaneLeaderService } from '@deployer/shared/core/modules/databas
 
 import { ManagedDatabaseRuntimeStoreError } from './managed-database-non-docker.errors'
 import {
-    ManagedDatabaseNonDockerRepository,
-    type ManagedDatabaseRuntimeOperationRecord,
-    type ManagedDatabaseRuntimeResourceRecord,
-} from './managed-database-non-docker.repository'
-import {
     MANAGED_DATABASE_NON_DOCKER_RECONCILE_DEFAULT_BATCH_SIZE,
     MANAGED_DATABASE_NON_DOCKER_RECONCILE_DEFAULT_INTERVAL_MS,
     MANAGED_DATABASE_NON_DOCKER_RECONCILE_LEASE,
@@ -17,6 +12,11 @@ import {
     managedDatabaseNonDockerReconcileKey,
     resolveManagedDatabaseNonDockerReconcileConfig,
 } from './managed-database-non-docker.reconcile.worker'
+import {
+    ManagedDatabaseNonDockerRepository,
+    type ManagedDatabaseRuntimeOperationRecord,
+    type ManagedDatabaseRuntimeResourceRecord,
+} from './managed-database-non-docker.repository'
 import { ManagedDatabaseNonDockerLifecycleService } from './managed-database-non-docker.service'
 
 const NOW = new Date('2026-12-22T12:00:00.000Z')
@@ -94,23 +94,23 @@ function repository(
     candidates: ManagedDatabaseRuntimeResourceRecord[],
     options: { fail?: string } = {}
 ) {
-    const listReconcileCandidates = vi.fn(async (input: { limit: number }) => {
+    const listReconcileCandidates = vi.fn((input: { limit: number }) => {
         if (options.fail !== undefined) throw new Error(options.fail)
         return candidates.slice(0, input.limit)
     })
     return {
         listReconcileCandidates,
-        beginOperation: async () => {
+        beginOperation: () => {
             throw new Error('not used')
         },
-        finishOperation: async () => {
+        finishOperation: () => {
             throw new Error('not used')
         },
-        upsertResource: async () => {
+        upsertResource: () => {
             throw new Error('not used')
         },
-        getResource: async () => null,
-        listResources: async () => [],
+        getResource: () => null,
+        listResources: () => [],
     }
 }
 
@@ -299,7 +299,7 @@ describe('ManagedDatabaseNonDockerReconcileWorker', () => {
         })
     })
 
-    it('uses the same bucket key within a window and a new key after it', async () => {
+    it('uses the same bucket key within a window and a new key after it', () => {
         const keyAt = (now: Date) =>
             managedDatabaseNonDockerReconcileKey(
                 Math.floor(now.getTime() / 300_000)

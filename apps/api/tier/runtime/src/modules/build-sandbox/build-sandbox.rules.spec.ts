@@ -34,10 +34,8 @@ const OTHER_IMAGE_DIGEST = `ghcr.io/acme/web@sha256:${'b'.repeat(64)}`
 const KEY_PAIR = generateKeyPairSync('ed25519')
 const PRIVATE_KEY_PEM = KEY_PAIR.privateKey
     .export({ type: 'pkcs8', format: 'pem' })
-    .toString()
 const PUBLIC_KEY_PEM = KEY_PAIR.publicKey
     .export({ type: 'spki', format: 'pem' })
-    .toString()
 
 function worker(
     over: Partial<BuilderWorkerCandidate> & { readonly id: string }
@@ -58,8 +56,7 @@ function worker(
 
 describe('builder isolation', () => {
     it('accepts a rootless non-root builder spec', () => {
-        expect(() =>
-            assertBuilderIsolation({
+        expect(() => { assertBuilderIsolation({
                 memberKind: BUILDER_MEMBER_KIND,
                 nodeId: 'builder-1',
                 rootless: true,
@@ -72,7 +69,7 @@ describe('builder isolation', () => {
                 hostBinds: [],
                 endpoint: 'unix:///run/deployer-builder/worker-1.sock',
                 env: { BUILDKIT_PROGRESS: 'plain' },
-            })
+            }); }
         ).not.toThrow()
     })
 
@@ -107,13 +104,12 @@ describe('builder isolation', () => {
         ]
         for (const [name, spec] of cases) {
             expect(
-                () =>
-                    assertBuilderIsolation({
+                () => { assertBuilderIsolation({
                         memberKind: BUILDER_MEMBER_KIND,
                         nodeId: 'builder-1',
                         rootless: true,
                         ...spec,
-                    }),
+                    }); },
                 name
             ).toThrow(BuildWorkerIsolationViolation)
         }
@@ -448,8 +444,7 @@ describe('build job dispatch planning', () => {
 
     it('verifies an active lease owner and refuses lost or expired leases', () => {
         const now = new Date('2026-12-16T10:00:30.000Z')
-        expect(() =>
-            assertJobLeaseHeld(
+        expect(() => { assertJobLeaseHeld(
                 {
                     id: 'job-1',
                     status: 'dispatched',
@@ -459,7 +454,7 @@ describe('build job dispatch planning', () => {
                 },
                 'lease-1',
                 now
-            )
+            ); }
         ).not.toThrow()
         for (const lease of [
             {
@@ -483,12 +478,11 @@ describe('build job dispatch planning', () => {
                 status: 'succeeded',
             },
         ]) {
-            expect(() =>
-                assertJobLeaseHeld(
+            expect(() => { assertJobLeaseHeld(
                     { id: 'job-1', attempts: 1, ...lease },
                     'lease-1',
                     now
-                )
+                ); }
             ).toThrow(BuildJobLeaseLost)
         }
     })

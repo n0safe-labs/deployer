@@ -13,6 +13,7 @@ import { ProjectAccessService } from '@deployer/shared/core/modules/project/serv
 import { runWithTenant } from '@deployer/shared/core/modules/tenant/tenant-context'
 
 import { DeploymentRepositoryPort } from '../../deployment/ports/deployment-repository.port'
+
 import { SloRollbackController } from './slo-rollback.controller'
 import { sloRollbackRefused } from './slo-rollback.errors'
 import { SloRollbackExecutor } from './slo-rollback.executor'
@@ -91,7 +92,7 @@ function call<T>(
                 Context.add(CurrentActor, Actor.user('user-1', 'user', 's1')),
                 Context.add(SloRollbackService, service as never),
                 Context.add(DeploymentRepositoryPort, {
-                    getServiceProjectId: async () => PROJECT,
+                    getServiceProjectId: () => PROJECT,
                 } as never),
                 Context.add(ProjectAccessService, {
                     assertProjectAccess: () => Effect.succeed({ id: PROJECT }),

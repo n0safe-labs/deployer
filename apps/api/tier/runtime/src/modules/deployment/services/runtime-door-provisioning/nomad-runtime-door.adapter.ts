@@ -449,7 +449,7 @@ class NomadRuntimeDoorAdapterImpl implements NomadRuntimeDoorAdapterShape {
         input: Parameters<NomadRuntimeDoorAdapterShape['deleteJob']>[0]
     ): ReturnType<NomadRuntimeDoorAdapterShape['deleteJob']> {
         return Effect.gen({ self: this }, function* () {
-            const purge = input.purge === undefined ? true : input.purge
+            const purge = input.purge ?? true
             const path = `/v1/job/${encodeURIComponent(input.jobId)}?purge=${purge ? 'true' : 'false'}`
             const response = yield* this.send(input.config, 'DELETE', path)
             if (!response.ok && response.status !== 404) {

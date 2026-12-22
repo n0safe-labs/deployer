@@ -70,10 +70,8 @@ export function webhookEventScope(
     event: CoreDomainEventEnvelope
 ): WebhookEventScope {
     const metadata =
-        event.metadata !== null &&
-        typeof event.metadata === 'object' &&
-        event.metadata !== undefined
-            ? (event.metadata as Record<string, unknown>)
+        event.metadata !== null && typeof event.metadata === 'object'
+            ? event.metadata
             : {}
     const payload =
         event.payload !== null && typeof event.payload === 'object'

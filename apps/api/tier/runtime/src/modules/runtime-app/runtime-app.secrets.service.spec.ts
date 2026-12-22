@@ -17,16 +17,7 @@ import type {
 } from '@deployer/schema/global/runtime/runtime-app-secrets'
 
 import { registerExternalSecretProviders } from '../secrets-providers/external-secret-reference'
-import {
-    RuntimeAppSecretsConflictError,
-    RuntimeAppSecretsForbiddenError,
-    RuntimeAppSecretsInvalidArgumentError,
-    RuntimeAppSecretsNotFoundError,
-    RuntimeAppSecretsPreconditionError,
-    RuntimeAppSecretsService,
-    RuntimeAppSecretsUnavailableError,
-} from './runtime-app.secrets.service'
-import { assertNoSecretValue } from './runtime-app.secrets.rules'
+
 import {
     RuntimeAppSecretsRepository,
     type RuntimeAppSecretsRepositoryShape,
@@ -34,6 +25,15 @@ import {
     type RuntimeSecretReferenceBindingRow,
     type RuntimeSecretRotateVariableInput,
 } from './runtime-app.secrets.repository'
+import { assertNoSecretValue } from './runtime-app.secrets.rules'
+import {
+    RuntimeAppSecretsConflictError,
+    RuntimeAppSecretsForbiddenError,
+    RuntimeAppSecretsNotFoundError,
+    RuntimeAppSecretsPreconditionError,
+    RuntimeAppSecretsService,
+    RuntimeAppSecretsUnavailableError,
+} from './runtime-app.secrets.service'
 
 const NOW = new Date('2026-01-02T00:00:00.000Z')
 const EXPIRES = new Date('2026-01-02T00:05:00.000Z')
@@ -215,32 +215,34 @@ function createFakeRepository(
     fake: FakeState
 ): RuntimeAppSecretsRepositoryShape {
     const repository: RuntimeAppSecretsRepositoryShape = {
-        environmentVariableRows: async () => {
+        environmentVariableRows: () => {
             if (fake.failEnvRows === true) {
-                throw new Error('database unavailable')
+                return Promise.reject(new Error('database unavailable'))
             }
-            return fake.envRows
+            return Promise.resolve(fake.envRows)
         },
-        serviceEnvironmentMap: async () => fake.serviceMap,
-        secretReferenceBindings: async () => fake.bindings,
-        secretGrants: async (_claims, ref) =>
-            fake.grants.filter(
-                (grant) =>
-                    grant.organizationId === claims.organizationId &&
-                    grant.secretRef === ref &&
-                    (grant.projectId === null ||
-                        grant.projectId === claims.projectId) &&
-                    (grant.environmentId === null ||
-                        grant.environmentId === claims.environmentId) &&
-                    (grant.serviceId === null ||
-                        grant.serviceId === claims.serviceId)
+        serviceEnvironmentMap: () => Promise.resolve(fake.serviceMap),
+        secretReferenceBindings: () => Promise.resolve(fake.bindings),
+        secretGrants: (_claims, ref) =>
+            Promise.resolve(
+                fake.grants.filter(
+                    (grant) =>
+                        grant.organizationId === claims.organizationId &&
+                        grant.secretRef === ref &&
+                        (grant.projectId === null ||
+                            grant.projectId === claims.projectId) &&
+                        (grant.environmentId === null ||
+                            grant.environmentId === claims.environmentId) &&
+                        (grant.serviceId === null ||
+                            grant.serviceId === claims.serviceId)
+                )
             ),
-        insertLease: async (input) => {
+        insertLease: (input) => {
             const row = leaseFromInsert(input)
             fake.leases.push(row)
-            return row
+            return Promise.resolve(row)
         },
-        revokeActiveLeases: async (input) => {
+        revokeActiveLeases: (input) => {
             const revoked: string[] = []
             fake.leases = fake.leases.map((lease) => {
                 if (
@@ -258,46 +260,50 @@ function createFakeRepository(
                 revoked.push(lease.id)
                 return { ...lease, status: 'revoked', revokedAt: input.now }
             })
-            return revoked
+            return Promise.resolve(revoked)
         },
-        markLeaseUsed: async (id, now) => {
+        markLeaseUsed: (id, now) => {
             fake.leases = fake.leases.map((lease) =>
                 lease.id === id
                     ? { ...lease, status: 'used', usedAt: now }
                     : lease
             )
+            return Promise.resolve()
         },
-        updateLeaseStatus: async (id, status, patch = {}) => {
+        updateLeaseStatus: (id, status, patch = {}) => {
             fake.leases = fake.leases.map((lease) =>
                 lease.id === id ? { ...lease, status, ...patch } : lease
             )
+            return Promise.resolve()
         },
-        recordAudit: async (event) => {
+        recordAudit: (event) => {
             if (fake.failAudit === true) {
-                throw new Error('audit unavailable')
+                return Promise.reject(new Error('audit unavailable'))
             }
             fake.audits.push(event)
+            return Promise.resolve()
         },
-        rotateEnvironmentVariable: async (input) => {
+        rotateEnvironmentVariable: (input) => {
             fake.rotationCalls.push(input)
-            if (fake.conflictOnRotate === true) return null
+            if (fake.conflictOnRotate === true) return Promise.resolve(null)
             const env = fake.envRows.find((row) => row.id === input.id)
             const binding = fake.bindings.find(
                 (row) => row.variableId === input.id
             )
-            if (env === undefined && binding === undefined) return null
+            if (env === undefined && binding === undefined)
+                return Promise.resolve(null)
             if (
                 env !== undefined &&
                 env.secretVersion !== input.expectedVersion
             ) {
-                return null
+                return Promise.resolve(null)
             }
             if (
                 env === undefined &&
                 binding !== undefined &&
                 binding.secretVersion !== input.expectedVersion
             ) {
-                return null
+                return Promise.resolve(null)
             }
             const nextVersion = input.expectedVersion + 1
             if (env !== undefined) {
@@ -326,7 +332,10 @@ function createFakeRepository(
                         : row
                 )
             }
-            return { id: input.id, secretVersion: nextVersion }
+            return Promise.resolve({
+                id: input.id,
+                secretVersion: nextVersion,
+            })
         },
     }
     return repository
@@ -685,7 +694,7 @@ describe('runtime-app secrets service', () => {
     })
 
     it('reads an external provider secret through the installed provider', async () => {
-        const resolve = vi.fn(async () => 'vault-secret-value')
+        const resolve = vi.fn(() => Promise.resolve('vault-secret-value'))
         registerExternalSecretProviders([{ provider: 'vault', resolve }])
         const fake = state({
             envRows: [
@@ -728,15 +737,16 @@ describe('runtime-app secrets service', () => {
             [
                 {
                     provider: 'vault' as const,
-                    resolve: async () => null,
+                    resolve: () => Promise.resolve(null),
                 },
             ],
             [
                 {
                     provider: 'vault' as const,
-                    resolve: async () => {
-                        throw new Error('provider leaked vault-secret-value')
-                    },
+                    resolve: () =>
+                        Promise.reject(
+                            new Error('provider leaked vault-secret-value')
+                        ),
                 },
             ],
         ]) {

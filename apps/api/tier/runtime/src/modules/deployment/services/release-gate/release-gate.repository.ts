@@ -1,6 +1,11 @@
 import { and, desc, eq } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
+import type {
+    ReleaseGateCandidateTarget,
+    ReleaseGateCheckResult,
+    ReleaseGateRun,
+} from '@deployer/runtime-contracts/modules/deployment/release-gate'
 import { services } from '@deployer/schema/global/project/deployment'
 import { deployments } from '@deployer/schema/global/runtime/deployment'
 import {
@@ -9,11 +14,6 @@ import {
     type ReleaseGateRunStatus,
 } from '@deployer/schema/global/runtime/release-gate'
 import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/database/services/global-database.service'
-import type {
-    ReleaseGateCandidateTarget,
-    ReleaseGateCheckResult,
-    ReleaseGateRun,
-} from '@deployer/runtime-contracts/modules/deployment/release-gate'
 
 import {
     releaseGateStorageFailed,
@@ -91,8 +91,8 @@ function toRun(row: typeof releaseGateRuns.$inferSelect): ReleaseGateRun {
         serviceId: row.serviceId,
         environment: row.environment,
         status: row.status,
-        candidate: row.candidate as ReleaseGateCandidateTarget,
-        checks: row.checks as ReleaseGateCheckResult[],
+        candidate: row.candidate,
+        checks: row.checks,
         refusalCode: row.refusalCode,
         error: row.error,
         startedAt: row.startedAt.toISOString(),
@@ -121,7 +121,8 @@ export class ReleaseGateRepository extends Context.Service<
             deploymentId: string
         ): ReturnType<ReleaseGateRepositoryShape['findDeploymentScope']> {
             return Effect.tryPromise({
-                try: async () => {
+                try: async (signal) => {
+                    signal.throwIfAborted()
                     const rows = await this.databaseService.db
                         .select({
                             organizationId: deployments.organizationId,
@@ -151,7 +152,8 @@ export class ReleaseGateRepository extends Context.Service<
             input: ReleaseGateRunInsert
         ): ReturnType<ReleaseGateRepositoryShape['insertRun']> {
             return Effect.tryPromise({
-                try: async () => {
+                try: async (signal) => {
+                    signal.throwIfAborted()
                     const rows = await this.databaseService.db
                         .insert(releaseGateRuns)
                         .values({
@@ -191,7 +193,8 @@ export class ReleaseGateRepository extends Context.Service<
             input: ReleaseGateRunFinish
         ): ReturnType<ReleaseGateRepositoryShape['finishRun']> {
             return Effect.tryPromise({
-                try: async () => {
+                try: async (signal) => {
+                    signal.throwIfAborted()
                     const rows = await this.databaseService.db
                         .update(releaseGateRuns)
                         .set({
@@ -233,7 +236,8 @@ export class ReleaseGateRepository extends Context.Service<
             deploymentId: string
         ): ReturnType<ReleaseGateRepositoryShape['findLatestRun']> {
             return Effect.tryPromise({
-                try: async () => {
+                try: async (signal) => {
+                    signal.throwIfAborted()
                     const rows = await this.databaseService.db
                         .select()
                         .from(releaseGateRuns)
@@ -267,7 +271,8 @@ export class ReleaseGateRepository extends Context.Service<
             limit: number
         ): ReturnType<ReleaseGateRepositoryShape['listRuns']> {
             return Effect.tryPromise({
-                try: async () => {
+                try: async (signal) => {
+                    signal.throwIfAborted()
                     const rows = await this.databaseService.db
                         .select()
                         .from(releaseGateRuns)

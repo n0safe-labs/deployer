@@ -1,12 +1,12 @@
-import { Context, Effect } from 'effect'
 import { and, asc, eq, gte, inArray, or, sql } from 'drizzle-orm'
+import { Context, Effect } from 'effect'
 
 import type { WorkloadAssertionClaims } from '@deployer/runtime-app-contracts'
 import type { StorageBucketStatus } from '@deployer/schema/global/platform/storage-bucket'
 import { storageBuckets } from '@deployer/schema/global/platform/storage-bucket'
 import { services } from '@deployer/schema/global/project/deployment'
-import { managedDatabases } from '@deployer/schema/global/runtime/managed-database'
 import { deployments } from '@deployer/schema/global/runtime/deployment'
+import { managedDatabases } from '@deployer/schema/global/runtime/managed-database'
 import {
     runtimeAppAuditEvents,
     type RuntimeAppAuditOutcome,
@@ -293,7 +293,7 @@ export class RuntimeAppG03Repository extends Context.Service<
                     )
                 )
             const count = rows[0]?.count
-            return typeof count === 'number' ? count : Number(count ?? 0)
+            return typeof count === 'number' ? count : ( 0)
         }
 
         async recordAudit(event: RuntimeAppG03AuditEvent): Promise<void> {
@@ -469,7 +469,7 @@ export class RuntimeAppG03Repository extends Context.Service<
 export function recordRuntimeAppG03Audit(
     repository: Pick<RuntimeAppG03RepositoryShape, 'recordAudit'>,
     event: RuntimeAppG03AuditEvent
-): Effect.Effect<void, never> {
+): Effect.Effect<void> {
     return Effect.tryPromise({
         try: async (signal) => {
             signal.throwIfAborted()

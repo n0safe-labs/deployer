@@ -1,14 +1,11 @@
-import { randomUUID } from 'node:crypto'
 
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import type {
     ScheduleExecutorMapping,
-    ScheduleExecutorMappingStatus,
     ScheduleExecutorOperation,
     ScheduleExecutorOperationAction,
-    ScheduleExecutorOperationStatus,
     ScheduleExecutorProvider,
 } from '@deployer/runtime-contracts/modules/schedule-executors/schemas'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
@@ -240,7 +237,7 @@ class MemoryRepository implements ScheduleExecutorRepositoryShape {
                     mapping.scheduleId === scheduleId &&
                     mapping.provider === provider
             ) ?? null
-        if (current === null || current.rowVersion !== expectedRowVersion) {
+        if (current?.rowVersion !== expectedRowVersion) {
             return Effect.succeed(null)
         }
         const next: ScheduleExecutorMapping = {
@@ -316,8 +313,7 @@ class MemoryRepository implements ScheduleExecutorRepositoryShape {
     updateOperation(organizationId: string, id: string, patch: OperationPatch) {
         const current = this.operations.get(id)
         if (
-            current === undefined ||
-            current.organizationId !== organizationId
+            current?.organizationId !== organizationId
         ) {
             return Effect.succeed(null)
         }

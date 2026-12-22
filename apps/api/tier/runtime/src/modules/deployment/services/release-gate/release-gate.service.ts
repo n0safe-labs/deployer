@@ -3,18 +3,18 @@ import { randomUUID } from 'node:crypto'
 import { Context, Effect } from 'effect'
 
 import type { PlatformRole, ProjectRole } from '@deployer/auth'
-import { ProjectAccessRepository } from '@deployer/shared/core/modules/project/repositories/project-access.repository'
-import {
-    ProjectAccessDenied,
-    ProjectAccessService,
-    ProjectNotFound,
-} from '@deployer/shared/core/modules/project/services/project-access.service'
 import type {
     ReleaseGateCheckResult,
     ReleaseGatePreview,
     ReleaseGateRun,
     ReleaseGateRunRequest,
 } from '@deployer/runtime-contracts/modules/deployment/release-gate'
+import { ProjectAccessRepository } from '@deployer/shared/core/modules/project/repositories/project-access.repository'
+import {
+    ProjectAccessDenied,
+    ProjectAccessService,
+    ProjectNotFound,
+} from '@deployer/shared/core/modules/project/services/project-access.service'
 
 import {
     RuntimeForbidden,
@@ -307,15 +307,14 @@ export class ReleaseGateService extends Context.Service<
 
         private runWithRetries<Observation>(input: {
             readonly retries: number
-            readonly run: () => Effect.Effect<Observation, never>
+            readonly run: () => Effect.Effect<Observation>
             readonly judge: (observation: Observation) => CheckJudgement
         }): Effect.Effect<
             {
                 readonly judgement: CheckJudgement
                 readonly observation: Observation
                 readonly attempts: number
-            },
-            never
+            }
         > {
             return Effect.gen(function* () {
                 let attempt = 0
@@ -336,7 +335,7 @@ export class ReleaseGateService extends Context.Service<
         private executeCheck(
             adapters: SmokeAdapters,
             check: PlannedSmokeCheck
-        ): Effect.Effect<ReleaseGateCheckResult, never> {
+        ): Effect.Effect<ReleaseGateCheckResult> {
             return Effect.gen({ self: this }, function* () {
                 const started = new Date()
                 if (check.kind === 'http') {

@@ -13,6 +13,7 @@ import {
 import { RuntimeLogsRepositoryPort } from '../logs.ports'
 import { toLogDrainRecords } from '../runtime-log-drain.mapping'
 import { RuntimeLogDrainSink } from '../runtime-log-drain.sink'
+
 import { RuntimeLogRetention } from './runtime-log-retention.service'
 
 const INITIAL_LOOKBACK_MS = 10 * 60 * 1000
@@ -164,8 +165,7 @@ export class RuntimeLogsCollector extends Context.Service<
                     repository.insertLogsNew(lines)
                 )
                 if (inserted.length > 0) {
-                    yield* Effect.sync(() =>
-                        drainSink.record(toLogDrainRecords(inserted))
+                    yield* Effect.sync(() => { drainSink.record(toLogDrainRecords(inserted)); }
                     ).pipe(
                         Effect.catchCause((cause) =>
                             Effect.logWarning(

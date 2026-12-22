@@ -591,7 +591,7 @@ describe('runtime-app jobs cancel and expiry races', () => {
 
         const repo = makeStrictJobsRepository()
         Object.defineProperty(repo, 'expireJobIfDue', {
-            value: async () => {
+            value: () => {
                 throw new Error('store down')
             },
         })

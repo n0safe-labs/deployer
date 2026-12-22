@@ -24,8 +24,11 @@ import {
     RuntimeAppG03Repository,
     type RuntimeAppG03RepositoryShape,
 } from './runtime-app.g03.repository'
-import type { WorkloadStorageSource } from './runtime-app.g03.rules'
 import { NativeVolumeSnapshotPort } from './runtime-app.native-volume-snapshots.port'
+import {
+    backupConflict,
+    backupPrecondition,
+} from './runtime-app.volume-backups.errors'
 import {
     RuntimeVolumeBackupStoreLive,
     RuntimeVolumeBackupStorePort,
@@ -38,10 +41,8 @@ import {
     type RuntimeAppVolumeBackupsRepositoryShape,
 } from './runtime-app.volume-backups.repository'
 import { RuntimeAppVolumeBackupsService } from './runtime-app.volume-backups.service'
-import {
-    backupConflict,
-    backupPrecondition,
-} from './runtime-app.volume-backups.errors'
+
+import type { WorkloadStorageSource } from './runtime-app.g03.rules'
 
 const NOW = new Date('2026-01-05T00:00:00.000Z')
 const OTHER_ID = '99999999-9999-4999-8999-999999999999'
@@ -255,6 +256,7 @@ function harness(options: HarnessOptions = {}) {
 
     const repository: RuntimeAppVolumeBackupsRepositoryShape = {
         countActiveBackups: async (_claims, volumeName) => {
+            await Promise.resolve();
             if (
                 options.countActive !== null &&
                 options.countActive !== undefined
@@ -269,11 +271,13 @@ function harness(options: HarnessOptions = {}) {
             ).length
         },
         insertBackup: async (input) => {
+            await Promise.resolve();
             const row = backupRow({ ...input })
             backups.set(row.id, row)
             return row
         },
         updateBackupReady: async (input) => {
+            await Promise.resolve();
             const row = backups.get(input.backupId)
             if (row === undefined || !matchesScope(row)) return null
             const updated: RuntimeAppVolumeBackupRow = {
@@ -291,6 +295,7 @@ function harness(options: HarnessOptions = {}) {
             return updated
         },
         markBackupFailed: async (input) => {
+            await Promise.resolve();
             const row = backups.get(input.backupId)
             if (row === undefined) return
             backups.set(row.id, {
@@ -301,6 +306,7 @@ function harness(options: HarnessOptions = {}) {
             })
         },
         markBackupDeleted: async (input) => {
+            await Promise.resolve();
             const row = backups.get(input.backupId)
             if (row === undefined) return
             backups.set(row.id, {
@@ -310,10 +316,9 @@ function harness(options: HarnessOptions = {}) {
             })
         },
         findBackup: async (input) => {
+            await Promise.resolve();
             if (
-                options.leakForeignRow !== undefined &&
-                options.leakForeignRow !== null &&
-                input.backupId === options.leakForeignRow.id
+                input.backupId === options.leakForeignRow?.id
             ) {
                 return options.leakForeignRow
             }
@@ -326,6 +331,7 @@ function harness(options: HarnessOptions = {}) {
             return row
         },
         listBackups: async (_claims, filters) => {
+            await Promise.resolve();
             const sorted = [...backups.values()]
                 .filter(
                     (row) =>
@@ -356,11 +362,13 @@ function harness(options: HarnessOptions = {}) {
             return sorted.slice(0, filters.limit)
         },
         insertRun: async (input) => {
+            await Promise.resolve();
             const row = runRow({ ...input })
             runs.set(row.id, row)
             return row
         },
         findRunByIdempotency: async (input) => {
+            await Promise.resolve();
             for (const row of runs.values()) {
                 if (
                     row.organizationId === claims.organizationId &&
@@ -375,6 +383,7 @@ function harness(options: HarnessOptions = {}) {
             return null
         },
         updateRun: async (input) => {
+            await Promise.resolve();
             const row = runs.get(input.runId)
             if (row === undefined) return null
             if (
@@ -406,13 +415,17 @@ function harness(options: HarnessOptions = {}) {
             return updated
         },
         recordAudit: async (event) => {
+            await Promise.resolve();
             audits.push(event)
         },
     }
 
     const g03Repository: Partial<RuntimeAppG03RepositoryShape> = {
         workloadStorageSource: async () =>
-            options.source === undefined ? storageSource() : options.source,
+            {
+            await Promise.resolve();
+            return options.source === undefined ? storageSource() : options.source
+        },
     }
 
     let context = Context.empty().pipe(
@@ -489,9 +502,9 @@ function run<A>(
         svc: InstanceType<typeof RuntimeAppVolumeBackupsService.live>
     ) => Effect.Effect<A, RuntimeAppG03Error, unknown>
 ): Promise<A> {
-    return Effect.runPromise(
+    return Effect.runPromise<A, RuntimeAppG03Error>(
         fn(service() as never).pipe(Effect.provide(h.context as never)) as never
-    ) as Promise<A>
+    )
 }
 
 async function failure<A>(

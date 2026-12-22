@@ -11,7 +11,6 @@ import {
 import {
     G03_DELEGATED_REASON,
     authorizeG03Request,
-    bodyOf,
     paramsOf,
     queryOf,
 } from './runtime-app.g03.controller-helpers'
@@ -70,7 +69,7 @@ export class RuntimeAppJobsController {
                 const builders = errors as unknown as G04ErrorBuilders
                 const query = queryOf(
                     input as never as Record<string, unknown>,
-                    {} as Record<string, unknown>
+                    {}
                 )
                 return yield* service
                     .list(claims, query)
@@ -99,7 +98,7 @@ export class RuntimeAppJobsController {
                     { jobId: '' }
                 )
                 return yield* service
-                    .get(claims, params.jobId ?? '')
+                    .get(claims, params.jobId)
                     .pipe(
                         Effect.mapError((error) =>
                             mapRuntimeAppG04Error(error, claims, builders)
@@ -150,7 +149,7 @@ export class RuntimeAppJobsController {
                 )
                 const body = bodyFieldsOf(input)
                 return yield* service
-                    .await(claims, params.jobId ?? '', body)
+                    .await(claims, params.jobId, body)
                     .pipe(
                         Effect.mapError((error) =>
                             mapRuntimeAppG04Error(error, claims, builders)
@@ -176,7 +175,7 @@ export class RuntimeAppJobsController {
                     { jobId: '' }
                 )
                 return yield* service
-                    .cancel(claims, params.jobId ?? '')
+                    .cancel(claims, params.jobId)
                     .pipe(
                         Effect.mapError((error) =>
                             mapRuntimeAppG04Error(error, claims, builders)

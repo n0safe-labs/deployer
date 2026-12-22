@@ -25,6 +25,7 @@ export const RUNTIME_DATABASE_BRANCH_DEFAULT_TTL_SECONDS = 3600
 export const STORAGE_KEY_MAX_LENGTH = 1024
 export const STORAGE_FREE_SPACE_UNKNOWN_REASON = 'engine_stat_unavailable'
 
+// eslint-disable-next-line no-control-regex -- reject control characters in storage keys
 const CONTROL_CHAR_PATTERN = /[\u0000-\u001f\u007f]/
 const SECRET_LIKE_KEY_PATTERN =
     /(password|passwd|secret|token|credential|accesskey|sessionkey)/i
@@ -370,7 +371,7 @@ export function validateStorageKey(raw: unknown): StorageKeyValidation {
             'Storage key must not contain empty, . or .. segments'
         )
     }
-    let decoded: string | null = null
+    let decoded: string | null
     try {
         decoded = decodeURIComponent(key)
     } catch {
@@ -739,9 +740,7 @@ export function validateWorkloadBranchCreate(input: {
         }
     }
     const ttlSeconds =
-        input.ttlSeconds === undefined
-            ? RUNTIME_DATABASE_BRANCH_DEFAULT_TTL_SECONDS
-            : input.ttlSeconds
+        input.ttlSeconds ?? RUNTIME_DATABASE_BRANCH_DEFAULT_TTL_SECONDS
     if (
         typeof ttlSeconds !== 'number' ||
         !Number.isInteger(ttlSeconds) ||

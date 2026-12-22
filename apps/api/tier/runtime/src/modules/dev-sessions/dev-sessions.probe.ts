@@ -6,12 +6,13 @@ import {
     type DevSessionCapabilityProbeResult,
     type DockerDevSessionProbeEngine,
 } from '../runners/dev-session-capability'
-import type { DeploymentRuntimeRunner } from '../runners/runtime-runner.interface'
 
 import type {
     DevSessionRunnerProbeShape,
     DevSessionWorkloadProvisionerShape,
 } from './dev-sessions.ports'
+import type { DeploymentRuntimeRunner } from '../runners/runtime-runner.interface'
+
 
 /**
  * Production binding for `DevSessionRunnerProbePort` (D04, lane 2): derives

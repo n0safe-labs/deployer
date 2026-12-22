@@ -1,7 +1,7 @@
 import { Context, Effect } from 'effect'
 
-import type { GlobalDatabase } from '@deployer/shared/core/modules/database/services/global-database.service'
 import type { BuildStage as ContractBuildStage } from '@deployer/runtime-contracts/modules/builds'
+import type { GlobalDatabase } from '@deployer/shared/core/modules/database/services/global-database.service'
 
 import {
     RuntimeDatabasePort,

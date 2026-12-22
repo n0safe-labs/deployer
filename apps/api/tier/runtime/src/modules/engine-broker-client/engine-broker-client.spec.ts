@@ -1,14 +1,15 @@
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import type { ClientContext, ClientLink } from '@orpc/client'
-
+import { EngineBrokerClient } from './engine-broker-client'
 import {
     ENGINE_BROKER_CLIENT_MANUAL_PATH,
     ENGINE_BROKER_CLIENT_SOCKET_ENV,
     EngineBrokerClientError,
 } from './engine-broker-client.errors'
-import { EngineBrokerClient } from './engine-broker-client'
+
+import type { ClientContext, ClientLink } from '@orpc/client'
+
 
 const DIGEST = `registry.example/app@sha256:${'a'.repeat(64)}`
 
@@ -18,7 +19,7 @@ type Call = {
 }
 
 function makeLink(options: {
-    readonly respond: (input: unknown) => unknown | Promise<unknown>
+    readonly respond: (input: unknown) => unknown
 }) {
     const calls: Call[] = []
     let closes = 0
@@ -30,7 +31,7 @@ function makeLink(options: {
             }
             throw new Error(`unexpected path ${path.join('.')}`)
         },
-        closeAll: async () => {
+        closeAll: () => {
             closes += 1
         },
     }

@@ -1,15 +1,16 @@
 import { Context, Effect } from 'effect'
+
 import { fromAbortable } from '@n0safe-labs/effect-core'
 
 import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 import { ServiceClient } from '@deployer/shared/server'
 
-import type { RotationTarget } from '../rotation.rules'
 
 import { peerRotationClient } from './rotation-peer-client'
 import { identityScheduledRotationContract } from './rotation-peer.contracts'
 import { rotationReason } from './rotation-target.types'
 
+import type { RotationTarget } from '../rotation.rules'
 import type {
     RotationAttemptContext,
     RotationTargetResult,

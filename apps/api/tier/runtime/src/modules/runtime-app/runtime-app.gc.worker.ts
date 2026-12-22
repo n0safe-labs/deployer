@@ -5,12 +5,12 @@ import { Cause, Context, Duration, Effect, Schedule } from 'effect'
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 
 import { RuntimeAppGcRepository } from './runtime-app.gc.repository'
-import { RuntimeAppGcService } from './runtime-app.gc.service'
 import {
     resolveRuntimeAppGcConfig,
     type RuntimeAppGcConfig,
     type RuntimeAppGcRunRecord,
 } from './runtime-app.gc.rules'
+import { RuntimeAppGcService } from './runtime-app.gc.service'
 
 export type RuntimeAppGcWorkerRequirements =
     RuntimeAppGcRepository | RuntimeAppGcService

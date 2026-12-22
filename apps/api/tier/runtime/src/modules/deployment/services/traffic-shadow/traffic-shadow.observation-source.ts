@@ -23,7 +23,7 @@ export type TrafficShadowObservationResult =
 export type TrafficShadowObservationSourceShape = {
     readonly observe: (
         input: TrafficShadowObservationRequest
-    ) => Effect.Effect<TrafficShadowObservationResult, never>
+    ) => Effect.Effect<TrafficShadowObservationResult>
 }
 
 export const SHADOW_OBSERVATION_MANUAL_PATH =

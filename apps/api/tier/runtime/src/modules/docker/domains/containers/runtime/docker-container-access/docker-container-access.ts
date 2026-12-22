@@ -47,9 +47,9 @@ import {
     withMeshFallback,
 } from '../mesh-fallback/mesh-fallback'
 
-import type { FileMutationAck } from '../container-file-ops'
 import type { DockerNodeMesh } from '../../mesh/docker-node-mesh'
 import type { DockerContainerTerminalOpenResult } from '../../mesh/node-mesh-types'
+import type { FileMutationAck } from '../container-file-ops'
 
 /** The mesh calls that reach the node owning a container; a Promise-based Nest provider until the mesh moves. */
 export class ContainerAccessMeshPort extends Context.Service<

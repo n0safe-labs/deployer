@@ -94,7 +94,6 @@ export function previewEnvironmentOverlay(input: {
         return { base: input.base, overlay: input.overlay, strategy: 'merge' }
     }
     const classification = input.secretClassification
-    const explicitInheritance = input.secretInheritance !== undefined
     const mode: 'none' | 'allow-list' | 'all' =
         input.secretInheritance?.mode ??
         (input.secretsPolicy === 'inherit-baseline'
@@ -187,10 +186,10 @@ export function assertDeploymentPreviewPolicyAllowed(input: {
 type ProvidesDocument = {
     peer: boolean
     own: boolean
-    shared: ReadonlyArray<{
+    shared: readonly {
         environmentKind: string
         access: readonly string[]
-    }>
+    }[]
     namespaceBy?: string | null
 }
 
@@ -233,10 +232,10 @@ function providesOf(
 export function assertPreviewRunPolicy(input: {
     policy: PreviewPolicy
     plan: PreviewRunPlan
-    dependencyProvides: ReadonlyArray<{
+    dependencyProvides: readonly {
         serviceId: string | null
         provides: Record<string, unknown> | null
-    }>
+    }[]
 }): void {
     const providesByService = new Map(
         input.dependencyProvides.map((entry) => [
@@ -285,7 +284,7 @@ export function assertPreviewRunPolicy(input: {
                 reason: `preview_policy_provides_invalid: dependency '${dependency.key}' has a malformed previews.provides document`,
             })
         }
-        if (owned && provides.own !== true) {
+        if (owned && !provides.own) {
             throw new RuntimeForbidden({
                 reason: `previews.provides for dependency '${dependency.key}' does not allow its own copy (own is not true)`,
             })

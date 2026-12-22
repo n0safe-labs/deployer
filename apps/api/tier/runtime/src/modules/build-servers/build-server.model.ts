@@ -1,11 +1,6 @@
 import z from 'zod/v4'
 
 import {
-    decryptSecret,
-    encryptSecret,
-    isSealedValue,
-} from '@deployer/schema/codecs/codec-registry'
-import {
     buildServerConfigSchema,
     normalizeBuildServerUrl,
     parseBuildServerUrl,
@@ -13,6 +8,11 @@ import {
     type BuildServerConfigView,
     type BuildServerUpdate,
 } from '@deployer/runtime-contracts'
+import {
+    decryptSecret,
+    encryptSecret,
+    isSealedValue,
+} from '@deployer/schema/codecs/codec-registry'
 
 /**
  * FEAT-044 — the stored build-server document and its redacted view.

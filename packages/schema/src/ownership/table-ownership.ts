@@ -1135,8 +1135,26 @@ export const SHARED_TABLES: readonly SharedTable[] = [
     {
         table: 'cluster_nodes',
         writer: 'fleet',
-        readers: ['identity'],
-        reason: 'H06: live node-selector grant enforcement resolves active/healthy node labels from cluster_nodes read-only; fleet remains the sole writer.',
+        readers: ['identity', 'runtime'],
+        reason: 'H06/I02-4: identity enforces node-selector grants and runtime evaluates fleet admission capacity from cluster_nodes read-only; fleet remains the sole writer.',
+    },
+    {
+        table: 'cluster_server_allocations',
+        writer: 'fleet',
+        readers: ['runtime'],
+        reason: 'I02-4: runtime fleet-capacity admission reads persisted server allocations to reject deployments that would exceed node capacity; fleet remains the sole writer.',
+    },
+    {
+        table: 'node_drain_states',
+        writer: 'fleet',
+        readers: ['runtime'],
+        reason: 'I02-4: runtime fleet-capacity admission reads node drain state so drained nodes are not offered as placement targets; fleet remains the sole writer.',
+    },
+    {
+        table: 'group_setting_allows',
+        writer: 'project',
+        readers: ['runtime'],
+        reason: 'I02-4: runtime fleet-capacity admission reads project group setting allowances for project quota context; project remains the sole writer.',
     },
     {
         table: 'project_domains',

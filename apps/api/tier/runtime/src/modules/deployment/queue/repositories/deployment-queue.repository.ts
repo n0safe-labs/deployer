@@ -31,16 +31,17 @@ import {
 } from '@deployer/schema/global/runtime/deployment-queue'
 import type { GlobalDatabase } from '@deployer/shared/core/modules/database/services/global-database.service'
 
-import type {
-    ProjectLiveCount,
-    ProjectLiveJobCount,
-} from '../deployment-queue-concurrency/deployment-queue-concurrency'
+import { drizzleDeploymentRetryPolicyStore } from '../deployment-queue-policy/deployment-retry-policy.repository'
 import {
     DeploymentRetryPolicyService,
     type DeploymentRetryPolicyRecord,
     type DeploymentRetryPolicyUpdateOutcome,
 } from '../deployment-queue-policy/deployment-retry-policy.service'
-import { drizzleDeploymentRetryPolicyStore } from '../deployment-queue-policy/deployment-retry-policy.repository'
+
+import type {
+    ProjectLiveCount,
+    ProjectLiveJobCount,
+} from '../deployment-queue-concurrency/deployment-queue-concurrency'
 
 type JobRow = typeof deploymentQueueJobs.$inferSelect
 type DeadLetterRow = typeof deploymentDeadLetterJobs.$inferSelect

@@ -3,17 +3,18 @@ import { hostname } from 'node:os'
 
 import { Context, Duration, Effect, Option, Schedule } from 'effect'
 
-import type { RuntimeAppSchedulesRequirements } from './runtime-app.schedules.service'
-import {
-    RuntimeAppSchedulesService,
-    type RunDueScheduleResult,
-    type RuntimeAppSchedulesServiceShape,
-} from './runtime-app.schedules.service'
 import {
     RUNTIME_SCHEDULE_DISPATCH_BATCH_DEFAULT,
     RUNTIME_SCHEDULE_DISPATCH_BATCH_MAX,
     RUNTIME_SCHEDULE_DISPATCH_LEASE_DEFAULT_MS,
 } from './runtime-app.g04.rules'
+import {
+    RuntimeAppSchedulesService,
+    type RunDueScheduleResult,
+    type RuntimeAppSchedulesServiceShape,
+} from './runtime-app.schedules.service'
+
+import type { RuntimeAppSchedulesRequirements } from './runtime-app.schedules.service'
 
 export const RUNTIME_APP_SCHEDULE_TICK_DEFAULT_INTERVAL_MS = 30_000
 export const RUNTIME_APP_SCHEDULE_TICK_DEFAULT_BATCH_LIMIT =
@@ -57,7 +58,7 @@ function envValue(
 
 /** Resolve scheduler env config; invalid values fall back safely. */
 export function resolveRuntimeAppScheduleSchedulerConfig(
-    // eslint-disable-next-line turbo/no-undeclared-env-vars -- scheduler environment read, not a build input
+     
     env: Readonly<Record<string, string | undefined>> = process.env
 ): RuntimeAppScheduleSchedulerConfig {
     const enabledRaw = trimmed(env.RUNTIME_APP_SCHEDULE_TICK_ENABLED)
@@ -161,12 +162,14 @@ function failureReason(cause: unknown): string {
         ) {
             return cause.reason
         }
-        if (
-            'publicMessage' in cause &&
-            typeof cause.publicMessage === 'function'
-        ) {
+        const publicMessage: unknown = Reflect.get(cause, 'publicMessage')
+        if (typeof publicMessage === 'function') {
             try {
-                const message: unknown = cause.publicMessage()
+                const message: unknown = Reflect.apply(
+                    publicMessage,
+                    cause,
+                    []
+                )
                 if (typeof message === 'string' && message.length > 0) {
                     return message
                 }
@@ -203,7 +206,7 @@ export class RuntimeAppScheduleScheduler extends Context.Service<
             this.config = resolveRuntimeAppScheduleSchedulerConfig(options.env)
             this.nowFn = options.now ?? (() => new Date())
             this.workerId =
-                options.workerId?.trim() ||
+                options.workerId?.trim() ??
                 `runtime-app-scheduler-${hostname().slice(0, 63)}-${randomUUID()}`
             this.isLeaderFn = options.isLeader
             this.isNodeConfiguredFn = options.isNodeConfigured
@@ -218,7 +221,7 @@ export class RuntimeAppScheduleScheduler extends Context.Service<
             return Effect.tryPromise({
                 try: async (signal) => {
                     signal.throwIfAborted()
-                    const result = await Boolean(await gate())
+                    const result = (await gate())
                     signal.throwIfAborted()
                     return result
                 },

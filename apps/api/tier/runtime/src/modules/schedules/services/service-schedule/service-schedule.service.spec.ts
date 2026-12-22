@@ -14,10 +14,10 @@ import {
     type ServiceSchedule,
     type ServiceScheduleRun,
 } from '../../repositories/service-schedule.repository'
-
 import { ServiceScheduleRunner } from '../service-schedule-runner/service-schedule-runner.service'
-import { ServiceScheduleService } from './service-schedule.service'
 import { ServiceScheduleWakeup } from '../service-schedule-wakeup.service'
+
+import { ServiceScheduleService } from './service-schedule.service'
 
 const schedule = (
     overrides: Partial<ServiceSchedule> = {}

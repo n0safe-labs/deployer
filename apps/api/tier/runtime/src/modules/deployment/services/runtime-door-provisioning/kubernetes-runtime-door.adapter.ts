@@ -1,6 +1,5 @@
 import { Context, Effect } from 'effect'
 
-import type { KubernetesClusterConfig } from '../../../runners/kubernetes/kubernetes-cluster-config'
 import { KubernetesClusterRegistry } from '../../../runners/kubernetes/registry/kubernetes-cluster-registry.service'
 import { RunnerEnvPort } from '../../../runners/runners.ports'
 
@@ -15,6 +14,7 @@ import { deriveRuntimeResourceName } from './runtime-door.rules'
 
 import type { RuntimeDoorDependencyMissing } from './runtime-door-provisioning.errors'
 import type { RuntimeDoorResourceKind } from './runtime-door.rules'
+import type { KubernetesClusterConfig } from '../../../runners/kubernetes/kubernetes-cluster-config'
 
 export type KubernetesAdapterFetch = (
     input: string,
@@ -226,7 +226,8 @@ class KubernetesRuntimeDoorAdapterImpl implements KubernetesRuntimeDoorAdapterSh
             // filter the key out. Read process.env directly until the shared env
             // schema adds it; keep the injectable port as the primary source.
             const fromProcess = (
-                process.env['KUBERNETES_RUNTIME_DOOR_HOST_PATH'] ?? ''
+                // eslint-disable-next-line turbo/no-undeclared-env-vars -- runtime host path fallback, not a build input
+                process.env.KUBERNETES_RUNTIME_DOOR_HOST_PATH ?? ''
             ).trim()
             const hostPath = fromPort !== '' ? fromPort : fromProcess
             if (hostPath === '') {

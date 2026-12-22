@@ -131,17 +131,19 @@ function leaseFromInsert(
 
 function fakeRepository(fake: FakeState): RuntimeAppSecretsRepositoryShape {
     return {
-        environmentVariableRows: async () => fake.envRows,
-        serviceEnvironmentMap: async () => null,
-        secretReferenceBindings: async () => fake.bindings,
-        secretGrants: async (_claims, ref) =>
-            fake.grants.filter((grant) => grant.secretRef === ref),
-        insertLease: async (input) => {
+        environmentVariableRows: () => Promise.resolve(fake.envRows),
+        serviceEnvironmentMap: () => Promise.resolve(null),
+        secretReferenceBindings: () => Promise.resolve(fake.bindings),
+        secretGrants: (_claims, ref) =>
+            Promise.resolve(
+                fake.grants.filter((grant) => grant.secretRef === ref)
+            ),
+        insertLease: (input) => {
             const row = leaseFromInsert(input)
             fake.leases.push(row)
-            return row
+            return Promise.resolve(row)
         },
-        revokeActiveLeases: async (input) => {
+        revokeActiveLeases: (input) => {
             const revoked: string[] = []
             fake.leases = fake.leases.map((lease) => {
                 if (
@@ -156,17 +158,19 @@ function fakeRepository(fake: FakeState): RuntimeAppSecretsRepositoryShape {
                 revoked.push(lease.id)
                 return { ...lease, status: 'revoked', revokedAt: input.now }
             })
-            return revoked
+            return Promise.resolve(revoked)
         },
-        markLeaseUsed: async () => undefined,
-        updateLeaseStatus: async () => undefined,
-        recordAudit: async (event) => {
+        markLeaseUsed: () => Promise.resolve(),
+        updateLeaseStatus: () => Promise.resolve(),
+        recordAudit: (event) => {
             fake.audits.push(event)
+            return Promise.resolve()
         },
-        rotateEnvironmentVariable: async (input) => {
+        rotateEnvironmentVariable: (input) => {
             const row = fake.envRows.find((entry) => entry.id === input.id)
-            if (row === undefined) return null
-            if (row.secretVersion !== input.expectedVersion) return null
+            if (row === undefined) return Promise.resolve(null)
+            if (row.secretVersion !== input.expectedVersion)
+                return Promise.resolve(null)
             const secretVersion = input.expectedVersion + 1
             fake.envRows = fake.envRows.map((entry) =>
                 entry.id === input.id
@@ -179,7 +183,7 @@ function fakeRepository(fake: FakeState): RuntimeAppSecretsRepositoryShape {
                       }
                     : entry
             )
-            return { id: input.id, secretVersion }
+            return Promise.resolve({ id: input.id, secretVersion })
         },
     }
 }

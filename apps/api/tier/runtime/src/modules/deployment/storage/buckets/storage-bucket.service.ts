@@ -37,11 +37,6 @@ import {
     RuntimeNotFound,
 } from '../../../../core/runtime.errors'
 
-import { BucketCredentialIssuerPort } from './bucket-credential-issuer.port'
-import {
-    BucketS3Transport,
-    type BucketS3TransportShape,
-} from './bucket-s3-transport.port'
 import {
     buildLifecycleConfiguration,
     decodeCredentialMaterial,
@@ -63,6 +58,11 @@ import {
     validateRetentionDays,
     validateUploadBase64,
 } from './bucket/bucket.rules'
+import { BucketCredentialIssuerPort } from './bucket-credential-issuer.port'
+import {
+    BucketS3Transport,
+    type BucketS3TransportShape,
+} from './bucket-s3-transport.port'
 import { ObjectStorageConfigPort } from './object-storage-config.port'
 import { ObjectStorageUnavailable } from './object-storage-unavailable.error'
 import {
@@ -1223,7 +1223,8 @@ export class StorageBucketServiceImpl {
 
     objectsDelete(id: string, input: StorageBucketObjectDeleteInput) {
         return Effect.gen({ self: this }, function* () {
-            if (input.confirm !== true) {
+            const confirmed: unknown = input.confirm
+            if (confirmed !== true) {
                 return yield* Effect.fail(
                     new RuntimeInvalid({
                         reason: 'Deleting an object requires explicit confirmation (confirm: true)',

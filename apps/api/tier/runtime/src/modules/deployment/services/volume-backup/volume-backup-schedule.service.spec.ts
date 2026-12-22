@@ -10,11 +10,11 @@ import {
 import { provideTo } from '../../../runners/testing'
 import { ServiceVolumeAccessPort } from '../../ports/deployment.ports'
 
-import { ServiceVolumeBackupScheduleStore } from './volume-backup-schedule.store'
 import {
     VolumeBackupScheduleService,
     scheduleNextRunAt,
 } from './volume-backup-schedule.service'
+import { ServiceVolumeBackupScheduleStore } from './volume-backup-schedule.store'
 import { VolumeBackupService } from './volume-backup.service'
 
 const SERVICE_ID = '11111111-1111-4111-8111-111111111111'
@@ -233,7 +233,7 @@ function makeHarness(
             }
             current.status = result.status as Run['status']
             current.backupId = (result.backupId as string | null) ?? null
-            current.sizeBytes = (result.sizeBytes as number) ?? 0
+            current.sizeBytes = (result.sizeBytes as number | undefined) ?? 0
             current.error = (result.error as string | null) ?? null
             current.finishedAt = NOW
             return Effect.succeed(current)

@@ -8,12 +8,12 @@ import {
 
 import { Context, Effect } from 'effect'
 
+import type { WorkloadAssertionClaims } from '@deployer/runtime-app-contracts'
 import type {
     RuntimeStepUpAction,
     RuntimeStepUpIssueInput,
     RuntimeStepUpProof,
 } from '@deployer/runtime-app-contracts/modules/platform-secret-bindings/index'
-import type { WorkloadAssertionClaims } from '@deployer/runtime-app-contracts'
 import type { RuntimeAppAuditEventInsert } from '@deployer/schema/global/runtime/runtime-app-audit'
 import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 
@@ -129,7 +129,10 @@ export function parseStepUpProof(proof: string): ParsedStepUpProof | null {
 export function resolveStepUpTtlSeconds(explicit?: number): number {
     const raw =
         explicit ??
-        Number(process.env.RUNTIME_STEP_UP_PROOF_TTL_SECONDS ?? Number.NaN)
+        Number(
+            // eslint-disable-next-line turbo/no-undeclared-env-vars -- runtime step-up TTL knob, not a build input
+            process.env.RUNTIME_STEP_UP_PROOF_TTL_SECONDS ?? Number.NaN
+        )
     if (!Number.isFinite(raw) || raw <= 0) {
         return RUNTIME_STEP_UP_DEFAULT_TTL_SECONDS
     }
@@ -386,7 +389,7 @@ export class RuntimeAppStepUpService extends Context.Service<
                         serviceId: claims.serviceId,
                         deploymentId: claims.deploymentId,
                         workloadId: claims.sub,
-                        credentialJti: claims.jti ?? null,
+                        credentialJti: claims.jti,
                         principalHash,
                         action: input.action,
                         resourceRef,

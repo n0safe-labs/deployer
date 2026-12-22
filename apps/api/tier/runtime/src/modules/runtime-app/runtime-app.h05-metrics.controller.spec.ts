@@ -95,12 +95,13 @@ function fakeRepository(
         updatedAt: NOW,
     }
     const repository: RuntimeH05MetricsRepositoryShape = {
-        insertMetricSamples: async () => ({ accepted: 0, sampleIds: [] }),
-        findEmitRequest: async () => null,
-        insertEmitRequest: async () => null,
-        countEmitRequestsSince: async () => 0,
-        sumEmitPointsSince: async () => 0,
-        streamMetricSamples: async (claims, params) => {
+        insertMetricSamples: () =>
+            Promise.resolve({ accepted: 0, sampleIds: [] }),
+        findEmitRequest: () => Promise.resolve(null),
+        insertEmitRequest: () => Promise.resolve(null),
+        countEmitRequestsSince: () => Promise.resolve(0),
+        sumEmitPointsSince: () => Promise.resolve(0),
+        streamMetricSamples: (claims, params) => {
             const filtered = rows
                 .filter(
                     (candidate) =>
@@ -115,22 +116,27 @@ function fakeRepository(
                     (left, right) =>
                         left.observedAt.getTime() -
                             right.observedAt.getTime() ||
-                        Number(left.id) - Number(right.id)
+                        left.id - right.id
                 )
-            return params.order === 'tail'
-                ? filtered.slice(-params.limit)
-                : filtered.slice(0, params.limit)
+            return Promise.resolve(
+                params.order === 'tail'
+                    ? filtered.slice(-params.limit)
+                    : filtered.slice(0, params.limit)
+            )
         },
-        listenMetricSamplesChanges: async () => async () => {},
-        getScrapeConfig: async (claims) =>
-            claims.organizationId === scrape.organizationId &&
-            claims.serviceId === scrape.serviceId
-                ? scrape
-                : null,
-        insertScrapeConfig: async () => scrape,
-        updateScrapeConfig: async () => scrape,
-        deleteScrapeConfig: async () => true,
-        recordAudit: async () => {},
+        listenMetricSamplesChanges: () =>
+            Promise.resolve(() => Promise.resolve()),
+        getScrapeConfig: (claims) =>
+            Promise.resolve(
+                claims.organizationId === scrape.organizationId &&
+                    claims.serviceId === scrape.serviceId
+                    ? scrape
+                    : null
+            ),
+        insertScrapeConfig: () => Promise.resolve(scrape),
+        updateScrapeConfig: () => Promise.resolve(scrape),
+        deleteScrapeConfig: () => Promise.resolve(true),
+        recordAudit: () => Promise.resolve(),
     }
     return repository
 }

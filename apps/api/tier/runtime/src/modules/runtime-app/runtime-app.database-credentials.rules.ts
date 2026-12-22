@@ -27,6 +27,7 @@ export const DATABASE_CONNECTION_HELPER_MANUAL_PATH =
 export const DATABASE_CREDENTIAL_MOUNT_MANUAL_PATH =
     'Mount a writable secrets directory into the workload'
 
+// eslint-disable-next-line no-control-regex -- reject control characters in credential values
 const CONTROL_CHAR_PATTERN = /[\u0000-\u001f\u007f]/
 const UUID_SHAPE =
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -92,7 +93,7 @@ export function credentialSecretRef(
     databaseId: string,
     generation: number
 ): string {
-    return `managed-database:${databaseId}:lease:${generation}`
+    return `managed-database:${databaseId}:lease:${String(generation)}`
 }
 
 export function buildCredentialEnvelope(

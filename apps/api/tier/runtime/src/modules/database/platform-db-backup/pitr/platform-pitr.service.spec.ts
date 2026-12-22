@@ -3,13 +3,26 @@ import { randomUUID } from 'node:crypto'
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { provideTo, run } from '../../../runners/testing'
-import { RuntimeNotFound } from '../../../../core/runtime.errors'
+import type {
+    PlatformPitrBaseBackup,
+    PlatformPitrConfig,
+    PlatformPitrEvent,
+    PlatformPitrRestorePoint,
+    PlatformPitrWalSegment,
+} from '@deployer/runtime-contracts/modules/platform-db-pitr'
 
-import { PlatformPitrRefused } from './platform-pitr-refused.error'
-import { PlatformPitrDependencyMissing } from './platform-pitr-dependency-missing.error'
+import { RuntimeNotFound } from '../../../../core/runtime.errors'
+import { provideTo, run } from '../../../runners/testing'
+
 import { PlatformPitrCommandPort } from './platform-pitr-command.port'
 import { PlatformPitrConfigPort } from './platform-pitr-config.port'
+import { PlatformPitrDependencyMissing } from './platform-pitr-dependency-missing.error'
+import { PlatformPitrDockerPort } from './platform-pitr-docker.port'
+import { PlatformPitrRefused } from './platform-pitr-refused.error'
+import {
+    PlatformPitrStore,
+    type PlatformPitrStoreShape,
+} from './platform-pitr.repository'
 import {
     PLATFORM_PITR_ARCHIVE_MANUAL_PATH,
     PLATFORM_PITR_BASE_MANUAL_PATH,
@@ -20,21 +33,10 @@ import {
     type PlatformPitrCutoverOutcome,
     type PlatformPitrScratchOutcome,
 } from './platform-pitr.rules'
-import { PlatformPitrDockerPort } from './platform-pitr-docker.port'
-import {
-    PlatformPitrStore,
-    type PlatformPitrStoreShape,
-} from './platform-pitr.repository'
 import { PlatformPitrService } from './platform-pitr.service'
 
 import type { PlatformDbConnection } from '../platform-db-backup.rules'
-import type {
-    PlatformPitrBaseBackup,
-    PlatformPitrConfig,
-    PlatformPitrEvent,
-    PlatformPitrRestorePoint,
-    PlatformPitrWalSegment,
-} from '@deployer/runtime-contracts/modules/platform-db-pitr'
+
 
 const NOW = new Date('2026-12-07T12:00:00.000Z')
 const BASE_ID = '11111111-1111-4111-8111-111111111111'
@@ -286,9 +288,12 @@ function memoryStore() {
                 const current = state.restorePoints[index]
                 if (current === undefined) throw new Error('missing point')
                 const defined = Object.fromEntries(
-                    Object.entries(patch).filter(
-                        ([, value]) => value !== undefined
-                    )
+                    (
+                        Object.entries(patch) as [
+                            string,
+                            unknown,
+                        ][]
+                    ).filter(([, value]) => value !== undefined)
                 )
                 const updated = {
                     ...current,

@@ -5,8 +5,9 @@ import { RuntimeInvalid } from '../../../core/runtime.errors'
 import { ProjectRegistryCredentials } from '../project-registry-credentials/project-registry-credentials'
 import { ProjectRegistryImageLedger } from '../repositories/project-registry-image-ledger.store'
 import { ProjectRegistryScanStore } from '../repositories/project-registry-scan.store'
-import { ProjectRegistryOciClient } from './project-registry-oci.client'
+
 import { ProjectRegistryImages } from './project-registry-images.service'
+import { ProjectRegistryOciClient } from './project-registry-oci.client'
 
 const PROJECT = '22222222-2222-4222-8222-222222222222'
 const REPOSITORY = 'ghcr.io/team/app'

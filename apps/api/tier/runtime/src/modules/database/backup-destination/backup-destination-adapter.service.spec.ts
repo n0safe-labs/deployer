@@ -5,6 +5,7 @@ import {
     BackupDestinationAdapter,
     type BackupDestinationAdapterShape,
 } from './backup-destination-adapter.service'
+
 import type {
     BackupDestinationAdapterInput,
     BackupDestinationS3Client,
@@ -55,12 +56,14 @@ function fakeS3Client(
     }
 ): BackupDestinationS3Client {
     return {
-        checkHealth: vi.fn(async () => health),
-        putObject: vi.fn(async (key: string, body: Uint8Array) => ({
-            key,
-            sizeBytes: body.byteLength,
-            etag: 'etag',
-        })),
+        checkHealth: vi.fn(() => Promise.resolve(health)),
+        putObject: vi.fn((key: string, body: Uint8Array) =>
+            Promise.resolve({
+                key,
+                sizeBytes: body.byteLength,
+                etag: 'etag',
+            })
+        ),
     }
 }
 
@@ -135,8 +138,8 @@ describe('BackupDestinationAdapter', () => {
 
     it('probes an NFS mount through the injectable filesystem port', async () => {
         const fs: NfsFsPort = {
-            probe: vi.fn(async () => ({ kind: 'ok' as const })),
-            writeFile: vi.fn(async () => undefined),
+            probe: vi.fn(() => Promise.resolve({ kind: 'ok' as const })),
+            writeFile: vi.fn(() => Promise.resolve()),
         }
         const service = adapter({ fs })
 
@@ -149,8 +152,8 @@ describe('BackupDestinationAdapter', () => {
     it('refuses a missing NFS mount with dependency + manual path, and refuses a missing fs port', async () => {
         const missingMount = adapter({
             fs: {
-                probe: async () => ({ kind: 'missing' as const }),
-                writeFile: async () => undefined,
+                probe: () => Promise.resolve({ kind: 'missing' as const }),
+                writeFile: () => Promise.resolve(),
             },
         })
         const result = await Effect.runPromise(missingMount.test(nfsInput()))
@@ -169,8 +172,8 @@ describe('BackupDestinationAdapter', () => {
 
     it('probes SFTP through the injectable ssh port and reports ok', async () => {
         const ssh: SftpSshPort = {
-            probe: vi.fn(async () => ({ kind: 'ok' as const })),
-            upload: vi.fn(async () => ({ kind: 'ok' as const })),
+            probe: vi.fn(() => Promise.resolve({ kind: 'ok' as const })),
+            upload: vi.fn(() => Promise.resolve({ kind: 'ok' as const })),
         }
         const service = adapter({ ssh })
 
@@ -228,10 +231,11 @@ describe('BackupDestinationAdapter', () => {
         const written: { path?: string; bytes?: number } = {}
         const nfs = adapter({
             fs: {
-                probe: async () => ({ kind: 'ok' as const }),
-                writeFile: async (path, data) => {
+                probe: () => Promise.resolve({ kind: 'ok' as const }),
+                writeFile: (path, data) => {
                     written.path = path
                     written.bytes = data.byteLength
+                    return Promise.resolve()
                 },
             },
         })

@@ -5,10 +5,12 @@ import path from 'node:path'
 import { Cause, Effect, Exit } from 'effect'
 import { afterEach, describe, expect, it } from 'vitest'
 
+import type { SupplyChainPolicy } from '@deployer/contracts-entities'
+
 import { RuntimeInvalid } from '../../../../core/runtime.errors'
+
 import { ImageSupplyChain } from './image-supply-chain'
 
-import type { SupplyChainPolicy } from '@deployer/contracts-entities'
 
 const policy: SupplyChainPolicy = {
     enabled: true,

@@ -849,7 +849,7 @@ export class DevSessionsService extends Context.Service<
                 yield* this.assertAccess(input.serviceId, input.actor, 'read')
                 const repository = yield* DevSessionRepositoryPort
                 const record = yield* repository.findById(input.sessionId)
-                if (record === null || record.serviceId !== input.serviceId) {
+                if (record?.serviceId !== input.serviceId) {
                     return yield* Effect.fail(
                         new DevSessionRefused({
                             code: 'dev_session_not_found',
@@ -921,7 +921,7 @@ export class DevSessionsService extends Context.Service<
                                 ? metadata.exitCode
                                 : null
                         const last = commands.at(-1)
-                        if (last !== undefined && last.exitCode === null) {
+                        if (last?.exitCode === null) {
                             commands[commands.length - 1] = {
                                 ...last,
                                 exitCode,

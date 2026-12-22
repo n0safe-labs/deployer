@@ -78,18 +78,18 @@ function toNativeError(error: unknown): NativeVolumeSnapshotError {
             ? (error as Record<string, unknown>)
             : {}
     const reason =
-        typeof record['message'] === 'string' && record['message'].trim() !== ''
-            ? record['message']
+        typeof record.message === 'string' && record.message.trim() !== ''
+            ? record.message
             : 'Volume snapshot operation failed'
     const code =
-        typeof record['code'] === 'string' && record['code'].trim() !== ''
-            ? record['code']
+        typeof record.code === 'string' && record.code.trim() !== ''
+            ? record.code
             : 'volume_snapshot_failed'
     const statusCode =
-        typeof record['statusCode'] === 'number' ? record['statusCode'] : 503
+        typeof record.statusCode === 'number' ? record.statusCode : 503
     const details =
-        typeof record['details'] === 'object' && record['details'] !== null
-            ? (record['details'] as Record<string, unknown>)
+        typeof record.details === 'object' && record.details !== null
+            ? (record.details as Record<string, unknown>)
             : {}
     return new NativeVolumeSnapshotError(code, reason, statusCode, details)
 }

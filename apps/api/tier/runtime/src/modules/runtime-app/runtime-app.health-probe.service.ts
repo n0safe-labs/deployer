@@ -37,7 +37,6 @@ import {
     type RuntimeAppHealthProbeRunRecord,
     type RuntimeAppHealthProbeReportStatus,
     type RuntimeAppHealthProbeStatus,
-    type RuntimeAppHealthProbeTarget,
 } from './runtime-app.health-probe.rules'
 
 export type RuntimeAppHealthProbeRequirements = RuntimeAppHealthProbeRepository
@@ -246,18 +245,13 @@ export class RuntimeAppHealthProbeService extends Context.Service<
                             timeoutMs: this.config.timeoutMs,
                         })
                         probe = {
-                            outcome:
-                                result.outcome === 'healthy' ||
-                                result.outcome === 'unhealthy' ||
-                                result.outcome === 'unknown'
-                                    ? result.outcome
-                                    : 'unknown',
+                            outcome: result.outcome,
                             reason: result.reason ?? null,
                             dependency: result.dependency ?? null,
                             manualPath: result.manualPath ?? null,
                             durationMs: Math.max(
                                 0,
-                                Math.trunc(result.durationMs ?? 0)
+                                Math.trunc(result.durationMs)
                             ),
                             details: result.details ?? {},
                             probeKind: result.probeKind ?? 'node-admin',
@@ -424,7 +418,7 @@ export class RuntimeAppHealthProbeService extends Context.Service<
                         }
                     }
                 }
-                const updatedRun = await repoCall(() =>
+                await repoCall(() =>
                     repo.updateProbeRun({
                         runId,
                         reportStatus,
@@ -433,11 +427,9 @@ export class RuntimeAppHealthProbeService extends Context.Service<
                         notificationError,
                     })
                 )
-                void updatedRun
                 if (reportStatus === 'reported') reports.reported += 1
                 else if (reportStatus === 'failed') reports.failed += 1
-                else if (reportStatus === 'refused') reports.refused += 1
-                else reports.notConfigured += 1
+                else reports.refused += 1
                 if (notificationStatus === 'sent') notifications.sent += 1
                 else if (notificationStatus === 'failed')
                     notifications.failed += 1
@@ -576,7 +568,7 @@ export class RuntimeAppHealthProbeService extends Context.Service<
                     },
                     catch: (cause) =>
                         cause instanceof RuntimeAppG03Error
-                            ? (cause as RuntimeAppG03ServiceError)
+                            ? (cause)
                             : storeFailure(),
                 })
             })

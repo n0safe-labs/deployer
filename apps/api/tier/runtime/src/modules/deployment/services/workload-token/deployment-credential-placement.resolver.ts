@@ -1,24 +1,26 @@
 import { isRecord } from '@n0safe-labs/type-guards'
+
 import type { EffectHostShape } from '@deployer/nest-effect'
 
-import {
-    evaluateFleetAdmission,
-    evaluateFleetProjectQuota,
-    extractFleetAdmissionWorkload,
-} from './deployment-fleet-admission.rules'
-import type {
-    FleetAdmissionClusterNode,
-    FleetAdmissionSnapshot,
-} from './deployment-fleet-admission.rules'
 import {
     loadFleetAdmissionSnapshotEffect,
     loadFleetClusterNodesEffect,
 } from './deployment-fleet-admission.loader'
 import {
+    evaluateFleetAdmission,
+    evaluateFleetProjectQuota,
+    extractFleetAdmissionWorkload,
+} from './deployment-fleet-admission.rules'
+import {
     fleetAdmissionErrorForRefusal,
     WorkloadCredentialTargetError,
 } from './workload-credential-lifecycle.errors'
 import { WorkloadCredentialSyncError } from './workload-token.errors'
+
+import type {
+    FleetAdmissionClusterNode,
+    FleetAdmissionSnapshot,
+} from './deployment-fleet-admission.rules'
 
 export type PersistedDeploymentPlacement = {
     readonly constraints: readonly string[]
@@ -47,7 +49,7 @@ type NormalizedClusterNode = {
 export type DeploymentManifestPlacementRepository = {
     readonly findDeploymentManifest?: (
         deploymentId: string
-    ) => Promise<unknown | null>
+    ) => Promise<unknown>
     readonly findById?: (
         deploymentId: string
     ) => Promise<{ readonly releaseManifest?: unknown } | null>
@@ -97,10 +99,10 @@ export function extractPersistedPlacement(
         ? manifest.effectiveConfig
         : null
     const rawCandidates: unknown[] = []
-    if (runnerOptions !== null && runnerOptions.placement !== undefined) {
+    if (runnerOptions?.placement !== undefined) {
         rawCandidates.push(runnerOptions.placement)
     }
-    if (effectiveConfig !== null && effectiveConfig.placement !== undefined) {
+    if (effectiveConfig?.placement !== undefined) {
         rawCandidates.push(effectiveConfig.placement)
     }
     for (const candidate of rawCandidates) {
@@ -280,7 +282,7 @@ export function placementClusterNodeMatchesConstraints(
 
 export type ResolveDeploymentCredentialPlacementInput = {
     readonly deploymentId: string
-    readonly loadManifest: () => Promise<unknown | null>
+    readonly loadManifest: () => Promise<unknown>
     readonly loadNodes: () => Promise<readonly PlacementClusterNode[]>
     /**
      * Fleet allocation/capacity/drain-state + project quota snapshot. Omitted
@@ -300,7 +302,7 @@ export type ResolveDeploymentCredentialPlacementInput = {
 export async function resolveDeploymentCredentialPlacement(
     input: ResolveDeploymentCredentialPlacementInput
 ): Promise<readonly string[] | null> {
-    let manifest: unknown | null
+    let manifest: unknown
     try {
         manifest = await input.loadManifest()
     } catch (error) {
@@ -442,7 +444,7 @@ export function loadPlacementClusterNodes(input: {
 function createManifestLoader(
     repository: DeploymentManifestPlacementRepository,
     deploymentId: string
-): () => Promise<unknown | null> {
+): () => Promise<unknown> {
     return async () => {
         if (typeof repository.findDeploymentManifest === 'function') {
             const row = await repository.findDeploymentManifest(deploymentId)
@@ -450,7 +452,7 @@ function createManifestLoader(
         }
         if (typeof repository.findById === 'function') {
             const deployment = await repository.findById(deploymentId)
-            if (deployment !== null && deployment !== undefined) {
+            if (deployment !== null) {
                 return deployment.releaseManifest ?? null
             }
             return null

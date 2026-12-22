@@ -2,6 +2,11 @@ import { and, desc, eq, gte, inArray, isNull, lt, or, sql } from 'drizzle-orm'
 import { Context } from 'effect'
 
 import type { WorkloadAssertionClaims } from '@deployer/runtime-app-contracts'
+import { services } from '@deployer/schema/global/project/deployment'
+import {
+    projectDomains,
+    serviceDomainMappings,
+} from '@deployer/schema/global/project/domain'
 import {
     cdnConfigurations,
     type CdnProvider,
@@ -14,11 +19,6 @@ import {
     type RuntimeAppCdnPurgeStatus,
 } from '@deployer/schema/global/runtime/runtime-app-h04-cdn'
 import { runtimeAppHostnames } from '@deployer/schema/global/runtime/runtime-app-h04-edge'
-import {
-    projectDomains,
-    serviceDomainMappings,
-} from '@deployer/schema/global/project/domain'
-import { services } from '@deployer/schema/global/project/deployment'
 import { ingressRoutes } from '@deployer/schema/global/traefik/ingress'
 import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/database/services/global-database.service'
 
@@ -407,7 +407,7 @@ export class RuntimeAppCdnRepository extends Context.Service<
                 )
             return typeof row?.count === 'number'
                 ? row.count
-                : Number(row?.count ?? 0)
+                : ( 0)
         }
 
         async recordAudit(

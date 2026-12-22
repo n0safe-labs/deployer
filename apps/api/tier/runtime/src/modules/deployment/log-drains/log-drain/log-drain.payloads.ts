@@ -74,10 +74,7 @@ function outboundFields(
         return null
     }
     const serialized = JSON.stringify(redacted)
-    if (
-        serialized === undefined ||
-        Buffer.byteLength(serialized, 'utf8') <= MAX_FIELDS_JSON_BYTES
-    ) {
+    if (Buffer.byteLength(serialized, 'utf8') <= MAX_FIELDS_JSON_BYTES) {
         return redacted as Readonly<Record<string, unknown>>
     }
     return { truncated: true }
@@ -382,9 +379,7 @@ function toOtlpBody(records: readonly OutboundRecord[]): unknown {
                                                   `log.fields.${key}`,
                                                   typeof value === 'string'
                                                       ? value
-                                                      : (JSON.stringify(
-                                                            value
-                                                        ) ?? '')
+                                                      : JSON.stringify(value)
                                               )
                                           )),
                             ]

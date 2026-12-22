@@ -7,7 +7,6 @@ import {
     mapRuntimeAppG03Error,
     type G03ErrorBuilders,
     type G03ErrorPayload,
-    type RuntimeAppG03ErrorCode,
 } from './runtime-app.g03.errors'
 
 export {
@@ -67,7 +66,7 @@ function payloadTooLargeOptions(
         message: error.message,
         data: {
             statusCode: 413,
-            code: 'RESOURCE_EXHAUSTED' as RuntimeAppG03ErrorCode,
+            code: 'RESOURCE_EXHAUSTED',
             reason: error.reason,
             message: error.message,
             orpcCode: 'PAYLOAD_TOO_LARGE',

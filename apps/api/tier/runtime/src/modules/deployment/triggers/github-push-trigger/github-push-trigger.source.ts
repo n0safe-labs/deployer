@@ -4,15 +4,14 @@ import { isRecord } from '@n0safe-labs/type-guards'
 
 import { changedFilesFromPush } from '@deployer/contracts-entities'
 import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules/deployment/crud'
-
 import { attempt } from '@deployer/shared/core/utils/effects'
+
 import { evaluateDeploymentTriggerPolicy } from '../../services/deployment-trigger/deployment-trigger.policy'
 import {
     resolveTriggeredEnvironment,
     type TriggerSelector,
     type TriggeredEnvironment,
 } from '../../services/environment-trigger/environment-trigger.resolution'
-
 import { TriggerServiceLinkPort } from '../deployment-trigger.ports'
 import {
     evaluatePushPolicy,

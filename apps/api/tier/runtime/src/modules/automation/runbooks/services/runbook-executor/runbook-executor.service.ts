@@ -1,8 +1,10 @@
 import { Clock, Context, Duration, Effect } from 'effect'
+
 import { fromAbortable } from '@n0safe-labs/effect-core'
 
 import type { PlatformRole } from '@deployer/auth'
 import { DockerEngine } from '@deployer/docker'
+import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules/deployment/crud'
 import type {
     RunbookActionKind,
     RunbookActionOutcome,
@@ -11,7 +13,6 @@ import type {
     RunbookApprovalRow,
     RunbookRow,
 } from '@deployer/schema/global/runtime/runbook'
-import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules/deployment/crud'
 
 import { resolveSwarmServiceName } from '../../../../deployment/services/deployment-scale/deployment-scale.service'
 import {
@@ -20,11 +21,11 @@ import {
     type RunbookRepositoryRequirements,
     type RunbookRepositoryShape,
 } from '../../repositories/runbook.repository'
-import { RunbookDeploymentPort } from '../../runbook.ports'
 import {
     getRunbookActionHandler,
     type RunbookHandlerRuntime,
 } from '../../runbook.handlers'
+import { RunbookDeploymentPort } from '../../runbook.ports'
 import {
     aggregateRunStatus,
     boundedText,
@@ -818,39 +819,27 @@ export class RunbookExecutor extends Context.Service<
             return {
                 restart: () =>
                     this.runRestart(runbook) as Effect.Effect<
-                        ActionExecution,
-                        never,
-                        never
+                        ActionExecution
                     >,
                 redeploy: (config) =>
                     this.runRedeploy(runbook, config) as Effect.Effect<
-                        ActionExecution,
-                        never,
-                        never
+                        ActionExecution
                     >,
                 scale: (config) =>
                     this.runScale(runbook, config) as Effect.Effect<
-                        ActionExecution,
-                        never,
-                        never
+                        ActionExecution
                     >,
                 rollback: (config) =>
                     this.runRollback(runbook, config) as Effect.Effect<
-                        ActionExecution,
-                        never,
-                        never
+                        ActionExecution
                     >,
                 runCommand: (config) =>
                     this.runCommand(runbook, config) as Effect.Effect<
-                        ActionExecution,
-                        never,
-                        never
+                        ActionExecution
                     >,
                 webhook: (config) =>
                     this.runWebhook(config) as Effect.Effect<
-                        ActionExecution,
-                        never,
-                        never
+                        ActionExecution
                     >,
             }
         }

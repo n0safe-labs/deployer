@@ -8,6 +8,7 @@ import { runWithTenant } from '@deployer/shared/core/modules/tenant/tenant-conte
 
 import { RuntimeForbidden } from '../../../core/runtime.errors'
 import { DeploymentRepositoryPort } from '../../deployment/ports/deployment-repository.port'
+
 import { authorizeMetricHistoryRequest } from './metric-history.authz'
 import {
     combineMetricBuckets,
@@ -25,7 +26,7 @@ describe('MetricHistoryRepository SQL', () => {
     it('collects only real service-attached metric_samples with joined scope and idempotent conflict handling', async () => {
         const captured: unknown[] = []
         const db = {
-            execute: vi.fn(async (query: unknown) => {
+            execute: vi.fn((query: unknown) => {
                 captured.push(query)
                 return { rowCount: 2, rows: [] }
             }),
@@ -54,7 +55,7 @@ describe('MetricHistoryRepository SQL', () => {
     it('recomputes rollups idempotently with replace-on-conflict semantics', async () => {
         const captured: unknown[] = []
         const db = {
-            execute: vi.fn(async (query: unknown) => {
+            execute: vi.fn((query: unknown) => {
                 captured.push(query)
                 return { rowCount: 1, rows: [] }
             }),
@@ -81,7 +82,7 @@ describe('MetricHistoryRepository SQL', () => {
     it('scopes history read queries by organization, service and optional filters via bound params', async () => {
         const captured: unknown[] = []
         const db = {
-            execute: vi.fn(async (query: unknown) => {
+            execute: vi.fn((query: unknown) => {
                 captured.push(query)
                 return { rows: [], rowCount: 0 }
             }),
@@ -117,11 +118,11 @@ describe('MetricHistoryRepository SQL', () => {
 describe('MetricHistoryService', () => {
     it('runs collect, rollup recompute and prune in one tick with persisted retention windows', async () => {
         const repository = {
-            collectSamples: vi.fn(async () => 3),
-            recomputeRollups: vi.fn(async () => 2),
-            prune: vi.fn(async () => ({ raw: 1, rollups: 4 })),
-            readRollupBuckets: vi.fn(async () => []),
-            readRawBuckets: vi.fn(async () => []),
+            collectSamples: vi.fn(() => 3),
+            recomputeRollups: vi.fn(() => 2),
+            prune: vi.fn(() => ({ raw: 1, rollups: 4 })),
+            readRollupBuckets: vi.fn(() => []),
+            readRawBuckets: vi.fn(() => []),
         }
         const service = new MetricHistoryService.live(repository as never, {
             now: () => NOW,
@@ -153,14 +154,14 @@ describe('MetricHistoryService', () => {
             samples: 3,
         }
         const repository = {
-            collectSamples: vi.fn(async (): Promise<number> => 0),
-            recomputeRollups: vi.fn(async (): Promise<number> => 0),
-            prune: vi.fn(async () => ({ raw: 0, rollups: 0 })),
+            collectSamples: vi.fn((): number => 0),
+            recomputeRollups: vi.fn((): number => 0),
+            prune: vi.fn(() => ({ raw: 0, rollups: 0 })),
             readRollupBuckets: vi.fn(
-                async (): Promise<readonly (typeof bucket)[]> => []
+                (): readonly (typeof bucket)[] => []
             ),
             readRawBuckets: vi.fn(
-                async (): Promise<readonly (typeof bucket)[]> => [bucket]
+                (): readonly (typeof bucket)[] => [bucket]
             ),
         }
         const service = new MetricHistoryService.live(repository as never, {
@@ -252,7 +253,7 @@ describe('metric history scoping/authz', () => {
             effect.pipe(
                 Effect.provideService(DeploymentRepositoryPort, {
                     getServiceProjectId:
-                        deps.getServiceProjectId ?? (async () => PROJECT),
+                        deps.getServiceProjectId ?? (() => Promise.resolve(PROJECT)),
                 } as never),
                 Effect.provideService(ProjectAccessService, {
                     assertProjectAccess:
@@ -264,7 +265,7 @@ describe('metric history scoping/authz', () => {
         )
 
     it('refuses a cross-tenant organization before any service lookup', async () => {
-        const getServiceProjectId = vi.fn(async () => PROJECT)
+        const getServiceProjectId = vi.fn(() => Promise.resolve(PROJECT))
         const exit = await provide(
             authorizeMetricHistoryRequest({
                 requesterId: 'user-1',

@@ -4,9 +4,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { RuntimeConflict } from '../../../../core/runtime.errors'
 import { provideTo } from '../../../runners/testing'
 import { PitrStore } from '../../repositories/pitr.repository'
+import { PitrService } from '../pitr/pitr.service'
 
 import { PitrScheduler } from './pitr-scheduler.service'
-import { PitrService } from '../pitr/pitr.service'
 
 import type { PitrConfigRecord } from '../../pitr/pitr.rules'
 

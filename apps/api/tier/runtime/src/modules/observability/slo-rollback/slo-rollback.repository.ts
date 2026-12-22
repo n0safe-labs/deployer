@@ -119,7 +119,7 @@ function mapPolicy(row: RawRow): SloRollbackPolicy {
             threshold: 0,
             target: 0.999,
         }),
-        windows: jsonOf<readonly SloRollbackWindow[]>(row.windows, []),
+        windows: jsonOf<SloRollbackWindow[]>(row.windows, []),
         cooldownSeconds: numberOf(row.cooldown_seconds),
         minRequests: numberOf(row.min_requests),
         maxRollbacksPerDeployment: 1,
@@ -130,34 +130,27 @@ function mapPolicy(row: RawRow): SloRollbackPolicy {
     }
 }
 
+function nullableStringOf(value: unknown): string | null {
+    if (typeof value === 'string') return value
+    if (typeof value === 'number' || typeof value === 'bigint') {
+        return String(value)
+    }
+    return null
+}
+
 function mapAction(row: RawRow): SloRollbackAction {
     return {
         id: String(row.id),
         organizationId: String(row.organization_id),
-        policyId:
-            row.policy_id === null || row.policy_id === undefined
-                ? null
-                : String(row.policy_id),
+        policyId: nullableStringOf(row.policy_id),
         serviceId: String(row.service_id),
         environment: String(row.environment),
         trigger: String(row.trigger_kind) as SloRollbackTrigger,
         status: String(row.status) as SloRollbackOutcome,
         rollbackAttempt: boolOf(row.rollback_attempt),
-        fromDeploymentId:
-            row.from_deployment_id === null ||
-            row.from_deployment_id === undefined
-                ? null
-                : String(row.from_deployment_id),
-        targetDeploymentId:
-            row.target_deployment_id === null ||
-            row.target_deployment_id === undefined
-                ? null
-                : String(row.target_deployment_id),
-        rollbackDeploymentId:
-            row.rollback_deployment_id === null ||
-            row.rollback_deployment_id === undefined
-                ? null
-                : String(row.rollback_deployment_id),
+        fromDeploymentId: nullableStringOf(row.from_deployment_id),
+        targetDeploymentId: nullableStringOf(row.target_deployment_id),
+        rollbackDeploymentId: nullableStringOf(row.rollback_deployment_id),
         reason: typeof row.reason === 'string' ? row.reason : null,
         actorId: typeof row.actor_id === 'string' ? row.actor_id : null,
         details: jsonOf<Record<string, unknown>>(row.details, {}),

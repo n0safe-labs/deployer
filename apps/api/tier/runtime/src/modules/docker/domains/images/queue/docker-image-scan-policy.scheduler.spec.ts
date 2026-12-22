@@ -9,11 +9,11 @@ import { DockerImageScansStore } from '../../../repositories/images/security/doc
 import { DockerImageAutoScanListenerService } from './docker-image-auto-scan-listener.service'
 import { startDockerImageScanPolicyScheduler } from './docker-image-scan-policy.scheduler'
 
+import type { RescanPolicyPassResult } from './docker-image-auto-scan-listener.service'
 import type {
     DockerImageScansStoreShape,
     ImageScanPolicy,
 } from '../../../repositories/images/security/docker-image-scans.store'
-import type { RescanPolicyPassResult } from './docker-image-auto-scan-listener.service'
 
 function createHarness(options: {
     policy: ImageScanPolicy
@@ -57,7 +57,7 @@ function createHarness(options: {
         })
         await Effect.runPromise(
             Effect.gen(function* () {
-                const fiber = yield* Effect.forkChild(program!)
+                const fiber = yield* Effect.forkChild(program)
                 yield* TestClock.adjust('1 millis')
                 yield* Fiber.interrupt(fiber)
             }).pipe(

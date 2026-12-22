@@ -11,40 +11,39 @@ import type {
     SupplyChainPolicy,
 } from '@deployer/contracts-entities'
 import { imageDigestFromReference, toRegistryConfig } from '@deployer/docker'
-import type { SecretFinding } from '@deployer/shared/core/modules/secrets/scan'
-import type { GitHubService } from '@deployer/shared/core/modules/git/github/services/github.service'
-import { beginHeavyWork } from '@deployer/shared/core/utils/heavy-work/heavy-work.registry'
 import type { BuildStage } from '@deployer/runtime-contracts/modules/builds'
-
+import type { GitHubService } from '@deployer/shared/core/modules/git/github/services/github.service'
+import type { SecretFinding } from '@deployer/shared/core/modules/secrets/scan'
 import { attempt } from '@deployer/shared/core/utils/effects'
+import { beginHeavyWork } from '@deployer/shared/core/utils/heavy-work/heavy-work.registry'
+
 import { RuntimeInvalid } from '../../../../core/runtime.errors'
 import {
     BuildServerSelector,
     type BuildServerDecision,
 } from '../../../build-servers/build-server.selector'
 import { BuildServerConfigStore } from '../../../build-servers/build-server.store'
+import { buildArtifactDigestDecision } from '../../../builds/build-artifact/build-artifact'
 import {
     buildProvenanceRecordOf,
     buildSbomRecordOf,
     buildSignatureRecordOf,
 } from '../../../builds/build-provenance'
-import { buildArtifactDigestDecision } from '../../../builds/build-artifact/build-artifact'
 import { BitbucketCredentials } from '../../../providers/code/bitbucket/services/bitbucket-credentials.service'
 import { GiteaCredentials } from '../../../providers/code/gitea/services/gitea-credentials.service'
 import { GithubCredentials } from '../../../providers/code/github/services/github-credentials.service'
 import { GitlabCredentials } from '../../../providers/code/gitlab/services/gitlab-credentials.service'
 import { RegistryCredentials } from '../../../runners/registry-credentials.service'
 import { deploymentTimeout } from '../../deployment-timeout.error'
-
 import { BuildAttemptRecorder } from '../build-attempt-recorder'
-import {
-    BUILD_FAILURE_TAIL_LINES,
-    classifyBuildFailure,
-} from '../build-failure/build-failure'
 import {
     buildCacheRefs,
     createCommitImageTag,
 } from '../build-cache/build-cache'
+import {
+    BUILD_FAILURE_TAIL_LINES,
+    classifyBuildFailure,
+} from '../build-failure/build-failure'
 import { scanBuildInputs } from '../build-output/build-output.log'
 import { BuilderRegistry } from '../builder-registry/builder-registry.service'
 import {
@@ -73,13 +72,13 @@ import {
 } from '../service-patches/service-patches'
 import { normalizeBuildPlatform } from '../strategies/toolchain/toolchain'
 
-import type { BuildArtifactEvidence } from '../base/builder-strategy.interface'
-import type { StaticSiteBuildInput } from '../base/builder-strategy.interface'
-
 import type {
     RuntimeDatabasePort,
     RuntimeDb,
 } from '../../../../core/database/runtime-db'
+import type { BuildArtifactEvidence } from '../base/builder-strategy.interface'
+import type { StaticSiteBuildInput } from '../base/builder-strategy.interface'
+
 
 /** Nothing in the checkout names a builder; the reason names the signal families it looked for. */
 const NO_BUILDABLE_SIGNAL =

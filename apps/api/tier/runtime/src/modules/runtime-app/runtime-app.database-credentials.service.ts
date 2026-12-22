@@ -5,7 +5,6 @@ import {
     type RuntimeDatabaseConnectionDelivery,
     type RuntimeDatabaseCredentialLease,
     type RuntimeDatabaseCredentialLeaseInput,
-    type RuntimeDatabaseCredentialLeaseStatus,
     type RuntimeDatabaseCredentialRedeem,
     type RuntimeDatabaseCredentialRedeemInput,
     type RuntimeDatabaseCredentialRevoke,
@@ -21,25 +20,14 @@ import {
     DatabaseConnectionDeliveryError,
     DatabaseConnectionDeliveryWriter,
 } from '../deployment/services/database-connection-delivery/database-connection-delivery.writer'
+
 import {
-    RuntimeAppG03ConflictError,
-    RuntimeAppG03InvalidArgumentError,
-    RuntimeAppG03NotFoundError,
-    RuntimeAppG03PreconditionError,
-    RuntimeAppG03QuotaExceededError,
-    RuntimeAppG03UnavailableError,
-    type RuntimeAppG03ServiceError,
-} from './runtime-app.g03.errors'
-import {
-    RuntimeAppG03Repository,
-    recordRuntimeAppG03Audit,
-} from './runtime-app.g03.repository'
-import {
-    databaseCredentialRef,
-    databaseHostForRow,
-    selectWorkloadDatabase,
-    type WorkloadManagedDatabaseRow,
-} from './runtime-app.g03.rules'
+    RuntimeDatabaseCredentialLeaseIdempotencyConflictError,
+    RuntimeDatabaseCredentialRepository,
+    RuntimeDatabaseCredentialSourcePort,
+    toRuntimeDatabaseCredentialLease,
+    type RuntimeDatabaseCredentialLeaseRecord,
+} from './runtime-app.database-credentials.repository'
 import {
     DATABASE_CONNECTION_HELPER_DEPENDENCY,
     DATABASE_CONNECTION_HELPER_MANUAL_PATH,
@@ -61,18 +49,30 @@ import {
     sanitizeRevokeReason,
 } from './runtime-app.database-credentials.rules'
 import {
-    RuntimeDatabaseCredentialLeaseIdempotencyConflictError,
-    RuntimeDatabaseCredentialRepository,
-    RuntimeDatabaseCredentialSourcePort,
-    toRuntimeDatabaseCredentialLease,
-    type RuntimeDatabaseCredentialLeaseRecord,
-} from './runtime-app.database-credentials.repository'
-import {
     DATABASE_CONNECTION_DELIVERY_TARGET_DIR,
     RuntimeDatabaseConnectionDeliveryConfigPort,
     buildDatabaseConnectionDeliveryPlan,
     validateDeliveryPath,
 } from './runtime-app.database-delivery.rules'
+import {
+    RuntimeAppG03ConflictError,
+    RuntimeAppG03InvalidArgumentError,
+    RuntimeAppG03NotFoundError,
+    RuntimeAppG03PreconditionError,
+    RuntimeAppG03QuotaExceededError,
+    RuntimeAppG03UnavailableError,
+    type RuntimeAppG03ServiceError,
+} from './runtime-app.g03.errors'
+import {
+    RuntimeAppG03Repository,
+    recordRuntimeAppG03Audit,
+} from './runtime-app.g03.repository'
+import {
+    databaseCredentialRef,
+    databaseHostForRow,
+    selectWorkloadDatabase,
+    type WorkloadManagedDatabaseRow,
+} from './runtime-app.g03.rules'
 
 export type RuntimeAppDatabaseCredentialsServiceOptions = {
     readonly now?: () => Date
@@ -376,9 +376,8 @@ export class RuntimeAppDatabaseCredentialsService extends Context.Service<
         ): ReturnType<RuntimeAppDatabaseCredentialsServiceShape['list']> {
             return Effect.gen({ self: this }, function* () {
                 const now = this.now()
-                const limit = query.limit ?? 20
+                const limit = query.limit
                 if (
-                    typeof limit !== 'number' ||
                     !Number.isInteger(limit) ||
                     limit < 1 ||
                     limit > 100
@@ -466,13 +465,12 @@ export class RuntimeAppDatabaseCredentialsService extends Context.Service<
             return Effect.gen({ self: this }, function* () {
                 const now = this.now()
                 const action = 'database.credential.lease'
-                const service = this
                 const fail = (
                     error: RuntimeAppG03ServiceError,
                     metadata: Record<string, unknown>
                 ) =>
-                    Effect.gen(function* () {
-                        yield* service.audit(claims, {
+                    Effect.gen({ self: this }, function* () {
+                        yield* this.audit(claims, {
                             action,
                             outcome: 'failed',
                             reason: error.reason,
@@ -688,7 +686,6 @@ export class RuntimeAppDatabaseCredentialsService extends Context.Service<
             return Effect.gen({ self: this }, function* () {
                 const now = this.now()
                 const action = 'database.credential.redeem'
-                const service = this
                 const repository = yield* RuntimeDatabaseCredentialRepository
                 const row = yield* attemptStore(() =>
                     repository.findLease(claims, input.leaseId)
@@ -697,8 +694,8 @@ export class RuntimeAppDatabaseCredentialsService extends Context.Service<
                     error: RuntimeAppG03ServiceError,
                     metadata: Record<string, unknown>
                 ) =>
-                    Effect.gen(function* () {
-                        yield* service.audit(claims, {
+                    Effect.gen({ self: this }, function* () {
+                        yield* this.audit(claims, {
                             action,
                             outcome: 'failed',
                             leaseId: input.leaseId,
@@ -905,7 +902,6 @@ export class RuntimeAppDatabaseCredentialsService extends Context.Service<
                 if (
                     row.status === 'active' ||
                     row.status === 'overlap' ||
-                    row.status === 'expired' ||
                     isCredentialLeaseExpired(row, now)
                 ) {
                     const updated = yield* attemptStore(() =>

@@ -9,6 +9,13 @@ import {
 import type { FeatureFlagRow } from '@deployer/schema/global/platform/feature-flag'
 import type { RuntimeCapabilityPolicyRow } from '@deployer/schema/global/runtime/capability-policy'
 
+import { createMemoryWatchPersistence } from './runtime-app.h05-watch.test-helpers'
+import {
+    RuntimeAppRepository,
+    type RuntimeAppRepositoryShape,
+    type RuntimeDeploymentRecord,
+    type RuntimeEnvironmentVariableRow,
+} from './runtime-app.repository'
 import {
     RuntimeAppInvalidSubjectError,
     RuntimeAppNotFoundError,
@@ -16,13 +23,6 @@ import {
     RuntimeAppUnavailableError,
     RuntimeAppWatchCursorError,
 } from './runtime-app.service'
-import {
-    RuntimeAppRepository,
-    type RuntimeAppRepositoryShape,
-    type RuntimeDeploymentRecord,
-    type RuntimeEnvironmentVariableRow,
-} from './runtime-app.repository'
-import { createMemoryWatchPersistence } from './runtime-app.h05-watch.test-helpers'
 import { SnapshotWatchHub } from './runtime-app.watch'
 
 const claims: WorkloadAssertionClaims = {
@@ -148,42 +148,55 @@ type RepoState = {
 function createRepo(state: RepoState) {
     const repo: RuntimeAppRepositoryShape = {
         ...createMemoryWatchPersistence().persistence,
-        deployment: async () => {
-            if (state.failDeployment) throw new Error('database unavailable')
-            return state.record
+        deployment: () => {
+            if (state.failDeployment) {
+                return Promise.reject(new Error('database unavailable'))
+            }
+            return Promise.resolve(state.record)
         },
-        nonSecretEnvironmentValues: async () => state.environmentRows,
-        flagsForWorkload: async () => {
-            if (state.failFlags) throw new Error('database unavailable')
-            return state.flags
+        nonSecretEnvironmentValues: () =>
+            Promise.resolve(state.environmentRows),
+        flagsForWorkload: () => {
+            if (state.failFlags) {
+                return Promise.reject(new Error('database unavailable'))
+            }
+            return Promise.resolve(state.flags)
         },
-        flagsForKey: async (_claims, key) => {
-            if (state.failFlags) throw new Error('database unavailable')
-            return state.flags.filter((row) => row.key === key)
+        flagsForKey: (_claims, key) => {
+            if (state.failFlags) {
+                return Promise.reject(new Error('database unavailable'))
+            }
+            return Promise.resolve(
+                state.flags.filter((row) => row.key === key)
+            )
         },
-        policiesForWorkload: async () => state.policies,
-        listenRuntimeAppChanges: async (onChange) => {
-            if (state.failListen) throw new Error('listen unavailable')
+        policiesForWorkload: () => Promise.resolve(state.policies),
+        listenRuntimeAppChanges: (onChange) => {
+            if (state.failListen) {
+                return Promise.reject(new Error('listen unavailable'))
+            }
             state.onChange = onChange
-            const close = vi.fn(async () => undefined)
+            const close = vi.fn(() => Promise.resolve())
             state.closeListener = close
-            return close
+            return Promise.resolve(close)
         },
-        emitLogs: async () => [],
-        readLogRetentionPolicy: async () => null,
-        logHistoryPage: async () => ({ rows: [], truncated: false }),
-        logHistoryTail: async () => [],
-        logHistoryAfter: async () => [],
-        listenLogChanges: async () => async () => undefined,
-        scrapeSettings: async () => null,
-        metricCatalog: async () => [],
-        metricSeriesData: async () => ({
-            source: 'none' as const,
-            points: [],
-            retentionFrom: null,
-        }),
-        recordUsageSamples: async () => 0,
-        usageSeries: async () => [],
+        emitLogs: () => Promise.resolve([]),
+        readLogRetentionPolicy: () => Promise.resolve(null),
+        logHistoryPage: () =>
+            Promise.resolve({ rows: [], truncated: false }),
+        logHistoryTail: () => Promise.resolve([]),
+        logHistoryAfter: () => Promise.resolve([]),
+        listenLogChanges: () => Promise.resolve(() => Promise.resolve()),
+        scrapeSettings: () => Promise.resolve(null),
+        metricCatalog: () => Promise.resolve([]),
+        metricSeriesData: () =>
+            Promise.resolve({
+                source: 'none' as const,
+                points: [],
+                retentionFrom: null,
+            }),
+        recordUsageSamples: () => Promise.resolve(0),
+        usageSeries: () => Promise.resolve([]),
     }
     return repo
 }
@@ -206,11 +219,11 @@ function provide<A, E>(
     effect: Effect.Effect<A, E, RuntimeAppService | RuntimeAppRepository>,
     impl: RuntimeAppServiceShapeInstance,
     repo: RuntimeAppRepositoryShape
-): Effect.Effect<A, E, never> {
+): Effect.Effect<A, E> {
     return effect.pipe(
         Effect.provideService(RuntimeAppService, impl),
         Effect.provideService(RuntimeAppRepository, repo)
-    ) as Effect.Effect<A, E, never>
+    )
 }
 
 type RuntimeAppServiceShapeInstance = InstanceType<

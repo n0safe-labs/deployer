@@ -17,16 +17,16 @@ import {
 import { provideTo } from '../../../runners/testing'
 import { DatabaseImportStore } from '../../repositories/database-import.repository'
 import { ManagedDatabaseStore } from '../../repositories/managed-database.repository'
-
 import {
     DatabaseImportJobs,
     type DatabaseImportJobsShape,
 } from '../database-import-jobs.service'
+import { ManagedDatabaseService } from '../managed-database/managed-database.service'
+
 import {
     DATABASE_IMPORT_TIMED_OUT,
     DatabaseImportService,
 } from './database-import.service'
-import { ManagedDatabaseService } from '../managed-database/managed-database.service'
 
 const NOW = new Date('2026-12-08T12:00:00.000Z')
 const DATABASE_ID = '11111111-1111-4111-8111-111111111111'

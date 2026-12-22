@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import { constants as fsConstants } from 'node:fs'
 import {
     access,
     chmod,
@@ -15,14 +16,13 @@ import {
     statfs,
     writeFile,
 } from 'node:fs/promises'
-import { constants as fsConstants } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, parse as parsePath, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { gzip, gunzip, zstdCompress, zstdDecompress } from 'node:zlib'
 
-import { Context, Effect, Option } from 'effect'
 import { and, eq } from 'drizzle-orm'
+import { Context, Effect, Option } from 'effect'
 
 import type { WorkloadAssertionClaims } from '@deployer/runtime-app-contracts'
 import type {
@@ -35,8 +35,8 @@ import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/d
 
 import {
     BackupDestination,
-    type BackupDestinationShape,
 } from '../../core/backup/backup-destination/backup-destination.service'
+
 import { RuntimeAppG03Error } from './runtime-app.g03.errors'
 import {
     backupConflict,
@@ -292,7 +292,7 @@ async function packageSource(
     readonly checksum: string
     readonly manifest: Record<string, unknown>
 }> {
-    let sourceInfo
+    let sourceInfo: Awaited<ReturnType<typeof stat>>
     try {
         sourceInfo = await stat(sourcePath)
     } catch {
@@ -432,11 +432,7 @@ function manifestLooksValid(
     restoredFileCount: number
 ): boolean {
     const manifest = artifact.manifest
-    if (
-        typeof manifest !== 'object' ||
-        manifest === null ||
-        Array.isArray(manifest)
-    ) {
+    if (typeof manifest !== 'object' || Array.isArray(manifest)) {
         return false
     }
     if (
@@ -507,7 +503,7 @@ async function checkCapacity(
 ): Promise<void> {
     try {
         const stats = await statfs(baseDir)
-        const freeBytes = Number(stats.bavail) * Number(stats.bsize)
+        const freeBytes = stats.bavail * stats.bsize
         if (
             Number.isFinite(freeBytes) &&
             freeBytes >= 0 &&
@@ -542,6 +538,7 @@ export class RuntimeVolumeBackupStoreLive implements RuntimeVolumeBackupStoreSha
         if (this.options.env !== undefined) {
             return this.options.env.RUNTIME_APP_VOLUME_BACKUP_DIR
         }
+        // eslint-disable-next-line turbo/no-undeclared-env-vars -- runtime volume backup directory, not a build input
         return process.env.RUNTIME_APP_VOLUME_BACKUP_DIR
     }
 
@@ -593,7 +590,7 @@ export class RuntimeVolumeBackupStoreLive implements RuntimeVolumeBackupStoreSha
                 const baseDir = await this.requireLocalBaseDir()
                 const sourcePath = resolve(input.sourcePath)
                 const sourceStats = await stat(sourcePath).catch(() => null)
-                if (sourceStats === null || !sourceStats.isDirectory()) {
+                if (!sourceStats?.isDirectory()) {
                     throw backupPrecondition(
                         'volume_source_unavailable',
                         'The workload volume mount is unavailable',
@@ -624,7 +621,7 @@ export class RuntimeVolumeBackupStoreLive implements RuntimeVolumeBackupStoreSha
                     input.backupId,
                     input.compression
                 )
-                const tempFile = `${file}.${process.pid}.${Date.now()}.tmp`
+                const tempFile = `${file}.${String(process.pid)}.${String(Date.now())}.tmp`
                 try {
                     await writeFile(tempFile, packaged.bytes, {
                         mode: 0o600,
@@ -652,7 +649,7 @@ export class RuntimeVolumeBackupStoreLive implements RuntimeVolumeBackupStoreSha
 
     private createS3(
         input: VolumeBackupStoreCreateInput
-    ): Effect.Effect<VolumeBackupStoreCreateResult, RuntimeAppG03Error, never> {
+    ): Effect.Effect<VolumeBackupStoreCreateResult, RuntimeAppG03Error> {
         return Effect.gen({ self: this }, function* () {
             const destination = yield* Effect.serviceOption(BackupDestination)
             if (Option.isNone(destination)) {
@@ -680,7 +677,7 @@ export class RuntimeVolumeBackupStoreLive implements RuntimeVolumeBackupStoreSha
                 catch: (cause) => mapUnknownBackupError(cause),
             })
             const key = s3Key(input.backupId, input.compression)
-            const upload = yield* (destination.value as BackupDestinationShape)
+            yield* (destination.value)
                 .upload({
                     key,
                     body: packaged.bytes,
@@ -711,10 +708,7 @@ export class RuntimeVolumeBackupStoreLive implements RuntimeVolumeBackupStoreSha
                 sizeBytes: packaged.bytes.byteLength,
                 checksum: packaged.checksum,
                 storageLocation: `s3:${key}`,
-                credentialRef:
-                    upload.destination === undefined
-                        ? null
-                        : 'backup-destination:primary',
+                credentialRef: 'backup-destination:primary',
                 manifest: packaged.manifest,
             }
         })
@@ -747,7 +741,7 @@ export class RuntimeVolumeBackupStoreLive implements RuntimeVolumeBackupStoreSha
                 )
             }
             const key = s3Key(artifact.backupId, artifact.compression)
-            const bytes = yield* (destination.value as BackupDestinationShape)
+            const bytes = yield* (destination.value)
                 .download(key)
                 .pipe(
                     Effect.mapError(() =>
@@ -800,7 +794,7 @@ export class RuntimeVolumeBackupStoreLive implements RuntimeVolumeBackupStoreSha
                     )
                 }
                 const targetInfo = await stat(targetPath).catch(() => null)
-                if (targetInfo === null || !targetInfo.isDirectory()) {
+                if (!targetInfo?.isDirectory()) {
                     throw backupPrecondition(
                         'volume_source_unavailable',
                         'The restore target mount is unavailable',
@@ -1063,7 +1057,7 @@ export class RuntimeVolumeBackupStoreLive implements RuntimeVolumeBackupStoreSha
                     )
                 }
                 const key = s3Key(input.backupId, input.compression)
-                yield* (destination.value as BackupDestinationShape)
+                yield* (destination.value)
                     .delete(key)
                     .pipe(
                         Effect.mapError(() =>
@@ -1135,7 +1129,7 @@ function readS3Effect(
             )
         }
         const key = s3Key(input.backupId, input.compression)
-        const bytes = yield* (destination.value as BackupDestinationShape)
+        const bytes = yield* (destination.value)
             .download(key)
             .pipe(
                 Effect.mapError(() =>
@@ -1188,7 +1182,7 @@ function restoreBytesToTarget(
                 )
             }
             const targetInfo = await stat(targetPath).catch(() => null)
-            if (targetInfo === null || !targetInfo.isDirectory()) {
+            if (!targetInfo?.isDirectory()) {
                 throw backupPrecondition(
                     'volume_source_unavailable',
                     'The restore target mount is unavailable',

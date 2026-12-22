@@ -1,14 +1,13 @@
 import { createHash } from 'node:crypto'
 
-import type { Effect } from 'effect'
 
+import type { ManagedDatabaseEngine } from '@deployer/contracts-entities'
 import type {
     ManagedDatabaseRuntimeOperationKind,
     ManagedDatabaseRuntimeOperationStatus,
     ManagedDatabaseRuntimeProvider,
     ManagedDatabaseRuntimeResourceStatus,
 } from '@deployer/schema/global/runtime/managed-database-non-docker'
-import type { ManagedDatabaseEngine } from '@deployer/contracts-entities'
 
 import {
     DATABASE_DATA_PATHS,
@@ -23,6 +22,8 @@ import {
     ManagedDatabaseRuntimeValidationError,
     type ManagedDatabaseRuntimeAdapterError,
 } from './managed-database-non-docker.errors'
+
+import type { Effect } from 'effect'
 
 export type {
     ManagedDatabaseRuntimeOperationKind,
@@ -104,7 +105,13 @@ export type ManagedDatabaseRuntimeAdapter = {
     >
 }
 
-const CONTROL_CHAR_PATTERN = /[\u0000-\u001f\u007f]/
+function hasControlCharacters(value: string): boolean {
+    for (const char of value) {
+        const code = char.charCodeAt(0)
+        if (code < 0x20 || code === 0x7f) return true
+    }
+    return false
+}
 const DNS_LABEL = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/
 const NOMAD_NAMESPACE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
 const IDEMPOTENCY_KEY = /^[\x21-\x7e]{1,200}$/
@@ -175,7 +182,7 @@ export function validateOrganizationId(raw: unknown): string {
         typeof raw !== 'string' ||
         raw.trim() === '' ||
         raw.length > 200 ||
-        CONTROL_CHAR_PATTERN.test(raw)
+        hasControlCharacters(raw)
     ) {
         throw new ManagedDatabaseRuntimeValidationError(
             'invalid_organization_id',
@@ -278,8 +285,8 @@ export function boundKubernetesNamespace(input: {
     readonly configuredNamespace?: string | null | undefined
     readonly requestedNamespace?: string | null | undefined
 }): string {
-    const configured = input.configuredNamespace?.trim() || null
-    const requested = input.requestedNamespace?.trim() || null
+    const configured = input.configuredNamespace?.trim() ?? null
+    const requested = input.requestedNamespace?.trim() ?? null
     if (configured !== null) assertDnsLabel(configured, 'configured namespace')
     if (requested !== null) assertDnsLabel(requested, 'requested namespace')
     if (configured !== null && requested !== null && configured !== requested) {
@@ -297,8 +304,8 @@ export function boundNomadNamespace(input: {
     readonly configuredNamespace?: string | null | undefined
     readonly requestedNamespace?: string | null | undefined
 }): string | null {
-    const configured = input.configuredNamespace?.trim() || null
-    const requested = input.requestedNamespace?.trim() || null
+    const configured = input.configuredNamespace?.trim() ?? null
+    const requested = input.requestedNamespace?.trim() ?? null
     for (const candidate of [configured, requested]) {
         if (
             candidate !== null &&
@@ -551,7 +558,7 @@ function envPairs(
         readonly username: string
         readonly password: string
     }
-): Array<[string, string]> {
+): [string, string][] {
     return databaseEnvironment(engine, input).map((entry) => {
         const index = entry.indexOf('=')
         return [

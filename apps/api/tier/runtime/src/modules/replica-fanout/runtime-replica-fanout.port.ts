@@ -1,6 +1,6 @@
+import type { RuntimeReplicaFanoutTransportError } from './runtime-replica-fanout.errors'
 import type { Effect, Stream } from 'effect'
 
-import type { RuntimeReplicaFanoutTransportError } from './runtime-replica-fanout.errors'
 
 export const RUNTIME_REPLICA_FANOUT_CHANNEL = 'deployer_replica_runtime'
 export const RUNTIME_REPLICA_CACHE_CHANNEL = 'deployer_replica_cache'

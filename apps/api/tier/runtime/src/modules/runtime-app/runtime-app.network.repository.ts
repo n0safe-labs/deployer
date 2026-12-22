@@ -1,5 +1,5 @@
-import { Context } from 'effect'
 import { and, asc, desc, eq, gte, inArray, ne, sql } from 'drizzle-orm'
+import { Context } from 'effect'
 
 import type { WorkloadAssertionClaims } from '@deployer/runtime-app-contracts'
 import {
@@ -9,9 +9,9 @@ import {
     tlsCertificateAssignments,
     tlsCertificateVersions,
 } from '@deployer/schema/global/project/domain'
+import { deploymentRuntimeBindings } from '@deployer/schema/global/runtime/deployment-runtime-binding'
 import type { RuntimeAppAuditOutcome } from '@deployer/schema/global/runtime/runtime-app-audit'
 import { runtimeAppAuditEvents } from '@deployer/schema/global/runtime/runtime-app-audit'
-import { deploymentRuntimeBindings } from '@deployer/schema/global/runtime/deployment-runtime-binding'
 import {
     runtimeAppHostnames,
     type RuntimeAppHostnameInsert,
@@ -19,8 +19,8 @@ import {
     type RuntimeAppHostnameScheme,
     type RuntimeAppHostnameStatus,
 } from '@deployer/schema/global/runtime/runtime-app-h04-edge'
-import { ingressRoutes } from '@deployer/schema/global/traefik/ingress'
 import { ingressLanePublications } from '@deployer/schema/global/traefik/index'
+import { ingressRoutes } from '@deployer/schema/global/traefik/ingress'
 import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/database/services/global-database.service'
 
 import {
@@ -557,7 +557,11 @@ export class RuntimeAppNetworkRepository extends Context.Service<
                 .insert(runtimeAppHostnames)
                 .values(row)
                 .returning()
-            return rows[0]!
+            const inserted = rows[0]
+            if (inserted === undefined) {
+                throw new Error('Hostname insert returned no row')
+            }
+            return inserted
         }
 
         async updateHostnameRequest(
@@ -598,7 +602,7 @@ export class RuntimeAppNetworkRepository extends Context.Service<
                         ne(runtimeAppHostnames.status, 'removed')
                     )
                 )
-            return Number(rows[0]?.count ?? 0)
+            return (rows[0]?.count ?? 0)
         }
 
         async countHostnameCreatesSince(
@@ -614,7 +618,7 @@ export class RuntimeAppNetworkRepository extends Context.Service<
                         gte(runtimeAppHostnames.createdAt, since)
                     )
                 )
-            return Number(rows[0]?.count ?? 0)
+            return (rows[0]?.count ?? 0)
         }
 
         async findExistingMappingForHost(

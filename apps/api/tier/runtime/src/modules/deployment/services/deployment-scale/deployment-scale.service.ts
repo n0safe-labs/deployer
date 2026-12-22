@@ -20,8 +20,8 @@ import type { PlatformRole } from '@deployer/auth'
 import { DockerEngine, type DockerEngineShape } from '@deployer/docker'
 import { requestedEnvironmentSchema } from '@deployer/shared/core/modules/configuration/schemas/runtime-configuration.schema'
 import { RuntimeConfigurationAccessorService } from '@deployer/shared/core/modules/configuration/services/runtime-configuration-accessor/runtime-configuration-accessor.service'
-
 import { attempt } from '@deployer/shared/core/utils/effects'
+
 import {
     DeploymentRefused,
     RuntimeConflict,
@@ -37,6 +37,12 @@ import {
 } from '../../../metering/quota.policy'
 import { DeploymentRepositoryPort } from '../../ports/deployment.ports'
 import {
+    isServiceDraft,
+    SERVICE_DRAFT_REASON,
+} from '../../rules/service-draft.guard'
+import { DeploymentService } from '../deployment/deployment.service'
+
+import {
     evaluateScaleGuardrails,
     nodeCapacityTotals,
     reservedCapacityFromServices,
@@ -47,12 +53,6 @@ import {
     type ScaleCapacityFacts,
     type ScaleGuardrailFacts,
 } from './deployment-scale.guardrails'
-import {
-    isServiceDraft,
-    SERVICE_DRAFT_REASON,
-} from '../../rules/service-draft.guard'
-
-import { DeploymentService } from '../deployment/deployment.service'
 
 /** `DockerEngineShape` types `swarmNodes` as required, but lean test fakes and older clients may omit it. */
 function optionalSwarmNodes(

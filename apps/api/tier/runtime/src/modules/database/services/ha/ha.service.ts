@@ -23,8 +23,6 @@ import {
     RuntimeInvalid,
     RuntimeNotFound,
 } from '../../../../core/runtime.errors'
-import { RuntimeHaRefused } from '../../ha-refused.error'
-import { RuntimeHaUnsupported } from '../../ha-unsupported.error'
 import {
     HA_FAILOVER_GRACE_MS,
     HA_IN_RECOVERY_SQL,
@@ -67,6 +65,8 @@ import {
     safeHaError,
     selectHaPromotionCandidate,
 } from '../../ha/ha.rules'
+import { RuntimeHaRefused } from '../../ha-refused.error'
+import { RuntimeHaUnsupported } from '../../ha-unsupported.error'
 import {
     DATABASE_DATA_PATHS,
     MANAGED_DATABASE_OVERLAY,
@@ -456,8 +456,7 @@ export class HaServiceImpl {
                 const store = yield* HaStore
                 const bundle = yield* store.findReplicaSet(databaseId)
                 if (
-                    bundle === null ||
-                    bundle.set.topology !== 'replica-set' ||
+                    bundle?.set.topology !== 'replica-set' ||
                     bundle.set.status === 'disabled' ||
                     bundle.set.status === 'single-node'
                 ) {

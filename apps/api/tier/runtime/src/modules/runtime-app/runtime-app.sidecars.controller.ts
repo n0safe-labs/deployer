@@ -3,6 +3,7 @@ import { Implement } from '@orpc/nest'
 import { Effect } from 'effect'
 
 import { accessDelegated, procedure } from '@deployer/nest-effect'
+import type { RuntimeScope } from '@deployer/runtime-app-contracts'
 import {
     domainAppSidecarsCreateContract,
     domainAppSidecarsGetContract,
@@ -12,7 +13,6 @@ import {
     domainAppSidecarsStartContract,
     domainAppSidecarsStopContract,
 } from '@deployer/runtime-app-contracts/modules/sidecars/index'
-import type { RuntimeScope } from '@deployer/runtime-app-contracts'
 
 import {
     G03_DELEGATED_REASON,
@@ -93,12 +93,9 @@ export class RuntimeAppSidecarsController {
                 )
                 const service = yield* RuntimeAppSidecarsService
                 const builders = errors as unknown as G03ErrorBuilders
-                const params = paramsOf(
-                    input as never as { params?: { sidecarId?: string } },
-                    { sidecarId: '' }
-                )
+                const params = paramsOf(input, { sidecarId: '' })
                 return yield* service
-                    .getSidecar(claims, params.sidecarId ?? '')
+                    .getSidecar(claims, params.sidecarId)
                     .pipe(
                         Effect.mapError((error) =>
                             mapRuntimeAppG03Error(error, claims, builders)
@@ -119,15 +116,12 @@ export class RuntimeAppSidecarsController {
                 )
                 const service = yield* RuntimeAppSidecarsService
                 const builders = errors as unknown as G03ErrorBuilders
-                const params = paramsOf(
-                    input as never as { params?: { sidecarId?: string } },
-                    { sidecarId: '' }
-                )
+                const params = paramsOf(input, { sidecarId: '' })
                 const body = (
                     input as never as { readonly body?: unknown } | undefined
                 )?.body
                 return yield* service
-                    .startSidecar(claims, params.sidecarId ?? '', body)
+                    .startSidecar(claims, params.sidecarId, body)
                     .pipe(
                         Effect.mapError((error) =>
                             mapRuntimeAppG03Error(error, claims, builders)
@@ -148,12 +142,9 @@ export class RuntimeAppSidecarsController {
                 )
                 const service = yield* RuntimeAppSidecarsService
                 const builders = errors as unknown as G03ErrorBuilders
-                const params = paramsOf(
-                    input as never as { params?: { sidecarId?: string } },
-                    { sidecarId: '' }
-                )
+                const params = paramsOf(input, { sidecarId: '' })
                 return yield* service
-                    .stopSidecar(claims, params.sidecarId ?? '')
+                    .stopSidecar(claims, params.sidecarId)
                     .pipe(
                         Effect.mapError((error) =>
                             mapRuntimeAppG03Error(error, claims, builders)
@@ -174,16 +165,10 @@ export class RuntimeAppSidecarsController {
                 )
                 const service = yield* RuntimeAppSidecarsService
                 const builders = errors as unknown as G03ErrorBuilders
-                const params = paramsOf(
-                    input as never as { params?: { sidecarId?: string } },
-                    { sidecarId: '' }
-                )
-                const query = queryOf(
-                    input as never as { query?: Record<string, unknown> },
-                    {} as Record<string, unknown>
-                )
+                const params = paramsOf(input, { sidecarId: '' })
+                const query = queryOf<Record<string, unknown>>(input, {})
                 return yield* service
-                    .logsSidecar(claims, params.sidecarId ?? '', query)
+                    .logsSidecar(claims, params.sidecarId, query)
                     .pipe(
                         Effect.mapError((error) =>
                             mapRuntimeAppG03Error(error, claims, builders)
@@ -204,12 +189,9 @@ export class RuntimeAppSidecarsController {
                 )
                 const service = yield* RuntimeAppSidecarsService
                 const builders = errors as unknown as G03ErrorBuilders
-                const params = paramsOf(
-                    input as never as { params?: { sidecarId?: string } },
-                    { sidecarId: '' }
-                )
+                const params = paramsOf(input, { sidecarId: '' })
                 return yield* service
-                    .removeSidecar(claims, params.sidecarId ?? '')
+                    .removeSidecar(claims, params.sidecarId)
                     .pipe(
                         Effect.mapError((error) =>
                             mapRuntimeAppG03Error(error, claims, builders)

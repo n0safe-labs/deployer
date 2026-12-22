@@ -4,12 +4,13 @@ import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 import { ControlPlaneLeaderService } from '@deployer/shared/core/modules/database/services/control-plane-leader.service'
 
 import { ManagedDatabaseNonDockerRepository } from './managed-database-non-docker.repository'
+import { ManagedDatabaseNonDockerLifecycleService } from './managed-database-non-docker.service'
+
 import type {
     ManagedDatabaseRuntimeOperationStatus,
     ManagedDatabaseRuntimeProvider,
     ManagedDatabaseRuntimeResourceStatus,
 } from './managed-database-non-docker.rules'
-import { ManagedDatabaseNonDockerLifecycleService } from './managed-database-non-docker.service'
 
 export const MANAGED_DATABASE_NON_DOCKER_RECONCILE_LEASE =
     'runtime/managed-database-non-docker-reconcile'
@@ -115,7 +116,7 @@ export function resolveManagedDatabaseNonDockerReconcileConfig(
 
 /** Deterministic per-bucket idempotency key; replays within a window never re-run the adapter. */
 export function managedDatabaseNonDockerReconcileKey(bucket: number): string {
-    return `non-docker-reconcile:${bucket}`
+    return `non-docker-reconcile:${String(bucket)}`
 }
 
 function causeText(cause: unknown): string {
@@ -231,10 +232,17 @@ export class ManagedDatabaseNonDockerReconcileWorker extends Context.Service<
 
                 const repository = yield* ManagedDatabaseNonDockerRepository
                 const listed = yield* Effect.tryPromise({
-                    try: () =>
-                        repository.listReconcileCandidates({
-                            limit: this.config.batchSize,
-                        }),
+                    try: (signal) => {
+                        signal.throwIfAborted()
+                        return repository
+                            .listReconcileCandidates({
+                                limit: this.config.batchSize,
+                            })
+                            .then((candidates) => {
+                                signal.throwIfAborted()
+                                return candidates
+                            })
+                    },
                     catch: (cause) => causeText(cause),
                 }).pipe(
                     Effect.map((candidates) => ({

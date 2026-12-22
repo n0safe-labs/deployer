@@ -1,7 +1,6 @@
 import { Cause, Context, Duration, Effect, Schedule, Stream } from 'effect'
 
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
-import type { AccessLogSource } from '@deployer/runtime-app-contracts/modules/access-log/index'
 
 import { RuntimeAccessLogAdapters } from './runtime-app.h05-access-log.adapters'
 import { RuntimeAccessLogRepository } from './runtime-app.h05-access-log.repository'
@@ -116,7 +115,7 @@ export class RuntimeAccessLogCollectorWorker extends Context.Service<
                 for (const source of RUNTIME_ACCESS_LOG_SOURCES) {
                     if (!this.config.sourcesEnabled[source]) continue
                     const outcome = yield* service
-                        .collectSource(source as AccessLogSource, {
+                        .collectSource(source, {
                             now,
                             config: this.config,
                             leaseOwner: this.workerId,

@@ -5,7 +5,6 @@ import { DockerEngine } from '@deployer/docker'
 import { BackupDestination } from '../../../../core/backup/backup-destination/backup-destination.service'
 import { BackupEncryption } from '../../../../core/backup/backup-encryption/backup-encryption.service'
 import { PlatformDbBackupConfigPort } from '../../platform-db-backup/platform-db-backup.ports'
-
 import { PlatformDbBackupService } from '../platform-db-backup/platform-db-backup.service'
 
 type PlatformDbBackupSchedulerShape = {

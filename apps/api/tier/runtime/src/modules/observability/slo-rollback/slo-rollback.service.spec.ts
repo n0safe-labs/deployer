@@ -10,6 +10,7 @@ import type {
 } from '@deployer/runtime-contracts/modules/observability/slo-rollback'
 
 import { RuntimeConflict } from '../../../core/runtime.errors'
+
 import { SloRollbackExecutor } from './slo-rollback.executor'
 import { SloRollbackDeploymentPort } from './slo-rollback.ports'
 import {
@@ -91,17 +92,17 @@ class FakeRepository {
     } = () => ({ samples: 0, good: 0 })
     forceClaimConflict = false
     now = NOW
-    listEnabled = vi.fn(async (input: { limit: number }) =>
+    listEnabled = vi.fn((input: { limit: number }) =>
         [...this.policies.values()]
             .filter((policy) => policy.enabled)
             .slice(0, input.limit)
     )
     readWindowStats = vi.fn(
-        async (input: { serviceId: string; environment: string }) =>
+        (input: { serviceId: string; environment: string }) =>
             this.windowStats(input)
     )
 
-    async listPolicies(input: {
+    listPolicies(input: {
         organizationId: string
         serviceId: string
         environment?: string
@@ -115,17 +116,17 @@ class FakeRepository {
         )
     }
 
-    async getPolicy(input: { organizationId: string; policyId: string }) {
+    getPolicy(input: { organizationId: string; policyId: string }) {
         return (
             this.policies.get(`${input.organizationId}:${input.policyId}`) ??
             null
         )
     }
 
-    async createPolicy(
+    createPolicy(
         input: SloRollbackNewPolicyRecord
-    ): Promise<SloRollbackPolicy | null> {
-        const duplicate = await this.listPolicies({
+    ): SloRollbackPolicy | null {
+        const duplicate = this.listPolicies({
             organizationId: input.organizationId,
             serviceId: input.serviceId,
             environment: input.environment,
@@ -152,7 +153,7 @@ class FakeRepository {
         return policy
     }
 
-    async updatePolicy(input: {
+    updatePolicy(input: {
         policyId: string
         organizationId: string
         enabled: boolean
@@ -162,7 +163,7 @@ class FakeRepository {
         minRequests: number
         actorId: string | null
         now: Date
-    }): Promise<SloRollbackPolicy | null> {
+    }): SloRollbackPolicy | null {
         const key = `${input.organizationId}:${input.policyId}`
         const existing = this.policies.get(key)
         if (existing === undefined) return null
@@ -180,34 +181,34 @@ class FakeRepository {
         return updated
     }
 
-    async deletePolicy(input: {
+    deletePolicy(input: {
         organizationId: string
         policyId: string
-    }): Promise<boolean> {
+    }): boolean {
         return this.policies.delete(`${input.organizationId}:${input.policyId}`)
     }
 
-    async listEnabledPolicies(input: { limit: number }) {
+    listEnabledPolicies(input: { limit: number }) {
         return this.listEnabled(input)
     }
 
-    async findLatestSuccessfulDeployments(input: {
+    findLatestSuccessfulDeployments(input: {
         limit?: number
-    }): Promise<readonly SloRollbackDeploymentCandidate[]> {
+    }): readonly SloRollbackDeploymentCandidate[] {
         return this.deployments.slice(0, input.limit ?? 2)
     }
 
-    async insertAction(
+    insertAction(
         input: SloRollbackNewActionRecord
-    ): Promise<SloRollbackAction> {
+    ): SloRollbackAction {
         const action = actionRecord(input)
         this.actions.push(action)
         return action
     }
 
-    async claimRollbackAction(
+    claimRollbackAction(
         input: SloRollbackNewActionRecord
-    ): Promise<SloRollbackAction | null> {
+    ): SloRollbackAction | null {
         if (this.forceClaimConflict) return null
         const duplicate = this.actions.some(
             (action) =>
@@ -223,7 +224,7 @@ class FakeRepository {
         })
     }
 
-    async finishAction(input: {
+    finishAction(input: {
         organizationId: string
         actionId: string
         status: SloRollbackOutcome
@@ -231,7 +232,7 @@ class FakeRepository {
         reason: string | null
         details: Record<string, unknown>
         now: Date
-    }): Promise<SloRollbackAction | null> {
+    }): SloRollbackAction | null {
         const index = this.actions.findIndex(
             (action) =>
                 action.id === input.actionId &&
@@ -251,10 +252,10 @@ class FakeRepository {
         return updated
     }
 
-    async countRollbackAttempts(input: {
+    countRollbackAttempts(input: {
         organizationId: string
         fromDeploymentId: string
-    }): Promise<number> {
+    }): number {
         return this.actions.filter(
             (action) =>
                 action.organizationId === input.organizationId &&
@@ -263,10 +264,10 @@ class FakeRepository {
         ).length
     }
 
-    async findLastRollbackAttempt(input: {
+    findLastRollbackAttempt(input: {
         organizationId: string
         policyId: string
-    }): Promise<SloRollbackAction | null> {
+    }): SloRollbackAction | null {
         const matches = this.actions
             .filter(
                 (action) =>
@@ -281,11 +282,11 @@ class FakeRepository {
         return matches[0] ?? null
     }
 
-    async listActions(input: {
+    listActions(input: {
         organizationId: string
         policyId: string
         limit: number
-    }): Promise<readonly SloRollbackAction[]> {
+    }): readonly SloRollbackAction[] {
         return this.actions
             .filter(
                 (action) =>
@@ -336,36 +337,13 @@ function runEvaluate(
     )
 }
 
-function runEvaluateExit(
-    service: InstanceType<typeof SloRollbackService.live>,
-    input: {
-        organizationId: string
-        policyId: string
-        actorId: string | null
-        trigger: 'manual' | 'scheduler'
-    },
-    port: SloRollbackDeploymentPort['Service']
-) {
-    return Effect.runPromiseExit(
-        service
-            .evaluate(input)
-            .pipe(
-                Effect.provideService(
-                    SloRollbackExecutor,
-                    new SloRollbackExecutor.live()
-                ),
-                Effect.provideService(SloRollbackDeploymentPort, port)
-            )
-    )
-}
-
 async function seedPolicy(
     repo: FakeRepository,
     service: InstanceType<typeof SloRollbackService.live>,
     overrides: Record<string, unknown> = {}
 ) {
     return Effect.runPromise(
-        service.createPolicy(createInput(overrides) as never)
+        service.createPolicy(createInput(overrides))
     )
 }
 
@@ -422,7 +400,7 @@ describe('SloRollbackService policy CRUD and tenant scoping', () => {
                 objective: undefined,
                 windows: undefined,
                 cooldownSeconds: undefined,
-            } as never)
+            })
         )
         expect(updated.enabled).toBe(false)
         expect(updated.minRequests).toBe(100)
@@ -459,7 +437,7 @@ describe('SloRollbackService policy CRUD and tenant scoping', () => {
         const service = serviceWith(repo)
         await seedPolicy(repo, service)
         const duplicate = await Effect.runPromiseExit(
-            service.createPolicy(createInput() as never)
+            service.createPolicy(createInput())
         )
         expect(Exit.isFailure(duplicate)).toBe(true)
         if (Exit.isFailure(duplicate)) {
@@ -469,7 +447,7 @@ describe('SloRollbackService policy CRUD and tenant scoping', () => {
             service.createPolicy(
                 createInput({
                     objective: { ...objective, target: 1 },
-                }) as never
+                })
             )
         )
         expect(Exit.isFailure(invalid)).toBe(true)

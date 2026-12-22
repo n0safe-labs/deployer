@@ -8,7 +8,6 @@ import {
     WorkloadCredentialLifecycleNotFoundError,
     WorkloadCredentialTargetError,
 } from './workload-credential-lifecycle.errors'
-import type { MultiNodeWorkloadCredentialGatewayShape } from './workload-credential-lifecycle.gateway'
 import {
     normalizeTargetNodeIds,
     retireActiveCredentials,
@@ -16,6 +15,19 @@ import {
     type WorkloadCredentialLifecycleProjection,
     type WorkloadCredentialNodeSyncDraft,
 } from './workload-credential-lifecycle.policy'
+import { WorkloadCredentialLifecycleService } from './workload-credential-lifecycle.service'
+import {
+    hashWorkloadToken,
+    WorkloadTokenMintError,
+    type WorkloadTokenScope,
+} from './workload-token'
+import {
+    WorkloadCredentialStoreError,
+    WorkloadCredentialSyncError,
+} from './workload-token.errors'
+import { MAX_WORKLOAD_CREDENTIAL_OVERLAP_MS } from './workload-token.policy'
+
+import type { MultiNodeWorkloadCredentialGatewayShape } from './workload-credential-lifecycle.gateway'
 import type {
     IssueLifecycleCredentialInput,
     ListDueForRenewalInput,
@@ -23,17 +35,6 @@ import type {
     RevokeLifecycleCredentialInput,
     WorkloadCredentialLifecycleRepositoryShape,
 } from './workload-credential-lifecycle.repository'
-import { WorkloadCredentialLifecycleService } from './workload-credential-lifecycle.service'
-import {
-    WorkloadCredentialStoreError,
-    WorkloadCredentialSyncError,
-} from './workload-token.errors'
-import {
-    hashWorkloadToken,
-    WorkloadTokenMintError,
-    type WorkloadTokenScope,
-} from './workload-token'
-import { MAX_WORKLOAD_CREDENTIAL_OVERLAP_MS } from './workload-token.policy'
 
 const NOW = 1_700_000_000_000
 const ENVIRONMENT_ID = '00000000-0000-4000-8000-000000000003'
@@ -343,22 +344,26 @@ function makeFixture(options?: {
     const gateway: MultiNodeWorkloadCredentialGatewayShape = {
         resolveTargetNodeIds:
             options?.resolveTargets ??
-            vi.fn(async (input) => {
+            vi.fn((input) => {
                 if (input.explicitTargetNodeIds !== undefined) {
                     const normalized = normalizeTargetNodeIds(
                         input.explicitTargetNodeIds
                     )
                     if (normalized.length === 0) {
-                        throw new WorkloadCredentialTargetError({
-                            reason: 'empty targets',
-                        })
+                        return Promise.reject(
+                            new WorkloadCredentialTargetError({
+                                reason: 'empty targets',
+                            })
+                        )
                     }
-                    return normalized
+                    return Promise.resolve(normalized)
                 }
                 if (input.placementNodeIds !== undefined) {
-                    return normalizeTargetNodeIds(input.placementNodeIds)
+                    return Promise.resolve(
+                        normalizeTargetNodeIds(input.placementNodeIds)
+                    )
                 }
-                return ['node-local']
+                return Promise.resolve(['node-local'])
             }),
         syncNode: vi.fn(async (nodeId, snapshot) => {
             if (options?.sync !== undefined) {
@@ -384,11 +389,11 @@ function makeFixture(options?: {
             ),
     }
     const service = new WorkloadCredentialLifecycleService({
-        host: host as never,
+        host: host,
         repository,
         gateway,
         now: () => now,
-        newCredentialId: () => `credential-${++ids}`,
+        newCredentialId: () => `credential-${String(++ids)}`,
         ...(options?.overlapMs === undefined
             ? {}
             : { overlapMs: options.overlapMs }),
@@ -490,12 +495,15 @@ describe('WorkloadCredentialLifecycleService multi-node issue', () => {
 
     it('persists sync failure rows/events and throws typed error naming node and admin socket', async () => {
         const fixture = makeFixture({
-            sync: async (nodeId) => {
+            sync: (nodeId) => {
                 if (nodeId === 'node-b') {
-                    throw new WorkloadCredentialSyncError({
-                        reason: 'node node-b (admin socket /run/b/admin.sock): connection refused',
-                    })
+                    return Promise.reject(
+                        new WorkloadCredentialSyncError({
+                            reason: 'node node-b (admin socket /run/b/admin.sock): connection refused',
+                        })
+                    )
                 }
+                return Promise.resolve()
             },
         })
         await expect(
@@ -839,12 +847,15 @@ describe('WorkloadCredentialLifecycleService revocation', () => {
 
     it('still throws typed sync error after persistence when revoke sync fails', async () => {
         const fixture = makeFixture({
-            sync: async (nodeId) => {
+            sync: (nodeId) => {
                 if (nodeId === 'node-a') {
-                    throw new Error(
-                        'node node-a (admin socket /run/a.sock): timeout'
+                    return Promise.reject(
+                        new Error(
+                            'node node-a (admin socket /run/a.sock): timeout'
+                        )
                     )
                 }
+                return Promise.resolve()
             },
         })
         const repository = fixture.repository
@@ -858,11 +869,12 @@ describe('WorkloadCredentialLifecycleService revocation', () => {
         })
         const failing = makeFixture({
             repository: repository2,
-            sync: async () => {
-                throw new WorkloadCredentialSyncError({
-                    reason: 'node node-a (admin socket /run/a.sock): timeout',
-                })
-            },
+            sync: () =>
+                Promise.reject(
+                    new WorkloadCredentialSyncError({
+                        reason: 'node node-a (admin socket /run/a.sock): timeout',
+                    })
+                ),
         })
         await expect(
             failing.service.revokeCredential({

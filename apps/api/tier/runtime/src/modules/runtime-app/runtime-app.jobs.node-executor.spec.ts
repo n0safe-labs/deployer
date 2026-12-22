@@ -5,11 +5,6 @@ import {
     makeFakeEngine,
     testClaims,
 } from './runtime-app.g04.test-helpers'
-import type {
-    JobNodeAdminExecuteTaskInput,
-    JobNodeAdminTransportPortShape,
-    JobNodeAdminTransportResponse,
-} from './runtime-app.jobs.node-transport'
 import {
     JOB_EXECUTOR_MANUAL_PATH,
     RUNTIME_APP_JOBS_TASK_MAX_OUTPUT_BYTES,
@@ -18,6 +13,12 @@ import {
     JOBS_TEST_NOW,
     makeWorkerHarness,
 } from './runtime-app.jobs.test-helpers'
+
+import type {
+    JobNodeAdminExecuteTaskInput,
+    JobNodeAdminTransportPortShape,
+    JobNodeAdminTransportResponse,
+} from './runtime-app.jobs.node-transport'
 
 const claims = testClaims()
 

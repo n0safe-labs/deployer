@@ -174,6 +174,15 @@ function labelsOf(info: {
     return info.Config?.Labels ?? {}
 }
 
+function stringList(value: unknown): string[] | undefined {
+    if (!Array.isArray(value)) return undefined
+    const result: string[] = []
+    for (const item of value as unknown[]) {
+        if (typeof item === 'string') result.push(item)
+    }
+    return result
+}
+
 /** Live ProcessEnginePort backed by the shared DockerEngine Effect service. */
 export class ProcessEnginePortLive implements ProcessEnginePortShape {
     constructor(private readonly engine: DockerEngineShape) {}
@@ -193,7 +202,7 @@ export class ProcessEnginePortLive implements ProcessEnginePortShape {
                 this.engine.containers.create({
                     ...dockerSpec,
                     name: input.name,
-                } as never)
+                })
             )
             return { containerId: created.id }
         } catch (cause) {
@@ -270,7 +279,7 @@ export class ProcessEnginePortLive implements ProcessEnginePortShape {
         const info = await runEffect(
             this.engine.containers.inspect(containerId)
         )
-        const healthStatus = info.State?.Health?.Status
+        const healthStatus = info.State.Health?.Status
         const health: 'healthy' | 'unhealthy' | 'unknown' =
             healthStatus === 'healthy'
                 ? 'healthy'
@@ -279,9 +288,7 @@ export class ProcessEnginePortLive implements ProcessEnginePortShape {
                   : 'unknown'
         const hostConfig = info.HostConfig
         const config = info.Config
-        const securityOptRaw = Array.isArray(hostConfig?.SecurityOpt)
-            ? [...hostConfig.SecurityOpt]
-            : undefined
+        const securityOptRaw = stringList(hostConfig.SecurityOpt)
         const seccompProfile: ProcessInspectInfo['seccompProfile'] =
             securityOptRaw === undefined
                 ? 'unknown'
@@ -293,32 +300,28 @@ export class ProcessEnginePortLive implements ProcessEnginePortShape {
                     ? 'unknown'
                     : 'RuntimeDefault'
         return {
-            id: info.Id ?? containerId,
-            status: info.State?.Status ?? 'unknown',
+            id: info.Id,
+            status: info.State.Status,
             labels: labelsOf(info),
             health,
-            user: typeof config?.User === 'string' ? config.User : undefined,
+            user: typeof config.User === 'string' ? config.User : undefined,
             privileged:
-                typeof hostConfig?.Privileged === 'boolean'
+                typeof hostConfig.Privileged === 'boolean'
                     ? hostConfig.Privileged
                     : undefined,
             readonlyRootfs:
-                typeof hostConfig?.ReadonlyRootfs === 'boolean'
+                typeof hostConfig.ReadonlyRootfs === 'boolean'
                     ? hostConfig.ReadonlyRootfs
                     : undefined,
-            capDrop: Array.isArray(hostConfig?.CapDrop)
-                ? [...hostConfig.CapDrop]
-                : undefined,
-            capAdd: Array.isArray(hostConfig?.CapAdd)
-                ? [...hostConfig.CapAdd]
-                : undefined,
+            capDrop: stringList(hostConfig.CapDrop),
+            capAdd: stringList(hostConfig.CapAdd),
             securityOpt: securityOptRaw,
             seccompProfile,
             networkMode:
-                typeof hostConfig?.NetworkMode === 'string'
+                typeof hostConfig.NetworkMode === 'string'
                     ? hostConfig.NetworkMode
                     : undefined,
-            image: typeof config?.Image === 'string' ? config.Image : undefined,
+            image: typeof config.Image === 'string' ? config.Image : undefined,
         }
     }
 
@@ -349,9 +352,9 @@ export class ProcessEnginePortLive implements ProcessEnginePortShape {
         )
         return containers.map((info) => ({
             id: info.Id,
-            name: (info.Names?.[0] ?? info.Id).replace(/^\//, ''),
-            labels: info.Labels ?? {},
-            status: info.State ?? 'unknown',
+            name: (info.Names[0] ?? info.Id).replace(/^\//, ''),
+            labels: info.Labels,
+            status: info.State,
         }))
     }
 
@@ -420,6 +423,7 @@ export class ProcessEnginePortLive implements ProcessEnginePortShape {
         }
         return {
             async *[Symbol.asyncIterator]() {
+                await Promise.resolve()
                 for (const entry of entries) yield entry
             },
         }
@@ -498,7 +502,7 @@ export class ProcessEnginePortLive implements ProcessEnginePortShape {
             const limited = truncateUtf8Bytes(output, input.maxOutputBytes)
             return {
                 containerId,
-                exitCode: timedOut ? -1 : (exitCode ?? -1),
+                exitCode: timedOut ? -1 : exitCode,
                 output: limited.text,
                 truncated: limited.truncated,
                 timedOut,
@@ -524,11 +528,10 @@ export class ProcessEnginePortLive implements ProcessEnginePortShape {
             this.engine.containers.list({ all: true })
         )
         for (const container of containers) {
-            for (const mapping of container.Ports ?? []) {
+            for (const mapping of container.Ports) {
                 if (
                     mapping.PublicPort === input.port &&
-                    (mapping.Type === input.protocol ||
-                        mapping.Type === undefined)
+                    mapping.Type === input.protocol
                 ) {
                     return true
                 }

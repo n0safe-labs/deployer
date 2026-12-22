@@ -31,6 +31,7 @@ import {
     type G03ErrorBuilders,
 } from './runtime-app.g03.errors'
 import { RuntimeAppVolumeBackupsService } from './runtime-app.volume-backups.service'
+
 import type { RuntimeVolumeBackupMutationOptions } from './runtime-app.volume-backups.service'
 
 const VOLUME_BACKUPS_READ_SCOPES = [
@@ -168,7 +169,7 @@ export class RuntimeAppVolumeBackupsController {
                     input,
                     {}
                 )
-                const body = bodyOf(input) as RuntimeVolumeBackupRestoreInput
+                const body = bodyOf<RuntimeVolumeBackupRestoreInput>(input)
                 return yield* service
                     .restore(
                         claims,

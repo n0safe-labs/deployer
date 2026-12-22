@@ -85,12 +85,12 @@ type FakeState = {
     leaseExpiryHistory: Date[]
     usageSamples: Map<
         string,
-        Array<{
+        {
             measuredAt: Date
             sizeBytes: number
             objectCount: number
             truncated: boolean
-        }>
+        }[]
     >
 }
 

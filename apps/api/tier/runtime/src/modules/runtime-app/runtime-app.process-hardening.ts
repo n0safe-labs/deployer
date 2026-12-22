@@ -4,6 +4,7 @@ import {
 } from '@deployer/runtime-app-contracts'
 
 import { RuntimeAppG03PreconditionError } from './runtime-app.g03.errors'
+
 import type { HardenedProcessSpec } from './runtime-app.g04.rules'
 
 export const HARDENING_DEFAULTS = {
@@ -367,13 +368,13 @@ export function applyProcessHardeningToSpec(
 ): HardenedProcessSpecWithSeccomp {
     const safe = safePolicy(policy)
     const hostConfig = spec.HostConfig
-    const securityOpt = (hostConfig.SecurityOpt ?? [])
-        .filter((item) => !/unconfined/i.test(item))
-        .filter((item) => !/no-new-privileges/i.test(item))
+    const securityOpt = hostConfig.SecurityOpt.filter(
+        (item) => !/unconfined/i.test(item)
+    ).filter((item) => !/no-new-privileges/i.test(item))
     securityOpt.push('no-new-privileges=true')
     return {
         ...spec,
-        User: `${safe.runAsUid}:${safe.runAsGid}`,
+        User: `${String(safe.runAsUid)}:${String(safe.runAsGid)}`,
         HostConfig: {
             ...hostConfig,
             NetworkMode: hostConfig.NetworkMode,
@@ -386,7 +387,7 @@ export function applyProcessHardeningToSpec(
             PortBindings: {},
         },
         seccompProfile: 'RuntimeDefault',
-    } as HardenedProcessSpecWithSeccomp
+    }
 }
 
 export type ProcessInspectHardening = {

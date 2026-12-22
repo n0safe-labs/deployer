@@ -4,7 +4,6 @@ import {
     KubernetesApiClient,
     type KubernetesFetch,
 } from '../../runners/kubernetes/kubernetes-api-client/kubernetes-api-client'
-import type { KubernetesClusterConfig } from '../../runners/kubernetes/kubernetes-cluster-config'
 import {
     KubernetesClusterRegistry,
     type KubernetesClusterRegistryRequirements,
@@ -26,6 +25,8 @@ import {
     type NomadAllocationRecord,
     type NomadJobRecord,
 } from './collectors.rules'
+
+import type { KubernetesClusterConfig } from '../../runners/kubernetes/kubernetes-cluster-config'
 
 export type CollectorResolution =
     | { readonly ok: true; readonly config: KubernetesClusterConfig }
@@ -164,9 +165,7 @@ export class KubernetesCollectorAdapter extends Context.Service<
             return this.client(config)
                 .listResources('pods', namespace, labelSelector)
                 .pipe(
-                    Effect.mapError(
-                        (error) => new Error(String(error.message ?? error))
-                    )
+                    Effect.mapError((error) => new Error(error.message))
                 )
         }
 
@@ -179,9 +178,7 @@ export class KubernetesCollectorAdapter extends Context.Service<
             return this.client(config)
                 .getPodLogs(namespace, pod, options)
                 .pipe(
-                    Effect.mapError(
-                        (error) => new Error(String(error.message ?? error))
-                    )
+                    Effect.mapError((error) => new Error(error.message))
                 )
         }
 
@@ -196,9 +193,7 @@ export class KubernetesCollectorAdapter extends Context.Service<
             return this.client(config)
                 .listPodMetrics(namespace, options)
                 .pipe(
-                    Effect.mapError(
-                        (error) => new Error(String(error.message ?? error))
-                    )
+                    Effect.mapError((error) => new Error(error.message))
                 )
         }
     }
@@ -287,9 +282,7 @@ export class NomadCollectorAdapter extends Context.Service<
                                 (job): job is NomadJobRecord => job !== null
                             )
                     ),
-                    Effect.mapError(
-                        (error) => new Error(String(error.message ?? error))
-                    )
+                    Effect.mapError((error) => new Error(error.message))
                 )
         }
 
@@ -310,9 +303,7 @@ export class NomadCollectorAdapter extends Context.Service<
                                     allocation !== null
                             )
                     ),
-                    Effect.mapError(
-                        (error) => new Error(String(error.message ?? error))
-                    )
+                    Effect.mapError((error) => new Error(error.message))
                 )
         }
 
@@ -324,9 +315,7 @@ export class NomadCollectorAdapter extends Context.Service<
             return this.client(config)
                 .getAllocationLogs(allocationId, options)
                 .pipe(
-                    Effect.mapError(
-                        (error) => new Error(String(error.message ?? error))
-                    )
+                    Effect.mapError((error) => new Error(error.message))
                 )
         }
 
@@ -337,9 +326,7 @@ export class NomadCollectorAdapter extends Context.Service<
             return this.client(config)
                 .getAllocationStats(allocationId)
                 .pipe(
-                    Effect.mapError(
-                        (error) => new Error(String(error.message ?? error))
-                    )
+                    Effect.mapError((error) => new Error(error.message))
                 )
         }
     }

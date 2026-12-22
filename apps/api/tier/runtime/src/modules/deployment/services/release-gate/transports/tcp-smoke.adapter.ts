@@ -13,7 +13,7 @@ export type SmokeTcpRequest = {
 export type SmokeTcpProbeShape = {
     readonly connect: (
         input: SmokeTcpRequest
-    ) => Effect.Effect<TcpProbeObservation, never>
+    ) => Effect.Effect<TcpProbeObservation>
 }
 
 /**

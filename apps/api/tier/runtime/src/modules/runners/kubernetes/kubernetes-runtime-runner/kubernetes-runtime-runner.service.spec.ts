@@ -4,9 +4,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { RuntimeInvalid } from '../../../../core/runtime.errors'
 import { RunnerEnvPort } from '../../runners.ports'
 import { provideTo, run } from '../../testing'
+import { KubernetesClusterRegistry } from '../registry/kubernetes-cluster-registry.service'
 
 import { KubernetesRuntimeRunner } from './kubernetes-runtime-runner.service'
-import { KubernetesClusterRegistry } from '../registry/kubernetes-cluster-registry.service'
 
 import type {
     RuntimeExecutionInput,

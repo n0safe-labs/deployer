@@ -8,6 +8,7 @@ import type { WorkloadAssertionClaims } from '@deployer/runtime-app-contracts'
 import { KubernetesVolumeSnapshotAdapter } from '../runners/kubernetes/volume-snapshot/kubernetes-volume-snapshot.adapter'
 import { NomadVolumeSnapshotAdapter } from '../runners/nomad/volume-snapshot/nomad-volume-snapshot.adapter'
 
+import { RuntimeAppG03Repository } from './runtime-app.g03.repository'
 import { NativeVolumeSnapshotError } from './runtime-app.native-volume-snapshots.errors'
 import { NativeVolumeSnapshotPort } from './runtime-app.native-volume-snapshots.port'
 import {
@@ -15,11 +16,10 @@ import {
     type RuntimeAppNativeVolumeSnapshotsRepositoryShape,
 } from './runtime-app.native-volume-snapshots.repository'
 import { RuntimeAppNativeVolumeSnapshotsService } from './runtime-app.native-volume-snapshots.service'
-import { RuntimeAppG03Repository } from './runtime-app.g03.repository'
 
+import type { WorkloadStorageSource } from './runtime-app.g03.rules'
 import type { NativeVolumeSnapshotOutcome } from './runtime-app.native-volume-snapshots.port'
 import type { RuntimeVolumeSnapshotOperationRow } from './runtime-app.native-volume-snapshots.repository'
-import type { WorkloadStorageSource } from './runtime-app.g03.rules'
 
 const NOW = new Date('2026-01-05T00:00:00.000Z')
 const TRACEPARENT = '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01'
@@ -77,19 +77,19 @@ function source(
 }
 
 function g03Repository(
-    sourceImpl: () => Promise<WorkloadStorageSource | null> = async () =>
-        source()
+    sourceImpl: () => Promise<WorkloadStorageSource | null> = () =>
+        Promise.resolve(source())
 ): RuntimeAppG03Repository['Service'] {
     return {
         workloadStorageSource: sourceImpl,
-        findProjectBucket: async () => null,
-        countAllowedPresigns: async () => 0,
-        recordAudit: async () => undefined,
-        activeLeasesForWorkloadBucket: async () => [],
-        markLeaseStatus: async () => undefined,
-        insertLease: async () => ({ id: randomUUID() }),
-        managedDatabasesForWorkload: async () => [],
-    } as never
+        findProjectBucket: () => Promise.resolve(null),
+        countAllowedPresigns: () => Promise.resolve(0),
+        recordAudit: () => Promise.resolve(),
+        activeLeasesForWorkloadBucket: () => Promise.resolve([]),
+        markLeaseStatus: () => Promise.resolve(),
+        insertLease: () => Promise.resolve({ id: randomUUID() }),
+        managedDatabasesForWorkload: () => Promise.resolve([]),
+    }
 }
 
 class MemoryLedger implements RuntimeAppNativeVolumeSnapshotsRepositoryShape {
@@ -97,7 +97,7 @@ class MemoryLedger implements RuntimeAppNativeVolumeSnapshotsRepositoryShape {
     readonly audits: unknown[] = []
     private clock = NOW.getTime()
 
-    async insertOperation(
+    insertOperation(
         input: Parameters<
             RuntimeAppNativeVolumeSnapshotsRepositoryShape['insertOperation']
         >[0]
@@ -150,38 +150,39 @@ class MemoryLedger implements RuntimeAppNativeVolumeSnapshotsRepositoryShape {
                     candidate.idempotencyKey === row.idempotencyKey
             )
         ) {
-            throw new Error(
-                'duplicate key value violates unique constraint "runtime_app_volume_snapshot_operations_idempotency_uidx" (23505)'
+            return Promise.reject(
+                new Error(
+                    'duplicate key value violates unique constraint "runtime_app_volume_snapshot_operations_idempotency_uidx" (23505)'
+                )
             )
         }
         this.rows.set(id, row)
-        return row
+        return Promise.resolve(row)
     }
 
-    async updateOperation(
+    updateOperation(
         claims: WorkloadAssertionClaims,
         id: string,
         patch: Record<string, unknown>
     ): Promise<RuntimeVolumeSnapshotOperationRow | null> {
-        const row = await this.findOperation(claims, id)
-        if (row === null) return null
+        const row = this.findOperationSync(claims, id)
+        if (row === null) return Promise.resolve(null)
         const updated = {
             ...row,
             ...patch,
-            updatedAt: (patch['updatedAt'] as Date | undefined) ?? new Date(),
-        } as RuntimeVolumeSnapshotOperationRow
+            updatedAt: (patch.updatedAt as Date | undefined) ?? new Date(),
+        }
         this.rows.set(id, updated)
-        return updated
+        return Promise.resolve(updated)
     }
 
-    async findOperation(
+    private findOperationSync(
         claims: WorkloadAssertionClaims,
         id: string
-    ): Promise<RuntimeVolumeSnapshotOperationRow | null> {
+    ): RuntimeVolumeSnapshotOperationRow | null {
         const row = this.rows.get(id)
         if (
-            row === undefined ||
-            row.organizationId !== claims.organizationId ||
+            row?.organizationId !== claims.organizationId ||
             row.projectId !== claims.projectId ||
             row.serviceId !== claims.serviceId ||
             row.deploymentId !== claims.deploymentId
@@ -191,12 +192,19 @@ class MemoryLedger implements RuntimeAppNativeVolumeSnapshotsRepositoryShape {
         return row
     }
 
-    async findByIdempotencyKey(
+    findOperation(
+        claims: WorkloadAssertionClaims,
+        id: string
+    ): Promise<RuntimeVolumeSnapshotOperationRow | null> {
+        return Promise.resolve(this.findOperationSync(claims, id))
+    }
+
+    findByIdempotencyKey(
         claims: WorkloadAssertionClaims,
         kind: RuntimeVolumeSnapshotOperationRow['kind'],
         idempotencyKey: string
     ): Promise<RuntimeVolumeSnapshotOperationRow | null> {
-        return (
+        return Promise.resolve(
             [...this.rows.values()].find(
                 (row) =>
                     row.organizationId === claims.organizationId &&
@@ -209,13 +217,13 @@ class MemoryLedger implements RuntimeAppNativeVolumeSnapshotsRepositoryShape {
         )
     }
 
-    async findReadyBackupByExternalName(input: {
+    findReadyBackupByExternalName(input: {
         readonly claims: WorkloadAssertionClaims
         readonly provider: RuntimeVolumeSnapshotOperationRow['provider']
         readonly volumeName: string
         readonly externalName: string
     }): Promise<RuntimeVolumeSnapshotOperationRow | null> {
-        return (
+        return Promise.resolve(
             [...this.rows.values()].find(
                 (row) =>
                     row.organizationId === input.claims.organizationId &&
@@ -230,7 +238,7 @@ class MemoryLedger implements RuntimeAppNativeVolumeSnapshotsRepositoryShape {
         )
     }
 
-    async listOperations(
+    listOperations(
         claims: WorkloadAssertionClaims,
         filters: {
             readonly limit: number
@@ -243,36 +251,40 @@ class MemoryLedger implements RuntimeAppNativeVolumeSnapshotsRepositoryShape {
             readonly status?: RuntimeVolumeSnapshotOperationRow['status']
         }
     ): Promise<RuntimeVolumeSnapshotOperationRow[]> {
-        return [...this.rows.values()]
-            .filter(
-                (row) =>
-                    row.organizationId === claims.organizationId &&
-                    row.projectId === claims.projectId &&
-                    row.serviceId === claims.serviceId &&
-                    row.deploymentId === claims.deploymentId &&
-                    (filters.volumeName === undefined ||
-                        row.volumeName === filters.volumeName) &&
-                    (filters.provider === undefined ||
-                        row.provider === filters.provider) &&
-                    (filters.status === undefined ||
-                        row.status === filters.status) &&
-                    (filters.cursor === null ||
-                        row.createdAt.getTime() <
-                            filters.cursor.createdAt.getTime() ||
-                        (row.createdAt.getTime() ===
-                            filters.cursor.createdAt.getTime() &&
-                            row.id < filters.cursor.id))
-            )
-            .sort((left, right) =>
-                right.createdAt.getTime() !== left.createdAt.getTime()
-                    ? right.createdAt.getTime() - left.createdAt.getTime()
-                    : right.id.localeCompare(left.id)
-            )
-            .slice(0, filters.limit)
+        return Promise.resolve(
+            [...this.rows.values()]
+                .filter(
+                    (row) =>
+                        row.organizationId === claims.organizationId &&
+                        row.projectId === claims.projectId &&
+                        row.serviceId === claims.serviceId &&
+                        row.deploymentId === claims.deploymentId &&
+                        (filters.volumeName === undefined ||
+                            row.volumeName === filters.volumeName) &&
+                        (filters.provider === undefined ||
+                            row.provider === filters.provider) &&
+                        (filters.status === undefined ||
+                            row.status === filters.status) &&
+                        (filters.cursor === null ||
+                            row.createdAt.getTime() <
+                                filters.cursor.createdAt.getTime() ||
+                            (row.createdAt.getTime() ===
+                                filters.cursor.createdAt.getTime() &&
+                                row.id < filters.cursor.id))
+                )
+                .sort((left, right) =>
+                    right.createdAt.getTime() !== left.createdAt.getTime()
+                        ? right.createdAt.getTime() -
+                          left.createdAt.getTime()
+                        : right.id.localeCompare(left.id)
+                )
+                .slice(0, filters.limit)
+        )
     }
 
-    async recordAudit(event: unknown): Promise<void> {
+    recordAudit(event: unknown): Promise<void> {
         this.audits.push(event)
+        return Promise.resolve()
     }
 }
 
@@ -336,7 +348,7 @@ function fetchRecorder(handler: (seen: SeenRequest) => Response): {
     const seen: SeenRequest[] = []
     return {
         seen,
-        fetchImpl: async (input, init) => {
+        fetchImpl: (input, init) => {
             const headers = new Headers(init?.headers)
             const parsedBody =
                 typeof init?.body === 'string'
@@ -350,7 +362,7 @@ function fetchRecorder(handler: (seen: SeenRequest) => Response): {
                 nomadToken: headers.get('x-nomad-token'),
             }
             seen.push(record)
-            return handler(record)
+            return Promise.resolve(handler(record))
         },
     }
 }
@@ -448,16 +460,16 @@ describe('KubernetesVolumeSnapshotAdapter', () => {
                 seen.url.endsWith('/namespaces/deployer/volumesnapshots')
             ) {
                 const body = seen.body as Record<string, unknown>
-                const metadata = body['metadata'] as Record<string, unknown>
+                const metadata = body.metadata as Record<string, unknown>
                 return jsonResponse(
                     {
                         metadata: {
-                            name: metadata['name'],
+                            name: metadata.name,
                             namespace: 'deployer',
                             uid: 'snap-uid-1',
-                            labels: metadata['labels'],
+                            labels: metadata.labels,
                         },
-                        spec: body['spec'],
+                        spec: body.spec,
                         status: { readyToUse: false },
                     },
                     201
@@ -488,17 +500,15 @@ describe('KubernetesVolumeSnapshotAdapter', () => {
         expect(post).toBeDefined()
         expect(post?.authorization).toBe('Bearer sa-token')
         const body = post?.body as Record<string, unknown>
-        expect(body['apiVersion']).toBe('snapshot.storage.k8s.io/v1')
-        expect(body['kind']).toBe('VolumeSnapshot')
-        const labels = (body['metadata'] as Record<string, unknown>)[
-            'labels'
-        ] as Record<string, string>
+        expect(body.apiVersion).toBe('snapshot.storage.k8s.io/v1')
+        expect(body.kind).toBe('VolumeSnapshot')
+        const labels = (body.metadata as Record<string, unknown>).labels as Record<string, string>
         expect(labels['deployer.organization_id']).toBe(claims.organizationId)
         expect(labels['deployer.service_id']).toBe(claims.serviceId)
         expect(labels['deployer.deployment_id']).toBe(claims.deploymentId)
         expect(labels['deployer.workload_id']).toBe(claims.sub)
         expect(
-            (body['spec'] as Record<string, unknown>)['volumeSnapshotClassName']
+            (body.spec as Record<string, unknown>).volumeSnapshotClassName
         ).toBe('csi-snap')
     })
 
@@ -506,13 +516,13 @@ describe('KubernetesVolumeSnapshotAdapter', () => {
         const api = fetchRecorder((seen) => {
             if (seen.method === 'GET') return jsonResponse({})
             const body = seen.body as Record<string, unknown>
-            const metadata = body['metadata'] as Record<string, unknown>
+            const metadata = body.metadata as Record<string, unknown>
             return jsonResponse({
                 metadata: {
-                    name: metadata['name'],
+                    name: metadata.name,
                     namespace: 'deployer',
                     uid: 'snap-uid-ready',
-                    labels: metadata['labels'],
+                    labels: metadata.labels,
                 },
                 status: { readyToUse: true, restoreSize: '2Gi' },
             })
@@ -531,7 +541,7 @@ describe('KubernetesVolumeSnapshotAdapter', () => {
     it('refuses honestly when config or CRD is unavailable', async () => {
         const missingConfig = new KubernetesVolumeSnapshotAdapter.live({
             env: fakeEnv({}),
-            fetchImpl: async () => jsonResponse({}),
+            fetchImpl: () => Promise.resolve(jsonResponse({})),
         })
         const refusedConfig = await Effect.runPromise(
             missingConfig.backup({ claims, volumeName: 'data' })
@@ -542,7 +552,7 @@ describe('KubernetesVolumeSnapshotAdapter', () => {
         })
         const missingToken = new KubernetesVolumeSnapshotAdapter.live({
             env: fakeEnv({ KUBERNETES_API_URL: 'https://k8s.example.test' }),
-            fetchImpl: async () => jsonResponse({}),
+            fetchImpl: () => Promise.resolve(jsonResponse({})),
         })
         expect(
             await Effect.runPromise(
@@ -558,7 +568,7 @@ describe('KubernetesVolumeSnapshotAdapter', () => {
                 KUBERNETES_TOKEN: 'tok',
                 KUBERNETES_NAMESPACE: 'deployer',
             }),
-            fetchImpl: async () => jsonResponse({}),
+            fetchImpl: () => Promise.resolve(jsonResponse({})),
         })
         expect(
             await Effect.runPromise(
@@ -570,7 +580,7 @@ describe('KubernetesVolumeSnapshotAdapter', () => {
         })
         const noCrd = new KubernetesVolumeSnapshotAdapter.live({
             env: fakeEnv(K8S_ENV),
-            fetchImpl: async () => jsonResponse({ message: 'not found' }, 404),
+            fetchImpl: () => Promise.resolve(jsonResponse({ message: 'not found' }, 404)),
         })
         const refusedCrd = await Effect.runPromise(
             noCrd.backup({ claims, volumeName: 'data' })
@@ -631,8 +641,8 @@ describe('KubernetesVolumeSnapshotAdapter', () => {
                                 namespace: 'deployer',
                                 uid: 'pvc-uid-1',
                                 labels: (
-                                    body['metadata'] as Record<string, unknown>
-                                )['labels'],
+                                    body.metadata as Record<string, unknown>
+                                ).labels,
                             },
                             status: { phase: 'Pending' },
                         },
@@ -698,7 +708,7 @@ describe('KubernetesVolumeSnapshotAdapter', () => {
         )
         const pvcBody = pvcPost?.body as Record<string, unknown>
         expect(
-            (pvcBody['spec'] as Record<string, unknown>)['dataSource']
+            (pvcBody.spec as Record<string, unknown>).dataSource
         ).toEqual({
             apiGroup: 'snapshot.storage.k8s.io',
             kind: 'VolumeSnapshot',
@@ -742,7 +752,7 @@ describe('KubernetesVolumeSnapshotAdapter', () => {
         )
         expect(outcome.status).toBe('ready')
         const del = api.seen.find((entry) => entry.method === 'DELETE')
-        expect((del?.body as Record<string, unknown>)['preconditions']).toEqual(
+        expect((del?.body as Record<string, unknown>).preconditions).toEqual(
             {
                 uid: 'uid-1',
             }
@@ -802,9 +812,9 @@ describe('NomadVolumeSnapshotAdapter', () => {
                     {
                         snapshot: {
                             ID: 'nomad-snap-1',
-                            Name: body['SnapshotName'],
+                            Name: body.SnapshotName,
                             Status: 'pending',
-                            Labels: body['Labels'],
+                            Labels: body.Labels,
                         },
                     },
                     202
@@ -830,14 +840,12 @@ describe('NomadVolumeSnapshotAdapter', () => {
         })
         const post = api.seen.find((entry) => entry.method === 'POST')
         expect(post?.nomadToken).toBe('nomad-token')
-        const labels = (post?.body as Record<string, unknown>)[
-            'Labels'
-        ] as Record<string, string>
+        const labels = (post?.body as Record<string, unknown>).Labels as Record<string, string>
         expect(labels['deployer.service_id']).toBe(claims.serviceId)
 
         const unsupported = new NomadVolumeSnapshotAdapter.live({
             env: fakeEnv(NOMAD_ENV),
-            fetchImpl: async () => jsonResponse({}, 404),
+            fetchImpl: () => Promise.resolve(jsonResponse({}, 404)),
         })
         expect(
             await Effect.runPromise(
@@ -854,7 +862,7 @@ describe('NomadVolumeSnapshotAdapter', () => {
             await Effect.runPromise(
                 new NomadVolumeSnapshotAdapter.live({
                     env: fakeEnv({}),
-                    fetchImpl: async () => jsonResponse({}),
+                    fetchImpl: () => Promise.resolve(jsonResponse({})),
                 }).backup({ claims, volumeName: 'data' })
             )
         ).toMatchObject({
@@ -867,7 +875,7 @@ describe('NomadVolumeSnapshotAdapter', () => {
                     env: fakeEnv({
                         NOMAD_ADDR: 'http://nomad.example.test:4646',
                     }),
-                    fetchImpl: async () => jsonResponse({}),
+                    fetchImpl: () => Promise.resolve(jsonResponse({})),
                 }).backup({ claims, volumeName: 'data' })
             )
         ).toMatchObject({
@@ -881,7 +889,7 @@ describe('NomadVolumeSnapshotAdapter', () => {
                         NOMAD_ADDR: 'http://nomad.example.test:4646',
                         NOMAD_TOKEN: 'tok',
                     }),
-                    fetchImpl: async () => jsonResponse({}),
+                    fetchImpl: () => Promise.resolve(jsonResponse({})),
                 }).backup({ claims, volumeName: 'data' })
             )
         ).toMatchObject({
@@ -926,9 +934,9 @@ describe('NomadVolumeSnapshotAdapter', () => {
                         {
                             snapshot: {
                                 ID: 'restore-1',
-                                Name: body['TargetVolume'],
+                                Name: body.TargetVolume,
                                 Status: 'pending',
-                                Labels: body['Labels'],
+                                Labels: body.Labels,
                             },
                         },
                         202
@@ -1411,13 +1419,6 @@ describe('RuntimeAppNativeVolumeSnapshotsService + ledger', () => {
 
     it('rejects restoring a pending backup and records adapter errors as failed', async () => {
         const ledger = new MemoryLedger()
-        const pending = await new RuntimeAppNativeVolumeSnapshotsService.live({
-            now: () => NOW,
-        }).backupOperation(claims, {
-            volumeName: 'data',
-            provider: 'kubernetes',
-        })
-        void pending
         const k8s = {
             backup: vi.fn(() =>
                 Effect.fail(
@@ -1487,7 +1488,7 @@ describe('RuntimeAppNativeVolumeSnapshotsService + ledger', () => {
         const secondPage = await runWith(
             service.list(claims, {
                 limit: 2,
-                cursor: firstPage.nextCursor as string,
+                cursor: firstPage.nextCursor!,
             }),
             { ledger, k8s }
         )

@@ -8,15 +8,6 @@ import {
     type ProcessEnginePortShape,
     type ProcessTaskRunResult,
 } from './runtime-app.g04.engine'
-import type { RuntimeAppG04RepositoryShape } from './runtime-app.g04.repository'
-import {
-    applyProcessHardeningToSpec,
-    normalizeHardeningPolicy,
-} from './runtime-app.process-hardening'
-import {
-    RuntimeAppProcessPolicyRepository,
-    defaultProcessPolicyRecord,
-} from './runtime-app.process-policy.repository'
 import {
     buildHardenedProcessSpec,
     canonicalCommandDigest,
@@ -29,7 +20,6 @@ import {
     type RuntimeAppTaskRecord,
     type RuntimeJobRecord,
 } from './runtime-app.g04.rules'
-import type { JobNodeAdminTransportPortShape } from './runtime-app.jobs.node-transport'
 import {
     ExecutorFailure,
     JOB_EXECUTOR_MANUAL_PATH,
@@ -42,6 +32,18 @@ import {
     type ScheduleJobPayload,
     type TaskJobPayload,
 } from './runtime-app.jobs.rules'
+import {
+    applyProcessHardeningToSpec,
+    normalizeHardeningPolicy,
+} from './runtime-app.process-hardening'
+import {
+    RuntimeAppProcessPolicyRepository,
+    defaultProcessPolicyRecord,
+} from './runtime-app.process-policy.repository'
+
+import type { RuntimeAppG04RepositoryShape } from './runtime-app.g04.repository'
+import type { JobNodeAdminTransportPortShape } from './runtime-app.jobs.node-transport'
+
 
 const DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/
 
@@ -204,11 +206,8 @@ function runTaskWithLedger(
         yield* Effect.tryPromise({
             try: async (signal) => {
                 signal.throwIfAborted()
-                const result = await ctx.repository
-                    .insertTask(row)
-                    .then(() => undefined)
+                await ctx.repository.insertTask(row)
                 signal.throwIfAborted()
-                return result
             },
             catch: storeFailure,
         })
@@ -233,16 +232,13 @@ function runTaskWithLedger(
             yield* Effect.tryPromise({
                 try: async (signal) => {
                     signal.throwIfAborted()
-                    const result = await ctx.repository
-                        .updateTask(claims, taskId, {
-                            status: 'failed',
-                            error: failure.message,
-                            finishedAt,
-                            updatedAt: finishedAt,
-                        })
-                        .then(() => undefined)
+                    await ctx.repository.updateTask(claims, taskId, {
+                        status: 'failed',
+                        error: failure.message,
+                        finishedAt,
+                        updatedAt: finishedAt,
+                    })
                     signal.throwIfAborted()
-                    return result
                 },
                 catch: storeFailure,
             })
@@ -268,21 +264,18 @@ function runTaskWithLedger(
         yield* Effect.tryPromise({
             try: async (signal) => {
                 signal.throwIfAborted()
-                const updated = await ctx.repository
-                    .updateTask(claims, taskId, {
-                        status,
-                        exitCode: result.exitCode,
-                        output: limited.text,
-                        outputTruncated,
-                        timedOut: result.timedOut,
-                        containerId: result.containerId,
-                        error,
-                        finishedAt,
-                        updatedAt: finishedAt,
-                    })
-                    .then(() => undefined)
+                await ctx.repository.updateTask(claims, taskId, {
+                    status,
+                    exitCode: result.exitCode,
+                    output: limited.text,
+                    outputTruncated,
+                    timedOut: result.timedOut,
+                    containerId: result.containerId,
+                    error,
+                    finishedAt,
+                    updatedAt: finishedAt,
+                })
                 signal.throwIfAborted()
-                return updated
             },
             catch: storeFailure,
         })

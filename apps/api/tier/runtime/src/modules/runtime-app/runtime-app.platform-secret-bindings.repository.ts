@@ -1,4 +1,3 @@
-import { Context } from 'effect'
 import {
     and,
     asc,
@@ -14,6 +13,7 @@ import {
     or,
     sql,
 } from 'drizzle-orm'
+import { Context } from 'effect'
 
 import type { WorkloadAssertionClaims } from '@deployer/runtime-app-contracts'
 import {

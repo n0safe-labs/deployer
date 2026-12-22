@@ -5,6 +5,7 @@ import {
 } from '@deployer/shared/core/modules/database/services/global-database.service'
 
 import { LogDrainDispatcher } from '../deployment/log-drains/log-drain/log-drain.dispatcher'
+
 import { RuntimeAppLogDrainRepository } from './runtime-app.h05-log-drain.repository'
 import {
     RuntimeAppLogDrainPort,
@@ -45,7 +46,7 @@ export const RUNTIME_APP_H05_LOG_DRAIN_PROVIDERS = [
                       available: true,
                       enabledDestinationCount: () =>
                           dispatcher.enabledDestinationCount(),
-                      record: (record) => dispatcher.record(record),
+                      record: (record) => { dispatcher.record(record); },
                       flushNow: () => dispatcher.flushNow(),
                   },
         inject: logDrainDispatcherInject,

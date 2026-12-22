@@ -14,8 +14,9 @@ import {
     platformOverlayForPrefix,
     type DockerEngineShape,
 } from '@deployer/docker'
-
+import type { EnvService } from '@deployer/shared/config/env/env.module'
 import { attempt } from '@deployer/shared/core/utils/effects'
+
 import { RuntimeInvalid } from '../../../core/runtime.errors'
 import { recordRuntimeBindingOptional } from '../../deployment/services/runtime-binding/deployment-runtime-binding.service'
 import { resolveContainerImage } from '../base/container-image.guard'
@@ -38,11 +39,11 @@ import {
     type WorkloadRuntimeProvisioning,
 } from '../base/workload-runtime.guard'
 import { NODE_AGENT_RUNTIME_DIR } from '../node-agent-runtime.consts'
-import { RunnerEnvPort } from '../runners.ports'
 import {
     RegistryCredentials,
     type RegistryCredentialsRequirements,
 } from '../registry-credentials.service'
+import { RunnerEnvPort } from '../runners.ports'
 import { SwarmComposeRealizer } from '../swarm/swarm-compose-realizer.service'
 
 import {
@@ -56,7 +57,6 @@ import {
     resolveLocalComposeMode,
 } from './local-compose-realizer'
 
-import type { EnvService } from '@deployer/shared/config/env/env.module'
 
 import type {
     DeploymentRuntimeRunner,

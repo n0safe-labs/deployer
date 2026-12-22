@@ -1,9 +1,7 @@
 import { Context, Effect } from 'effect'
 
-import type {
-    HttpProbeObservation,
-    ReleaseGateHttpMethod,
-} from '../release-gate.rules'
+import type { ReleaseGateHttpMethod } from '@deployer/runtime-contracts/modules/deployment/release-gate'
+import type { HttpProbeObservation } from '../release-gate.rules'
 
 export type SmokeHttpRequest = {
     readonly url: string
@@ -16,7 +14,7 @@ export type SmokeHttpRequest = {
 export type SmokeHttpTransportShape = {
     readonly request: (
         input: SmokeHttpRequest
-    ) => Effect.Effect<HttpProbeObservation, never>
+    ) => Effect.Effect<HttpProbeObservation>
 }
 
 const MAX_RESPONSE_BODY_CHARS = 65_536
@@ -32,7 +30,7 @@ export class SmokeHttpTransport extends Context.Service<
 >()('runtime/SmokeHttpTransport') {
     static readonly live = class SmokeHttpTransportImpl implements SmokeHttpTransportShape {
         constructor(
-            private readonly fetchImpl: typeof fetch | undefined = undefined
+            private readonly fetchImpl?: typeof fetch | undefined
         ) {}
 
         request(
@@ -49,11 +47,11 @@ export class SmokeHttpTransport extends Context.Service<
                     }
                 }
                 const controller = new AbortController()
-                let timedOut = false
+                const timeoutState = { timedOut: false }
                 let timer: ReturnType<typeof setTimeout> | undefined
                 const timeout = new Promise<never>((_resolve, reject) => {
                     timer = setTimeout(() => {
-                        timedOut = true
+                        timeoutState.timedOut = true
                         controller.abort()
                         reject(
                             new Error(
@@ -88,8 +86,8 @@ export class SmokeHttpTransport extends Context.Service<
                     return {
                         status: null,
                         body: '',
-                        timedOut,
-                        error: timedOut
+                        timedOut: timeoutState.timedOut,
+                        error: timeoutState.timedOut
                             ? `Timed out after ${String(input.timeoutMs)}ms`
                             : message,
                     }

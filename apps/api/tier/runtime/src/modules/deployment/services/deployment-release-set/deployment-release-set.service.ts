@@ -18,14 +18,13 @@ import type {
     DeploymentReleaseSetWave,
 } from '@deployer/runtime-contracts/modules/deployment/cascade'
 import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules/deployment/crud'
-
 import { attempt } from '@deployer/shared/core/utils/effects'
+
 import {
     RuntimeForbidden,
     RuntimeInvalid,
     RuntimeNotFound,
 } from '../../../../core/runtime.errors'
-
 import {
     planDeploymentReleaseSet,
     type CascadeDependencyEdge,
@@ -33,12 +32,12 @@ import {
 } from '../deployment-cascade/deployment-cascade.policy'
 
 import type { ProjectActivityClientShape } from '../../activity/project-activity.client'
-import type { DeploymentServiceShape } from '../deployment/deployment.service'
 import type {
     DeploymentRun,
     DeploymentRunRepositoryShape,
 } from '../../repositories/deployment-run.repository'
 import type { DeploymentRepository } from '../../repositories/deployment.repository'
+import type { DeploymentServiceShape } from '../deployment/deployment.service'
 
 /** The idempotency record lives this long; a retry after that is a new release, not a replay. */
 const RELEASE_SET_IDEMPOTENCY_TTL_MS = 10 * 60 * 1_000

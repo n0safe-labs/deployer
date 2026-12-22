@@ -13,6 +13,8 @@ import {
     type RuntimeAppWatchEnv,
     type RuntimeAppWatchScopeDescriptor,
 } from './runtime-app.h05-watch.rules'
+import { RuntimeAppWatchCursorError } from './runtime-app.watch'
+
 import type {
     RuntimeAppWatchCommitInput,
     RuntimeAppWatchCommitResult,
@@ -23,7 +25,6 @@ import type {
     RuntimeAppWatchPruneOptions,
     RuntimeAppWatchPruneResult,
 } from './runtime-app.h05-watch.repository'
-import { RuntimeAppWatchCursorError } from './runtime-app.watch'
 
 export type WatchWaitOutcome = 'notified' | 'timeout' | 'aborted'
 
@@ -64,16 +65,14 @@ export class WatchWaitHub {
             this.channels.set(scopeKey, channel)
         }
         const active = channel
-        if (active.attaching === null) {
-            active.attaching = (async () => {
+        active.attaching ??= (async () => {
                 const close = await listen(() => {
                     for (const waiter of [...active.waiters]) {
                         waiter.notify()
                     }
                 })
-                active.listenerClose = close ?? null
-            })()
-        }
+                active.listenerClose = close
+            })();
         try {
             await active.attaching
         } catch (error) {
@@ -338,7 +337,7 @@ export type WatchPollOutcome<TSnapshot, THistoryEvent> = {
     readonly changedKeys?: string[]
 }
 
-type PollEvaluation<TSnapshot, THistoryEvent> =
+type PollEvaluation<TSnapshot> =
     | {
           readonly kind: 'notModified'
           readonly head: RuntimeAppWatchHead
@@ -395,7 +394,7 @@ export async function pollWatch<TSnapshot, THistoryEvent>(input: {
     const evaluate = async (state: {
         readonly head: RuntimeAppWatchHead
         readonly snapshot: TSnapshot
-    }): Promise<PollEvaluation<TSnapshot, THistoryEvent>> => {
+    }): Promise<PollEvaluation<TSnapshot>> => {
         const pendingEvent =
             cursorRow === null
                 ? null
@@ -428,7 +427,7 @@ export async function pollWatch<TSnapshot, THistoryEvent>(input: {
 
     const buildModified = async (
         evaluation: Extract<
-            PollEvaluation<TSnapshot, THistoryEvent>,
+            PollEvaluation<TSnapshot>,
             { readonly kind: 'modified' }
         >,
         timedOut: boolean

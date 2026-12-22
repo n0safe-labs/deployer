@@ -122,12 +122,11 @@ export class TraceStoreServiceImpl implements TraceStoreServiceShape {
         return Effect.tryPromise({
             try: async (signal) => {
                 signal.throwIfAborted()
-                const result = await repository.insertAudit({
+                await repository.insertAudit({
                     ...input,
                     receivedAt: now,
                 })
                 signal.throwIfAborted()
-                return result
             },
             catch: (error) => error,
         })
@@ -169,8 +168,7 @@ export class TraceStoreServiceImpl implements TraceStoreServiceShape {
             readonly outcome: 'auth_refused' | 'rejected' | 'unavailable'
         }
     ): Effect.Effect<TraceHttpResult> {
-        const self = this
-        return Effect.gen({ self }, function* () {
+        return Effect.gen({ self: this }, function* () {
             const body = refusalBody(
                 input.statusCode,
                 input.code,
@@ -178,7 +176,7 @@ export class TraceStoreServiceImpl implements TraceStoreServiceShape {
                 input.message,
                 input.detail
             )
-            const audited = yield* self
+            const audited = yield* this
                 .persistAudit(
                     repository,
                     {
@@ -203,14 +201,14 @@ export class TraceStoreServiceImpl implements TraceStoreServiceShape {
                         input.outcome === 'auth_refused'
                             ? 'auth refusal'
                             : 'unavailable outcome'
-                    yield* self.auditWarning(
+                    yield* this.auditWarning(
                         label,
                         input.reason,
                         audited.failure
                     )
                     return { statusCode: input.statusCode, body }
                 }
-                return self.auditUnavailableResult()
+                return this.auditUnavailableResult()
             }
             return { statusCode: input.statusCode, body }
         })
@@ -219,10 +217,9 @@ export class TraceStoreServiceImpl implements TraceStoreServiceShape {
     ingestHttp(
         request: TraceHttpRequest
     ): ReturnType<TraceStoreServiceShape['ingestHttp']> {
-        const self = this
-        return Effect.gen({ self }, function* () {
+        return Effect.gen({ self: this }, function* () {
             const repository = yield* TraceStoreRepository
-            const now = self.now()
+            const now = this.now()
             const headers = request.headers
             const platformSecret = yield* PlatformSecret
             const secrets = yield* platformSecret.accepted()
@@ -249,7 +246,7 @@ export class TraceStoreServiceImpl implements TraceStoreServiceShape {
                         : auth.code === 'PERMISSION_DENIED'
                           ? 403
                           : 424
-                return yield* self.refused(repository, now, {
+                return yield* this.refused(repository, now, {
                     claims: null,
                     statusCode,
                     code: auth.code,
@@ -262,7 +259,7 @@ export class TraceStoreServiceImpl implements TraceStoreServiceShape {
 
             const contentType = normalizeHeader(headers, 'content-type')
             if (!isOtlpJsonContentType(contentType)) {
-                return yield* self.refused(repository, now, {
+                return yield* this.refused(repository, now, {
                     claims,
                     statusCode: 415,
                     code: 'otlp_encoding_unsupported',
@@ -287,7 +284,7 @@ export class TraceStoreServiceImpl implements TraceStoreServiceShape {
                 Number.isFinite(declaredLength) &&
                 declaredLength > MAX_OTLP_BODY_BYTES
             ) {
-                return yield* self.refused(repository, now, {
+                return yield* this.refused(repository, now, {
                     claims,
                     statusCode: 413,
                     code: 'otlp_payload_too_large',
@@ -298,7 +295,7 @@ export class TraceStoreServiceImpl implements TraceStoreServiceShape {
                 })
             }
             if (safeJsonLength(request.body) > MAX_OTLP_BODY_BYTES) {
-                return yield* self.refused(repository, now, {
+                return yield* this.refused(repository, now, {
                     claims,
                     statusCode: 413,
                     code: 'otlp_payload_too_large',
@@ -313,7 +310,7 @@ export class TraceStoreServiceImpl implements TraceStoreServiceShape {
             if (!parsed.ok) {
                 const statusCode =
                     parsed.code === 'otlp_payload_too_large' ? 413 : 400
-                return yield* self.refused(repository, now, {
+                return yield* this.refused(repository, now, {
                     claims,
                     statusCode,
                     code: parsed.code,
@@ -338,7 +335,7 @@ export class TraceStoreServiceImpl implements TraceStoreServiceShape {
                         error instanceof Error ? error.message : String(error),
                 }).pipe(Effect.result)
                 if (persisted._tag === 'Failure') {
-                    return yield* self.refused(repository, now, {
+                    return yield* this.refused(repository, now, {
                         claims,
                         statusCode: 503,
                         code: 'trace_store_unavailable',
@@ -352,7 +349,7 @@ export class TraceStoreServiceImpl implements TraceStoreServiceShape {
 
             const partial = parsed.rejectedSpans > 0
             const outcome = partial ? 'partial' : 'accepted'
-            const audited = yield* self
+            const audited = yield* this
                 .persistAudit(
                     repository,
                     {
@@ -369,14 +366,14 @@ export class TraceStoreServiceImpl implements TraceStoreServiceShape {
                 )
                 .pipe(Effect.result)
             if (audited._tag === 'Failure') {
-                yield* self.auditWarning(
+                yield* this.auditWarning(
                     outcome,
                     outcome === 'partial'
                         ? 'otlp_partial_spans_rejected'
                         : 'accepted',
                     audited.failure
                 )
-                return self.auditUnavailableResult()
+                return this.auditUnavailableResult()
             }
 
             if (partial) {

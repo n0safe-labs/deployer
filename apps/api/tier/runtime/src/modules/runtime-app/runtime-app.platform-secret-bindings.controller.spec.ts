@@ -121,41 +121,45 @@ function makeContext(options: { scopes?: readonly RuntimeScope[] } = {}) {
     const audits: RuntimeAppAuditEventInsert[] = []
     const leases: RuntimeAppSecretLeaseInsert[] = []
     const repository: RuntimeAppPlatformSecretBindingsRepositoryShape = {
-        listBindings: async () => [binding],
-        findBindingById: async (_claims, id) =>
-            id === BINDING_ID ? binding : null,
-        findBindingByKey: async (_claims, key) =>
-            key === 'DATABASE_URL' ? binding : null,
-        expireExpiredBindings: async () => [],
-        findGrantById: async (id, org) =>
-            id === GRANT_ID && org === ORG ? grant : null,
-        findPlatformSecretById: async (id, org) =>
-            id === SECRET_ID && org === ORG
-                ? {
-                      id: SECRET_ID,
-                      organizationId: ORG,
-                      projectId: null,
-                      environmentId: null,
-                      key: 'DATABASE_URL',
-                      kind: 'secret',
-                      currentVersion: 2,
-                  }
-                : null,
-        findPlatformSecretVersion: async (_secretId, version) =>
-            version === 2
-                ? {
-                      id: VERSION_ID,
-                      secretId: SECRET_ID,
-                      version: 2,
-                      kind: 'secret',
-                      value: VALUE,
-                      status: 'active',
-                      retiredAt: null,
-                  }
-                : null,
-        insertLease: async (input) => {
+        listBindings: () => Promise.resolve([binding]),
+        findBindingById: (_claims, id) =>
+            Promise.resolve(id === BINDING_ID ? binding : null),
+        findBindingByKey: (_claims, key) =>
+            Promise.resolve(key === 'DATABASE_URL' ? binding : null),
+        expireExpiredBindings: () => Promise.resolve([]),
+        findGrantById: (id, org) =>
+            Promise.resolve(id === GRANT_ID && org === ORG ? grant : null),
+        findPlatformSecretById: (id, org) =>
+            Promise.resolve(
+                id === SECRET_ID && org === ORG
+                    ? {
+                          id: SECRET_ID,
+                          organizationId: ORG,
+                          projectId: null,
+                          environmentId: null,
+                          key: 'DATABASE_URL',
+                          kind: 'secret' as const,
+                          currentVersion: 2,
+                      }
+                    : null
+            ),
+        findPlatformSecretVersion: (_secretId, version) =>
+            Promise.resolve(
+                version === 2
+                    ? {
+                          id: VERSION_ID,
+                          secretId: SECRET_ID,
+                          version: 2,
+                          kind: 'secret' as const,
+                          value: VALUE,
+                          status: 'active' as const,
+                          retiredAt: null,
+                      }
+                    : null
+            ),
+        insertLease: (input) => {
             leases.push(input)
-            return {
+            return Promise.resolve({
                 id: input.id ?? '00000000-0000-4000-8000-0000000000aa',
                 organizationId: ORG,
                 projectId: PROJECT,
@@ -177,12 +181,13 @@ function makeContext(options: { scopes?: readonly RuntimeScope[] } = {}) {
                 reason: null,
                 metadata: input.metadata ?? null,
                 createdAt: NOW,
-            }
+            })
         },
-        recordAudit: async (event) => {
+        recordAudit: (event) => {
             audits.push(event)
+            return Promise.resolve()
         },
-        insertStepUpProof: async (input: RuntimeAppStepUpProofInsert) => {
+        insertStepUpProof: (input: RuntimeAppStepUpProofInsert) => {
             const row: RuntimeAppStepUpProofRow = {
                 id: input.id ?? '00000000-0000-4000-8000-0000000000bb',
                 organizationId: ORG,
@@ -205,17 +210,18 @@ function makeContext(options: { scopes?: readonly RuntimeScope[] } = {}) {
                 metadata: {},
             }
             proofs.set(row.tokenHash, row)
-            return row
+            return Promise.resolve(row)
         },
-        findStepUpProofByTokenHash: async (hash) => proofs.get(hash) ?? null,
-        consumeStepUpProof: async ({ id, now }) => {
+        findStepUpProofByTokenHash: (hash) =>
+            Promise.resolve(proofs.get(hash) ?? null),
+        consumeStepUpProof: ({ id, now }) => {
             for (const [hash, row] of proofs) {
                 if (row.id === id && row.status === 'issued') {
                     proofs.set(hash, { ...row, status: 'used', usedAt: now })
-                    return true
+                    return Promise.resolve(true)
                 }
             }
-            return false
+            return Promise.resolve(false)
         },
     }
     const headers = new Headers({

@@ -12,6 +12,8 @@ import {
 } from '@deployer/runtime-app-contracts'
 import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 
+import { RuntimeAppEventsController } from './runtime-app.events.controller'
+import { RuntimeAppEventsService } from './runtime-app.events.service'
 import { RuntimeAppG04Config } from './runtime-app.g04.config'
 import { ProcessEnginePort } from './runtime-app.g04.engine'
 import { RuntimeAppG04Repository } from './runtime-app.g04.repository'
@@ -30,13 +32,11 @@ import {
     type FakeEngine,
     type MemoryG04Repository,
 } from './runtime-app.g04.test-helpers'
-import { RuntimeAppCosignEnforcePort } from './runtime-app.process-cosign.port'
-import { RuntimeAppEgressDefaultDenyPort } from './runtime-app.process-egress.port'
-import { RuntimeAppProcessApprovalPort } from './runtime-app.process-approval.port'
-import { RuntimeAppEventsController } from './runtime-app.events.controller'
-import { RuntimeAppEventsService } from './runtime-app.events.service'
 import { RuntimeAppJobsController } from './runtime-app.jobs.controller'
 import { RuntimeAppJobsService } from './runtime-app.jobs.service'
+import { RuntimeAppProcessApprovalPort } from './runtime-app.process-approval.port'
+import { RuntimeAppCosignEnforcePort } from './runtime-app.process-cosign.port'
+import { RuntimeAppEgressDefaultDenyPort } from './runtime-app.process-egress.port'
 import { RuntimeAppProcessesController } from './runtime-app.processes.controller'
 import { RuntimeAppProcessesService } from './runtime-app.processes.service'
 import { RuntimeAppSchedulesController } from './runtime-app.schedules.controller'
@@ -216,7 +216,7 @@ describe('G04 controllers', () => {
             processesController.processesGet(),
             { params: { processId: '77777777-7777-4777-8777-777777777777' } },
             context
-        ).catch((error) => error)
+        ).catch((error: unknown) => error)
         expect(missing).toMatchObject({
             code: 'NOT_FOUND',
             data: { statusCode: 404, reason: 'process_not_found' },
@@ -233,7 +233,7 @@ describe('G04 controllers', () => {
                 command: ['node', 'worker.js'],
             },
             context
-        ).catch((error) => error)
+        ).catch((error: unknown) => error)
         expect(denied).toMatchObject({
             code: 'PERMISSION_DENIED',
             data: { statusCode: 403, details: { reason: 'scope_missing' } },
@@ -254,7 +254,7 @@ describe('G04 controllers', () => {
                 command: ['node', 'worker.js'],
             },
             noCosign.context
-        ).catch((error) => error)
+        ).catch((error: unknown) => error)
         expect(refused).toMatchObject({
             code: 'FAILED_PRECONDITION',
             data: {
@@ -319,7 +319,7 @@ describe('G04 controllers', () => {
             jobsController.jobsCreate(),
             { name: 'big', payload: { big: 'x'.repeat(70 * 1024) } },
             context
-        ).catch((error) => error)
+        ).catch((error: unknown) => error)
         expect(big).toMatchObject({
             data: {
                 statusCode: 413,
@@ -415,7 +415,7 @@ describe('G04 controllers', () => {
             schedulesController.schedulesRunNow(),
             { params: { scheduleId: k8s.id } },
             context
-        ).catch((error) => error)
+        ).catch((error: unknown) => error)
         expect(refused).toMatchObject({
             code: 'FAILED_PRECONDITION',
             data: {
@@ -478,7 +478,7 @@ describe('G04 controllers', () => {
                 payload: {},
             },
             makeContext({ scopes: ['events.read'] }).context
-        ).catch((error) => error)
+        ).catch((error: unknown) => error)
         expect(denied).toMatchObject({
             code: 'PERMISSION_DENIED',
             data: { statusCode: 403, details: { reason: 'scope_missing' } },

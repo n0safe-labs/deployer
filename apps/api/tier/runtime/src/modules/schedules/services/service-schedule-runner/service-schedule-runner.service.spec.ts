@@ -1,22 +1,22 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { EffectHost } from '@deployer/nest-effect'
-import { OperatorWebhookNotifier } from '@deployer/shared/core/modules/notifications/operator-webhook/operator-webhook.notifier'
 import { DockerEngine } from '@deployer/docker'
+import { EffectHost } from '@deployer/nest-effect'
 import { RuntimeConfigurationAccessorService } from '@deployer/shared/core/modules/configuration/services/runtime-configuration-accessor/runtime-configuration-accessor.service'
+import { OperatorWebhookNotifier } from '@deployer/shared/core/modules/notifications/operator-webhook/operator-webhook.notifier'
 import { SwarmCluster } from '@deployer/swarm'
 
+import { SERVICE_DRAFT_REASON } from '../../../deployment/rules/service-draft.guard'
 import {
     ServiceScheduleRepository,
     type ServiceSchedule,
     type ServiceScheduleRun,
 } from '../../repositories/service-schedule.repository'
 import { ScheduleDeploymentPort } from '../../schedule.ports'
-import { SERVICE_DRAFT_REASON } from '../../../deployment/rules/service-draft.guard'
+import { ServiceScheduleWakeup } from '../service-schedule-wakeup.service'
 
 import { ServiceScheduleRunner } from './service-schedule-runner.service'
-import { ServiceScheduleWakeup } from '../service-schedule-wakeup.service'
 
 const SLOT = new Date('2026-01-01T03:00:00.000Z')
 

@@ -15,22 +15,16 @@ import {
 } from '@deployer/runtime-app-contracts'
 import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 
-import type {
-    RuntimeDatabasePort,
-    RuntimeDb,
-} from '../../core/database/runtime-db'
 import {
     RuntimeConflict,
     RuntimeInvalid,
     RuntimeNotFound,
 } from '../../core/runtime.errors'
-import type { DatabaseOperationStore } from '../database/repositories/database-operation.repository'
-import type { ManagedDatabaseStore } from '../database/repositories/managed-database.repository'
-import { ManagedDatabaseLifecycleService } from '../database/services/managed-database-lifecycle/managed-database-lifecycle.service'
 import { ManagedDatabaseService } from '../database/services/managed-database/managed-database.service'
-import type { PitrService } from '../database/services/pitr/pitr.service'
+import { ManagedDatabaseLifecycleService } from '../database/services/managed-database-lifecycle/managed-database-lifecycle.service'
 import { DatabaseBranchStore } from '../deployment/database/repositories/database-branch.repository'
 import { DatabaseBranchService } from '../deployment/database/services/database-branch.service'
+
 import {
     RuntimeAppG03ConflictError,
     RuntimeAppG03InvalidArgumentError,
@@ -63,6 +57,15 @@ import {
     type WorkloadDatabaseSelection,
     type WorkloadManagedDatabaseRow,
 } from './runtime-app.g03.rules'
+
+import type {
+    RuntimeDatabasePort,
+    RuntimeDb,
+} from '../../core/database/runtime-db'
+import type { DatabaseOperationStore } from '../database/repositories/database-operation.repository'
+import type { ManagedDatabaseStore } from '../database/repositories/managed-database.repository'
+import type { PitrStore } from '../database/repositories/pitr.repository'
+import type { PitrService } from '../database/services/pitr/pitr.service'
 export type RuntimeAppDatabasesServiceOptions = {
     readonly now?: () => Date
 }
@@ -76,6 +79,7 @@ export type RuntimeAppDatabasesRequirements =
     | DatabaseBranchService
     | DatabaseBranchStore
     | PitrService
+    | PitrStore
     | DockerEngine
     | PlatformSecret
     | RuntimeDatabasePort
@@ -184,13 +188,13 @@ type BranchViewLike = {
 }
 
 /** Capture typed failures and defects alike so provider gaps map to typed 503s. */
-function captureResult<A, E>(
-    effect: Effect.Effect<A, E, any>
-): Effect.Effect<Result.Result<A, E | unknown>, never, any> {
+function captureResult<A, E, R>(
+    effect: Effect.Effect<A, E, R>
+): Effect.Effect<Result.Result<A, unknown>, never, R> {
     return effect.pipe(
         Effect.map((value) => Result.succeed(value)),
         Effect.catchCause((cause) =>
-            Effect.succeed(Result.fail(Cause.squash(cause) as E))
+            Effect.succeed(Result.fail(Cause.squash(cause)))
         )
     )
 }
@@ -1210,8 +1214,7 @@ export class RuntimeAppDatabasesService extends Context.Service<
                 }
                 const branch = branchResult.success
                 if (
-                    branch === null ||
-                    branch.deletedAt !== null ||
+                    branch?.deletedAt !== null ||
                     branch.status === 'deleted' ||
                     !branchOwnedByWorkload(branch.metadata, claims)
                 ) {
@@ -1247,15 +1250,6 @@ export class RuntimeAppDatabasesService extends Context.Service<
                     return yield* failDelete(error, { branchId })
                 }
                 const removed = removedResult.success
-                if (removed.success !== true) {
-                    return yield* failDelete(
-                        new RuntimeAppG03UnavailableError(
-                            'provider_unavailable',
-                            'Database branch deletion did not complete'
-                        ),
-                        { branchId }
-                    )
-                }
                 const message =
                     typeof removed.message === 'string' &&
                     removed.message.trim() !== ''

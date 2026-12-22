@@ -17,9 +17,7 @@ import {
     RuntimeNotFound,
 } from '../../../../core/runtime.errors'
 import { SERVICE_DRAFT_REASON } from '../../rules/service-draft.guard'
-
 import { DeployHookTriggerSource } from '../deploy-hook-trigger.source'
-import { DeployHookService, type DeployHookResult } from './deploy-hook.service'
 import { DeploymentEventTriggerService } from '../deployment-event-trigger/deployment-event-trigger.service'
 import {
     DeploymentTriggerRegistry,
@@ -34,6 +32,8 @@ import {
     DeploymentTriggerEventStore,
     type DeploymentTriggerEventStoreRequirements,
 } from '../trigger-event/trigger-event.store'
+
+import { DeployHookService, type DeployHookResult } from './deploy-hook.service'
 
 type Ports = {
     lookup: { findServiceDeployHook: ReturnType<typeof vi.fn> }

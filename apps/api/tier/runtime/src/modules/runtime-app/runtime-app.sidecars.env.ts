@@ -4,9 +4,10 @@ import type { WorkloadAssertionClaims } from '@deployer/runtime-app-contracts'
 import type { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 
 import { RuntimeAppPlatformSecretBindingsService } from './runtime-app.platform-secret-bindings.service'
+
 import type { RuntimeAppPlatformSecretBindingsRepository } from './runtime-app.platform-secret-bindings.repository'
-import type { RuntimeAppStepUpService } from './runtime-app.step-up.service'
 import type { SidecarEnvRef } from './runtime-app.sidecars.rules'
+import type { RuntimeAppStepUpService } from './runtime-app.step-up.service'
 
 export const RUNTIME_APP_SIDECAR_ENV_DEPENDENCY = 'platform-secrets'
 export const RUNTIME_APP_SIDECAR_ENV_MANUAL_PATH =
@@ -87,7 +88,7 @@ function refusalFromBindingError(
     },
     envName: string
 ): RuntimeAppSidecarEnvResolution {
-    const details = error.details ?? {}
+    const details = error.details
     const dependency =
         typeof details.dependency === 'string' &&
         details.dependency.trim().length > 0
@@ -132,7 +133,7 @@ export class RuntimeAppSidecarEnvResolver extends Context.Service<
                 if (refs.length === 0) {
                     return { ok: true as const, env: {} }
                 }
-                const validated: Array<readonly [SidecarEnvRef, string]> = []
+                const validated: (readonly [SidecarEnvRef, string])[] = []
                 for (const ref of refs) {
                     const proof = Object.prototype.hasOwnProperty.call(
                         proofs,
@@ -151,7 +152,7 @@ export class RuntimeAppSidecarEnvResolver extends Context.Service<
                     validated.push([ref, proof])
                 }
                 const bindings = yield* RuntimeAppPlatformSecretBindingsService
-                const entries: Array<[string, string]> = []
+                const entries: [string, string][] = []
                 for (const [ref, proof] of validated) {
                     const resolved = yield* Effect.result(
                         bindings.resolve(

@@ -2,13 +2,13 @@ import { Effect, Fiber } from 'effect'
 import { TestClock } from 'effect/testing'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
-import { configureSchemaCodecs } from '@deployer/schema/codecs/codec-registry'
 import {
     infisicalSecretsProviderConfigSchema,
     vaultSecretsProviderConfigSchema,
     type SecretsProviderConfig,
     type SecretsProviderKind,
 } from '@deployer/runtime-contracts/modules/secrets-providers'
+import { configureSchemaCodecs } from '@deployer/schema/codecs/codec-registry'
 
 import { RuntimeDatabasePort, RuntimeDb } from '../../core/database/runtime-db'
 import { RuntimeConflict, RuntimeInvalid } from '../../core/runtime.errors'

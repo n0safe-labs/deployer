@@ -15,6 +15,7 @@ import {
     RuntimeAppG03UnavailableError,
     type RuntimeAppG03ServiceError,
 } from './runtime-app.g03.errors'
+import { randomId } from './runtime-app.g04.rules'
 import {
     RuntimeAppPortLeasesService,
     type RuntimeAppPortLeasesRequirements,
@@ -34,13 +35,13 @@ import {
     RuntimeAppPortsRepository,
     type RuntimeAppPortsRepositoryShape,
 } from './runtime-app.ports.repository'
-import { randomId } from './runtime-app.g04.rules'
 import {
     RUNTIME_APP_PUBLIC_PORT_ALLOCATE_RATE_WINDOW_MS,
     RUNTIME_APP_PUBLIC_PORT_HOST_DEPENDENCY,
     RUNTIME_APP_PUBLIC_PORT_HOST_MANUAL_PATH,
     composePublicPortUrl,
     normalizePublicHost,
+    poolUnavailableRefusal,
     resolveRuntimeAppPortsConfig,
     toRuntimePortPublication,
     validatePortAllocationInput,
@@ -173,8 +174,11 @@ function cleanMetadata(
     removeKeys: readonly string[],
     additions: Record<string, unknown> = {}
 ): Record<string, unknown> {
-    const next: Record<string, unknown> = { ...metadata, ...additions }
-    for (const key of removeKeys) delete next[key]
+    const removed = new Set(removeKeys)
+    const next: Record<string, unknown> = {}
+    for (const [key, value] of Object.entries({ ...metadata, ...additions })) {
+        if (!removed.has(key)) next[key] = value
+    }
     return next
 }
 
@@ -265,10 +269,9 @@ export class RuntimeAppPortsService extends Context.Service<
             resourceId?: string | null,
             metadata?: Record<string, unknown>
         ): Effect.Effect<never, RuntimeAppG03ServiceError> {
-            const self = this
-            return Effect.gen(function* () {
+            return Effect.gen({ self: this }, function* () {
                 yield* Effect.promise(() =>
-                    self.audit(repository, {
+                    this.audit(repository, {
                         claims,
                         action,
                         resourceType: 'runtime_port_publication',
@@ -309,11 +312,7 @@ export class RuntimeAppPortsService extends Context.Service<
                 }
                 if (Effect.isEffect(outcome)) {
                     return (
-                        outcome as Effect.Effect<
-                            RuntimeAppPortExposureResult,
-                            never,
-                            RuntimeAppPortExposureRequirements
-                        >
+                        outcome
                     ).pipe(
                         Effect.catch(() =>
                             Effect.succeed(
@@ -325,7 +324,12 @@ export class RuntimeAppPortsService extends Context.Service<
                     )
                 }
                 return Effect.tryPromise({
-                    try: () => outcome as Promise<RuntimeAppPortExposureResult>,
+                    try: async (signal) => {
+                        signal.throwIfAborted()
+                        const result = await outcome
+                        signal.throwIfAborted()
+                        return result
+                    },
                     catch: () => 'ingress_provider_call_failed' as const,
                 }).pipe(
                     Effect.catch(() =>
@@ -365,11 +369,7 @@ export class RuntimeAppPortsService extends Context.Service<
                 }
                 if (Effect.isEffect(outcome)) {
                     return (
-                        outcome as Effect.Effect<
-                            RuntimeAppPortRevokeResult,
-                            never,
-                            RuntimeAppPortExposureRequirements
-                        >
+                        outcome
                     ).pipe(
                         Effect.catch(() =>
                             Effect.succeed(
@@ -381,7 +381,12 @@ export class RuntimeAppPortsService extends Context.Service<
                     )
                 }
                 return Effect.tryPromise({
-                    try: () => outcome as Promise<RuntimeAppPortRevokeResult>,
+                    try: async (signal) => {
+                        signal.throwIfAborted()
+                        const result = await outcome
+                        signal.throwIfAborted()
+                        return result
+                    },
                     catch: () => 'ingress_provider_call_failed' as const,
                 }).pipe(
                     Effect.catch(() =>
@@ -513,11 +518,9 @@ export class RuntimeAppPortsService extends Context.Service<
                     }
                 }
                 if (allocation.sidecarId !== null) {
+                    const sidecarId = allocation.sidecarId
                     const sidecar = yield* storeCall(() =>
-                        repository.findOwnedSidecarRef(
-                            claims,
-                            allocation.sidecarId!
-                        )
+                        repository.findOwnedSidecarRef(claims, sidecarId)
                     )
                     if (sidecar === null) {
                         return yield* this.refuse(
@@ -529,7 +532,7 @@ export class RuntimeAppPortsService extends Context.Service<
                                 'Sidecar not found'
                             ),
                             null,
-                            { sidecarId: allocation.sidecarId }
+                            { sidecarId }
                         )
                     }
                     if (sidecar.status === 'removed') {
@@ -546,11 +549,9 @@ export class RuntimeAppPortsService extends Context.Service<
                     }
                 }
                 if (allocation.processId !== null) {
+                    const processId = allocation.processId
                     const processRef = yield* storeCall(() =>
-                        repository.findOwnedProcessRef(
-                            claims,
-                            allocation.processId!
-                        )
+                        repository.findOwnedProcessRef(claims, processId)
                     )
                     if (processRef === null) {
                         return yield* this.refuse(
@@ -562,7 +563,7 @@ export class RuntimeAppPortsService extends Context.Service<
                                 'Process not found'
                             ),
                             null,
-                            { processId: allocation.processId }
+                            { processId }
                         )
                     }
                 }
@@ -608,7 +609,23 @@ export class RuntimeAppPortsService extends Context.Service<
                         )
                     )
                 }
-                const pool = this.config.pool!
+                const pool = this.config.pool
+                if (pool === null) {
+                    const refusal = poolUnavailableRefusal()
+                    return yield* this.refuse(
+                        repository,
+                        claims,
+                        'network.ports.allocate',
+                        new RuntimeAppG03PreconditionError(
+                            refusal.code,
+                            refusal.message,
+                            {
+                                dependency: refusal.dependency,
+                                manualPath: refusal.manualPath,
+                            }
+                        )
+                    )
+                }
                 const nodeId = claims.node
                 const used = yield* storeCall(() =>
                     repository.findUsedPorts({
@@ -738,10 +755,9 @@ export class RuntimeAppPortsService extends Context.Service<
                     })
                 )
                 if (Result.isFailure(inserted)) {
-                    const releasedLease = yield* Effect.result(
-                        leaseService.releasePortLease(claims, lease!.id)
-                    )
-                    void releasedLease
+                    yield* leaseService
+                        .releasePortLease(claims, lease.id)
+                        .pipe(Effect.ignore)
                     const message =
                         inserted.failure instanceof Error
                             ? inserted.failure.message.toLowerCase()
@@ -1204,10 +1220,9 @@ export class RuntimeAppPortsService extends Context.Service<
                             revokeRefusal = result.refusal
                         }
                     }
-                    const leaseReleased = yield* Effect.result(
-                        leaseService.releasePortLease(claims, row.portLeaseId)
-                    )
-                    void leaseReleased
+                    yield* leaseService
+                        .releasePortLease(claims, row.portLeaseId)
+                        .pipe(Effect.ignore)
                     const patch: RuntimePortPublicationPatch = {
                         status: 'expired',
                         releasedAt: now,

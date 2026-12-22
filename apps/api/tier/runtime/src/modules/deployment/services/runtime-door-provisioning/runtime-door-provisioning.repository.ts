@@ -1226,7 +1226,7 @@ export class InMemoryRuntimeDoorRepository implements RuntimeDoorProvisioningRep
     ): ReturnType<RuntimeDoorProvisioningRepositoryShape['findResourceById']> {
         const record = this.resources.get(id)
         return Effect.succeed(
-            record !== undefined && record.organizationId === organizationId
+            record?.organizationId === organizationId
                 ? { ...record }
                 : null
         )
@@ -1279,8 +1279,7 @@ export class InMemoryRuntimeDoorRepository implements RuntimeDoorProvisioningRep
     ): ReturnType<RuntimeDoorProvisioningRepositoryShape['updateResource']> {
         const current = this.resources.get(id)
         if (
-            current === undefined ||
-            current.organizationId !== organizationId ||
+            current?.organizationId !== organizationId ||
             current.revision !== expectedRevision
         ) {
             return Effect.succeed(null)
@@ -1350,8 +1349,7 @@ export class InMemoryRuntimeDoorRepository implements RuntimeDoorProvisioningRep
     ): ReturnType<RuntimeDoorProvisioningRepositoryShape['updateOperation']> {
         const current = this.operations.get(id)
         if (
-            current === undefined ||
-            current.organizationId !== organizationId
+            current?.organizationId !== organizationId
         ) {
             return Effect.succeed(null)
         }
@@ -1465,7 +1463,7 @@ export class InMemoryRuntimeDoorRepository implements RuntimeDoorProvisioningRep
         RuntimeDoorProvisioningRepositoryShape['updateRuntimeDoorProvisioning']
     > {
         const current = this.runtimeDoorProvisionings.get(id)
-        if (current === undefined || current.revision !== expectedRevision) {
+        if (current?.revision !== expectedRevision) {
             return Effect.succeed(null)
         }
         const updated: RuntimeDoorProvisioningRecord = {

@@ -3,10 +3,10 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { assertAccessDeclared, auditController } from '@deployer/nest-effect'
 
+import { ReleaseGateController } from './release-gate.controller'
 import { ReleaseGateRefused } from './release-gate.errors'
 import { ReleaseGateService } from './release-gate.service'
 
-import { ReleaseGateController } from './release-gate.controller'
 
 function procedureHandler(procedure: unknown): (...args: unknown[]) => unknown {
     const p = procedure as {

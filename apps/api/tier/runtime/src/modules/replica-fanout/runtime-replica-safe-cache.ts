@@ -124,11 +124,10 @@ export class RuntimeReplicaSafeCache extends Context.Service<
         set(
             input: Parameters<RuntimeReplicaSafeCacheShape['set']>[0]
         ): ReturnType<RuntimeReplicaSafeCacheShape['set']> {
-            const self = this
-            return Effect.gen(function* () {
+            return Effect.gen({ self: this }, function* () {
                 const id = cacheKey(input.namespace, input.key)
-                const existing = self.entries.get(id)
-                const floor = self.floors.get(id)
+                const existing = this.entries.get(id)
+                const floor = this.floors.get(id)
                 const expectedEpoch = Math.max(
                     existing?.epoch ?? 0,
                     floor?.epoch ?? 0
@@ -152,10 +151,10 @@ export class RuntimeReplicaSafeCache extends Context.Service<
                     key: input.key,
                     epoch: input.epoch,
                     version,
-                    originReplica: self.replicaId,
-                    emittedAt: self.now().toISOString(),
+                    originReplica: this.replicaId,
+                    emittedAt: this.now().toISOString(),
                 }
-                yield* self.publishInvalidation(invalidation)
+                yield* this.publishInvalidation(invalidation)
                 const entry: RuntimeReplicaCacheEntry = {
                     namespace: input.namespace,
                     key: input.key,
@@ -164,8 +163,8 @@ export class RuntimeReplicaSafeCache extends Context.Service<
                     version,
                     updatedAt: invalidation.emittedAt,
                 }
-                self.entries.set(id, entry)
-                self.floors.set(id, { epoch: input.epoch, version })
+                this.entries.set(id, entry)
+                this.floors.set(id, { epoch: input.epoch, version })
                 return entry
             })
         }
@@ -173,11 +172,10 @@ export class RuntimeReplicaSafeCache extends Context.Service<
         delete(
             input: Parameters<RuntimeReplicaSafeCacheShape['delete']>[0]
         ): ReturnType<RuntimeReplicaSafeCacheShape['delete']> {
-            const self = this
-            return Effect.gen(function* () {
+            return Effect.gen({ self: this }, function* () {
                 const id = cacheKey(input.namespace, input.key)
-                const existing = self.entries.get(id)
-                const floor = self.floors.get(id)
+                const existing = this.entries.get(id)
+                const floor = this.floors.get(id)
                 const expectedEpoch = Math.max(
                     existing?.epoch ?? 0,
                     floor?.epoch ?? 0
@@ -202,12 +200,12 @@ export class RuntimeReplicaSafeCache extends Context.Service<
                     key: input.key,
                     epoch,
                     version,
-                    originReplica: self.replicaId,
-                    emittedAt: self.now().toISOString(),
+                    originReplica: this.replicaId,
+                    emittedAt: this.now().toISOString(),
                 }
-                yield* self.publishInvalidation(invalidation)
-                self.entries.delete(id)
-                self.floors.set(id, { epoch, version })
+                yield* this.publishInvalidation(invalidation)
+                this.entries.delete(id)
+                this.floors.set(id, { epoch, version })
                 return existing !== undefined
             })
         }
@@ -215,10 +213,9 @@ export class RuntimeReplicaSafeCache extends Context.Service<
         invalidations(): ReturnType<
             RuntimeReplicaSafeCacheShape['invalidations']
         > {
-            const self = this
             return this.bus.subscribe(RUNTIME_REPLICA_CACHE_CHANNEL).pipe(
                 Stream.filter(
-                    (envelope) => envelope.originReplica !== self.replicaId
+                    (envelope) => envelope.originReplica !== this.replicaId
                 ),
                 Stream.map((envelope) => envelope.payload),
                 Stream.filter(isInvalidation)
@@ -248,10 +245,9 @@ export class RuntimeReplicaSafeCache extends Context.Service<
         }
 
         listen(): ReturnType<RuntimeReplicaSafeCacheShape['listen']> {
-            const self = this
             return this.invalidations().pipe(
                 Stream.runForEach((invalidation) =>
-                    self.applyInvalidation(invalidation)
+                    this.applyInvalidation(invalidation)
                 )
             )
         }

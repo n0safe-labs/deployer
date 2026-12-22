@@ -19,20 +19,23 @@ const PROJECT_ID = '33333333-3333-4333-8333-333333333333'
 const dialect = new PgDialect()
 
 function makeFakeDb(result: unknown, reject?: Error) {
-    const calls: Record<string, unknown[]> = {
-        select: [],
-        insert: [],
-        update: [],
-        values: [],
-        set: [],
-        where: [],
-        returning: [],
-        limit: [],
+    const calls = {
+        select: [] as unknown[],
+        from: [] as unknown[],
+        innerJoin: [] as unknown[],
+        where: [] as unknown[],
+        orderBy: [] as unknown[],
+        limit: [] as unknown[],
+        insert: [] as unknown[],
+        values: [] as unknown[],
+        update: [] as unknown[],
+        set: [] as unknown[],
+        returning: [] as unknown[],
     }
     const chain: Record<string, unknown> = {}
-    const recorder = (name: string, terminal: boolean) =>
+    const recorder = (name: keyof typeof calls, terminal: boolean) =>
         vi.fn((...args: unknown[]) => {
-            ;(calls[name] ??= []).push(...args)
+            calls[name].push(...args)
             if (terminal && reject !== undefined) {
                 return Promise.reject(reject)
             }
@@ -50,7 +53,7 @@ function makeFakeDb(result: unknown, reject?: Error) {
         'update',
         'set',
         'returning',
-    ]) {
+    ] as const) {
         const terminal = name === 'limit' || name === 'returning'
         chain[name] = recorder(name, terminal)
     }

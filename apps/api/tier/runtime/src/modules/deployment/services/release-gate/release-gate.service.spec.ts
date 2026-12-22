@@ -1,15 +1,15 @@
 import { Effect, Result } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
+import type {
+    ReleaseGateCheckInput,
+    ReleaseGateRun,
+} from '@deployer/runtime-contracts/modules/deployment/release-gate'
 import { ProjectAccessRepository } from '@deployer/shared/core/modules/project/repositories/project-access.repository'
 import {
     ProjectAccessDenied,
     ProjectAccessService,
 } from '@deployer/shared/core/modules/project/services/project-access.service'
-import type {
-    ReleaseGateCheckInput,
-    ReleaseGateRun,
-} from '@deployer/runtime-contracts/modules/deployment/release-gate'
 
 import { ReleaseGateRepository } from './release-gate.repository'
 import { ReleaseGateService } from './release-gate.service'
@@ -235,7 +235,7 @@ function makeHarness(options?: {
     const service = new ReleaseGateService.live()
     const provide = <A, E, R>(
         effect: Effect.Effect<A, E, R>
-    ): Effect.Effect<A, E, never> => {
+    ): Effect.Effect<A, E> => {
         return effect.pipe(
             Effect.provideService(ReleaseGateRepository, repository as never),
             Effect.provideService(SmokeHttpTransport, {
@@ -251,7 +251,7 @@ function makeHarness(options?: {
                 assertProjectAccess,
             } as never),
             Effect.provideService(ProjectAccessRepository, {} as never)
-        ) as Effect.Effect<A, E, never>
+        ) as Effect.Effect<A, E>
     }
     const run = (input: Parameters<typeof service.run>[0]) =>
         Effect.runPromise(provide(service.run(input)))
@@ -543,7 +543,7 @@ describe('ReleaseGateService', () => {
             deploymentId: DEPLOYMENT_ID,
             serviceId: SERVICE_ID,
             environment: 'production',
-            candidate: { host: 'bad host' } as never,
+            candidate: { host: 'bad host' },
             checks: [httpCheck()],
         })
         expect(invalid.status).toBe('refused')

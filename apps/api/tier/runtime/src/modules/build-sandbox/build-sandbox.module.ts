@@ -16,13 +16,16 @@ import { BuildSandboxRepository } from './build-sandbox.repository'
 import { BuildSandboxPool } from './build-sandbox.service'
 
 function loadBuildSigner(): Ed25519BuildAttestationSigner {
+    // eslint-disable-next-line turbo/no-undeclared-env-vars -- runtime attestation key, not a build input
     const configured = process.env.DEPLOYER_BUILD_ATTESTATION_PRIVATE_KEY_PEM
     if (configured !== undefined && configured.trim().length > 0) {
         const privateKeyPem = configured.replace(/\\n/g, '\n').trim()
         const publicKeyPem =
+            // eslint-disable-next-line turbo/no-undeclared-env-vars -- runtime attestation key, not a build input
             process.env.DEPLOYER_BUILD_ATTESTATION_PUBLIC_KEY_PEM
         const signerKeyId =
-            process.env.DEPLOYER_BUILD_ATTESTATION_SIGNER_KEY_ID?.trim() ||
+            // eslint-disable-next-line turbo/no-undeclared-env-vars -- runtime attestation key id, not a build input
+            process.env.DEPLOYER_BUILD_ATTESTATION_SIGNER_KEY_ID?.trim() ??
             createHash('sha256').update(privateKeyPem).digest('hex')
         return new Ed25519BuildAttestationSigner({
             signerKeyId,
@@ -37,10 +40,8 @@ function loadBuildSigner(): Ed25519BuildAttestationSigner {
     const pair = generateKeyPairSync('ed25519')
     const publicKeyPem = pair.publicKey
         .export({ type: 'spki', format: 'pem' })
-        .toString()
     const privateKeyPem = pair.privateKey
         .export({ type: 'pkcs8', format: 'pem' })
-        .toString()
     const signerKeyId = createHash('sha256')
         .update(pair.publicKey.export({ type: 'spki', format: 'der' }))
         .digest('hex')

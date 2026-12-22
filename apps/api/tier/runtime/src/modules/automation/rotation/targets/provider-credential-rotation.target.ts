@@ -22,6 +22,7 @@ import {
 } from '../../../secrets-providers/provider-http'
 import { SecretsProviderStore } from '../../../secrets-providers/secrets-provider.store'
 import { createVaultClient } from '../../../secrets-providers/vault.client'
+
 import { rotationReason } from './rotation-target.types'
 
 import type { RotationTarget } from '../rotation.rules'
@@ -90,7 +91,7 @@ export class ProviderCredentialRotationTarget extends Context.Service<
         ) {
             this.store =
                 options.store ??
-                (new SecretsProviderStore.live() as unknown as SecretStoreRead)
+                (new SecretsProviderStore.live())
         }
 
         rotate(
@@ -113,7 +114,7 @@ export class ProviderCredentialRotationTarget extends Context.Service<
                 const reference = parseExternalSecretReference(
                     context.target.credentialRef
                 )
-                if (reference === null || reference.provider !== kind) {
+                if (reference?.provider !== kind) {
                     return {
                         status: 'unsupported' as const,
                         reason: `credentialRef "${context.target.credentialRef}" is not a ${kind} write reference; the ${kind} write dependency needs ${kind === 'vault' ? 'vault://<mount>/<path>#<field>' : 'infisical://<path>/<key>'}; ${MANUAL_PATH(kind)}`,
@@ -158,7 +159,7 @@ export class ProviderCredentialRotationTarget extends Context.Service<
                         }
                     }
                     const vault = createVaultClient(
-                        config as VaultSecretsProviderConfig,
+                        config,
                         options.transport ?? nodeProviderHttpTransport
                     )
                     const written = yield* Effect.tryPromise({
@@ -226,7 +227,7 @@ export class ProviderCredentialRotationTarget extends Context.Service<
                     }
                 }
                 const infisical = createInfisicalClient(
-                    config as InfisicalSecretsProviderConfig,
+                    config,
                     options.transport ?? nodeProviderHttpTransport
                 )
                 const written = yield* Effect.tryPromise({

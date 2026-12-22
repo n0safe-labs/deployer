@@ -1,3 +1,13 @@
+import type {
+    PlatformPitrBaseBackup,
+    PlatformPitrRestorePlan,
+    PlatformPitrStatusResponse,
+    PlatformPitrWalRef,
+    PlatformPitrWalSegment,
+    PlatformPitrWalSummary,
+    PlatformPitrConfig,
+} from '@deployer/runtime-contracts/modules/platform-db-pitr'
+
 import {
     PITR_DEFAULT_BASE_INTERVAL_SECONDS,
     PITR_DEFAULT_BASE_RETENTION_DAYS,
@@ -10,15 +20,6 @@ import {
     walSegmentName,
 } from '../../pitr/pitr.rules'
 
-import type {
-    PlatformPitrBaseBackup,
-    PlatformPitrRestorePlan,
-    PlatformPitrStatusResponse,
-    PlatformPitrWalRef,
-    PlatformPitrWalSegment,
-    PlatformPitrWalSummary,
-    PlatformPitrConfig,
-} from '@deployer/runtime-contracts/modules/platform-db-pitr'
 
 /**
  * Pure rules for platform/global Postgres PITR (I05-4, design 44).
@@ -205,7 +206,7 @@ export function platformPitrArchiveWalSegments(
     const lines = files
         .map(
             (file) =>
-                `${file.relativePath}|${file.sizeBytes}|${file.mtimeSeconds}`
+                `${file.relativePath}|${String(file.sizeBytes)}|${String(file.mtimeSeconds)}`
         )
         .join('\n')
     return parsePitrArchiveListing(lines)
@@ -565,7 +566,16 @@ export function planPlatformPitrRestore(input: {
         )
         .sort(compareWalSegments)
     const latest = archived.at(-1)
-    if (latest === undefined || latest.archivedAt === null) {
+    if (latest === undefined) {
+        return {
+            ok: false,
+            code: 'wal_archive_unavailable',
+            dependency: 'wal_archive',
+            manualPath: PLATFORM_PITR_WAL_MANUAL_PATH,
+            reason: 'No WAL segment has been archived, so there is no recovery range',
+        }
+    }
+    if (latest.archivedAt === null) {
         return {
             ok: false,
             code: 'wal_archive_unavailable',
@@ -594,7 +604,16 @@ export function planPlatformPitrRestore(input: {
                 (right.stoppedAt?.getTime() ?? 0) -
                 (left.stoppedAt?.getTime() ?? 0)
         )[0]
-    if (candidate === undefined || candidate.timeline === null) {
+    if (candidate === undefined) {
+        return {
+            ok: false,
+            code: 'base_backup_unavailable',
+            dependency: 'platform_base_backup',
+            manualPath: PLATFORM_PITR_BASE_MANUAL_PATH,
+            reason: 'No completed base backup finished before the requested target',
+        }
+    }
+    if (candidate.timeline === null) {
         return {
             ok: false,
             code: 'base_backup_unavailable',
@@ -636,10 +655,16 @@ export function planPlatformPitrRestore(input: {
             }) >= 0
     )
     const latestOnTimeline = archivedOnTimeline.at(-1)
-    if (
-        latestOnTimeline === undefined ||
-        latestOnTimeline.archivedAt === null
-    ) {
+    if (latestOnTimeline === undefined) {
+        return {
+            ok: false,
+            code: 'wal_archive_unavailable',
+            dependency: 'wal_archive',
+            manualPath: PLATFORM_PITR_WAL_MANUAL_PATH,
+            reason: `No archived WAL follows platform base backup ${candidate.id}`,
+        }
+    }
+    if (latestOnTimeline.archivedAt === null) {
         return {
             ok: false,
             code: 'wal_archive_unavailable',

@@ -1,5 +1,8 @@
 import { randomUUID } from 'node:crypto'
 
+import type { z } from 'zod/v4'
+
+import { parseCron, parseInterval, nextRunAt } from '@deployer/capabilities'
 import {
     RUNTIME_EVENT_LIFECYCLE_TAIL_DEFAULT,
     RUNTIME_PROCESS_EXEC_DEFAULT_MAX_OUTPUT_BYTES,
@@ -23,8 +26,6 @@ import {
     type RuntimeProcess,
     type WorkloadAssertionClaims,
 } from '@deployer/runtime-app-contracts'
-import type { z } from 'zod/v4'
-import { parseCron, parseInterval, nextRunAt } from '@deployer/capabilities'
 
 import { canonicalJson, sha256Hex } from './runtime-app.model'
 
@@ -243,7 +244,7 @@ export type RuntimeJobRecord = {
     readonly leaseOwner: string | null
     readonly leaseExpiresAt: Date | null
     readonly heartbeatAt: Date | null
-    readonly result: unknown | null
+    readonly result: unknown
     readonly error: string | null
     readonly cancelledAt: Date | null
     readonly completedAt: Date | null
@@ -264,7 +265,7 @@ export type RuntimeJobAttemptRecord = {
     readonly heartbeatAt: Date | null
     readonly leaseExpiresAt: Date
     readonly finishedAt: Date | null
-    readonly result: unknown | null
+    readonly result: unknown
     readonly error: string | null
     readonly createdAt: Date
 }
@@ -670,7 +671,7 @@ export function buildHardenedProcessSpec(
 
 export function toRuntimeProcess(row: RuntimeAppProcessRecord): RuntimeProcess {
     return {
-        id: row.id!,
+        id: row.id,
         serviceId: row.serviceId,
         deploymentId: row.deploymentId,
         environment: row.environment,

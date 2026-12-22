@@ -11,6 +11,7 @@ import {
     RuntimeAppG03PreconditionError,
     RuntimeAppG03QuotaExceededError,
     RuntimeAppG03UnavailableError,
+    type RuntimeAppG03ServiceError,
 } from './runtime-app.g03.errors'
 import { RuntimeAppG04Config } from './runtime-app.g04.config'
 import { ProcessEnginePort } from './runtime-app.g04.engine'
@@ -27,20 +28,20 @@ import {
     makeFakeProcessApprovalPort,
     makeMemoryG04Repository,
     testClaims,
-    type FakeEngine,
-    type MemoryG04Repository,
 } from './runtime-app.g04.test-helpers'
+import { RuntimeAppProcessApprovalPort } from './runtime-app.process-approval.port'
+import { RuntimeAppCosignEnforcePort } from './runtime-app.process-cosign.port'
+import { RuntimeAppEgressDefaultDenyPort } from './runtime-app.process-egress.port'
 import {
     RuntimeAppProcessPolicyRepository,
     defaultProcessPolicyRecord,
     makeMemoryProcessPolicyRepository,
-    type MemoryProcessPolicyRepository,
     type RuntimeAppProcessPolicyRecord,
 } from './runtime-app.process-policy.repository'
-import { RuntimeAppCosignEnforcePort } from './runtime-app.process-cosign.port'
-import { RuntimeAppEgressDefaultDenyPort } from './runtime-app.process-egress.port'
-import { RuntimeAppProcessApprovalPort } from './runtime-app.process-approval.port'
-import { RuntimeAppProcessesService } from './runtime-app.processes.service'
+import {
+    RuntimeAppProcessesService,
+    type RuntimeAppProcessesRequirements,
+} from './runtime-app.processes.service'
 
 const NOW = new Date('2026-01-05T00:00:00.000Z')
 const claims = testClaims()
@@ -88,7 +89,7 @@ function makeHarness(options: { readonly withPolicyRepo?: boolean } = {}) {
     const service = new RuntimeAppProcessesService.live({ now: () => now })
     const provide = <A, E>(effect: Effect.Effect<A, E, unknown>) =>
         Effect.runPromise(
-            (effect as Effect.Effect<A, E, never>).pipe(
+            (effect as Effect.Effect<A, E>).pipe(
                 Effect.provide(context as never)
             )
         )
@@ -283,7 +284,7 @@ describe('H02 process policy repository semantics through the service', () => {
                 expect(refused.error).toBeInstanceOf(
                     RuntimeAppG03PreconditionError
                 )
-                const error = refused.error as RuntimeAppG03PreconditionError
+                const error = refused.error
                 expect(error.statusCode).toBe(412)
                 expect(error.reason).toBe(reason)
                 expect(error.details).toMatchObject({
@@ -394,7 +395,7 @@ describe('H02 process policy repository semantics through the service', () => {
             const select = (_fields?: unknown) => ({
                 from: (table: unknown) => ({
                     where: () => ({
-                        limit: async () =>
+                        limit: () =>
                             table === runtimeAppProcessHardeningPolicies
                                 ? [
                                       {
@@ -409,7 +410,7 @@ describe('H02 process policy repository semantics through the service', () => {
             const update = (table: unknown) => ({
                 set: (values: Record<string, unknown>) => ({
                     where: () => ({
-                        returning: async () => {
+                        returning: () => {
                             if (table !== runtimeAppProcessHardeningPolicies) {
                                 return []
                             }
@@ -427,12 +428,12 @@ describe('H02 process policy repository semantics through the service', () => {
             const insert = (table: unknown) => ({
                 values: (values: Record<string, unknown>) => ({
                     onConflictDoNothing: () => ({
-                        returning: async () => {
+                        returning: () => {
                             state.log.push('hardeningInsert')
                             return []
                         },
                     }),
-                    onConflictDoUpdate: async () => {
+                    onConflictDoUpdate: () => {
                         if (table === runtimeAppProcessPolicies) {
                             state.log.push('baseUpsert')
                             state.baseWrites += 1
@@ -577,7 +578,7 @@ describe('H02 hardening gates and engine verification', () => {
         expect(result.ok).toBe(false)
         if (!result.ok) {
             expect(result.error).toBeInstanceOf(RuntimeAppG03PreconditionError)
-            const error = result.error as RuntimeAppG03PreconditionError
+            const error = result.error
             expect(error.reason).toBe('privileged_forbidden')
             expect(error.details).toMatchObject({
                 field: 'privileged',
@@ -601,7 +602,7 @@ describe('H02 hardening gates and engine verification', () => {
         expect(result.ok).toBe(false)
         if (!result.ok) {
             expect(result.error).toBeInstanceOf(RuntimeAppG03PreconditionError)
-            const error = result.error as RuntimeAppG03PreconditionError
+            const error = result.error
             expect(error.statusCode).toBe(412)
             expect(error.reason).toBe('hardening_not_applied')
             expect(error.details).toMatchObject({
@@ -640,7 +641,7 @@ describe('H02 hardening gates and engine verification', () => {
             expect(inspected.error).toBeInstanceOf(
                 RuntimeAppG03UnavailableError
             )
-            const error = inspected.error as RuntimeAppG03UnavailableError
+            const error = inspected.error
             expect(error.statusCode).toBe(503)
             expect(error.reason).toBe('process_engine_unavailable')
             expect(error.details).toMatchObject({
@@ -689,24 +690,30 @@ describe('H02 hardening gates and engine verification', () => {
         expect(task.status).toBe('succeeded')
 
         seedPolicy(h, { privileged: true })
-        for (const run of [
-            () =>
-                h.service.execProcess(claims, {
-                    processId: created.id,
-                    command: ['id'],
-                }),
-            () => h.service.runTask(claims, { command: ['node', 'task.js'] }),
-        ]) {
-            const refused = await h.runExit(
-                run() as Effect.Effect<unknown, unknown, unknown>
-            )
+        const refusedRuns: (() => Effect.Effect<
+            unknown,
+            RuntimeAppG03ServiceError,
+            RuntimeAppProcessesRequirements
+        >)[] = [
+                () =>
+                    h.service.execProcess(claims, {
+                        processId: created.id,
+                        command: ['id'],
+                    }),
+                () =>
+                    h.service.runTask(claims, {
+                        command: ['node', 'task.js'],
+                    }),
+            ]
+        for (const run of refusedRuns) {
+            const refused = await h.runExit(run())
             expect(refused.ok).toBe(false)
             if (!refused.ok) {
                 expect(refused.error).toBeInstanceOf(
                     RuntimeAppG03PreconditionError
                 )
                 expect(
-                    (refused.error as RuntimeAppG03PreconditionError).reason
+                    (refused.error).reason
                 ).toBe('privileged_forbidden')
             }
         }
@@ -728,7 +735,7 @@ describe('H02 hardening gates and engine verification', () => {
                 expect(result.error).toBeInstanceOf(
                     RuntimeAppG03PreconditionError
                 )
-                const error = result.error as RuntimeAppG03PreconditionError
+                const error = result.error
                 expect(error.statusCode).toBe(412)
                 expect(error.reason).toBe('hardening_not_applied')
                 expect(error.details).toMatchObject({
@@ -842,8 +849,8 @@ describe('H02 start, stop, restart, signal and health lifecycle', () => {
                 (audit) =>
                     audit.action === 'processes.signal' &&
                     audit.metadata?.signal === 'SIGTERM' &&
-                    audit.metadata?.status === 'stopped' &&
-                    audit.metadata?.terminated === true
+                    audit.metadata.status === 'stopped' &&
+                    audit.metadata.terminated === true
             )
         ).toBe(true)
         expect(
@@ -881,13 +888,13 @@ describe('H02 start, stop, restart, signal and health lifecycle', () => {
             () => h.service.restartProcess(other, created.id),
         ]) {
             const refused = await h.runExit(
-                run() as Effect.Effect<unknown, unknown, unknown>
+                run()
             )
             expect(refused.ok).toBe(false)
             if (!refused.ok) {
                 expect(refused.error).toBeInstanceOf(RuntimeAppG03NotFoundError)
                 expect(
-                    (refused.error as RuntimeAppG03NotFoundError).reason
+                    (refused.error).reason
                 ).toBe('process_not_found')
             }
         }
@@ -908,7 +915,7 @@ describe('H02 start, stop, restart, signal and health lifecycle', () => {
             expect(unsupported.error).toBeInstanceOf(
                 RuntimeAppG03PreconditionError
             )
-            const error = unsupported.error as RuntimeAppG03PreconditionError
+            const error = unsupported.error
             expect(error.statusCode).toBe(412)
             expect(error.reason).toBe('signal_unsupported')
             expect(error.details).toMatchObject({
@@ -931,7 +938,7 @@ describe('H02 start, stop, restart, signal and health lifecycle', () => {
             expect(signalDown.error).toBeInstanceOf(
                 RuntimeAppG03UnavailableError
             )
-            const error = signalDown.error as RuntimeAppG03UnavailableError
+            const error = signalDown.error
             expect(error.reason).toBe('process_engine_unavailable')
             expect(error.details).toMatchObject({
                 dependency: 'process-engine',
@@ -974,7 +981,7 @@ describe('H02 start, stop, restart, signal and health lifecycle', () => {
             expect(startDown.error).toBeInstanceOf(
                 RuntimeAppG03UnavailableError
             )
-            const error = startDown.error as RuntimeAppG03UnavailableError
+            const error = startDown.error
             expect(error.reason).toBe('process_engine_unavailable')
             expect(error.details).toMatchObject({
                 dependency: 'process-engine',
@@ -1183,7 +1190,7 @@ describe('H02 start, stop, restart, signal and health lifecycle', () => {
             expect(startRefused.error).toBeInstanceOf(
                 RuntimeAppG03QuotaExceededError
             )
-            const error = startRefused.error as RuntimeAppG03QuotaExceededError
+            const error = startRefused.error
             expect(error.statusCode).toBe(429)
             expect(error.reason).toBe('quota_exceeded')
         }
@@ -1197,7 +1204,7 @@ describe('H02 start, stop, restart, signal and health lifecycle', () => {
                 RuntimeAppG03QuotaExceededError
             )
             expect(
-                (restartRefused.error as RuntimeAppG03QuotaExceededError).reason
+                (restartRefused.error).reason
             ).toBe('quota_exceeded')
         }
         expect(h.engine.containers.has(secondContainerId)).toBe(true)

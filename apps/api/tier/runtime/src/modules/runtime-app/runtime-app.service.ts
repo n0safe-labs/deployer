@@ -27,6 +27,28 @@ import {
 import type { RuntimeLogRow } from '@deployer/schema/global/runtime/logs'
 
 import {
+    resolveRuntimeLogRetention,
+    runtimeLogRetentionCutoffFor,
+    type StoredRuntimeLogPolicy,
+} from '../observability/logs.parse'
+
+import {
+    resolveWatchWaitMs,
+    watchScopeForConfig,
+    watchScopeForFlags,
+    type RuntimeAppWatchEnv,
+    type RuntimeAppWatchScopeDescriptor,
+} from './runtime-app.h05-watch.rules'
+import {
+    WatchWaitHub,
+    commitWatchSnapshot,
+    issueWatchCursor,
+    pollWatch,
+    readWatchHistory,
+    resolveWatchCursorRow,
+    validateWatchCursorSequence,
+} from './runtime-app.h05-watch.service'
+import {
     RuntimeAppNotFoundError,
     RuntimeAppInvalidSubjectError,
     buildConfigSnapshot,
@@ -73,36 +95,19 @@ import {
     type RuntimeAppRepositoryShape,
 } from './runtime-app.repository'
 import {
-    resolveWatchWaitMs,
-    watchScopeForConfig,
-    watchScopeForFlags,
-    type RuntimeAppWatchEnv,
-    type RuntimeAppWatchScopeDescriptor,
-} from './runtime-app.h05-watch.rules'
+    RuntimeAppWatchCursorError,
+    SnapshotWatchHub,
+    type SnapshotWatchItem,
+} from './runtime-app.watch'
+
 import type {
     RuntimeAppWatchCursorRecord,
     RuntimeAppWatchEventRecord,
     RuntimeAppWatchHead,
 } from './runtime-app.h05-watch.repository'
-import {
-    WatchWaitHub,
-    commitWatchSnapshot,
-    issueWatchCursor,
-    pollWatch,
-    readWatchHistory,
-    resolveWatchCursorRow,
-    validateWatchCursorSequence,
-} from './runtime-app.h05-watch.service'
-import {
-    resolveRuntimeLogRetention,
-    runtimeLogRetentionCutoffFor,
-    type StoredRuntimeLogPolicy,
-} from '../observability/logs.parse'
-import {
-    RuntimeAppWatchCursorError,
-    SnapshotWatchHub,
-    type SnapshotWatchItem,
-} from './runtime-app.watch'
+
+
+
 
 export {
     RuntimeAppNotFoundError,
@@ -289,7 +294,7 @@ type RuntimeAppServiceRequirements = RuntimeAppRepository
 export type RuntimeAppServiceShape = {
     readonly context: (
         claims: WorkloadAssertionClaims
-    ) => Effect.Effect<DomainAppContext, never>
+    ) => Effect.Effect<DomainAppContext>
     readonly deployment: (
         claims: WorkloadAssertionClaims
     ) => Effect.Effect<
@@ -543,13 +548,13 @@ function configWatchEventFromRecord(
 ): RuntimeConfigWatchEvent {
     const payload = record.event as unknown as RuntimeConfigWatchEvent
     return {
-        revision: payload.revision ?? record.revision,
-        etag: payload.etag ?? record.etag,
+        revision: payload.revision,
+        etag: payload.etag,
         updatedAt: payload.updatedAt,
         changedKeys: record.changedKeys,
-        env: payload.env ?? {},
-        settings: payload.settings ?? {},
-        redactedKeys: payload.redactedKeys ?? [],
+        env: payload.env,
+        settings: payload.settings,
+        redactedKeys: payload.redactedKeys,
     }
 }
 
@@ -583,12 +588,12 @@ function flagsWatchEventFromRecord(
 ): RuntimeFlagWatchEvent {
     const payload = record.event as unknown as RuntimeFlagWatchEvent
     return {
-        version: payload.version ?? record.revision,
-        etag: payload.etag ?? record.etag,
+        version: payload.version,
+        etag: payload.etag,
         generatedAt: payload.generatedAt,
         subjectId: payload.subjectId ?? null,
         changedKeys: record.changedKeys,
-        flags: payload.flags ?? [],
+        flags: payload.flags,
     }
 }
 
@@ -662,7 +667,7 @@ class LogChangeSignal {
     private waiter: ((active: boolean) => void) | null = null
     private disposed = false
 
-    get isDisposed(): boolean {
+    isDisposed(): boolean {
         return this.disposed
     }
 
@@ -767,7 +772,7 @@ export class RuntimeAppService extends Context.Service<
                 etag: snapshot.etag,
                 lastModified: now,
                 now,
-                event: eventPayload as unknown as Record<string, unknown>,
+                event: eventPayload,
                 initialChangedKeys: initialConfigChangedKeys(snapshot),
                 diff: (previous) =>
                     diffConfigKeys(
@@ -824,7 +829,7 @@ export class RuntimeAppService extends Context.Service<
                 etag: snapshot.etag,
                 lastModified: now,
                 now,
-                event: eventPayload as unknown as Record<string, unknown>,
+                event: eventPayload,
                 initialChangedKeys: [
                     ...new Set(snapshot.flags.map((flag) => flag.key)),
                 ],
@@ -995,7 +1000,7 @@ export class RuntimeAppService extends Context.Service<
                     return yield* Effect.fail(
                         new RuntimeAppInvalidArgumentError(
                             'invalid_batch_size',
-                            `Flag evaluation batches must contain 1–${RUNTIME_FLAG_EVALUATE_BATCH_MAX_ITEMS} items`
+                            `Flag evaluation batches must contain 1–${String(RUNTIME_FLAG_EVALUATE_BATCH_MAX_ITEMS)} items`
                         )
                     )
                 }
@@ -1669,7 +1674,7 @@ export class RuntimeAppService extends Context.Service<
 
                 const signal = new LogChangeSignal()
                 const close = yield* attemptStore(() =>
-                    repository.listenLogChanges(() => signal.notify())
+                    repository.listenLogChanges(() => { signal.notify(); })
                 )
                 const initial = initialRows
                 const queryLimit = 100
@@ -1696,7 +1701,7 @@ export class RuntimeAppService extends Context.Service<
                         // Catch up from the replay position, then stay live
                         // on LISTEN notifications (event-driven, no polling).
                         for (;;) {
-                            if (signal.isDisposed) return
+                            if (signal.isDisposed()) return
                             const rows = await repository.logHistoryAfter(
                                 claims,
                                 {
@@ -1719,7 +1724,7 @@ export class RuntimeAppService extends Context.Service<
                             const active = await signal.wait()
                             if (!active) return
                             for (;;) {
-                                if (signal.isDisposed) return
+                                if (signal.isDisposed()) return
                                 const rows = await repository.logHistoryAfter(
                                     claims,
                                     {

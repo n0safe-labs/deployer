@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+    hashDeployableConfig,
+    hashEnvironmentVariables,
+} from '../deployment-request-resolution/deployment-request-resolution'
+
+import {
     buildDeploymentManifestRecord,
     canonicalManifestJson,
     hashSealedManifest,
@@ -9,10 +14,6 @@ import {
     type DeploymentManifestDeploymentRow,
     type DeploymentManifestRow,
 } from './deployment-manifest'
-import {
-    hashDeployableConfig,
-    hashEnvironmentVariables,
-} from '../deployment-request-resolution/deployment-request-resolution'
 
 const NOW = new Date('2026-01-02T00:00:00.000Z')
 const SECRET = 'postgres://user:super-secret-password@db.internal/app'

@@ -2,19 +2,16 @@ import { Context, Effect, Option } from 'effect'
 
 import type { WorkloadAssertionClaims } from '@deployer/runtime-app-contracts'
 
+import { KubernetesClusterRegistry } from '../runners/kubernetes/registry/kubernetes-cluster-registry.service'
 import {
     resolveNomadClusterConfig,
     type NomadEnvReader,
 } from '../runners/nomad/nomad-cluster-config'
 import { RunnerEnvPort } from '../runners/runners.ports'
-import { KubernetesClusterRegistry } from '../runners/kubernetes/registry/kubernetes-cluster-registry.service'
-import type { KubernetesClusterConfig } from '../runners/kubernetes/kubernetes-cluster-config'
 import {
     KubernetesScheduleApi,
     NomadScheduleApi,
-    type KubernetesScheduleFetch,
     type NomadExecutorConfig,
-    type NomadScheduleFetch,
 } from '../schedule-executors/schedule-executor.adapters'
 import {
     KUBERNETES_MANUAL_PATH,
@@ -35,11 +32,6 @@ import {
     RuntimeAppG03UnavailableError,
     type RuntimeAppG03ServiceError,
 } from './runtime-app.g03.errors'
-import type {
-    RuntimeScheduleExternalStatus,
-    RuntimeScheduleRecord,
-    RuntimeScheduleRunRecord,
-} from './runtime-app.g04.rules'
 import {
     assertKubernetesScheduleNamespace,
     assertNomadScheduleName,
@@ -58,6 +50,13 @@ import {
     reconcileNomadScheduleJob,
     type RuntimeAppScheduleReconcileOutcome,
 } from './runtime-app.schedule-executor.rules'
+
+import type {
+    RuntimeScheduleExternalStatus,
+    RuntimeScheduleRecord,
+    RuntimeScheduleRunRecord,
+} from './runtime-app.g04.rules'
+import type { KubernetesClusterConfig } from '../runners/kubernetes/kubernetes-cluster-config'
 
 export type RuntimeAppScheduleDispatchInput = {
     readonly schedule: RuntimeScheduleRecord
@@ -108,7 +107,7 @@ export type RuntimeAppScheduleExecutorPortShape = {
 export type RuntimeAppScheduleKubernetesRegistry = {
     readonly resolve: (
         clusterId?: string
-    ) => Effect.Effect<KubernetesClusterConfig, unknown, never>
+    ) => Effect.Effect<KubernetesClusterConfig, unknown>
 }
 
 export type RuntimeAppScheduleExecutorOptions = {
@@ -364,7 +363,7 @@ export class RuntimeAppScheduleExecutorPort extends Context.Service<
                         })
                     )
                 }
-                return envOption.value as unknown as NomadEnvReader
+                return envOption.value
             })
         }
 
@@ -375,17 +374,14 @@ export class RuntimeAppScheduleExecutorPort extends Context.Service<
             RuntimeAppG03ServiceError
         > {
             return Effect.gen({ self: this }, function* () {
-                const clusterId = (
-                    input.schedule.externalClusterId ?? ''
-                ).trim()
+                const clusterId = input.schedule.externalClusterId.trim()
                 const config = yield* this.resolveKubernetes(clusterId)
 
                 let namespace: string
                 try {
-                    const allowed = (config.namespace ?? '').trim()
-                    const requested = (
-                        input.schedule.externalNamespace ?? ''
-                    ).trim()
+                    const allowed = config.namespace.trim()
+                    const requested =
+                        input.schedule.externalNamespace.trim()
                     namespace = boundKubernetesNamespace(
                         allowed,
                         requested === '' ? allowed : requested
@@ -426,8 +422,7 @@ export class RuntimeAppScheduleExecutorPort extends Context.Service<
                 const api =
                     this.options.kubernetesApi ??
                     new KubernetesScheduleApi({
-                        fetchImpl: this.options.fetch as
-                            KubernetesScheduleFetch | undefined,
+                        fetchImpl: this.options.fetch,
                     })
                 const created = yield* api
                     .createJob(config, namespace, manifest)
@@ -469,11 +464,7 @@ export class RuntimeAppScheduleExecutorPort extends Context.Service<
                     ),
                     specHash,
                 }
-            }) as Effect.Effect<
-                RuntimeAppScheduleDispatchResult,
-                RuntimeAppG03ServiceError,
-                never
-            >
+            })
         }
 
         private dispatchNomad(
@@ -483,9 +474,8 @@ export class RuntimeAppScheduleExecutorPort extends Context.Service<
             RuntimeAppG03ServiceError
         > {
             return Effect.gen({ self: this }, function* () {
-                const nomadClusterId = (
-                    input.schedule.externalClusterId ?? ''
-                ).trim()
+                const nomadClusterId =
+                    input.schedule.externalClusterId.trim()
                 if (nomadClusterId !== '') {
                     return yield* Effect.fail(
                         dependencyRefusal({
@@ -504,7 +494,7 @@ export class RuntimeAppScheduleExecutorPort extends Context.Service<
                     const reason = messageOf(resolvedOutcome.failure)
                     return yield* Effect.fail(
                         dependencyRefusal({
-                            dependency: /NOMAD_ADDR/.test(reason)
+                            dependency: reason.includes('NOMAD_ADDR')
                                 ? 'NOMAD_ADDR'
                                 : 'nomad-config',
                             manualPath: NOMAD_MANUAL_PATH,
@@ -530,12 +520,12 @@ export class RuntimeAppScheduleExecutorPort extends Context.Service<
                 try {
                     namespace = boundNomadNamespace(
                         config.namespace,
-                        (input.schedule.externalNamespace ?? '').trim()
+                        input.schedule.externalNamespace.trim()
                     )
                     assertNomadScheduleName(namespace, 'namespace')
                     datacenter =
-                        (input.schedule.externalDatacenter ?? '').trim() ||
-                        config.datacenter?.trim() ||
+                        input.schedule.externalDatacenter.trim() ||
+                        config.datacenter.trim() ||
                         'dc1'
                     assertNomadScheduleName(datacenter, 'datacenter')
                 } catch (error) {
@@ -576,8 +566,7 @@ export class RuntimeAppScheduleExecutorPort extends Context.Service<
                 const api =
                     this.options.nomadApi ??
                     new NomadScheduleApi({
-                        fetchImpl: this.options.fetch as
-                            NomadScheduleFetch | undefined,
+                        fetchImpl: this.options.fetch,
                     })
                 const existing = yield* api
                     .getJob(nomadConfig, name)
@@ -628,11 +617,7 @@ export class RuntimeAppScheduleExecutorPort extends Context.Service<
                     externalStatus: 'provisioned',
                     specHash,
                 }
-            }) as Effect.Effect<
-                RuntimeAppScheduleDispatchResult,
-                RuntimeAppG03ServiceError,
-                never
-            >
+            })
         }
 
         private reconcileKubernetes(
@@ -644,20 +629,20 @@ export class RuntimeAppScheduleExecutorPort extends Context.Service<
             return Effect.gen({ self: this }, function* () {
                 const name =
                     (input.run.externalName ?? '').trim() ||
-                    (input.schedule.externalJobName ?? '').trim()
+                    input.schedule.externalJobName.trim()
                 if (name === '') {
                     return reconcileKubernetesScheduleJob(null)
                 }
                 const clusterId =
                     (input.run.externalClusterId ?? '').trim() ||
-                    (input.schedule.externalClusterId ?? '').trim()
+                    input.schedule.externalClusterId.trim()
                 const config = yield* this.resolveKubernetes(clusterId)
                 let namespace: string
                 try {
-                    const allowed = (config.namespace ?? '').trim()
+                    const allowed = config.namespace.trim()
                     const requested =
                         (input.run.externalNamespace ?? '').trim() ||
-                        (input.schedule.externalNamespace ?? '').trim()
+                        input.schedule.externalNamespace.trim()
                     namespace = boundKubernetesNamespace(
                         allowed,
                         requested === '' ? allowed : requested
@@ -671,8 +656,7 @@ export class RuntimeAppScheduleExecutorPort extends Context.Service<
                 const api =
                     this.options.kubernetesApi ??
                     new KubernetesScheduleApi({
-                        fetchImpl: this.options.fetch as
-                            KubernetesScheduleFetch | undefined,
+                        fetchImpl: this.options.fetch,
                     })
                 const body = yield* api
                     .getJob(config, namespace, name)
@@ -682,11 +666,7 @@ export class RuntimeAppScheduleExecutorPort extends Context.Service<
                         )
                     )
                 return reconcileKubernetesScheduleJob(body)
-            }) as Effect.Effect<
-                RuntimeAppScheduleReconcileResult,
-                RuntimeAppG03ServiceError,
-                never
-            >
+            })
         }
 
         private reconcileNomad(
@@ -698,13 +678,13 @@ export class RuntimeAppScheduleExecutorPort extends Context.Service<
             return Effect.gen({ self: this }, function* () {
                 const name =
                     (input.run.externalName ?? '').trim() ||
-                    (input.schedule.externalJobName ?? '').trim()
+                    input.schedule.externalJobName.trim()
                 if (name === '') {
                     return reconcileNomadScheduleJob(null)
                 }
                 const nomadClusterId =
                     (input.run.externalClusterId ?? '').trim() ||
-                    (input.schedule.externalClusterId ?? '').trim()
+                    input.schedule.externalClusterId.trim()
                 if (nomadClusterId !== '') {
                     return yield* Effect.fail(
                         dependencyRefusal({
@@ -723,7 +703,7 @@ export class RuntimeAppScheduleExecutorPort extends Context.Service<
                     const reason = messageOf(resolvedOutcome.failure)
                     return yield* Effect.fail(
                         dependencyRefusal({
-                            dependency: /NOMAD_ADDR/.test(reason)
+                            dependency: reason.includes('NOMAD_ADDR')
                                 ? 'NOMAD_ADDR'
                                 : 'nomad-config',
                             manualPath: NOMAD_MANUAL_PATH,
@@ -747,7 +727,7 @@ export class RuntimeAppScheduleExecutorPort extends Context.Service<
                 try {
                     const requested =
                         (input.run.externalNamespace ?? '').trim() ||
-                        (input.schedule.externalNamespace ?? '').trim()
+                        input.schedule.externalNamespace.trim()
                     namespace = boundNomadNamespace(config.namespace, requested)
                     assertNomadScheduleName(namespace, 'namespace')
                 } catch (error) {
@@ -763,8 +743,7 @@ export class RuntimeAppScheduleExecutorPort extends Context.Service<
                 const api =
                     this.options.nomadApi ??
                     new NomadScheduleApi({
-                        fetchImpl: this.options.fetch as
-                            NomadScheduleFetch | undefined,
+                        fetchImpl: this.options.fetch,
                     })
                 const job = yield* api
                     .getJob(nomadConfig, name)
@@ -784,11 +763,7 @@ export class RuntimeAppScheduleExecutorPort extends Context.Service<
                         )
                 }
                 return reconcileNomadScheduleJob(job, allocations)
-            }) as Effect.Effect<
-                RuntimeAppScheduleReconcileResult,
-                RuntimeAppG03ServiceError,
-                never
-            >
+            })
         }
 
         reconcileRun(

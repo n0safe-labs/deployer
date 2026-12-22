@@ -1580,7 +1580,12 @@ export class PlatformDbBackupService extends Context.Service<
                     })
                 }
                 const sha256 = yield* Effect.tryPromise({
-                    try: () => sha256Hex(body),
+                    try: async (signal) => {
+                        signal.throwIfAborted()
+                        const hash = await sha256Hex(body)
+                        signal.throwIfAborted()
+                        return hash
+                    },
                     catch: (cause) =>
                         new RuntimeConflict({
                             reason: `The local archive could not be checksummed for upload: ${safeBackupRemoteError(cause)}`,
@@ -1605,7 +1610,12 @@ export class PlatformDbBackupService extends Context.Service<
                     JSON.stringify(metadata)
                 )
                 const sha256 = yield* Effect.tryPromise({
-                    try: () => sha256Hex(sidecar),
+                    try: async (signal) => {
+                        signal.throwIfAborted()
+                        const hash = await sha256Hex(sidecar)
+                        signal.throwIfAborted()
+                        return hash
+                    },
                     catch: (cause) =>
                         new RuntimeConflict({
                             reason: `The backup sidecar could not be checksummed: ${safeBackupRemoteError(cause)}`,
@@ -1740,7 +1750,12 @@ export class PlatformDbBackupService extends Context.Service<
                 }
                 if (metadata.sha256 !== null) {
                     const actual = yield* Effect.tryPromise({
-                        try: () => sha256Hex(object),
+                        try: async (signal) => {
+                            signal.throwIfAborted()
+                            const hash = await sha256Hex(object)
+                            signal.throwIfAborted()
+                            return hash
+                        },
                         catch: (cause) =>
                             new RuntimeConflict({
                                 reason: `The ${kind} remote archive could not be checksummed: ${safeBackupRemoteError(cause)}`,

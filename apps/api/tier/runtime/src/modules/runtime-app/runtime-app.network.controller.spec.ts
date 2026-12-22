@@ -13,6 +13,7 @@ import {
     type WorkloadAssertionInput,
 } from '@deployer/runtime-app-contracts'
 import type { RuntimeAppHostnameRow } from '@deployer/schema/global/runtime/runtime-app-h04-edge'
+import type { RuntimeAppHostnameInsert } from '@deployer/schema/global/runtime/runtime-app-h04-edge'
 import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 
 import { RuntimeAppNetworkController } from './runtime-app.network.controller'
@@ -34,7 +35,6 @@ import {
     type WorkloadUrlsSource,
 } from './runtime-app.network.repository'
 import { RuntimeAppNetworkService } from './runtime-app.network.service'
-import type { RuntimeAppHostnameInsert } from '@deployer/schema/global/runtime/runtime-app-h04-edge'
 
 const SECRET = 'test-platform-secret'
 const NOW = new Date('2026-01-05T00:00:00.000Z')
@@ -103,16 +103,16 @@ class MemoryNetworkRepository implements RuntimeAppNetworkRepositoryShape {
         )
     }
 
-    async workloadUrlsSource(): Promise<WorkloadUrlsSource> {
+    workloadUrlsSource(): Promise<WorkloadUrlsSource> {
         if (this.failStore) throw new Error('db down')
-        return this.source
+        return Promise.resolve(this.source)
     }
 
-    async listHostnameRequests(): Promise<RuntimeAppHostnameRow[]> {
-        return this.hostnames
+    listHostnameRequests(): Promise<RuntimeAppHostnameRow[]> {
+        return Promise.resolve(this.hostnames)
     }
 
-    async findHostnameRequest(
+    findHostnameRequest(
         claims: {
             organizationId: string
             serviceId: string
@@ -122,14 +122,14 @@ class MemoryNetworkRepository implements RuntimeAppNetworkRepositoryShape {
         requestId: string
     ): Promise<RuntimeAppHostnameRow | null> {
         if (this.failStore) throw new Error('db down')
-        return (
+        return Promise.resolve(
             this.hostnames.find(
                 (row) => row.id === requestId && this.inScope(claims, row)
             ) ?? null
         )
     }
 
-    async findHostnameByHost(
+    findHostnameByHost(
         claims: {
             organizationId: string
             serviceId: string
@@ -140,7 +140,7 @@ class MemoryNetworkRepository implements RuntimeAppNetworkRepositoryShape {
         pathPrefix: string
     ): Promise<RuntimeAppHostnameRow | null> {
         if (this.failStore) throw new Error('db down')
-        return (
+        return Promise.resolve(
             this.hostnames.find(
                 (row) =>
                     this.inScope(claims, row) &&
@@ -151,7 +151,7 @@ class MemoryNetworkRepository implements RuntimeAppNetworkRepositoryShape {
         )
     }
 
-    async insertHostnameRequest(
+    insertHostnameRequest(
         input: RuntimeAppHostnameInsert
     ): Promise<RuntimeAppHostnameRow> {
         if (this.failStore) throw new Error('db down')
@@ -185,15 +185,15 @@ class MemoryNetworkRepository implements RuntimeAppNetworkRepositoryShape {
             routeDependency: input.routeDependency ?? null,
             routeManualPath: input.routeManualPath ?? null,
             routeAppliedAt: input.routeAppliedAt ?? null,
-            metadata: (input.metadata as Record<string, unknown>) ?? {},
+            metadata: input.metadata ?? {},
             createdAt: at,
             updatedAt: input.updatedAt ?? at,
         }
         this.hostnames.push(row)
-        return row
+        return Promise.resolve(row)
     }
 
-    async updateHostnameRequest(
+    updateHostnameRequest(
         claims: {
             organizationId: string
             serviceId: string
@@ -207,32 +207,39 @@ class MemoryNetworkRepository implements RuntimeAppNetworkRepositoryShape {
         const index = this.hostnames.findIndex(
             (row) => row.id === requestId && this.inScope(claims, row)
         )
-        if (index < 0) return null
+        if (index < 0) return Promise.resolve(null)
+        const current = this.hostnames[index]
+        if (current === undefined) return Promise.resolve(null)
         const next: Record<string, unknown> = {
-            ...this.hostnames[index]!,
+            ...current,
             updatedAt: patch.updatedAt ?? NOW,
         }
-        for (const [key, value] of Object.entries(patch)) {
+        for (const [key, value] of Object.entries(patch) as [
+            string,
+            unknown,
+        ][]) {
             if (value !== undefined) next[key] = value
         }
         const updated = next as unknown as RuntimeAppHostnameRow
         this.hostnames[index] = updated
-        return updated
+        return Promise.resolve(updated)
     }
 
-    async countActiveHostnames(): Promise<number> {
-        return this.hostnames.filter((row) => row.status !== 'removed').length
+    countActiveHostnames(): Promise<number> {
+        return Promise.resolve(
+            this.hostnames.filter((row) => row.status !== 'removed').length
+        )
     }
 
-    async countHostnameCreatesSince(): Promise<number> {
-        return 0
+    countHostnameCreatesSince(): Promise<number> {
+        return Promise.resolve(0)
     }
 
-    async findExistingMappingForHost(): Promise<ExistingDomainMappingRow | null> {
-        return null
+    findExistingMappingForHost(): Promise<ExistingDomainMappingRow | null> {
+        return Promise.resolve(null)
     }
 
-    async recordAudit(
+    recordAudit(
         _claims: unknown,
         action: string,
         resourceType: string,
@@ -249,6 +256,7 @@ class MemoryNetworkRepository implements RuntimeAppNetworkRepositoryShape {
             reason: reason ?? null,
             metadata: metadata ?? null,
         })
+        return Promise.resolve()
     }
 }
 
@@ -433,14 +441,14 @@ describe('RuntimeAppNetworkController domain routes', () => {
             },
         }
         const result = await callProcedure<{
-            urls: Array<{
+            urls: {
                 host: string
                 scheme: string
                 path: string
                 url: string
                 source: string
-            }>
-            sources: Array<{ source: string; status: string }>
+            }[]
+            sources: { source: string; status: string }[]
         }>(controller.networkUrlsList(), { query: {} }, ctx.context)
         expect(result.urls).toEqual([
             expect.objectContaining({

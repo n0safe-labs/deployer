@@ -3,6 +3,7 @@ import { ORPCError } from '@orpc/client'
 import { Implement } from '@orpc/nest'
 import { Effect } from 'effect'
 
+import { accessDeferred, procedure } from '@deployer/nest-effect'
 import {
     TRAFFIC_SHADOW_REFUSED_CODE,
     trafficShadowDescriptorContract,
@@ -11,7 +12,6 @@ import {
     trafficShadowPolicyUpsertContract,
     trafficShadowStateGetContract,
 } from '@deployer/runtime-contracts/modules/deployment/release-gate'
-import { accessDeferred, procedure } from '@deployer/nest-effect'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
 import { callerId, platformRoleOf } from '../../controllers/requester'
@@ -55,7 +55,7 @@ function toOrpcError(
             },
         })
     }
-    const unreachable = error as never
+    const unreachable = error
     throw new Error(String(unreachable))
 }
 

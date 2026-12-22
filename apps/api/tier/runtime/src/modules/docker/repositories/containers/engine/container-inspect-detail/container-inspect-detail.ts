@@ -8,7 +8,6 @@ import { dockerContainerInspectDetailSchema } from '@deployer/contracts-entities
 import type { ContainersShape } from '@deployer/docker'
 
 import { toStringArray } from '../../../images/engine/docker-image-reference/docker-image-reference'
-
 import {
     detectWatchModeFromLabels,
     toHealthcheckSeconds,

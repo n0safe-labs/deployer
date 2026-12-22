@@ -125,7 +125,7 @@ describe('rootless BuildKit worker spec', () => {
             expect(() =>
                 buildRootlessBuildKitWorkerSpec({
                     ...VALID,
-                    egressPolicy: egressPolicy as never,
+                    egressPolicy: egressPolicy,
                 })
             ).toThrow(BuildEgressPolicyInvalid)
         }

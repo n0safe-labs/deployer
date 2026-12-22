@@ -1,5 +1,4 @@
 import type { S3ClientConfig, S3Fetch } from '@deployer/capabilities'
-
 import type {
     BackupDestinationAdapterCredentials,
     BackupDestinationAdapterKind,

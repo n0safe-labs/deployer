@@ -1,12 +1,12 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 
-import { configureSchemaCodecs } from '@deployer/schema/codecs/codec-registry'
 import {
     buildServerConfigSchema,
     buildServerUpdateBodySchema,
     parseBuildServerUrl,
     type BuildServerConfig,
 } from '@deployer/runtime-contracts'
+import { configureSchemaCodecs } from '@deployer/schema/codecs/codec-registry'
 
 import {
     buildServerView,

@@ -22,8 +22,8 @@
 import { Context, Effect } from 'effect'
 
 import { DockerEngine } from '@deployer/docker'
-
 import { attempt } from '@deployer/shared/core/utils/effects'
+
 import { DeploymentRepositoryPort } from '../../ports/deployment.ports'
 
 export type PreviewTeardownResult = {

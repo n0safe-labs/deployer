@@ -1,11 +1,6 @@
 import { Effect, Result } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import { ProjectAccessRepository } from '@deployer/shared/core/modules/project/repositories/project-access.repository'
-import {
-    ProjectAccessDenied,
-    ProjectAccessService,
-} from '@deployer/shared/core/modules/project/services/project-access.service'
 import type {
     ReleaseGateCandidateTarget,
     ReleaseGateHttpMethod,
@@ -13,6 +8,11 @@ import type {
     TrafficShadowPolicy,
     TrafficShadowState,
 } from '@deployer/runtime-contracts/modules/deployment/release-gate'
+import { ProjectAccessRepository } from '@deployer/shared/core/modules/project/repositories/project-access.repository'
+import {
+    ProjectAccessDenied,
+    ProjectAccessService,
+} from '@deployer/shared/core/modules/project/services/project-access.service'
 
 import { TrafficShadowObservationSource } from './traffic-shadow.observation-source'
 import { TrafficShadowRepository } from './traffic-shadow.repository'
@@ -183,7 +183,7 @@ function makeHarness(options?: {
     const service = new TrafficShadowService.live()
     const provide = <A, E, R>(
         effect: Effect.Effect<A, E, R>
-    ): Effect.Effect<A, E, never> =>
+    ): Effect.Effect<A, E> =>
         effect.pipe(
             Effect.provideService(
                 TrafficShadowRepository,
@@ -199,7 +199,7 @@ function makeHarness(options?: {
                 assertProjectAccess,
             } as never),
             Effect.provideService(ProjectAccessRepository, {} as never)
-        ) as Effect.Effect<A, E, never>
+        ) as Effect.Effect<A, E>
     const upsert = (input: Parameters<typeof service.upsertPolicy>[0]) =>
         Effect.runPromise(provide(service.upsertPolicy(input)))
     const getPolicy = (input: Parameters<typeof service.getPolicy>[0]) =>

@@ -1,5 +1,6 @@
-import type { SavedServiceConfig } from '../deployment-request-resolution/deployment-request-resolution'
 import { serviceVolumeSourceViolation } from '@deployer/contracts-entities'
+
+import type { SavedServiceConfig } from '../deployment-request-resolution/deployment-request-resolution'
 
 /**
  * Apply a registry settings patch to a SAVED service row (`24` §24.8.4 step 3).

@@ -2,6 +2,7 @@ import type { RuntimeLifecycleEvent } from '@deployer/runtime-app-contracts'
 
 import { deepRedact } from './runtime-app.model'
 import { redactLogFields } from './runtime-app.observability'
+
 import type { RuntimeAppG04RepositoryShape } from './runtime-app.g04.repository'
 import type {
     RuntimeAppEventRecord,

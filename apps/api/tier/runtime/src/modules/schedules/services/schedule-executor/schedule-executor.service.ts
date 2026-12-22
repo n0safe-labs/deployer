@@ -702,17 +702,19 @@ export class ScheduleExecutor extends Context.Service<
                     plan.provider === 'kubernetes'
                         ? 'kubernetes schedule executor is not available: batch/v1 Job execution over the Kubernetes API client is not wired in this runtime; use placement provider docker or run the job manually'
                         : 'nomad schedule executor is not available: batch job submission and allocation log capture are not wired in this runtime; use placement provider docker or run the job manually'
-                const steps: ScheduleStepSummary[] = plan.jobs.map((job) => ({
-                    name: job.name,
-                    status: 'failed' as const,
-                    exitCode: null,
-                    containerId: null,
-                    error: reason,
-                    attempts: 0,
-                    startedAt: new Date(startedAt).toISOString(),
-                    finishedAt: new Date(startedAt).toISOString(),
-                    durationMs: 0,
-                }))
+                const steps: ScheduleStepSummary[] = plan.jobs.map(
+                    (job: { readonly name: string }) => ({
+                        name: job.name,
+                        status: 'failed' as const,
+                        exitCode: null,
+                        containerId: null,
+                        error: reason,
+                        attempts: 0,
+                        startedAt: new Date(startedAt).toISOString(),
+                        finishedAt: new Date(startedAt).toISOString(),
+                        durationMs: 0,
+                    })
+                )
                 return Effect.succeed({
                     exitCode: -1,
                     containerId: null,
@@ -725,7 +727,7 @@ export class ScheduleExecutor extends Context.Service<
                 })
             }
 
-            const containerPlan = plan as ScheduleContainerPlan
+            const containerPlan = plan
             return Effect.gen({ self: this }, function* () {
                 const startedAt = Date.now()
                 const repository = yield* ServiceScheduleRepository

@@ -1,12 +1,12 @@
-import { Context, Effect, Result } from 'effect'
 import { oc } from '@orpc/contract'
+import { Context, Effect, Result } from 'effect'
 import z from 'zod/v4'
 
 import { route } from '@deployer/orpc-utils/builder'
-import { signSystemActorClaim } from '@deployer/shared/core/modules/auth/system-actor/system-actor'
-import type { PlatformSecretShape } from '@deployer/shared/core/modules/auth/orpc/secrets'
-import type { ServiceClientShape } from '@deployer/shared/server'
 import type { WorkloadAssertionClaims } from '@deployer/runtime-app-contracts'
+import type { PlatformSecretShape } from '@deployer/shared/core/modules/auth/orpc/secrets'
+import { signSystemActorClaim } from '@deployer/shared/core/modules/auth/system-actor/system-actor'
+import type { ServiceClientShape } from '@deployer/shared/server'
 
 import { canonicalJson, sha256Hex } from './runtime-app.g04.rules'
 
@@ -254,7 +254,8 @@ export class RuntimeAppProcessApprovalPort extends Context.Service<
                 }
                 const outcome = yield* Effect.result(
                     Effect.tryPromise({
-                        try: async () => {
+                        try: async (signal) => {
+                            signal.throwIfAborted()
                             await services
                                 .systemActorClientFor(
                                     'identity',
@@ -268,6 +269,7 @@ export class RuntimeAppProcessApprovalPort extends Context.Service<
                                     resourceHash: input.resourceHash,
                                     permission: input.permission,
                                 })
+                            signal.throwIfAborted()
                             return true
                         },
                         catch: (cause) => cause,

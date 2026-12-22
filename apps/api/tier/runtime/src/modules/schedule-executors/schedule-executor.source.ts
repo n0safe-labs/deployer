@@ -4,6 +4,10 @@ import { RuntimeConfigurationAccessorService } from '@deployer/shared/core/modul
 import { attempt } from '@deployer/shared/core/utils/effects'
 
 import {
+    isServiceDraft,
+    SERVICE_DRAFT_REASON,
+} from '../deployment/rules/service-draft.guard'
+import {
     resolveBuildInputs,
     resolveDeploymentRequest,
     type ResolvedDeploymentSettings,
@@ -14,10 +18,6 @@ import { RunnerEnvPort } from '../runners/runners.ports'
 import { ServiceScheduleRepository } from '../schedules/repositories/service-schedule.repository'
 import { ScheduleDeploymentPort } from '../schedules/schedule.ports'
 import { buildScheduleContainerPlan } from '../schedules/services/schedule-executor/schedule-executor.plan'
-import {
-    isServiceDraft,
-    SERVICE_DRAFT_REASON,
-} from '../deployment/rules/service-draft.guard'
 
 import {
     dependencyMissing,
@@ -25,6 +25,7 @@ import {
     type ScheduleExecutorDependencyMissing,
     type ScheduleExecutorRefused,
 } from './schedule-executor.errors'
+
 import type {
     ExecutorSchedule,
     ResolvedExternalWorkload,
@@ -241,8 +242,7 @@ export class ScheduleExecutorSource extends Context.Service<
                 }
             }) as Effect.Effect<
                 ResolvedExternalWorkload,
-                ScheduleExecutorRefused | ScheduleExecutorDependencyMissing,
-                never
+                ScheduleExecutorRefused | ScheduleExecutorDependencyMissing
             >
         }
     }

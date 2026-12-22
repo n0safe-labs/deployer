@@ -7,12 +7,12 @@ import {
     RunbookRepository,
     type RunbookRepositoryShape,
 } from '../../repositories/runbook.repository'
-
-import { RunbookScheduler } from './runbook-scheduler.service'
 import {
     RunbookService,
     type RunbookServiceShape,
 } from '../runbook/runbook.service'
+
+import { RunbookScheduler } from './runbook-scheduler.service'
 
 import type { RunbookScheduleInputRow } from '../../repositories/runbook.repository'
 

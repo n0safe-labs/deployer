@@ -45,6 +45,7 @@ export const NATIVE_SNAPSHOT_MANUAL_PATH =
 
 const UUID_SHAPE =
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+// eslint-disable-next-line no-control-regex -- reject control characters in volume backup values
 const CONTROL_CHAR_PATTERN = /[\u0000-\u001f\u007f]/
 
 export type VolumeBackupRuleResult<T> =
@@ -319,7 +320,7 @@ export function toVolumeBackupView(
         compression: row.compression,
         storageLocation: row.storageLocation,
         credentialRef: row.credentialRef,
-        manifest: row.manifest ?? {},
+        manifest: row.manifest,
         error: row.error,
         createdBy: row.createdBy,
         createdAt: isoOf(row.createdAt),
@@ -453,7 +454,7 @@ export function safeAuditMetadata(
 export function runResultOf(
     row: Pick<RuntimeAppVolumeBackupRunRow, 'detail'>
 ): unknown {
-    const detail = row.detail ?? {}
+    const detail = row.detail
     return detail.result
 }
 

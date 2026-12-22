@@ -5,12 +5,12 @@ import {
     type GlobalDatabaseServiceShape,
 } from '@deployer/shared/core/modules/database/services/global-database.service'
 
-import { RuntimeAppWebhookPublicController } from './runtime-app.webhooks.public.controller'
 import { RuntimeAppWebhooksController } from './runtime-app.webhooks.controller'
 import {
     RuntimeAppWebhookForwardPort,
     liveRuntimeAppWebhookForwardPort,
 } from './runtime-app.webhooks.forward'
+import { RuntimeAppWebhookPublicController } from './runtime-app.webhooks.public.controller'
 import { RuntimeAppWebhooksRepository } from './runtime-app.webhooks.repository'
 import { RuntimeAppWebhooksService } from './runtime-app.webhooks.service'
 import {

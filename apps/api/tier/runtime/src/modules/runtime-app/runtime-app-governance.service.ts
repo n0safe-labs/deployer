@@ -637,7 +637,7 @@ export class RuntimeAppGovernanceService extends Context.Service<
                     input.limits === undefined
                         ? undefined
                         : yield* parseLimits(input.limits)
-                if (current.enabled === false && input.enabled === true) {
+                if (!current.enabled && input.enabled === true) {
                     const active = yield* fromRepo(() =>
                         repository.findActiveQuotaPolicyByScope(
                             organizationId,
@@ -1098,11 +1098,10 @@ export class RuntimeAppGovernanceService extends Context.Service<
         auditVerifyAll(
             organizationId: string
         ): ReturnType<RuntimeAppGovernanceServiceShape['auditVerifyAll']> {
-            const self = this
-            return Effect.gen(function* () {
+            return Effect.gen({ self: this }, function* () {
                 const port = yield* NodeAgentGovernancePort
                 const outcome = yield* runFanout(port, (nodeId) =>
-                    self.auditVerify(organizationId, nodeId)
+                    this.auditVerify(organizationId, nodeId)
                 )
                 return {
                     ok: outcome.ok,
@@ -1116,11 +1115,10 @@ export class RuntimeAppGovernanceService extends Context.Service<
             organizationId: string,
             actorId: string
         ): ReturnType<RuntimeAppGovernanceServiceShape['auditExportAll']> {
-            const self = this
-            return Effect.gen(function* () {
+            return Effect.gen({ self: this }, function* () {
                 const port = yield* NodeAgentGovernancePort
                 const outcome = yield* runFanout(port, (nodeId) =>
-                    self.auditExport(organizationId, actorId, nodeId)
+                    this.auditExport(organizationId, actorId, nodeId)
                 )
                 return {
                     ok: outcome.ok,
@@ -1135,11 +1133,10 @@ export class RuntimeAppGovernanceService extends Context.Service<
         ): ReturnType<
             RuntimeAppGovernanceServiceShape['auditCheckpointsListAll']
         > {
-            const self = this
-            return Effect.gen(function* () {
+            return Effect.gen({ self: this }, function* () {
                 const port = yield* NodeAgentGovernancePort
                 const outcome = yield* runFanout(port, (nodeId) =>
-                    self.auditCheckpointsList(organizationId, nodeId)
+                    this.auditCheckpointsList(organizationId, nodeId)
                 )
                 return {
                     ok: outcome.ok,
@@ -1155,11 +1152,10 @@ export class RuntimeAppGovernanceService extends Context.Service<
         ): ReturnType<
             RuntimeAppGovernanceServiceShape['auditCheckpointCreateAll']
         > {
-            const self = this
-            return Effect.gen(function* () {
+            return Effect.gen({ self: this }, function* () {
                 const port = yield* NodeAgentGovernancePort
                 const outcome = yield* runFanout(port, (nodeId) =>
-                    self.auditCheckpointCreate(organizationId, actorId, nodeId)
+                    this.auditCheckpointCreate(organizationId, actorId, nodeId)
                 )
                 return {
                     ok: outcome.ok,
@@ -1172,11 +1168,10 @@ export class RuntimeAppGovernanceService extends Context.Service<
         retentionStatsAll(
             organizationId: string
         ): ReturnType<RuntimeAppGovernanceServiceShape['retentionStatsAll']> {
-            const self = this
-            return Effect.gen(function* () {
+            return Effect.gen({ self: this }, function* () {
                 const port = yield* NodeAgentGovernancePort
                 const outcome = yield* runFanout(port, (nodeId) =>
-                    self.retentionStats(organizationId, nodeId)
+                    this.retentionStats(organizationId, nodeId)
                 )
                 return {
                     ok: outcome.ok,
@@ -1191,11 +1186,10 @@ export class RuntimeAppGovernanceService extends Context.Service<
             actorId: string,
             input: { readonly dryRun: boolean }
         ): ReturnType<RuntimeAppGovernanceServiceShape['retentionApplyAll']> {
-            const self = this
-            return Effect.gen(function* () {
+            return Effect.gen({ self: this }, function* () {
                 const port = yield* NodeAgentGovernancePort
                 const outcome = yield* runFanout(port, (nodeId) =>
-                    self.retentionApply(organizationId, actorId, {
+                    this.retentionApply(organizationId, actorId, {
                         nodeId,
                         dryRun: input.dryRun,
                     })

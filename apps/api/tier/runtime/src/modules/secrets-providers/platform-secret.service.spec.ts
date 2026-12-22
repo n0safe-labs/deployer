@@ -10,13 +10,13 @@ import {
     RuntimeNotFound,
 } from '../../core/runtime.errors'
 
+import { PlatformSecretService } from './platform-secret.service'
+import { PlatformSecretStore } from './platform-secret.store'
+
 import type {
     PlatformSecretRecord,
     PlatformSecretVersionRecord,
 } from './platform-secret.model'
-import { PlatformSecretService } from './platform-secret.service'
-import { PlatformSecretStore } from './platform-secret.store'
-
 import type { PlatformSecretStoreShape } from './platform-secret.store'
 
 const NOW = new Date('2026-12-09T12:00:00.000Z')
@@ -128,7 +128,7 @@ function fakeStore() {
                 return secret
             }),
         updateDescription: (input) =>
-            Effect.gen(function* () {
+            Effect.sync(() => {
                 const index = secrets.findIndex(
                     (secret) =>
                         secret.id === input.id &&
@@ -203,7 +203,7 @@ function fakeStore() {
                 return { record: updated, version: versionRecord }
             }),
         reveal: (input) =>
-            Effect.gen(function* () {
+            Effect.sync(() => {
                 const secret = secrets.find(
                     (candidate) =>
                         candidate.id === input.id &&
@@ -247,7 +247,7 @@ function fakeStore() {
                     : null
             ),
         remove: (input) =>
-            Effect.gen(function* () {
+            Effect.sync(() => {
                 const index = secrets.findIndex(
                     (secret) =>
                         secret.id === input.id &&
@@ -273,7 +273,7 @@ function fakeStore() {
                         event.secretId === secretId && organizationId !== ''
                 )
             ),
-    } as PlatformSecretStoreShape
+    }
     return { store, secrets, versions, values, audit }
 }
 

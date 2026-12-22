@@ -1,13 +1,13 @@
 import { eq } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
+import { REGISTRY_GC_RECLAIM_KEY } from '@deployer/runtime-contracts'
 import { appConfig } from '@deployer/schema/global/platform/app-config'
 import {
     deploymentRollbacks,
     deployments,
     environmentPromotions,
 } from '@deployer/schema/global/runtime/deployment'
-import { REGISTRY_GC_RECLAIM_KEY } from '@deployer/runtime-contracts'
 
 import {
     RuntimeDatabasePort,

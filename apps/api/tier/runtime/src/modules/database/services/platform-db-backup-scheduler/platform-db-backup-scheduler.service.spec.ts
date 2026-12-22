@@ -6,9 +6,9 @@ import { DockerEngine } from '@deployer/docker'
 import { BackupDestination } from '../../../../core/backup/backup-destination/backup-destination.service'
 import { BackupEncryption } from '../../../../core/backup/backup-encryption/backup-encryption.service'
 import { PlatformDbBackupConfigPort } from '../../platform-db-backup/platform-db-backup.ports'
+import { PlatformDbBackupService } from '../platform-db-backup/platform-db-backup.service'
 
 import { PlatformDbBackupScheduler } from './platform-db-backup-scheduler.service'
-import { PlatformDbBackupService } from '../platform-db-backup/platform-db-backup.service'
 
 function harness(options: { drillAfter: boolean; drillFails?: boolean }) {
     const createScheduledBackup = vi.fn(() =>

@@ -3,13 +3,12 @@ import { Cause, Context, Effect, Schedule } from 'effect'
 import { DockerEngine } from '@deployer/docker'
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 import type { GitServiceShape } from '@deployer/shared/core/modules/git/services/git.service'
+import { attempt } from '@deployer/shared/core/utils/effects'
 import type { SwarmClusterShape } from '@deployer/swarm'
 
-import { attempt } from '@deployer/shared/core/utils/effects'
-
-import type { DeploymentQueueLifecycleShape } from '../deployment-queue-lifecycle/deployment-queue-lifecycle.service'
 import type { OrphanedDeploymentsPort } from '../../ports/deployment.ports'
 import type { DeploymentRow } from '../../repositories/deployment.repository'
+import type { DeploymentQueueLifecycleShape } from '../deployment-queue-lifecycle/deployment-queue-lifecycle.service'
 
 const RECONCILE_START_DELAY = '3 seconds'
 const ORPHAN_SCAN_LIMIT = 500

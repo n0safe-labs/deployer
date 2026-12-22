@@ -5,17 +5,18 @@ import {
     SERVICE_DRAFT_REASON,
     SERVICE_DRAFT_REFUSAL_CODE,
 } from '../rules/service-draft.guard'
+
 import { assertServiceDeployable } from './service-draft-gate'
 
 describe('assertServiceDeployable', () => {
     it('allows active and absent states (legacy rows)', () => {
-        expect(() => assertServiceDeployable('active')).not.toThrow()
-        expect(() => assertServiceDeployable(null)).not.toThrow()
-        expect(() => assertServiceDeployable(undefined)).not.toThrow()
+        expect(() => { assertServiceDeployable('active'); }).not.toThrow()
+        expect(() => { assertServiceDeployable(null); }).not.toThrow()
+        expect(() => { assertServiceDeployable(undefined); }).not.toThrow()
     })
 
     it('refuses draft with typed DeploymentRefused code service_draft naming publish', () => {
-        expect(() => assertServiceDeployable('draft')).toThrow(
+        expect(() => { assertServiceDeployable('draft'); }).toThrow(
             DeploymentRefused
         )
         try {

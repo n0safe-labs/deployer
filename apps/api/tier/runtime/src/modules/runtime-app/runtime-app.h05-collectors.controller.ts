@@ -74,10 +74,10 @@ export class RuntimeAppH05CollectorsController {
                 )
                 const builders = errors as unknown as G03ErrorBuilders
                 const params = runtimeMetricCollectorParamsSchema.safeParse(
-                    paramsOf(input ?? {}, {})
+                    paramsOf(input, {})
                 )
                 const body = runtimeMetricCollectorRunInputSchema.safeParse(
-                    bodyOf(input ?? {}) ?? {}
+                    bodyOf(input)
                 )
                 if (!params.success || !body.success) {
                     return yield* Effect.fail(

@@ -343,10 +343,9 @@ export class RuntimeAppSidecarsService extends Context.Service<
             resourceId?: string | null,
             metadata?: Record<string, unknown>
         ): Effect.Effect<never, RuntimeAppG03ServiceError> {
-            const self = this
-            return Effect.gen(function* () {
+            return Effect.gen({ self: this }, function* () {
                 yield* Effect.promise(() =>
-                    self.audit(repository, {
+                    this.audit(repository, {
                         claims,
                         action,
                         resourceType: 'runtime_sidecar',
@@ -643,11 +642,9 @@ export class RuntimeAppSidecarsService extends Context.Service<
                     readonly status?: string
                 } | null = null
                 if (body.parentProcessId !== undefined) {
+                    const parentProcessId = body.parentProcessId
                     parent = yield* storeCall(() =>
-                        repository.findParentProcess(
-                            claims,
-                            body.parentProcessId!
-                        )
+                        repository.findParentProcess(claims, parentProcessId)
                     )
                     if (parent === null) {
                         return yield* this.refuse(
@@ -831,7 +828,7 @@ export class RuntimeAppSidecarsService extends Context.Service<
                     image: validation.image,
                     imageDigest: validation.imageDigest,
                     command: validation.command,
-                    spec: validation.spec as unknown as Record<string, unknown>,
+                    spec: validation.spec,
                     ownershipLabels: spec.Labels,
                     status: 'starting',
                     containerId: null,
@@ -1100,12 +1097,14 @@ export class RuntimeAppSidecarsService extends Context.Service<
                     )
                 }
                 if (row.status === 'running' && row.containerId !== null) {
+                    const runningContainerId = row.containerId
+                    const runningRow = row
                     const inspected = yield* Effect.result(
                         Effect.tryPromise({
                             try: async (signal) => {
                                 signal.throwIfAborted()
                                 const result = await engine.inspectProcess(
-                                    row!.containerId!
+                                    runningContainerId
                                 )
                                 signal.throwIfAborted()
                                 return result
@@ -1129,12 +1128,12 @@ export class RuntimeAppSidecarsService extends Context.Service<
                                 resourceId: sidecarId,
                                 outcome: 'allowed',
                                 metadata: {
-                                    ...auditMetadata(row!),
+                                    ...auditMetadata(runningRow),
                                     alreadyRunning: true,
                                 },
                             })
                         )
-                        return toRuntimeSidecar(row, health)
+                        return toRuntimeSidecar(runningRow, health)
                     }
                     if (
                         Result.isFailure(inspected) &&
@@ -1147,7 +1146,7 @@ export class RuntimeAppSidecarsService extends Context.Service<
                     }
                     yield* Effect.promise(() =>
                         engine
-                            .removeProcess(row!.containerId!, { force: true })
+                            .removeProcess(runningContainerId, { force: true })
                             .catch(() => undefined)
                     )
                     const cleared = yield* storeCall(() =>
@@ -1298,12 +1297,13 @@ export class RuntimeAppSidecarsService extends Context.Service<
                 )
                 let containerId: string | null = null
                 if (row.containerId !== null) {
+                    const existingContainerId = row.containerId
                     const inspected = yield* Effect.result(
                         Effect.tryPromise({
                             try: async (signal) => {
                                 signal.throwIfAborted()
                                 const result = await engine.inspectProcess(
-                                    row!.containerId!
+                                    existingContainerId
                                 )
                                 signal.throwIfAborted()
                                 return result
@@ -1315,17 +1315,17 @@ export class RuntimeAppSidecarsService extends Context.Service<
                         const verified = yield* Effect.result(
                             this.inspectAndVerify(
                                 engine,
-                                row.containerId,
+                                existingContainerId,
                                 hardening,
                                 spec.HostConfig.NetworkMode
                             )
                         )
                         if (Result.isSuccess(verified)) {
-                            containerId = row.containerId
+                            containerId = existingContainerId
                         } else {
                             yield* Effect.promise(() =>
                                 engine
-                                    .removeProcess(row!.containerId!, {
+                                    .removeProcess(existingContainerId, {
                                         force: true,
                                     })
                                     .catch(() => undefined)
@@ -1337,7 +1337,7 @@ export class RuntimeAppSidecarsService extends Context.Service<
                     ) {
                         yield* Effect.promise(() =>
                             engine
-                                .removeProcess(row!.containerId!, {
+                                .removeProcess(existingContainerId, {
                                     force: true,
                                 })
                                 .catch(() => undefined)
@@ -1349,13 +1349,18 @@ export class RuntimeAppSidecarsService extends Context.Service<
                     }
                 }
                 if (containerId !== null) {
+                    const startedContainerId = containerId
                     const started = yield* Effect.result(
-                        engineCall(() => engine.startProcess(containerId!))
+                        engineCall(() =>
+                            engine.startProcess(startedContainerId)
+                        )
                     )
                     if (Result.isFailure(started)) {
                         yield* Effect.promise(() =>
                             engine
-                                .removeProcess(containerId!, { force: true })
+                                .removeProcess(startedContainerId, {
+                                    force: true,
+                                })
                                 .catch(() => undefined)
                         )
                         containerId = null
@@ -1395,10 +1400,11 @@ export class RuntimeAppSidecarsService extends Context.Service<
                         return yield* Effect.fail(created.failure)
                     }
                     containerId = created.success.containerId
+                    const createdContainerId = created.success.containerId
                     const verified = yield* Effect.result(
                         this.inspectAndVerify(
                             engine,
-                            containerId,
+                            createdContainerId,
                             hardening,
                             spec.HostConfig.NetworkMode
                         )
@@ -1406,7 +1412,9 @@ export class RuntimeAppSidecarsService extends Context.Service<
                     if (Result.isFailure(verified)) {
                         yield* Effect.promise(() =>
                             engine
-                                .removeProcess(containerId!, { force: true })
+                                .removeProcess(createdContainerId, {
+                                    force: true,
+                                })
                                 .catch(() => undefined)
                         )
                         yield* Effect.promise(() =>
@@ -1433,12 +1441,16 @@ export class RuntimeAppSidecarsService extends Context.Service<
                         return yield* Effect.fail(verified.failure)
                     }
                     const started = yield* Effect.result(
-                        engineCall(() => engine.startProcess(containerId!))
+                        engineCall(() =>
+                            engine.startProcess(createdContainerId)
+                        )
                     )
                     if (Result.isFailure(started)) {
                         yield* Effect.promise(() =>
                             engine
-                                .removeProcess(containerId!, { force: true })
+                                .removeProcess(createdContainerId, {
+                                    force: true,
+                                })
                                 .catch(() => undefined)
                         )
                         yield* Effect.promise(() =>
@@ -1541,9 +1553,13 @@ export class RuntimeAppSidecarsService extends Context.Service<
                 }
                 let missing = false
                 if (row.containerId !== null) {
+                    const activeContainerId = row.containerId
                     const signaled = yield* Effect.result(
                         engineCall(() =>
-                            engine.signalProcess(row.containerId!, 'SIGTERM')
+                            engine.signalProcess(
+                                activeContainerId,
+                                'SIGTERM'
+                            )
                         )
                     )
                     if (Result.isFailure(signaled)) {
@@ -1569,7 +1585,7 @@ export class RuntimeAppSidecarsService extends Context.Service<
                     } else {
                         yield* Effect.promise(() =>
                             engine
-                                .removeProcess(row!.containerId!, {
+                                .removeProcess(activeContainerId, {
                                     force: true,
                                 })
                                 .catch(() => undefined)
@@ -1671,12 +1687,13 @@ export class RuntimeAppSidecarsService extends Context.Service<
                         generatedAt: now.toISOString(),
                     }
                 }
+                const logContainerId = row.containerId
                 const entriesResult = yield* Effect.result(
                     Effect.tryPromise({
                         try: async (signal) => {
                             signal.throwIfAborted()
                             const iterable = await engine.logsProcess(
-                                row!.containerId!,
+                                logContainerId,
                                 { tail: opts.tail }
                             )
                             const entries: {
@@ -1793,9 +1810,10 @@ export class RuntimeAppSidecarsService extends Context.Service<
                     return { removed: true as const }
                 }
                 if (row.containerId !== null) {
+                    const removeContainerId = row.containerId
                     const removed = yield* Effect.result(
                         engineCall(() =>
-                            engine.removeProcess(row.containerId!, {
+                            engine.removeProcess(removeContainerId, {
                                 force: true,
                             })
                         )

@@ -38,8 +38,8 @@ import {
     ContainersMeshPort,
     DockerContainerResolution,
 } from './orchestration/docker-container-resolution/docker-container-resolution'
-import { DockerContainersOrchestratorService } from './orchestration/docker-containers-orchestrator.service'
 import { DockerContainers } from './orchestration/docker-containers/docker-containers.service'
+import { DockerContainersOrchestratorService } from './orchestration/docker-containers-orchestrator.service'
 import {
     ContainerAccessMeshPort,
     DockerContainerAccess,

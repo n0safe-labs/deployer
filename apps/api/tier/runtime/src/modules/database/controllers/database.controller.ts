@@ -11,8 +11,8 @@ import { RuntimeForbidden, RuntimeNotFound } from '../../../core/runtime.errors'
 import { ManagedDatabaseStore } from '../repositories/managed-database.repository'
 import { DatabaseBackupDrillService } from '../services/database-backup-drill/database-backup-drill.service'
 import { DatabaseBackupService } from '../services/database-backup.service'
-import { ManagedDatabaseLifecycleService } from '../services/managed-database-lifecycle/managed-database-lifecycle.service'
 import { ManagedDatabaseService } from '../services/managed-database/managed-database.service'
+import { ManagedDatabaseLifecycleService } from '../services/managed-database-lifecycle/managed-database-lifecycle.service'
 
 const READ_ROLES = ['owner', 'maintainer', 'deployer', 'member'] as const
 const MANAGE_ROLES = ['owner', 'maintainer'] as const

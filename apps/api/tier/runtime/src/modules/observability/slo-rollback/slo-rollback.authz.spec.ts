@@ -6,6 +6,7 @@ import { ProjectAccessService } from '@deployer/shared/core/modules/project/serv
 import { runWithTenant } from '@deployer/shared/core/modules/tenant/tenant-context'
 
 import { DeploymentRepositoryPort } from '../../deployment/ports/deployment-repository.port'
+
 import {
     SLO_ROLLBACK_READ_ROLES,
     SLO_ROLLBACK_WRITE_ROLES,
@@ -34,7 +35,7 @@ function provide<A, E>(
         effect.pipe(
             Effect.provideService(DeploymentRepositoryPort, {
                 getServiceProjectId:
-                    deps.getServiceProjectId ?? (async () => PROJECT),
+                    deps.getServiceProjectId ?? (() => Promise.resolve(PROJECT)),
             } as never),
             Effect.provideService(ProjectAccessService, {
                 assertProjectAccess:
@@ -48,7 +49,7 @@ function provide<A, E>(
 
 describe('SLO rollback authz and tenant scoping', () => {
     it('refuses a cross-tenant organization before any service lookup', async () => {
-        const getServiceProjectId = vi.fn(async () => PROJECT)
+        const getServiceProjectId = vi.fn(() => Promise.resolve(PROJECT))
         const exit = await runWithTenant(ORG, () =>
             provide(
                 authorizeSloRollbackRequest({
@@ -119,7 +120,7 @@ describe('SLO rollback authz and tenant scoping', () => {
                     serviceId: SERVICE,
                     roles: SLO_ROLLBACK_READ_ROLES,
                 }),
-                { getServiceProjectId: async () => null }
+                { getServiceProjectId: () => Promise.resolve(null) }
             )
         )
         expect(Exit.isFailure(missing)).toBe(true)

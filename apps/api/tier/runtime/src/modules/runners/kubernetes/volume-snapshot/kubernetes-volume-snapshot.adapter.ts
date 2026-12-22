@@ -287,7 +287,7 @@ function pvcOutcomeOf(
     const name = stringField(metadata, 'name') ?? fallbackName
     const namespace = stringField(metadata, 'namespace') ?? config.namespace
     const uid = stringField(metadata, 'uid')
-    const capacityRaw = asRecord(status?.capacity)?.['storage']
+    const capacityRaw = asRecord(status?.capacity)?.storage
     const phase = stringField(status, 'phase')
     const bound = phase === 'Bound'
     return {
@@ -376,9 +376,7 @@ class KubernetesVolumeSnapshotAdapterImpl implements KubernetesVolumeSnapshotAda
                 }
             }
             const rawNamespace = (
-                override.namespace ??
-                this.envValue('KUBERNETES_NAMESPACE') ??
-                ''
+                override.namespace ?? this.envValue('KUBERNETES_NAMESPACE')
             ).trim()
             if (rawNamespace === '') {
                 return {
@@ -440,8 +438,7 @@ class KubernetesVolumeSnapshotAdapterImpl implements KubernetesVolumeSnapshotAda
             ).trim()
             const restoreStorage = (
                 override.restoreStorage ??
-                this.envValue('KUBERNETES_VOLUME_RESTORE_STORAGE') ??
-                '1Gi'
+                this.envValue('KUBERNETES_VOLUME_RESTORE_STORAGE')
             ).trim()
             return {
                 ok: true as const,
@@ -515,7 +512,7 @@ class KubernetesVolumeSnapshotAdapterImpl implements KubernetesVolumeSnapshotAda
 
     private ensureCrd(
         config: ResolvedConfig
-    ): Effect.Effect<NativeVolumeSnapshotOutcome | null, never, never> {
+    ): Effect.Effect<NativeVolumeSnapshotOutcome | null> {
         return Effect.gen({ self: this }, function* () {
             const response = yield* this.request(
                 config,
@@ -684,15 +681,14 @@ class KubernetesVolumeSnapshotAdapterImpl implements KubernetesVolumeSnapshotAda
                     'Kubernetes API POST volumesnapshots returned invalid JSON'
                 )
             }
-            yield* attempt(() =>
-                validateSnapshotObject({
+            yield* attempt(() => { validateSnapshotObject({
                     body,
                     claims: input.claims,
                     namespace: config.namespace,
                     resourceName: snapshotName,
                     requireLabels:
                         response.text.trim() !== '' && response.status !== 201,
-                })
+                }); }
             )
             return snapshotOutcomeOf(body, config, snapshotName)
         })
@@ -702,7 +698,7 @@ class KubernetesVolumeSnapshotAdapterImpl implements KubernetesVolumeSnapshotAda
         input: KubernetesSnapshotRestoreInput
     ): ReturnType<KubernetesVolumeSnapshotAdapterShape['restore']> {
         return Effect.gen({ self: this }, function* () {
-            if (input.confirm !== true) {
+            if (!input.confirm) {
                 return yield* Effect.fail(
                     new NativeVolumeSnapshotError(
                         'confirmation_required',
@@ -765,14 +761,13 @@ class KubernetesVolumeSnapshotAdapterImpl implements KubernetesVolumeSnapshotAda
                     'Kubernetes API GET volumesnapshot returned invalid JSON'
                 )
             }
-            yield* attempt(() =>
-                validateSnapshotObject({
+            yield* attempt(() => { validateSnapshotObject({
                     body: snapshotBody,
                     claims: input.claims,
                     namespace: config.namespace,
                     resourceName: snapshotRef,
                     requireLabels: true,
-                })
+                }); }
             )
             const snapshotStatus = asRecord(snapshotBody.status)
             if (snapshotStatus?.readyToUse !== true) {
@@ -800,8 +795,8 @@ class KubernetesVolumeSnapshotAdapterImpl implements KubernetesVolumeSnapshotAda
                 return failed(errorResponseMessage('GET pods', podsResponse))
             }
             const podsBody = this.parseRecord(podsResponse)
-            const items = Array.isArray(podsBody?.['items'])
-                ? (podsBody['items'] as unknown[])
+            const items = Array.isArray(podsBody?.items)
+                ? (podsBody.items as unknown[])
                 : []
             const busyPods: string[] = []
             for (const item of items) {
@@ -932,14 +927,13 @@ class KubernetesVolumeSnapshotAdapterImpl implements KubernetesVolumeSnapshotAda
                     'Kubernetes API POST persistentvolumeclaims returned invalid JSON'
                 )
             }
-            yield* attempt(() =>
-                validateSnapshotObject({
+            yield* attempt(() => { validateSnapshotObject({
                     body: pvcBody,
                     claims: input.claims,
                     namespace: config.namespace,
                     resourceName: targetVolumeName,
                     requireLabels: false,
-                })
+                }); }
             )
             return pvcOutcomeOf(pvcBody, config, targetVolumeName)
         })
@@ -1007,14 +1001,13 @@ class KubernetesVolumeSnapshotAdapterImpl implements KubernetesVolumeSnapshotAda
                     'Kubernetes API GET volumesnapshot returned invalid JSON'
                 )
             }
-            yield* attempt(() =>
-                validateSnapshotObject({
+            yield* attempt(() => { validateSnapshotObject({
                     body,
                     claims: input.claims,
                     namespace: config.namespace,
                     resourceName: snapshotRef,
                     requireLabels: true,
-                })
+                }); }
             )
             const metadata = asRecord(body.metadata)
             const uid = stringField(metadata, 'uid')

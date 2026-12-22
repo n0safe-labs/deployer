@@ -189,7 +189,7 @@ describe('burn-rate math and window evaluation', () => {
             minRequests: 50,
         })
         expect(low.decision).toBe('min_requests_not_met')
-        expect(low.windows.every((window) => window.breached === false)).toBe(
+        expect(low.windows.every((window) => !window.breached)).toBe(
             true
         )
     })
@@ -221,7 +221,7 @@ describe('burn-rate math and window evaluation', () => {
             minRequests: 50,
         })
         expect(quiet.decision).toBe('no_breach')
-        expect(quiet.windows.every((window) => window.breached === false)).toBe(
+        expect(quiet.windows.every((window) => !window.breached)).toBe(
             true
         )
     })

@@ -11,14 +11,14 @@ import {
     RuntimeNotFound,
     RuntimeQuotaExceeded,
 } from '../../../../core/runtime.errors'
-import { SERVICE_DRAFT_REASON } from '../../rules/service-draft.guard'
 import { DeploymentRepositoryPort } from '../../ports/deployment.ports'
+import { SERVICE_DRAFT_REASON } from '../../rules/service-draft.guard'
+import { DeploymentService } from '../deployment/deployment.service'
 
 import {
     DeploymentScaleService,
     resolveSwarmServiceName,
 } from './deployment-scale.service'
-import { DeploymentService } from '../deployment/deployment.service'
 
 /**
  * The real DeploymentService module's own relative imports are stale after

@@ -1,21 +1,20 @@
-import { Context } from 'effect'
 import { and, desc, eq, gte, inArray, lte, lt, or, sql } from 'drizzle-orm'
+import { Context } from 'effect'
 
 import type { WorkloadAssertionClaims } from '@deployer/runtime-app-contracts'
-import {
-    projectDomains,
-    serviceDomainMappings,
-} from '@deployer/schema/global/project/domain'
-import { services } from '@deployer/schema/global/project/deployment'
-import { runtimeAccessLogSourceState } from '@deployer/schema/global/runtime/runtime-app-h05-access-log'
-import { requestEvents } from '@deployer/schema/global/runtime/request-events'
-import { ingressRoutes } from '@deployer/schema/global/traefik/ingress'
-import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/database/services/global-database.service'
-
 import type {
     AccessLogSource,
     AccessLogStatusClass,
 } from '@deployer/runtime-app-contracts/modules/access-log/index'
+import { services } from '@deployer/schema/global/project/deployment'
+import {
+    projectDomains,
+    serviceDomainMappings,
+} from '@deployer/schema/global/project/domain'
+import { requestEvents } from '@deployer/schema/global/runtime/request-events'
+import { runtimeAccessLogSourceState } from '@deployer/schema/global/runtime/runtime-app-h05-access-log'
+import { ingressRoutes } from '@deployer/schema/global/traefik/ingress'
+import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/database/services/global-database.service'
 
 import type { AccessLogSourceStateLike } from './runtime-app.h05-access-log.rules'
 
@@ -196,9 +195,7 @@ export class RuntimeAppAccessLogRepository extends Context.Service<
                 .select({ count: sql<number>`count(*)::int` })
                 .from(requestEvents)
                 .where(this.conditions(filters))
-            return typeof row?.count === 'number'
-                ? row.count
-                : Number(row?.count ?? 0)
+            return row?.count ?? 0
         }
 
         async listEvents(

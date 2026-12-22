@@ -9,13 +9,13 @@ import { AccessPolicy } from '@deployer/nest-effect'
 import { effectContext } from '@deployer/nest-effect/testing'
 import { callProcedure } from '@deployer/orpc-utils/testing'
 
+import { ComposeStackController } from './compose-stack.controller'
 import {
     ComposeRuntimeUnavailable,
     ComposeStackGitSyncUnsupported,
     ComposeStackOwnershipConflict,
     ComposeStackPartialFailure,
 } from './compose-stack.errors'
-import { ComposeStackController } from './compose-stack.controller'
 import { ComposeStackService } from './compose-stack.service'
 
 const STACK_ID = '22222222-2222-4222-8222-222222222222'

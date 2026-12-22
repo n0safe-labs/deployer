@@ -2,11 +2,11 @@ import { Cause, Context, Duration, Effect, Schedule } from 'effect'
 
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 
+import { resolveSloRollbackWorkerConfig } from './slo-rollback.rules'
 import {
     SloRollbackService,
     type SloRollbackServiceRequirements,
 } from './slo-rollback.service'
-import { resolveSloRollbackWorkerConfig } from './slo-rollback.rules'
 
 export type SloRollbackWorkerRequirements =
     SloRollbackService | SloRollbackServiceRequirements

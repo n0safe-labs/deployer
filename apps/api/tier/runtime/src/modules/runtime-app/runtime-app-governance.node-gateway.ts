@@ -336,7 +336,7 @@ export class NodeAgentGovernancePort extends Context.Service<
             const configured = this.options.socketPath?.()
             if (configured !== undefined && configured.length > 0)
                 return configured
-            // eslint-disable-next-line turbo/no-undeclared-env-vars -- admin socket mount, not a build input
+             
             const fromEnv = process.env.NODE_AGENT_ADMIN_SOCKET
             if (typeof fromEnv === 'string' && fromEnv.length > 0)
                 return fromEnv
@@ -401,7 +401,7 @@ export class NodeAgentGovernancePort extends Context.Service<
                     `admin_socket_missing: ${targetLabel}`
                 )
             }
-            let link: ClientLink<ClientContext> | undefined
+            let link: ClientLink<ClientContext>
             try {
                 link =
                     this.options.link !== undefined
@@ -410,11 +410,6 @@ export class NodeAgentGovernancePort extends Context.Service<
             } catch (error) {
                 throw new NodeAgentGovernanceUnavailableError(
                     `admin_link_failed: ${targetLabel}: ${describeError(error)}`
-                )
-            }
-            if (link === undefined) {
-                throw new NodeAgentGovernanceUnavailableError(
-                    `admin_link_unavailable: ${targetLabel} returned no link`
                 )
             }
             try {

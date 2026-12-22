@@ -1,4 +1,4 @@
-/* eslint-disable deployer-effect/noNestExceptionFilter -- OTLP ingestion is a raw provider route, not an oRPC procedure; the service answers with the typed HTTP status/body this controller returns. */
+ 
 import { Controller, HttpCode, Inject, Post, Req, Res } from '@nestjs/common'
 import { Effect } from 'effect'
 
@@ -12,7 +12,7 @@ function normalizedHeaders(
     request: Request
 ): Readonly<Record<string, string | undefined>> {
     const headers: Record<string, string | undefined> = {}
-    for (const [name, value] of Object.entries(request.headers ?? {})) {
+    for (const [name, value] of Object.entries(request.headers)) {
         headers[name.toLowerCase()] = Array.isArray(value)
             ? value.join(', ')
             : value

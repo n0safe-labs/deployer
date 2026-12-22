@@ -11,6 +11,7 @@ import {
     type RuntimeScope,
 } from '@deployer/runtime-app-contracts'
 
+import { RuntimeAppDatabasesService } from './runtime-app.databases.service'
 import {
     G03_DELEGATED_REASON,
     authorizeG03Request,
@@ -23,7 +24,6 @@ import {
     mapRuntimeAppG03Error,
     type G03ErrorBuilders,
 } from './runtime-app.g03.errors'
-import { RuntimeAppDatabasesService } from './runtime-app.databases.service'
 
 const DATABASE_READ_SCOPES = [
     'database.read',
@@ -103,10 +103,10 @@ export class RuntimeAppDatabasesController {
                 )
                 const service = yield* RuntimeAppDatabasesService
                 const builders = errors as unknown as G03ErrorBuilders
-                const body = bodyOf(input) as RuntimeDatabaseRotateInput
+                const body = bodyOf<RuntimeDatabaseRotateInput>(input)
                 return yield* service
                     .rotateCredentials(claims, {
-                        ...(body?.databaseId === undefined
+                        ...(body.databaseId === undefined
                             ? {}
                             : { databaseId: body.databaseId }),
                     })

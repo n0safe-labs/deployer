@@ -2,6 +2,14 @@ import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import {
+    KubernetesRuntimeDoorAdapter,
+    type KubernetesProvisioningResourceKind,
+} from './kubernetes-runtime-door.adapter'
+import {
+    NomadRuntimeDoorAdapter,
+    type NomadRuntimeConfig,
+} from './nomad-runtime-door.adapter'
+import {
     dependencyMissing,
     KUBERNETES_MANUAL_PATH,
     KUBERNETES_RUNTIME_DOOR_MANUAL_PATH,
@@ -10,14 +18,6 @@ import {
     RuntimeDoorProvisioningRefused,
     upstreamFailed,
 } from './runtime-door-provisioning.errors'
-import {
-    KubernetesRuntimeDoorAdapter,
-    type KubernetesProvisioningResourceKind,
-} from './kubernetes-runtime-door.adapter'
-import {
-    NomadRuntimeDoorAdapter,
-    type NomadRuntimeConfig,
-} from './nomad-runtime-door.adapter'
 import {
     InMemoryRuntimeDoorRepository,
     RuntimeDoorProvisioningRepository,
@@ -159,7 +159,7 @@ function makeFakeKubernetes(
                 const uid =
                     typeof existingMeta.uid === 'string'
                         ? existingMeta.uid
-                        : `uid-${identity}-${++uidCounter}`
+                        : `uid-${identity}-${String(++uidCounter)}`
                 const metadata = {
                     ...((input.manifest.metadata ?? {}) as Record<
                         string,
@@ -475,7 +475,7 @@ function makeFakeNomad(
                     : structuredClone(deployment)
             }),
         listAllocations: (input) =>
-            Effect.gen(function* () {
+            Effect.sync(() => {
                 calls.push({ op: 'allocations', jobId: input.jobId })
                 return structuredClone(allocations.get(input.jobId) ?? [])
             }),
@@ -1458,7 +1458,7 @@ describe('RuntimeDoorProvisioningService runtime door', () => {
             spec: {
                 template: {
                     spec: {
-                        volumes: Array<{ hostPath: { path: string } }>
+                        volumes: { hostPath: { path: string } }[]
                     }
                 }
             }
@@ -1676,7 +1676,7 @@ describe('RuntimeDoorProvisioningService runtime door', () => {
         h.repository.updateRuntimeDoorProvisioning = (() =>
             Effect.succeed(
                 null
-            )) as typeof h.repository.updateRuntimeDoorProvisioning
+            ))
         try {
             const reconciled = await h.execute(
                 h.service.reconcileRuntimeDoor({

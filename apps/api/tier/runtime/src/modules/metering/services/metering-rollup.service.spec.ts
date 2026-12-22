@@ -2,6 +2,7 @@ import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import { MeteringRepositoryPort } from '../metering.ports'
+
 import {
     MeteringRollupService,
     type MeteringRollupShape,

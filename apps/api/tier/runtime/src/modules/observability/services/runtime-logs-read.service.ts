@@ -15,6 +15,7 @@ import type {
 
 import { runtimeLogRetentionCutoffFor } from '../logs.parse'
 import { RuntimeLogsRepositoryPort, type RuntimeLogRecord } from '../logs.ports'
+
 import { RuntimeLogRetention } from './runtime-log-retention.service'
 
 /** How long the durable stream waits before querying for newly persisted lines. */

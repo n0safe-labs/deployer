@@ -11,17 +11,17 @@ import {
     type BuildSandboxJobContract,
     type BuildWorkerContract,
 } from '@deployer/runtime-contracts/modules/build-sandbox/index'
+import type {
+    BuildAttestationRow,
+    BuildSandboxJobRow,
+    BuildWorkerRow,
+} from '@deployer/schema/global/runtime/build-sandbox'
 import {
     requireAuth,
     requirePlatformRole,
 } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 
-import type {
-    BuildAttestationRow,
-    BuildSandboxJobRow,
-    BuildWorkerRow,
-} from '@deployer/schema/global/runtime/build-sandbox'
 
 import { BuildSandboxPool } from './build-sandbox.service'
 
@@ -118,7 +118,7 @@ export class BuildSandboxController {
             .effect(function* ({ input }) {
                 const pool = yield* BuildSandboxPool
                 const worker = yield* pool.registerBuilder({
-                    ...input.body,
+                    ...input,
                     organizationId: currentOrganizationId(),
                 })
                 return workerView(worker)
@@ -150,7 +150,7 @@ export class BuildSandboxController {
             .effect(function* ({ input }) {
                 const pool = yield* BuildSandboxPool
                 const job = yield* pool.enqueueJob({
-                    ...input.body,
+                    ...input,
                     organizationId: currentOrganizationId(),
                 })
                 return jobView(job)
@@ -166,22 +166,22 @@ export class BuildSandboxController {
             .effect(function* ({ input }) {
                 const pool = yield* BuildSandboxPool
                 const result = yield* pool.dispatchNext(
-                    input.body.leaseOwner,
+                    input.leaseOwner,
                     new Date(),
-                    input.body.leaseMs,
+                    input.leaseMs,
                     {
-                        ...(input.body.requiredCapabilities === undefined
+                        ...(input.requiredCapabilities === undefined
                             ? {}
                             : {
                                   requiredCapabilities:
-                                      input.body.requiredCapabilities,
+                                      input.requiredCapabilities,
                               }),
-                        ...(input.body.labels === undefined
+                        ...(input.labels === undefined
                             ? {}
-                            : { labels: input.body.labels }),
-                        ...(input.body.region === undefined
+                            : { labels: input.labels }),
+                        ...(input.region === undefined
                             ? {}
-                            : { region: input.body.region }),
+                            : { region: input.region }),
                         organizationId: currentOrganizationId(),
                     }
                 )
@@ -203,24 +203,24 @@ export class BuildSandboxController {
                 const pool = yield* BuildSandboxPool
                 const result = yield* pool.completeJob({
                     organizationId: currentOrganizationId(),
-                    jobId: input.body.jobId,
-                    leaseOwner: input.body.leaseOwner,
-                    attestation: input.body.attestation,
-                    ...(input.body.imageDigest === undefined
+                    jobId: input.jobId,
+                    leaseOwner: input.leaseOwner,
+                    attestation: input.attestation,
+                    ...(input.imageDigest === undefined
                         ? {}
-                        : { imageDigest: input.body.imageDigest }),
-                    ...(input.body.sourceDigest === undefined
+                        : { imageDigest: input.imageDigest }),
+                    ...(input.sourceDigest === undefined
                         ? {}
-                        : { sourceDigest: input.body.sourceDigest }),
-                    ...(input.body.expectedSignerKeyId === undefined
+                        : { sourceDigest: input.sourceDigest }),
+                    ...(input.expectedSignerKeyId === undefined
                         ? {}
                         : {
                               expectedSignerKeyId:
-                                  input.body.expectedSignerKeyId,
+                                  input.expectedSignerKeyId,
                           }),
-                    ...(input.body.result === undefined
+                    ...(input.result === undefined
                         ? {}
-                        : { result: input.body.result }),
+                        : { result: input.result }),
                 })
                 return {
                     job: jobView(result.job),
@@ -238,7 +238,7 @@ export class BuildSandboxController {
             .effect(function* ({ input }) {
                 const pool = yield* BuildSandboxPool
                 const job = yield* pool.failJob({
-                    ...input.body,
+                    ...input,
                     organizationId: currentOrganizationId(),
                 })
                 return jobView(job)
@@ -254,7 +254,7 @@ export class BuildSandboxController {
             .effect(function* ({ input }) {
                 const pool = yield* BuildSandboxPool
                 const job = yield* pool.cancelJob({
-                    ...input.body,
+                    ...input,
                     organizationId: currentOrganizationId(),
                 })
                 return jobView(job)

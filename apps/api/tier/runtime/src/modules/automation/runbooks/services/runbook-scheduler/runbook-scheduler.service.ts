@@ -11,7 +11,6 @@ import {
 } from '../../repositories/runbook.repository'
 import { RunbookDispatchPort } from '../../runbook.ports'
 import { planRunbookScheduleTick } from '../../runbook.rules'
-
 import { RunbookService } from '../runbook/runbook.service'
 
 /**

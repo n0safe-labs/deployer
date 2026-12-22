@@ -61,8 +61,8 @@ class MemoryRepo implements RuntimeAppCdnRepositoryShape {
     readonly rows = new Map<string, RuntimeAppCdnPurgeRequestRow>()
     readonly audits: unknown[] = []
 
-    async resolveAppHostsAndConfigs() {
-        return {
+    resolveAppHostsAndConfigs() {
+        return Promise.resolve({
             hosts: [HOST],
             configs: [
                 {
@@ -72,10 +72,10 @@ class MemoryRepo implements RuntimeAppCdnRepositoryShape {
                     enabled: true,
                 },
             ],
-        }
+        })
     }
 
-    async insertPurgeRequest(
+    insertPurgeRequest(
         input: RuntimeAppCdnPurgeRequestInsert
     ): Promise<RuntimeAppCdnPurgeRequestRow> {
         const row: RuntimeAppCdnPurgeRequestRow = {
@@ -106,10 +106,10 @@ class MemoryRepo implements RuntimeAppCdnRepositoryShape {
             updatedAt: input.updatedAt ?? NOW,
         }
         this.rows.set(row.id, row)
-        return row
+        return Promise.resolve(row)
     }
 
-    async findByIdempotency(
+    findByIdempotency(
         claims: {
             organizationId: string
             serviceId: string
@@ -118,7 +118,7 @@ class MemoryRepo implements RuntimeAppCdnRepositoryShape {
         },
         key: string
     ) {
-        return (
+        return Promise.resolve(
             [...this.rows.values()].find(
                 (row) =>
                     row.organizationId === claims.organizationId &&
@@ -130,7 +130,7 @@ class MemoryRepo implements RuntimeAppCdnRepositoryShape {
         )
     }
 
-    async findPurge(
+    findPurge(
         claims: {
             organizationId: string
             serviceId: string
@@ -141,18 +141,17 @@ class MemoryRepo implements RuntimeAppCdnRepositoryShape {
     ) {
         const row = this.rows.get(id)
         if (
-            row === undefined ||
-            row.organizationId !== claims.organizationId ||
+            row?.organizationId !== claims.organizationId ||
             row.serviceId !== claims.serviceId ||
             row.deploymentId !== claims.deploymentId ||
             row.workloadId !== claims.sub
         ) {
-            return null
+            return Promise.resolve(null)
         }
-        return row
+        return Promise.resolve(row)
     }
 
-    async listPurges(
+    listPurges(
         claims: {
             organizationId: string
             serviceId: string
@@ -161,25 +160,27 @@ class MemoryRepo implements RuntimeAppCdnRepositoryShape {
         },
         filters: RuntimeAppCdnPurgeListFilters
     ) {
-        return [...this.rows.values()]
-            .filter(
-                (row) =>
-                    row.organizationId === claims.organizationId &&
-                    row.serviceId === claims.serviceId &&
-                    row.deploymentId === claims.deploymentId &&
-                    row.workloadId === claims.sub &&
-                    (filters.status === undefined ||
-                        row.status === filters.status)
-            )
-            .sort((left, right) =>
-                right.createdAt.getTime() !== left.createdAt.getTime()
-                    ? right.createdAt.getTime() - left.createdAt.getTime()
-                    : right.id.localeCompare(left.id)
-            )
-            .slice(0, filters.limit)
+        return Promise.resolve(
+            [...this.rows.values()]
+                .filter(
+                    (row) =>
+                        row.organizationId === claims.organizationId &&
+                        row.serviceId === claims.serviceId &&
+                        row.deploymentId === claims.deploymentId &&
+                        row.workloadId === claims.sub &&
+                        (filters.status === undefined ||
+                            row.status === filters.status)
+                )
+                .sort((left, right) =>
+                    right.createdAt.getTime() !== left.createdAt.getTime()
+                        ? right.createdAt.getTime() - left.createdAt.getTime()
+                        : right.id.localeCompare(left.id)
+                )
+                .slice(0, filters.limit)
+        )
     }
 
-    async updatePurge(
+    updatePurge(
         claims: {
             organizationId: string
             serviceId: string
@@ -189,8 +190,15 @@ class MemoryRepo implements RuntimeAppCdnRepositoryShape {
         id: string,
         patch: RuntimeAppCdnPurgeUpdatePatch
     ) {
-        const row = await this.findPurge(claims, id)
-        if (row === null) return null
+        const row = this.rows.get(id)
+        if (
+            row?.organizationId !== claims.organizationId ||
+            row.serviceId !== claims.serviceId ||
+            row.deploymentId !== claims.deploymentId ||
+            row.workloadId !== claims.sub
+        ) {
+            return Promise.resolve(null)
+        }
         const updated: RuntimeAppCdnPurgeRequestRow = {
             ...row,
             ...(patch.status === undefined ? {} : { status: patch.status }),
@@ -217,14 +225,14 @@ class MemoryRepo implements RuntimeAppCdnRepositoryShape {
             updatedAt: patch.updatedAt ?? NOW,
         }
         this.rows.set(id, updated)
-        return updated
+        return Promise.resolve(updated)
     }
 
-    async countPurgesSince() {
-        return this.rows.size
+    countPurgesSince() {
+        return Promise.resolve(this.rows.size)
     }
 
-    async recordAudit(
+    recordAudit(
         claims: unknown,
         action: string,
         resourceType: string,
@@ -242,6 +250,7 @@ class MemoryRepo implements RuntimeAppCdnRepositoryShape {
             reason: reason ?? null,
             metadata: metadata ?? null,
         })
+        return Promise.resolve()
     }
 }
 

@@ -1,8 +1,7 @@
 import { randomUUID } from 'node:crypto'
 
-import { Cause, Context, Effect, Queue, Stream } from 'effect'
+import { Cause, Context, Effect, Queue, Result, Stream } from 'effect'
 
-import type { RuntimeReplicaFanoutTransportError } from './runtime-replica-fanout.errors'
 import {
     RUNTIME_REPLICA_FANOUT_CHANNEL,
     type RuntimeReplicaEvent,
@@ -10,6 +9,8 @@ import {
     type RuntimeReplicaFanoutEnvelope,
     type RuntimeReplicaFanoutServiceShape,
 } from './runtime-replica-fanout.port'
+
+import type { RuntimeReplicaFanoutTransportError } from './runtime-replica-fanout.errors'
 
 const MAX_SEEN_EVENT_IDS = 4_096
 
@@ -51,31 +52,30 @@ export class RuntimeReplicaFanoutService extends Context.Service<
         publish(
             input: Parameters<RuntimeReplicaFanoutServiceShape['publish']>[0]
         ): ReturnType<RuntimeReplicaFanoutServiceShape['publish']> {
-            const self = this
-            return Effect.gen(function* () {
-                self.sequence += 1
+            return Effect.gen({ self: this }, function* () {
+                this.sequence += 1
                 const envelope: RuntimeReplicaFanoutEnvelope = {
                     channel: RUNTIME_REPLICA_FANOUT_CHANNEL,
                     eventId: input.eventId ?? randomUUID(),
-                    sequence: self.sequence,
-                    originReplica: self.replicaId,
+                    sequence: this.sequence,
+                    originReplica: this.replicaId,
                     payload: {
                         streamKey: input.streamKey,
                         payload: input.payload,
                     },
-                    emittedAt: self.now().toISOString(),
+                    emittedAt: this.now().toISOString(),
                 }
-                yield* self.bus.publish(envelope.channel, envelope)
+                yield* this.bus.publish(envelope.channel, envelope)
                 const event: RuntimeReplicaEvent = {
                     streamKey: input.streamKey,
                     eventId: envelope.eventId,
                     sequence: envelope.sequence,
-                    originReplica: self.replicaId,
+                    originReplica: this.replicaId,
                     payload: input.payload,
                     emittedAt: envelope.emittedAt,
                 }
-                self.rememberEventId(envelope.eventId)
-                self.fanout(event)
+                this.rememberEventId(envelope.eventId)
+                this.fanout(event)
                 return event
             })
         }
@@ -83,29 +83,28 @@ export class RuntimeReplicaFanoutService extends Context.Service<
         subscribe(
             input: Parameters<RuntimeReplicaFanoutServiceShape['subscribe']>[0]
         ): ReturnType<RuntimeReplicaFanoutServiceShape['subscribe']> {
-            const self = this
             const afterSequence = input.afterSequence ?? 0
             const local = Stream.callback<
                 RuntimeReplicaEvent,
                 RuntimeReplicaFanoutTransportError
             >((queue) =>
-                Effect.gen(function* () {
-                    let set = self.subscribers.get(input.streamKey)
+                Effect.gen({ self: this }, function* () {
+                    let set = this.subscribers.get(input.streamKey)
                     if (set === undefined) {
                         set = new Set()
-                        self.subscribers.set(input.streamKey, set)
+                        this.subscribers.set(input.streamKey, set)
                     }
                     const subscriber: Subscriber = { queue, afterSequence }
                     set.add(subscriber)
                     yield* Effect.addFinalizer(() =>
                         Effect.sync(() => {
-                            const current = self.subscribers.get(
+                            const current = this.subscribers.get(
                                 input.streamKey
                             )
                             if (current === undefined) return
                             current.delete(subscriber)
                             if (current.size === 0) {
-                                self.subscribers.delete(input.streamKey)
+                                this.subscribers.delete(input.streamKey)
                             }
                         })
                     )
@@ -114,12 +113,10 @@ export class RuntimeReplicaFanoutService extends Context.Service<
             const remote = this.bus
                 .subscribe(RUNTIME_REPLICA_FANOUT_CHANNEL)
                 .pipe(
-                    Stream.tap((envelope) =>
-                        Effect.sync(() => {
-                            self.acceptRemote(envelope)
-                        })
-                    ),
-                    Stream.filter(() => false)
+                    Stream.filterMap((envelope) => {
+                        this.acceptRemote(envelope)
+                        return Result.fail(undefined)
+                    })
                 )
             return Stream.merge(local, remote)
         }

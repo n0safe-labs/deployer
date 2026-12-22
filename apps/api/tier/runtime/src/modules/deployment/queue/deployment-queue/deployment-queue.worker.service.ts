@@ -50,10 +50,6 @@ import {
     RuntimeDb,
 } from '../../../../core/database/runtime-db'
 import { RuntimeInvalid } from '../../../../core/runtime.errors'
-import {
-    isServiceDraft,
-    serviceDraftRefusal,
-} from '../../rules/service-draft.guard'
 import { BuildServerSelector } from '../../../build-servers/build-server.selector'
 import { BuildServerConfigStore } from '../../../build-servers/build-server.store'
 import { BitbucketCredentials } from '../../../providers/code/bitbucket/services/bitbucket-credentials.service'
@@ -82,6 +78,10 @@ import {
     type DeploymentRepository,
 } from '../../repositories/deployment.repository'
 import {
+    isServiceDraft,
+    serviceDraftRefusal,
+} from '../../rules/service-draft.guard'
+import {
     isEnvironmentReference,
     legacyEnvironmentValues,
 } from '../../services/environment-references/environment-references'
@@ -89,7 +89,6 @@ import {
     deploymentStorageBindingSchema,
     type DeploymentStorageBinding,
 } from '../../storage/base/storage-provider.interface'
-
 import {
     evaluateComposeReviewGate,
     type ComposeReviewGateRow,
@@ -108,10 +107,10 @@ import {
 import { evaluateReleaseRollbackGate } from '../release-rollback/release-rollback.gate'
 import { JobRunner } from '../worker/job-runner'
 
-import type { DeploymentQueueLifecycleShape } from '../deployment-queue-lifecycle/deployment-queue-lifecycle.service'
 import type { BuilderSelection } from '../../builders/detect/builder-detection'
 import type { AppliedServicePatch } from '../../builders/service-patches/service-patches'
 import type { DeploymentEventService } from '../../events/deployment-event.service'
+import type { DeploymentQueueLifecycleShape } from '../deployment-queue-lifecycle/deployment-queue-lifecycle.service'
 
 type ClaimedJob = {
     readonly id: string
@@ -491,17 +490,15 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
     private retryPolicyFor(
         jobType: string | undefined
     ): Effect.Effect<DeploymentRetryPolicy> {
-        const resolve = this.lifecycle.resolveRetryPolicy
-        if (typeof resolve !== 'function') {
+        const policy = this.lifecycle.resolveRetryPolicy?.(jobType)
+        if (policy === undefined) {
             return Effect.succeed(deploymentRetryPolicyFor(jobType))
         }
-        return resolve
-            .call(this.lifecycle, jobType)
-            .pipe(
-                Effect.catchCause(() =>
-                    Effect.succeed(deploymentRetryPolicyFor(jobType))
-                )
+        return policy.pipe(
+            Effect.catchCause(() =>
+                Effect.succeed(deploymentRetryPolicyFor(jobType))
             )
+        )
     }
 
     /**
@@ -659,16 +656,12 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
             const serviceId = job.payload.serviceId
             if (serviceId === undefined) return
             const deployments = yield* DeploymentRepositoryPort
-            const stateOf = (
-                deployments as {
-                    getServiceDeployState?: (
-                        serviceId: string
-                    ) => Promise<string | null>
-                }
+            const stateOf: unknown = (
+                deployments as { getServiceDeployState?: unknown }
             ).getServiceDeployState
             if (typeof stateOf !== 'function') return
             const state = yield* Effect.promise(() =>
-                stateOf.call(deployments, serviceId)
+                deployments.getServiceDeployState(serviceId)
             )
             if (!isServiceDraft(state)) return
             return yield* Effect.fail(serviceDraftRefusal())

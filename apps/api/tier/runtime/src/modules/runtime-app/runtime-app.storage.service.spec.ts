@@ -7,6 +7,7 @@ import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 import { BucketCredentialIssuerPort } from '../deployment/storage/buckets/bucket-credential-issuer.port'
 import { ObjectStorageConfigPort } from '../deployment/storage/buckets/object-storage-config.port'
 import { StorageBucketService } from '../deployment/storage/buckets/storage-bucket.service'
+
 import {
     RuntimeAppG03ForbiddenError,
     RuntimeAppG03InvalidArgumentError,
@@ -23,14 +24,15 @@ import {
     type RuntimeAppG03LeaseRow,
     type RuntimeAppG03RepositoryShape,
 } from './runtime-app.g03.repository'
-import type {
-    WorkloadManagedDatabaseRow,
-    WorkloadStorageSource,
-} from './runtime-app.g03.rules'
 import {
     RuntimeAppStorageService,
     type RuntimeAppStorageServiceOptions,
 } from './runtime-app.storage.service'
+
+import type {
+    WorkloadManagedDatabaseRow,
+    WorkloadStorageSource,
+} from './runtime-app.g03.rules'
 
 const NOW = new Date('2026-01-05T00:00:00.000Z')
 const SECRET = 'test-platform-secret'
@@ -169,8 +171,12 @@ function harness(options: HarnessOptions = {}) {
 
     const repository: RuntimeAppG03RepositoryShape = {
         workloadStorageSource: async (c) =>
-            repositories.get(c.deploymentId) ?? null,
+            {
+            await Promise.resolve();
+            return repositories.get(c.deploymentId) ?? null
+        },
         findProjectBucket: async (input) => {
+            await Promise.resolve();
             const projectId = input.projectId
             return (
                 bucketList.find((bucket) => {
@@ -186,9 +192,9 @@ function harness(options: HarnessOptions = {}) {
             )
         },
         countAllowedPresigns: async (c, since) =>
-            options.countAllowed !== undefined
-                ? options.countAllowed
-                : audits.filter(
+            {
+            await Promise.resolve();
+            return options.countAllowed ?? audits.filter(
                       (event) =>
                           event.claims.organizationId === c.organizationId &&
                           event.claims.serviceId === c.serviceId &&
@@ -196,18 +202,24 @@ function harness(options: HarnessOptions = {}) {
                           event.action.startsWith('storage.presign.') &&
                           event.outcome === 'allowed' &&
                           (event.createdAt ?? NOW).getTime() >= since.getTime()
-                  ).length,
+                  ).length
+        },
         recordAudit: async (event) => {
+            await Promise.resolve();
             if (options.recordAuditFails === true) {
                 throw new Error('audit store down')
             }
             audits.push(event)
         },
-        activeLeasesForWorkloadBucket: async (c, bucketId) =>
-            leases.filter(
+        activeLeasesForWorkloadBucket: async (_c, _bucketId) =>
+            {
+            await Promise.resolve();
+            return leases.filter(
                 (lease) => lease.status === 'active' && lease.id.length > 0
-            ),
+            )
+        },
         markLeaseStatus: async (input) => {
+            await Promise.resolve();
             marks.push({
                 leaseId: input.leaseId,
                 status: input.status,
@@ -219,6 +231,7 @@ function harness(options: HarnessOptions = {}) {
             }
         },
         insertLease: async (input) => {
+            await Promise.resolve();
             if (options.insertLeaseFails === true) {
                 throw new Error('lease insert failed')
             }
@@ -233,7 +246,10 @@ function harness(options: HarnessOptions = {}) {
             return { id: NEW_LEASE_ID }
         },
         managedDatabasesForWorkload: async () =>
-            [] as WorkloadManagedDatabaseRow[],
+            {
+            await Promise.resolve();
+            return [] as WorkloadManagedDatabaseRow[]
+        },
     }
 
     const bucketsService = {
@@ -362,7 +378,7 @@ function run<A, E>(
     return Effect.runPromise(
         effect(service as never).pipe(
             Effect.provide(h.context)
-        ) as Effect.Effect<A, E, never>
+        ) as Effect.Effect<A, E>
     )
 }
 
@@ -380,7 +396,7 @@ function runFlip<A, E>(
         Effect.flip(
             effect(
                 new RuntimeAppStorageService.live(h.serviceOptions) as never
-            ).pipe(Effect.provide(h.context)) as Effect.Effect<A, E, never>
+            ).pipe(Effect.provide(h.context)) as Effect.Effect<A, E>
         )
     )
 }
@@ -818,11 +834,14 @@ describe('RuntimeAppStorageService credential redemption', () => {
     it('maps unsupported issuer refusals to 412 not_configured', async () => {
         const h = harness({
             issuer: {
-                issue: async () => ({
+                issue: async () => {
+                    await Promise.resolve();
+                    return {
                     ok: false,
                     unsupported: true,
                     reason: 'External S3 credentials are operator-managed IAM keys',
-                }),
+                }
+                },
             },
         })
         const error = await runFlip(h, (service) =>
@@ -835,7 +854,7 @@ describe('RuntimeAppStorageService credential redemption', () => {
             statusCode: 412,
             reason: 'not_configured',
         })
-        expect((error as RuntimeAppG03PreconditionError).details).toMatchObject(
+        expect((error).details).toMatchObject(
             {
                 dependency: 'object_storage',
             }
@@ -850,6 +869,7 @@ describe('RuntimeAppStorageService credential redemption', () => {
         const h = harness({
             issuer: {
                 issue: async () => {
+                    await Promise.resolve();
                     throw new Error('provider failed with LEAKY-SECRET-TOKEN')
                 },
             },

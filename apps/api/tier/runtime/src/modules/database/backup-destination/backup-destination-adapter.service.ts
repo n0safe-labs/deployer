@@ -20,6 +20,8 @@ import {
     validateSftpInput,
     withAdapterTimeout,
 } from './backup-destination-adapter.rules'
+import { NodeNfsFsPort } from './node-nfs-fs.port'
+
 import type {
     BackupDestinationAdapterDependencyMissing,
     BackupDestinationAdapterInput,
@@ -29,7 +31,6 @@ import type {
     BackupDestinationS3Client,
     BackupDestinationS3ClientFactory,
 } from './backup-destination-adapter.types'
-import { NodeNfsFsPort } from './node-nfs-fs.port'
 
 export type BackupDestinationAdapterShape = {
     readonly test: (
@@ -155,7 +156,7 @@ export class BackupDestinationAdapter extends Context.Service<
             }
             const config: S3ClientConfig = {
                 endpoint: input.endpoint?.trim() ?? '',
-                region: input.region?.trim() || defaultRegionFor(input.kind),
+                region: input.region?.trim() ?? defaultRegionFor(input.kind),
                 bucket: input.bucket?.trim() ?? '',
                 credentials: {
                     accessKeyId: input.accessKeyId?.trim() ?? '',
@@ -269,7 +270,7 @@ export class BackupDestinationAdapter extends Context.Service<
                         password: input.credentials.password ?? null,
                         privateKey: input.credentials.privateKey ?? null,
                         passphrase: input.credentials.passphrase ?? null,
-                        remotePath: input.remotePath?.trim() || '/',
+                        remotePath: input.remotePath?.trim() ?? '/',
                         timeoutMs: this.timeoutMs,
                     }),
                     this.timeoutMs,
@@ -389,7 +390,13 @@ export class BackupDestinationAdapter extends Context.Service<
                         elapsedMs: 0,
                     })
                     if (mapped.status === 'dependency_missing') return mapped
-                    return { status: 'failed', reason: mapped.reason }
+                    if (mapped.status === 'failed') {
+                        return { status: 'failed', reason: mapped.reason }
+                    }
+                    return {
+                        status: 'failed',
+                        reason: 'The NFS mount path is not usable.',
+                    }
                 }
                 const path = joinNfsPath(
                     mountPath,
@@ -447,7 +454,7 @@ export class BackupDestinationAdapter extends Context.Service<
                     reason: 'The archive body is empty.',
                 }
             }
-            const remotePath = input.destination.remotePath?.trim() || '/'
+            const remotePath = input.destination.remotePath?.trim() ?? '/'
             const target = `${remotePath.replace(/\/+$/, '')}/${input.objectKey.replace(/^\/+/, '')}`
             try {
                 const outcome = await withAdapterTimeout(

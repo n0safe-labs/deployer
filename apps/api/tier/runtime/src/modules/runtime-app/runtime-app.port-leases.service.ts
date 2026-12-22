@@ -117,7 +117,7 @@ export class RuntimeAppPortLeasesService extends Context.Service<
                         )
                     )
                 }
-                if (input.protocol !== 'tcp' && input.protocol !== 'udp') {
+                if (input.protocol !== 'tcp') {
                     return yield* Effect.fail(
                         new RuntimeAppG03InvalidArgumentError(
                             'invalid_protocol',

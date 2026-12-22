@@ -411,7 +411,6 @@ export function matchesLogHistoryScope(
     if (row.environment !== claims.environment) return false
     if (
         row.organizationId !== null &&
-        row.organizationId !== undefined &&
         row.organizationId !== claims.organizationId
     ) {
         return false
@@ -786,14 +785,14 @@ export function normalizeMetricPoint(
 ): RuntimeMetricPoint {
     let at: string
     if (point.at instanceof Date) at = point.at.toISOString()
-    else at = new Date(point.at as unknown as string).toISOString()
+    else at = new Date(point.at).toISOString()
     return {
         at,
-        min: Number(point.min),
-        max: Number(point.max),
-        avg: Number(point.avg),
-        sum: Number(point.sum),
-        samples: Number(point.samples),
+        min: point.min,
+        max: point.max,
+        avg: point.avg,
+        sum: point.sum,
+        samples: point.samples,
     }
 }
 

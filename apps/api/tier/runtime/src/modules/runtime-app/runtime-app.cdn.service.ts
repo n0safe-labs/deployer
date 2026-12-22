@@ -1,5 +1,6 @@
 import { Context, Effect, Result } from 'effect'
 
+import type { WorkloadAssertionClaims } from '@deployer/runtime-app-contracts'
 import type {
     RuntimeCdnPurgeCreate,
     RuntimeCdnPurgeCreateInput,
@@ -10,7 +11,6 @@ import type {
     RuntimeCdnPurgeRefusal,
     RuntimeCdnPurgeRequest,
 } from '@deployer/runtime-app-contracts/modules/cdn/index'
-import type { WorkloadAssertionClaims } from '@deployer/runtime-app-contracts'
 import type {
     RuntimeAppCdnPurgeKind,
     RuntimeAppCdnPurgeRequestRow,
@@ -21,14 +21,11 @@ import {
     CdnPurgeProviderPort,
     type CdnProviderOutcome,
 } from '../cdn/cdn.provider'
+
 import {
-    RuntimeAppG03ConflictError,
-    RuntimeAppG03InvalidArgumentError,
-    RuntimeAppG03NotFoundError,
-    RuntimeAppG03QuotaExceededError,
-    RuntimeAppG03UnavailableError,
-    type RuntimeAppG03Error,
-} from './runtime-app.g03.errors'
+    RuntimeAppCdnRepository,
+    type RuntimeAppCdnConfigRecord,
+} from './runtime-app.cdn.repository'
 import {
     CDN_CONFIGURATION_DEPENDENCY,
     CDN_CONFIGURATION_MANUAL_PATH,
@@ -45,9 +42,13 @@ import {
     type ValidatedCdnPurgeRequest,
 } from './runtime-app.cdn.rules'
 import {
-    RuntimeAppCdnRepository,
-    type RuntimeAppCdnConfigRecord,
-} from './runtime-app.cdn.repository'
+    RuntimeAppG03ConflictError,
+    RuntimeAppG03InvalidArgumentError,
+    RuntimeAppG03NotFoundError,
+    RuntimeAppG03QuotaExceededError,
+    RuntimeAppG03UnavailableError,
+    type RuntimeAppG03Error,
+} from './runtime-app.g03.errors'
 
 export type RuntimeAppCdnPurgeServiceOptions = {
     readonly now?: () => Date
@@ -187,21 +188,21 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function hostResultOf(
     record: Record<string, unknown>
 ): RuntimeCdnPurgeHostResult {
-    const rawStatus = record['status']
+    const rawStatus = record.status
     const status: RuntimeCdnPurgeHostResult['status'] =
         rawStatus === 'purged' || rawStatus === 'refused' ? rawStatus : 'failed'
     return {
-        host: typeof record['host'] === 'string' ? record['host'] : '',
+        host: typeof record.host === 'string' ? record.host : '',
         configId:
-            typeof record['configId'] === 'string' ? record['configId'] : null,
+            typeof record.configId === 'string' ? record.configId : null,
         provider:
-            typeof record['provider'] === 'string' ? record['provider'] : null,
+            typeof record.provider === 'string' ? record.provider : null,
         status,
         reasonCode:
-            typeof record['reasonCode'] === 'string'
-                ? record['reasonCode']
+            typeof record.reasonCode === 'string'
+                ? record.reasonCode
                 : null,
-        detail: isRecord(record['detail']) ? record['detail'] : {},
+        detail: isRecord(record.detail) ? record.detail : {},
     }
 }
 
@@ -272,16 +273,19 @@ function decodeCursor(
         )
         if (!isRecord(parsed)) return null
         if (
-            parsed['v'] !== CURSOR_VERSION ||
-            parsed['organizationId'] !== claims.organizationId ||
-            parsed['serviceId'] !== claims.serviceId ||
-            parsed['deploymentId'] !== claims.deploymentId ||
-            parsed['workloadId'] !== claims.sub
+            parsed.v !== CURSOR_VERSION ||
+            parsed.organizationId !== claims.organizationId ||
+            parsed.serviceId !== claims.serviceId ||
+            parsed.deploymentId !== claims.deploymentId ||
+            parsed.workloadId !== claims.sub
         ) {
             return null
         }
-        const createdAt = new Date(String(parsed['createdAt'] ?? ''))
-        const id = parsed['id']
+        const createdAtValue = parsed.createdAt
+        const createdAt = new Date(
+            typeof createdAtValue === 'string' ? createdAtValue : ''
+        )
+        const id = parsed.id
         if (
             !Number.isFinite(createdAt.getTime()) ||
             typeof id !== 'string' ||
@@ -500,9 +504,9 @@ export class RuntimeAppCdnPurgeService extends Context.Service<
                 const repository = yield* RuntimeAppCdnRepository
                 const provider = yield* CdnPurgeProviderPort
                 const action = 'cdn.purge.create'
-                const isDryRun = input?.dryRun === true
+                const isDryRun = input.dryRun === true
                 const validation = validatePurgeRequest(
-                    input as Parameters<typeof validatePurgeRequest>[0]
+                    input
                 )
                 if (!validation.ok) {
                     if (!isDryRun) {
@@ -513,7 +517,7 @@ export class RuntimeAppCdnPurgeService extends Context.Service<
                             reason: 'invalid_purge_targets',
                             metadata: {
                                 kind:
-                                    typeof input?.kind === 'string'
+                                    typeof input.kind === 'string'
                                         ? input.kind
                                         : null,
                                 dryRun: isDryRun,
@@ -982,7 +986,7 @@ export class RuntimeAppCdnPurgeService extends Context.Service<
 function parseRateLimit(
     env: Readonly<Record<string, string | undefined>>
 ): number {
-    const raw = env['RUNTIME_APP_CDN_PURGE_RATE_LIMIT_PER_HOUR']
+    const raw = env.RUNTIME_APP_CDN_PURGE_RATE_LIMIT_PER_HOUR
     if (raw === undefined || raw.trim() === '') {
         return RUNTIME_APP_CDN_PURGE_RATE_LIMIT_PER_HOUR
     }

@@ -23,17 +23,17 @@ import {
     RuntimeInvalid,
     RuntimeNotFound,
 } from '../../../../core/runtime.errors'
-import { backupChecksum, sealBackup } from '../../backup/backup.rules'
 import { provideTo } from '../../../runners/testing'
+import { backupChecksum, sealBackup } from '../../backup/backup.rules'
 import { DatabaseDependencyStore } from '../../repositories/database-dependency.repository'
 import { DatabaseOperationStore } from '../../repositories/database-operation.repository'
 import { HaStore } from '../../repositories/ha.repository'
 import { ManagedDatabaseStore } from '../../repositories/managed-database.repository'
 import { PitrStore } from '../../repositories/pitr.repository'
-
 import { DatabaseBackupService } from '../database-backup.service'
-import { ManagedDatabaseLifecycleService } from './managed-database-lifecycle.service'
 import { ManagedDatabaseService } from '../managed-database/managed-database.service'
+
+import { ManagedDatabaseLifecycleService } from './managed-database-lifecycle.service'
 
 const NOW = new Date('2026-12-13T12:00:00.000Z')
 const DATABASE_ID = '11111111-1111-4111-8111-111111111111'
@@ -139,7 +139,7 @@ function fakeBackupDestination(
         ) as unknown as BackupDestinationShape['upload'],
         download: vi.fn(
             input.download ?? (() => Effect.succeed(null))
-        ) as unknown as BackupDestinationShape['download'],
+        ),
         head: vi.fn(() => Effect.succeed(null)),
         delete: vi.fn(() => Effect.succeed(true)),
         list: vi.fn(() => Effect.succeed([])),
@@ -973,6 +973,7 @@ function restorableExecution(input: {
 describe('managed-database lifecycle restore', () => {
     const roots: string[] = []
     afterEach(async () => {
+        // eslint-disable-next-line turbo/no-undeclared-env-vars -- test overrides runtime backup directory
         delete process.env.DATABASE_BACKUP_DIR
         await Promise.all(
             roots
@@ -984,6 +985,7 @@ describe('managed-database lifecycle restore', () => {
     async function emptyRoot(): Promise<string> {
         const root = await mkdtemp(join(tmpdir(), 'deployer-restore-'))
         roots.push(root)
+        // eslint-disable-next-line turbo/no-undeclared-env-vars -- test overrides runtime backup directory
         process.env.DATABASE_BACKUP_DIR = root
         return root
     }

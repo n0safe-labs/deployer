@@ -1,5 +1,6 @@
-import { Context, Effect, Result } from 'effect'
 import { resolveTxt } from 'node:dns/promises'
+
+import { Context, Effect, Result } from 'effect'
 
 import type { WorkloadAssertionClaims } from '@deployer/runtime-app-contracts'
 import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
@@ -100,7 +101,7 @@ export type HostnameDnsResolverLiveOptions = {
 }
 
 function timeoutMsFromEnv(env: Record<string, string | undefined>): number {
-    const raw = env['RUNTIME_APP_HOSTNAME_DNS_TIMEOUT_MS']
+    const raw = env.RUNTIME_APP_HOSTNAME_DNS_TIMEOUT_MS
     const parsed = raw === undefined ? Number.NaN : Number.parseInt(raw, 10)
     if (!Number.isFinite(parsed) || parsed < 1) {
         return HOSTNAME_DNS_TIMEOUT_MS_DEFAULT
@@ -212,7 +213,7 @@ export class RuntimeAppHostnameRoutePort extends Context.Service<
         ) {}
 
         private dependency(): string {
-            return this.env['RUNTIME_APP_HOSTNAME_ROUTE_PROVIDER']?.trim() ===
+            return this.env.RUNTIME_APP_HOSTNAME_ROUTE_PROVIDER?.trim() ===
                 'fleet-ingress'
                 ? 'fleet-ingress'
                 : HOSTNAME_ROUTE_DEPENDENCY
@@ -248,7 +249,7 @@ export class RuntimeAppHostnameRoutePort extends Context.Service<
                 })
                 if (!rules.ok) return refuse(rules.message)
                 const serviceId =
-                    typeof input.claims?.serviceId === 'string'
+                    typeof input.claims.serviceId === 'string'
                         ? input.claims.serviceId.trim()
                         : ''
                 if (serviceId === '') {
@@ -385,7 +386,7 @@ export class RuntimeAppHostnameRoutePort extends Context.Service<
                 })
                 if (!rules.ok) return refuse(rules.message)
                 const serviceId =
-                    typeof input.claims?.serviceId === 'string'
+                    typeof input.claims.serviceId === 'string'
                         ? input.claims.serviceId.trim()
                         : ''
                 if (serviceId === '') {

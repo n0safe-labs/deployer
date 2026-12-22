@@ -4,7 +4,6 @@ import type {
     RuntimeMetricEmitResult,
     RuntimeMetricScrapeConfig,
     RuntimeMetricScrapeConfigDeleteResult,
-    RuntimeMetricScrapeConfigSetInput,
     RuntimeMetricScrapeProvider,
     RuntimeMetricStreamEvent,
     WorkloadAssertionClaims,
@@ -24,6 +23,9 @@ import {
     RuntimeAppG03UnavailableError,
 } from './runtime-app.g03.errors'
 import {
+    RuntimeH05MetricsRepository,
+} from './runtime-app.h05-metrics.repository'
+import {
     RUNTIME_H05_METRICS_SCRAPE_DEPENDENCY,
     RUNTIME_H05_METRICS_SCRAPE_MANUAL_PATH,
     RUNTIME_H05_METRICS_STREAM_BACKPRESSURE_LIMIT,
@@ -41,10 +43,6 @@ import {
     type NormalizedMetricStreamQuery,
     type NormalizedScrapeConfig,
 } from './runtime-app.h05-metrics.rules'
-import {
-    RuntimeH05MetricsRepository,
-    type RuntimeH05MetricsRepositoryShape,
-} from './runtime-app.h05-metrics.repository'
 
 export type RuntimeAppScrapeProviderStatus = {
     readonly available: boolean
@@ -63,7 +61,7 @@ export type RuntimeAppScrapeProviderApplyResult = {
 }
 
 export type RuntimeAppScrapeProviderPortShape = {
-    readonly status: () => Effect.Effect<RuntimeAppScrapeProviderStatus, never>
+    readonly status: () => Effect.Effect<RuntimeAppScrapeProviderStatus>
     readonly apply: (input: {
         readonly serviceId: string
         readonly enabled: boolean
@@ -74,10 +72,10 @@ export type RuntimeAppScrapeProviderPortShape = {
         readonly timeoutMs: number
         readonly labels: Record<string, string>
         readonly authSecretConfigured: boolean
-    }) => Effect.Effect<RuntimeAppScrapeProviderApplyResult, never>
+    }) => Effect.Effect<RuntimeAppScrapeProviderApplyResult>
     readonly remove: (input: {
         readonly serviceId: string
-    }) => Effect.Effect<void, never>
+    }) => Effect.Effect<void>
 }
 
 const unavailableProviderStatus = (): RuntimeAppScrapeProviderStatus => ({
@@ -106,11 +104,11 @@ export class RuntimeAppScrapeProviderPort extends Context.Service<
     RuntimeAppScrapeProviderPortShape
 >()('runtime/RuntimeAppScrapeProviderPort') {
     static readonly live = class RuntimeAppScrapeProviderPortImpl implements RuntimeAppScrapeProviderPortShape {
-        status(): Effect.Effect<RuntimeAppScrapeProviderStatus, never> {
+        status(): Effect.Effect<RuntimeAppScrapeProviderStatus> {
             return Effect.succeed(unavailableProviderStatus())
         }
 
-        apply(): Effect.Effect<RuntimeAppScrapeProviderApplyResult, never> {
+        apply(): Effect.Effect<RuntimeAppScrapeProviderApplyResult> {
             return Effect.succeed({
                 applied: false,
                 status: 'refused',
@@ -120,7 +118,7 @@ export class RuntimeAppScrapeProviderPort extends Context.Service<
             })
         }
 
-        remove(): Effect.Effect<void, never> {
+        remove(): Effect.Effect<void> {
             return Effect.void
         }
     }
@@ -234,7 +232,8 @@ function attemptSync<T>(
 function parseStoredResult(
     row: RuntimeAppMetricEmitRequestRow | null
 ): RuntimeMetricEmitResult | null {
-    if (row === null || row.response === null) return null
+    if (row === null) return null
+    if (row.response === null) return null
     const parsed = runtimeMetricEmitResultSchema.safeParse(row.response)
     return parsed.success ? parsed.data : null
 }
@@ -274,7 +273,7 @@ function scrapeViewOf(
         scheme: row.scheme === 'https' ? 'https' : 'http',
         intervalSeconds: row.intervalSeconds,
         timeoutMs: row.timeoutMs,
-        labels: row.labels ?? {},
+        labels: row.labels,
         authSecretConfigured: row.authSecretRef !== null,
         authSecretRefMasked: maskScrapeSecretRef(row.authSecretRef),
         version: row.version,
@@ -351,7 +350,7 @@ function sampleOfRow(row: StreamRow, cursor: string) {
         metric: row.metric,
         kind: row.kind,
         value: row.value,
-        labels: row.labels ?? {},
+        labels: row.labels,
         at: row.observedAt.toISOString(),
         cursor,
     }
@@ -365,8 +364,11 @@ function sampleEventsForRows(
     if (query.mode === 'histogram') {
         const buckets = bucketMetricSamples(rows, query.bucketSeconds)
         return buckets.map((bucket) => {
-            const first = bucket.rows[0] as StreamRow
-            const last = bucket.rows[bucket.rows.length - 1] as StreamRow
+            const first = bucket.rows[0]
+            const last = bucket.rows.at(-1)
+            if (first === undefined || last === undefined) {
+                throw new Error('metric histogram bucket has no rows')
+            }
             const cursor = cursorOfRow(last)
             return {
                 type: 'sample' as const,
@@ -552,6 +554,7 @@ export class RuntimeH05MetricsService extends Context.Service<
                 if (key !== undefined) {
                     if (
                         key.length > 200 ||
+                        // eslint-disable-next-line no-control-regex -- reject whitespace/control chars in idempotency keys
                         /[\s\u0000-\u001f\u007f]/.test(key)
                     ) {
                         return yield* Effect.fail(
@@ -639,10 +642,7 @@ export class RuntimeH05MetricsService extends Context.Service<
                             idempotencyKey: key,
                             fingerprint: prepared.fingerprint,
                             requestHash: prepared.requestHash,
-                            response: result as unknown as Record<
-                                string,
-                                unknown
-                            >,
+                            response: result,
                             pointCount: prepared.samples.length,
                             createdAt: now,
                             expiresAt: new Date(
@@ -714,7 +714,6 @@ export class RuntimeH05MetricsService extends Context.Service<
                         )
                     )
                 }
-                const now = this.now()
                 const signal = new MetricStreamSignal(this.backpressureLimit)
                 let closeListener: (() => Promise<void>) | null = null
                 let closed = false
@@ -763,8 +762,7 @@ export class RuntimeH05MetricsService extends Context.Service<
                         if (queryState.follow) {
                             try {
                                 closeListener =
-                                    await repo.listenMetricSamplesChanges(() =>
-                                        signalRef.notify()
+                                    await repo.listenMetricSamplesChanges(() => { signalRef.notify(); }
                                     )
                             } catch {
                                 yield streamErrorEvent(
@@ -809,7 +807,7 @@ export class RuntimeH05MetricsService extends Context.Service<
                                         })
                                     const latestRow = latest[latest.length - 1]
                                     if (latestRow !== undefined) {
-                                        updateCursor(latestRow as StreamRow)
+                                        updateCursor(latestRow)
                                     }
                                 }
                                 initialRows = []
@@ -837,10 +835,8 @@ export class RuntimeH05MetricsService extends Context.Service<
                                                 : 'after',
                                     }
                                 )
-                                if (initialRows.length > 0) {
-                                    const lastRow = initialRows[
-                                        initialRows.length - 1
-                                    ] as StreamRow
+                                const lastRow = initialRows.at(-1)
+                                if (lastRow !== undefined) {
                                     updateCursor(lastRow)
                                 }
                             }
@@ -874,7 +870,7 @@ export class RuntimeH05MetricsService extends Context.Service<
                         }
                         const pageLimit = RUNTIME_H05_METRICS_STREAM_PAGE_LIMIT
                         for (;;) {
-                            if (signalRef.isDisposed) return
+                            if (signalRef.isDisposed()) return
                             let rows: StreamRow[]
                             try {
                                 rows = await repo.streamMetricSamples(claims, {
@@ -909,10 +905,10 @@ export class RuntimeH05MetricsService extends Context.Service<
                                 return
                             }
                             if (rows.length > 0) {
-                                const lastRow = rows[
-                                    rows.length - 1
-                                ] as StreamRow
-                                updateCursor(lastRow)
+                                const lastRow = rows.at(-1)
+                                if (lastRow !== undefined) {
+                                    updateCursor(lastRow)
+                                }
                                 for (const event of sampleEventsForRows(
                                     rows,
                                     queryState
@@ -929,7 +925,7 @@ export class RuntimeH05MetricsService extends Context.Service<
                                     true
                                 )
                             }
-                            if (signalRef.isDisposed) return
+                            if (signalRef.isDisposed()) return
                             if (
                                 rows.length < pageLimit &&
                                 state.pending === 0

@@ -12,8 +12,8 @@ import { InMemoryDeploymentRunRepository } from '../../repositories/in-memory-de
 
 import { DeploymentReleaseSetService } from './deployment-release-set.service'
 
-import type { DeploymentServiceShape } from '../deployment/deployment.service'
 import type { DeploymentRunRepositoryRequirements } from '../../repositories/deployment-run.repository'
+import type { DeploymentServiceShape } from '../deployment/deployment.service'
 
 const OWNER = 'user-1'
 const PROJECT = 'project-1'

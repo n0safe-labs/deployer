@@ -14,9 +14,8 @@ import {
     runtimeStepUpIssueInputSchema,
 } from '@deployer/runtime-app-contracts/modules/platform-secret-bindings/index'
 
-import type { RuntimeAppAuthErrorBuilders } from './runtime-app.auth'
 import {
-    G03_DELEGATED_REASON,
+    
     authorizeG03Request,
     bodyOf,
     queryOf,
@@ -29,6 +28,7 @@ import {
     RuntimeAppStepUpError,
     RuntimeAppStepUpService,
 } from './runtime-app.step-up.service'
+
 
 const LIST_SCOPES = [
     'secrets.metadata',
@@ -155,13 +155,13 @@ export class RuntimeAppPlatformSecretBindingsController {
             .effect(function* ({ input, context, errors }) {
                 const claims = yield* authorizeG03Request(
                     context,
-                    errors as unknown as RuntimeAppAuthErrorBuilders,
+                    errors,
                     LIST_SCOPES
                 )
                 const service = yield* RuntimeAppPlatformSecretBindingsService
                 const builders = errors as unknown as ErrorBuilders
                 return yield* service
-                    .list(claims, queryOf(input?.query ?? {}, { limit: 20 }))
+                    .list(claims, queryOf(input.query, { limit: 20 }))
                     .pipe(
                         Effect.mapError((error) =>
                             mapSecretBindingError(error, claims, builders)
@@ -177,7 +177,7 @@ export class RuntimeAppPlatformSecretBindingsController {
             .effect(function* ({ input, context, errors }) {
                 const claims = yield* authorizeG03Request(
                     context,
-                    errors as unknown as RuntimeAppAuthErrorBuilders,
+                    errors,
                     READ_SCOPES
                 )
                 const service = yield* RuntimeAppPlatformSecretBindingsService
@@ -199,7 +199,7 @@ export class RuntimeAppPlatformSecretBindingsController {
             .effect(function* ({ input, context, errors }) {
                 const claims = yield* authorizeG03Request(
                     context,
-                    errors as unknown as RuntimeAppAuthErrorBuilders,
+                    errors,
                     []
                 )
                 const builders = errors as unknown as ErrorBuilders

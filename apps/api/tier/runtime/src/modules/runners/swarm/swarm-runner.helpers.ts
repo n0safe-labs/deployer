@@ -12,8 +12,8 @@ import {
 import { requireObjectStoreBindingMetadata } from '../../deployment/storage/buckets/storage-binding-env/storage-binding-env'
 import { assertExecutorLabelAllowed } from '../base/reserved-labels'
 
-import type { RuntimeExecutionInput } from '../runtime-runner.interface'
 import type { FleetAdmissionWorkload } from '../../deployment/services/workload-token/deployment-fleet-admission.rules'
+import type { RuntimeExecutionInput } from '../runtime-runner.interface'
 
 /**
  * The swarm runner's pure decisions: what a task list means, where a workload may be scheduled,

@@ -1,4 +1,4 @@
-import { Context } from 'effect'
+
 import {
     and,
     asc,
@@ -12,7 +12,7 @@ import {
     or,
     sql,
 } from 'drizzle-orm'
-import { randomUUID } from 'node:crypto'
+import { Context } from 'effect'
 
 import type { WorkloadAssertionClaims } from '@deployer/runtime-app-contracts'
 import { deployments } from '@deployer/schema/global/runtime/deployment'
@@ -26,7 +26,6 @@ import {
     runtimeJobAttempts,
     runtimeJobs,
     type RuntimeAppTaskRow,
-    type RuntimeJobAttemptRow,
     type RuntimeJobRow,
 } from '@deployer/schema/global/runtime/runtime-app-jobs'
 import {
@@ -57,7 +56,6 @@ import {
     type RuntimeAppProcessRecord,
     type RuntimeAppTaskRecord,
     type RuntimeEventScope,
-    type RuntimeJobAttemptRecord,
     type RuntimeJobRecord,
     type RuntimePortLeaseRecord,
     type RuntimeScheduleRecord,
@@ -363,6 +361,14 @@ export type RuntimeAppG04RepositoryShape = {
     readonly recordAudit: (event: RuntimeAppG04AuditEvent) => Promise<void>
 }
 
+
+function requireReturnedRow<T>(rows: readonly T[]): T {
+    const row = rows[0]
+    if (row === undefined) {
+        throw new Error('runtime-app insert returned no row')
+    }
+    return row
+}
 function mapProcessRow(row: RuntimeAppProcessRow): RuntimeAppProcessRecord {
     return {
         id: row.id,
@@ -377,9 +383,9 @@ function mapProcessRow(row: RuntimeAppProcessRow): RuntimeAppProcessRecord {
         name: row.name,
         image: row.image,
         imageDigest: row.imageDigest,
-        command: (row.command as string[]) ?? [],
+        command: row.command as string[],
         spec: row.spec as RuntimeAppProcessRecord['spec'],
-        ownershipLabels: (row.ownershipLabels as Record<string, string>) ?? {},
+        ownershipLabels: row.ownershipLabels as Record<string, string>,
         status: row.status,
         containerId: row.containerId,
         exitCode: row.exitCode,
@@ -429,7 +435,7 @@ function mapTaskRow(row: RuntimeAppTaskRow): RuntimeAppTaskRecord {
         nodeId: row.nodeId,
         image: row.image,
         imageDigest: row.imageDigest ?? '',
-        command: (row.command as string[]) ?? [],
+        command: row.command as string[],
         commandDigest: row.commandDigest,
         status: row.status,
         exitCode: row.exitCode,
@@ -484,7 +490,7 @@ function mapJobRow(row: RuntimeJobRow): RuntimeJobRecord {
         workloadId: row.workloadId,
         nodeId: row.nodeId,
         name: row.name,
-        payload: (row.payload as Record<string, unknown>) ?? {},
+        payload: row.payload as Record<string, unknown>,
         idempotencyKey: row.idempotencyKey,
         status: row.status,
         attempts: row.attempts,
@@ -505,26 +511,6 @@ function mapJobRow(row: RuntimeJobRow): RuntimeJobRecord {
     }
 }
 
-function mapAttemptRow(row: RuntimeJobAttemptRow): RuntimeJobAttemptRecord {
-    return {
-        id: row.id,
-        jobId: row.jobId,
-        organizationId: row.organizationId,
-        serviceId: row.serviceId,
-        deploymentId: row.deploymentId,
-        attemptNumber: row.attemptNumber,
-        workerId: row.workerId,
-        status: row.status,
-        leasedAt: row.leasedAt,
-        heartbeatAt: row.heartbeatAt,
-        leaseExpiresAt: row.leaseExpiresAt,
-        finishedAt: row.finishedAt,
-        result: row.result,
-        error: row.error,
-        createdAt: row.createdAt,
-    }
-}
-
 function mapScheduleRow(row: RuntimeAppScheduleRow): RuntimeScheduleRecord {
     return {
         id: row.id,
@@ -541,7 +527,7 @@ function mapScheduleRow(row: RuntimeAppScheduleRow): RuntimeScheduleRecord {
         expression: row.expression,
         timezone: row.timezone,
         overlap: row.overlap,
-        command: (row.command as string[]) ?? [],
+        command: row.command as string[],
         placement: row.placement,
         enabled: row.enabled,
         rowVersion: row.rowVersion,
@@ -552,10 +538,10 @@ function mapScheduleRow(row: RuntimeAppScheduleRow): RuntimeScheduleRecord {
         runCount: row.runCount,
         dispatchLeaseOwner: row.dispatchLeaseOwner ?? null,
         dispatchLeaseExpiresAt: row.dispatchLeaseExpiresAt ?? null,
-        externalClusterId: row.externalClusterId ?? '',
-        externalNamespace: row.externalNamespace ?? '',
-        externalDatacenter: row.externalDatacenter ?? '',
-        externalJobName: row.externalJobName ?? '',
+        externalClusterId: row.externalClusterId,
+        externalNamespace: row.externalNamespace,
+        externalDatacenter: row.externalDatacenter,
+        externalJobName: row.externalJobName,
         createdBy: row.createdBy,
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
@@ -582,8 +568,8 @@ function mapScheduleRunRow(
         finishedAt: row.finishedAt,
         error: row.error,
         externalProvider: row.externalProvider ?? null,
-        externalClusterId: row.externalClusterId ?? '',
-        externalNamespace: row.externalNamespace ?? '',
+        externalClusterId: row.externalClusterId,
+        externalNamespace: row.externalNamespace,
         externalName: row.externalName ?? null,
         externalUid: row.externalUid ?? null,
         externalStatus: row.externalStatus ?? null,
@@ -632,7 +618,7 @@ function scheduleRunPatchValues(
 
 function mapEventRow(row: RuntimeAppEventRow): RuntimeAppEventRecord {
     return {
-        sequence: Number(row.sequence),
+        sequence: row.sequence,
         eventId: row.eventId,
         organizationId: row.organizationId,
         projectId: row.projectId,
@@ -645,7 +631,7 @@ function mapEventRow(row: RuntimeAppEventRow): RuntimeAppEventRecord {
         type: row.type,
         category: row.category,
         source: row.source,
-        payload: (row.payload as Record<string, unknown>) ?? {},
+        payload: row.payload as Record<string, unknown>,
         publishedAt: row.publishedAt,
         createdAt: row.createdAt,
     }
@@ -752,7 +738,7 @@ export class RuntimeAppG04Repository extends Context.Service<
                         sql`${runtimeAppProcesses.status} IN ('starting', 'running')`
                     )
                 )
-            return Number(rows[0]?.count ?? 0)
+            return (rows[0]?.count ?? 0)
         }
 
         async countRecentProcessCreates(
@@ -777,7 +763,7 @@ export class RuntimeAppG04Repository extends Context.Service<
                         sql`${runtimeAppProcesses.createdAt} >= ${since.toISOString()}`
                     )
                 )
-            return Number(rows[0]?.count ?? 0)
+            return (rows[0]?.count ?? 0)
         }
 
         async listProcesses(
@@ -878,7 +864,7 @@ export class RuntimeAppG04Repository extends Context.Service<
                     updatedAt: row.updatedAt,
                 })
                 .returning()
-            return mapProcessRow(rows[0]!)
+            return mapProcessRow(requireReturnedRow(rows))
         }
 
         async updateProcess(
@@ -899,7 +885,7 @@ export class RuntimeAppG04Repository extends Context.Service<
                 updatedAt: patch.updatedAt ?? new Date(),
             }
             for (const key of Object.keys(values)) {
-                if (values[key] === undefined) delete values[key]
+                if (values[key] === undefined) Reflect.deleteProperty(values, key)
             }
             const rows = await this.db
                 .update(runtimeAppProcesses)
@@ -980,7 +966,7 @@ export class RuntimeAppG04Repository extends Context.Service<
                     updatedAt: row.updatedAt,
                 })
                 .returning()
-            return mapTaskRow(rows[0]!)
+            return mapTaskRow(requireReturnedRow(rows))
         }
 
         async getTask(
@@ -1021,7 +1007,7 @@ export class RuntimeAppG04Repository extends Context.Service<
             delete values.deploymentId
             delete values.workloadId
             for (const key of Object.keys(values)) {
-                if (values[key] === undefined) delete values[key]
+                if (values[key] === undefined) Reflect.deleteProperty(values, key)
             }
             const rows = await this.db
                 .update(runtimeAppTasks)
@@ -1111,7 +1097,7 @@ export class RuntimeAppG04Repository extends Context.Service<
                     updatedAt: row.updatedAt,
                 })
                 .returning()
-            return mapLeaseRow(rows[0]!)
+            return mapLeaseRow(requireReturnedRow(rows))
         }
 
         async releasePortLease(
@@ -1208,7 +1194,7 @@ export class RuntimeAppG04Repository extends Context.Service<
                     updatedAt: row.updatedAt,
                 })
                 .returning()
-            return mapJobRow(rows[0]!)
+            return mapJobRow(requireReturnedRow(rows))
         }
 
         async getJob(
@@ -1282,7 +1268,7 @@ export class RuntimeAppG04Repository extends Context.Service<
             delete values.deploymentId
             delete values.workloadId
             for (const key of Object.keys(values)) {
-                if (values[key] === undefined) delete values[key]
+                if (values[key] === undefined) Reflect.deleteProperty(values, key)
             }
             const filters = [eq(runtimeJobs.id, jobId)]
             if (claims !== null) {
@@ -1314,7 +1300,7 @@ export class RuntimeAppG04Repository extends Context.Service<
             delete values.deploymentId
             delete values.workloadId
             for (const key of Object.keys(values)) {
-                if (values[key] === undefined) delete values[key]
+                if (values[key] === undefined) Reflect.deleteProperty(values, key)
             }
             return values
         }
@@ -1938,16 +1924,16 @@ export class RuntimeAppG04Repository extends Context.Service<
                     runCount: row.runCount,
                     dispatchLeaseOwner: row.dispatchLeaseOwner ?? null,
                     dispatchLeaseExpiresAt: row.dispatchLeaseExpiresAt ?? null,
-                    externalClusterId: row.externalClusterId ?? '',
-                    externalNamespace: row.externalNamespace ?? '',
-                    externalDatacenter: row.externalDatacenter ?? '',
-                    externalJobName: row.externalJobName ?? '',
+                    externalClusterId: row.externalClusterId,
+                    externalNamespace: row.externalNamespace,
+                    externalDatacenter: row.externalDatacenter,
+                    externalJobName: row.externalJobName,
                     createdBy: row.createdBy,
                     createdAt: row.createdAt,
                     updatedAt: row.updatedAt,
                 })
                 .returning()
-            return mapScheduleRow(rows[0]!)
+            return mapScheduleRow(requireReturnedRow(rows))
         }
 
         async updateSchedule(
@@ -2139,7 +2125,7 @@ export class RuntimeAppG04Repository extends Context.Service<
                     updatedAt: row.updatedAt,
                 })
                 .returning()
-            return mapScheduleRunRow(rows[0]!)
+            return mapScheduleRunRow(requireReturnedRow(rows))
         }
 
         async updateScheduleRun(

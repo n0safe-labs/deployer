@@ -30,11 +30,8 @@ import {
     type EngineBrokerImageExistsResult,
     type EngineBrokerInspectContainerRequest,
     type EngineBrokerInspectContainerResult,
-    type EngineBrokerListContainersRequest,
     type EngineBrokerListContainersResult,
-    type EngineBrokerListNetworksRequest,
     type EngineBrokerListNetworksResult,
-    type EngineBrokerListServicesRequest,
     type EngineBrokerListServicesResult,
     type EngineBrokerListTasksRequest,
     type EngineBrokerListTasksResult,
@@ -49,7 +46,6 @@ import {
     type EngineBrokerRequest,
     type EngineBrokerStartContainerRequest,
     type EngineBrokerStartContainerResult,
-    type EngineBrokerSwarmNodeIdRequest,
     type EngineBrokerSwarmNodeIdResult,
     type EngineBrokerSuccessResponse,
 } from '@deployer/runtime-contracts/modules/engine-broker'
@@ -147,9 +143,17 @@ export type EngineBrokerClientShape = {
 
 const DEFAULT_TIMEOUT_MS = 5_000
 
+function replaceControlCharacters(value: string): string {
+    let result = ''
+    for (const char of value) {
+        const code = char.charCodeAt(0)
+        result += code <= 0x1f || code === 0x7f ? ' ' : char
+    }
+    return result
+}
+
 function sanitize(value: string, maxLength = 300): string {
-    return value
-        .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    return replaceControlCharacters(value)
         .replace(
             /\b([A-Za-z0-9_.-]*(?:token|secret|password|passwd|api[_-]?key|authorization)[A-Za-z0-9_.-]*\s*[=:]\s*)\S+/gi,
             '$1[REDACTED]'
@@ -464,7 +468,7 @@ export class EngineBrokerClient extends Context.Service<
                     )
                 }
                 const raw = yield* Effect.tryPromise({
-                    try: () => this.send(link, validated.data),
+                    try: (signal) => this.send(link, validated.data, signal),
                     catch: (cause) =>
                         clientError({
                             code: 'unreachable',
@@ -526,7 +530,7 @@ export class EngineBrokerClient extends Context.Service<
                 this.options.env !== undefined
                     ? this.options.env[ENGINE_BROKER_CLIENT_SOCKET_ENV]
                     : (() => {
-                          // eslint-disable-next-line turbo/no-undeclared-env-vars -- engine broker socket mount, not a build input
+                           
                           return process.env[ENGINE_BROKER_CLIENT_SOCKET_ENV]
                       })()
             const raw =
@@ -550,18 +554,22 @@ export class EngineBrokerClient extends Context.Service<
 
         private async send(
             link: ClientLink<ClientContext>,
-            request: EngineBrokerRequest
+            request: EngineBrokerRequest,
+            signal: AbortSignal
         ): Promise<unknown> {
+            signal.throwIfAborted()
             const pooled = link as ClientLink<ClientContext> & {
                 closeAll?: () => Promise<void>
             }
             try {
                 const client =
                     createMeshClient<AdminNodeAgentEngineBrokerApi>(link)
-                return await withTimeout(
+                const result = await withTimeout(
                     Effect.runPromise(client.engineBroker.execute(request)),
                     this.timeoutMs
                 )
+                signal.throwIfAborted()
+                return result
             } finally {
                 if (typeof pooled.closeAll === 'function') {
                     await pooled.closeAll().catch(() => undefined)

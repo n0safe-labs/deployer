@@ -182,10 +182,8 @@ function eventFromRow(
     row: typeof runtimeAppWatchEvents.$inferSelect
 ): RuntimeAppWatchEventRecord {
     const event =
-        typeof row.event === 'object' &&
-        row.event !== null &&
-        !Array.isArray(row.event)
-            ? (row.event as Record<string, unknown>)
+        typeof row.event === 'object' && !Array.isArray(row.event)
+            ? row.event
             : {}
     const changedKeys = Array.isArray(row.changedKeys)
         ? row.changedKeys.filter(

@@ -1,18 +1,19 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import {
-    DeploymentFleetAdmissionDependencyError,
-    DeploymentFleetAdmissionError,
-    WorkloadCredentialTargetError,
-} from './workload-credential-lifecycle.errors'
-import type { FleetAdmissionSnapshot } from './deployment-fleet-admission.rules'
-import {
     extractPersistedPlacement,
     parsePlacementConstraint,
     resolveDeploymentCredentialPlacement,
     type PlacementClusterNode,
 } from './deployment-credential-placement.resolver'
+import {
+    DeploymentFleetAdmissionDependencyError,
+    DeploymentFleetAdmissionError,
+    WorkloadCredentialTargetError,
+} from './workload-credential-lifecycle.errors'
 import { WorkloadCredentialSyncError } from './workload-token.errors'
+
+import type { FleetAdmissionSnapshot } from './deployment-fleet-admission.rules'
 
 const node = (
     overrides: Partial<PlacementClusterNode> & { readonly nodeId: string }
@@ -164,8 +165,8 @@ describe('resolveDeploymentCredentialPlacement', () => {
     ) =>
         resolveDeploymentCredentialPlacement({
             deploymentId: 'dep-1',
-            loadManifest: async () => manifest,
-            loadNodes: async () => nodes,
+            loadManifest: () => Promise.resolve(manifest),
+            loadNodes: () => Promise.resolve(nodes),
         })
 
     it('matches node.labels.*, node.id, hostname, role and != constraints', async () => {
@@ -288,21 +289,23 @@ describe('resolveDeploymentCredentialPlacement', () => {
     it('maps manifest and inventory read failures to typed sync errors', async () => {
         const manifestFailure = await resolveDeploymentCredentialPlacement({
             deploymentId: 'dep-1',
-            loadManifest: async () => {
+            loadManifest: () => {
                 throw new Error('manifest database down')
             },
-            loadNodes: async () => inventory,
+            loadNodes: () => Promise.resolve(inventory),
         }).catch((cause: unknown) => cause)
         expect(manifestFailure).toBeInstanceOf(WorkloadCredentialSyncError)
         expect((manifestFailure as Error).message).toContain('dep-1')
 
         const inventoryFailure = await resolveDeploymentCredentialPlacement({
             deploymentId: 'dep-1',
-            loadManifest: async () =>
-                manifestWithPlacement({
-                    constraints: ['node.labels.zone == eu-west'],
-                }),
-            loadNodes: async () => {
+            loadManifest: () =>
+                Promise.resolve(
+                    manifestWithPlacement({
+                        constraints: ['node.labels.zone == eu-west'],
+                    })
+                ),
+            loadNodes: () => {
                 throw new Error('cluster inventory down')
             },
         }).catch((cause: unknown) => cause)
@@ -358,9 +361,9 @@ describe('resolveDeploymentCredentialPlacement', () => {
         ) =>
             resolveDeploymentCredentialPlacement({
                 deploymentId: 'dep-1',
-                loadManifest: async () => manifest,
-                loadNodes: async () => nodes,
-                loadAdmission: async () => snapshot,
+                loadManifest: () => Promise.resolve(manifest),
+                loadNodes: () => Promise.resolve(nodes),
+                loadAdmission: () => Promise.resolve(snapshot),
             })
 
         const enabledAllocation = {

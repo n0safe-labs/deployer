@@ -3,16 +3,16 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { Effect } from 'effect'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 
 import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 
 import { RuntimeDb } from '../../../../core/database/runtime-db'
 import { DatabasePreDeploySnapshotService } from '../../../database/services/database-pre-deploy-snapshot.service'
 import { RunnerEnvPort } from '../../../runners/runners.ports'
-import { buildWorkloadToken } from '../workload-token/workload-token'
 import { RuntimeDoorProvisioningService } from '../runtime-door-provisioning/runtime-door-provisioning.service'
 import { WorkloadCredentialTargetError } from '../workload-token/workload-credential-lifecycle.errors'
+import { buildWorkloadToken } from '../workload-token/workload-token'
 import { WorkloadCredentialSyncError } from '../workload-token/workload-token.errors'
 
 import {
@@ -27,7 +27,7 @@ describe('DeploymentExecutionWorkflow', () => {
     let deploymentRepository: {
         findById: ReturnType<typeof vi.fn>
         findLatestSuccessfulDeployment: ReturnType<typeof vi.fn>
-        findDeploymentManifest: ReturnType<typeof vi.fn>
+        findDeploymentManifest: Mock<(deploymentId: string) => Promise<unknown>>
         getServiceProjectId: ReturnType<typeof vi.fn>
         getRuntimeConfigurationSeed: ReturnType<typeof vi.fn>
         getProjectStorageBytes: ReturnType<typeof vi.fn>
@@ -113,9 +113,7 @@ describe('DeploymentExecutionWorkflow', () => {
     ) => typeof service
 
     afterEach(async () => {
-        if (tokenRootDir !== undefined) {
-            await rm(tokenRootDir, { recursive: true, force: true })
-        }
+        await rm(tokenRootDir, { recursive: true, force: true })
     })
 
     beforeEach(async () => {
@@ -123,7 +121,7 @@ describe('DeploymentExecutionWorkflow', () => {
         tokenFileBaseDir = tokenRootDir
         clusterNodeRows = []
         workloadTokenService = {
-            issueForDeployment: async (input) => {
+            issueForDeployment: (input) => {
                 const built = buildWorkloadToken(
                     'test-platform-secret',
                     {
@@ -158,7 +156,7 @@ describe('DeploymentExecutionWorkflow', () => {
                     overlapExpiresAt: null,
                     revokedAt: null,
                 }
-                return {
+                return Promise.resolve({
                     token: built.token,
                     credential,
                     snapshot: {
@@ -166,9 +164,9 @@ describe('DeploymentExecutionWorkflow', () => {
                         syncedAt: Date.now(),
                         credentials: [credential],
                     },
-                }
+                })
             },
-            revokeCredential: async () => ({
+            revokeCredential: () => Promise.resolve({
                 credential: {
                     credentialId: 'workload-credential-1',
                     tokenHash: 'a'.repeat(64),
@@ -305,7 +303,7 @@ describe('DeploymentExecutionWorkflow', () => {
                 healthCheckUrl: null,
             }),
             findLatestSuccessfulDeployment: vi.fn().mockResolvedValue(null),
-            findDeploymentManifest: vi.fn().mockResolvedValue(null),
+            findDeploymentManifest: vi.fn<(deploymentId: string) => Promise<unknown>>().mockResolvedValue(null),
             getServiceProjectId: vi.fn().mockResolvedValue('project-1'),
             getRuntimeConfigurationSeed: vi.fn().mockResolvedValue(null),
             getProjectStorageBytes: vi.fn().mockResolvedValue(null),
@@ -390,7 +388,7 @@ describe('DeploymentExecutionWorkflow', () => {
                         fn({
                             select: () => ({
                                 from: () => ({
-                                    where: async () => clusterNodeRows,
+                                    where: () => clusterNodeRows,
                                 }),
                             }),
                         }),
@@ -1433,7 +1431,7 @@ describe('DeploymentExecutionWorkflow', () => {
     })
 
     it('keeps explicit result target and placement ids over persisted placement', async () => {
-        const resolvePlacement = vi.fn(async () => ['node-persisted'])
+        const resolvePlacement = vi.fn(() => Promise.resolve(['node-persisted']))
         service = buildService({ resolveCredentialPlacement: resolvePlacement })
         deploymentRepository.findDeploymentManifest.mockResolvedValue({
             manifest: {
@@ -1471,7 +1469,7 @@ describe('DeploymentExecutionWorkflow', () => {
     })
 
     it('keeps explicit target ids over placement resolution', async () => {
-        const resolvePlacement = vi.fn(async () => ['node-persisted'])
+        const resolvePlacement = vi.fn(() => Promise.resolve(['node-persisted']))
         service = buildService({ resolveCredentialPlacement: resolvePlacement })
         const issueCalls: unknown[] = []
         const original = workloadTokenService.issueForDeployment
@@ -1694,7 +1692,7 @@ describe('DeploymentExecutionWorkflow', () => {
     })
 
     it('fails the deployment with the typed sync error when target sync is unavailable', async () => {
-        workloadTokenService.issueForDeployment = async () => {
+        workloadTokenService.issueForDeployment = () => {
             throw new WorkloadCredentialSyncError({
                 reason: 'node node-a (admin socket /run/admin.sock): connection refused',
             })

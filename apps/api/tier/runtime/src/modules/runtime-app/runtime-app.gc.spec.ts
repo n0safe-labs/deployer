@@ -1078,7 +1078,7 @@ describe('RuntimeAppGcService lease and store failures', () => {
         })
         let renewCalls = 0
         const originalRenew = h.repo.renewLease.bind(h.repo)
-        h.repo.renewLease = async (input) => {
+        h.repo.renewLease = (input) => {
             renewCalls += 1
             return originalRenew(input)
         }
@@ -1190,7 +1190,7 @@ describe('RuntimeAppGcService lease and store failures', () => {
         })
         let expireCalls = 0
         const originalExpire = h.repo.expireJob.bind(h.repo)
-        h.repo.expireJob = async (input) => {
+        h.repo.expireJob = (input) => {
             expireCalls += 1
             if (expireCalls === 2) {
                 throw new Error('mid-run failure')

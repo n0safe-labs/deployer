@@ -6,9 +6,9 @@ import {
     DeploymentRepositoryPort,
     ImageAutoUpdateDeploymentsPort,
 } from '../../ports/deployment.ports'
+import { RegistryImageDigest } from '../registry-image-digest/registry-image-digest.service'
 
 import { DeploymentImageAutoUpdate } from './deployment-image-auto-update.service'
-import { RegistryImageDigest } from '../registry-image-digest/registry-image-digest.service'
 
 import type { ImageAutoUpdateCandidate } from '../../repositories/deployment.repository'
 

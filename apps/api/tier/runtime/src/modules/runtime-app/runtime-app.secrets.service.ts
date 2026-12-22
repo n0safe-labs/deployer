@@ -21,15 +21,7 @@ import {
     externalSecretProviderFor,
     parseExternalSecretReference,
 } from '../secrets-providers/external-secret-reference'
-import {
-    classifySecretValue,
-    envRef,
-    parsePlatformSecretRef,
-    platformSecretRef,
-    resolveSecretGrant,
-    resolveSecretGrantPolicy,
-    secretNameRef,
-} from './runtime-app.secrets.rules'
+
 import {
     appSecretRef,
     parseAppSecretRef,
@@ -40,6 +32,15 @@ import {
     type RuntimeSecretEnvironmentVariableRow,
     type RuntimeSecretReferenceBindingRow,
 } from './runtime-app.secrets.repository'
+import {
+    classifySecretValue,
+    envRef,
+    parsePlatformSecretRef,
+    platformSecretRef,
+    resolveSecretGrant,
+    resolveSecretGrantPolicy,
+    secretNameRef,
+} from './runtime-app.secrets.rules'
 
 /** Typed 400: malformed or missing secret ref input. */
 export class RuntimeAppSecretsInvalidArgumentError extends Error {
@@ -893,21 +894,36 @@ export class RuntimeAppSecretsService extends Context.Service<
                 )
                 const entries = buildMetadataEntries(scope, claims, now)
                 if (repository.ownedSecrets !== undefined) {
-                    const ownedRows = yield* attemptStore(() =>
-                        repository.ownedSecrets!(claims)
-                    )
+                    const ownedRows = yield* attemptStore(() => {
+                        if (repository.ownedSecrets === undefined) {
+                            return Promise.reject(
+                                new Error('ownedSecrets unavailable')
+                            )
+                        }
+                        return repository.ownedSecrets(claims)
+                    })
                     for (const row of ownedRows) {
                         const ref = appSecretRef(row.name)
                         if (entries.has(ref)) continue
                         const binding =
                             repository.ownedBindingForDeployment === undefined
                                 ? null
-                                : yield* attemptStore(() =>
-                                      repository.ownedBindingForDeployment!(
+                                : yield* attemptStore(() => {
+                                      if (
+                                          repository.ownedBindingForDeployment ===
+                                          undefined
+                                      ) {
+                                          return Promise.reject(
+                                              new Error(
+                                                  'ownedBindingForDeployment unavailable'
+                                              )
+                                          )
+                                      }
+                                      return repository.ownedBindingForDeployment(
                                           claims,
                                           row.id
                                       )
-                                  )
+                                  })
                         const bindingActive =
                             binding !== null &&
                             binding.status === 'active' &&
@@ -949,11 +965,11 @@ export class RuntimeAppSecretsService extends Context.Service<
                     let refusal = entry.refusal
                     if (!decision.allowRead) {
                         readable = false
-                        if (refusal === null) refusal = readForbiddenRefusal()
+                        refusal ??= readForbiddenRefusal();
                     }
                     if (!decision.allowRotate) {
                         rotatable = false
-                        if (refusal === null) refusal = rotateForbiddenRefusal()
+                        refusal ??= rotateForbiddenRefusal();
                     }
                     secrets.push({
                         ...entry,
@@ -1024,13 +1040,22 @@ export class RuntimeAppSecretsService extends Context.Service<
                     const owned =
                         repository.ownedSecretByName === undefined
                             ? null
-                            : yield* attemptStore(() =>
-                                  repository.ownedSecretByName!(
+                            : yield* attemptStore(() => {
+                                  if (
+                                      repository.ownedSecretByName === undefined
+                                  ) {
+                                      return Promise.reject(
+                                          new Error(
+                                              'ownedSecretByName unavailable'
+                                          )
+                                      )
+                                  }
+                                  return repository.ownedSecretByName(
                                       claims,
                                       appSecretName
                                   )
-                              )
-                    if (owned === null || owned.status !== 'active') {
+                              })
+                    if (owned?.status !== 'active') {
                         return yield* fail(
                             'failed',
                             ref,
@@ -1042,12 +1067,22 @@ export class RuntimeAppSecretsService extends Context.Service<
                     const binding =
                         repository.ownedBindingForDeployment === undefined
                             ? null
-                            : yield* attemptStore(() =>
-                                  repository.ownedBindingForDeployment!(
+                            : yield* attemptStore(() => {
+                                  if (
+                                      repository.ownedBindingForDeployment ===
+                                      undefined
+                                  ) {
+                                      return Promise.reject(
+                                          new Error(
+                                              'ownedBindingForDeployment unavailable'
+                                          )
+                                      )
+                                  }
+                                  return repository.ownedBindingForDeployment(
                                       claims,
                                       owned.id
                                   )
-                              )
+                              })
                     if (binding === null) {
                         return yield* fail(
                             'failed',
@@ -1133,14 +1168,24 @@ export class RuntimeAppSecretsService extends Context.Service<
                     const reusableLease =
                         repository.activeReadLeaseForBinding === undefined
                             ? null
-                            : yield* attemptStore(() =>
-                                  repository.activeReadLeaseForBinding!(
+                            : yield* attemptStore(() => {
+                                  if (
+                                      repository.activeReadLeaseForBinding ===
+                                      undefined
+                                  ) {
+                                      return Promise.reject(
+                                          new Error(
+                                              'activeReadLeaseForBinding unavailable'
+                                          )
+                                      )
+                                  }
+                                  return repository.activeReadLeaseForBinding(
                                       claims,
                                       ref,
                                       binding.id,
                                       now
                                   )
-                              )
+                              })
                     let leaseId: string
                     let issuedAt: Date
                     let expiresAt: Date
@@ -1349,7 +1394,6 @@ export class RuntimeAppSecretsService extends Context.Service<
                     }).pipe(Effect.catch(() => Effect.succeed(null)))
                     if (
                         resolved === null ||
-                        resolved === undefined ||
                         resolved.trim().length === 0
                     ) {
                         return yield* fail(
@@ -1475,7 +1519,7 @@ export class RuntimeAppSecretsService extends Context.Service<
                         error
                     )
 
-                const rawRef = (input.ref ?? '').trim()
+                const rawRef = input.ref.trim()
                 if (rawRef.length === 0) {
                     return yield* fail(
                         'failed',

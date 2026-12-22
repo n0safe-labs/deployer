@@ -77,26 +77,21 @@ function wal(
 
 describe('platform PITR rules', () => {
     it('validates archive volume, destination labels and storage keys', () => {
-        expect(() =>
-            assertPlatformPitrArchiveVolume(ARCHIVE_VOLUME)
+        expect(() => { assertPlatformPitrArchiveVolume(ARCHIVE_VOLUME); }
         ).not.toThrow()
-        expect(() => assertPlatformPitrArchiveVolume('../wal')).toThrow(
+        expect(() => { assertPlatformPitrArchiveVolume('../wal'); }).toThrow(
             /valid Docker volume/
         )
-        expect(() =>
-            assertPlatformPitrArchiveDestination('local-volume')
+        expect(() => { assertPlatformPitrArchiveDestination('local-volume'); }
         ).not.toThrow()
-        expect(() =>
-            assertPlatformPitrArchiveDestination('s3://key:secret@bucket/wal')
+        expect(() => { assertPlatformPitrArchiveDestination('s3://key:secret@bucket/wal'); }
         ).toThrow(/must not contain credentials/)
         expect(platformPitrBaseBackupStorageKey(BASE_ID)).toBe(
             `base/${BASE_ID}`
         )
-        expect(() =>
-            assertPlatformPitrBaseBackupStorageKey(`base/${BASE_ID}`)
+        expect(() => { assertPlatformPitrBaseBackupStorageKey(`base/${BASE_ID}`); }
         ).not.toThrow()
-        expect(() =>
-            assertPlatformPitrBaseBackupStorageKey('base/../../etc')
+        expect(() => { assertPlatformPitrBaseBackupStorageKey('base/../../etc'); }
         ).toThrow(/valid platform PITR base-backup storage key/)
         expect(platformPitrScratchVolumeName('abcdef0123456789')).toBe(
             'deployer-platform-pitr-restore-abcdef0123456789'

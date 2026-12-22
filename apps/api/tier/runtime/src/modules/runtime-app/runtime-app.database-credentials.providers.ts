@@ -24,12 +24,12 @@ export function liveDatabaseConnectionDeliveryConfig(
     env: Record<string, string | undefined> = process.env
 ): RuntimeDatabaseConnectionDeliveryConfig {
     const mount =
-        env['DEPLOYER_DATABASE_CONNECTION_MOUNT_DIR']?.trim() ||
-        env['DATABASE_CONNECTION_DELIVERY_MOUNT_DIR']?.trim() ||
-        env['DATABASE_CREDENTIAL_MOUNT_DIR']?.trim() ||
+        (env.DEPLOYER_DATABASE_CONNECTION_MOUNT_DIR?.trim() ??
+        env.DATABASE_CONNECTION_DELIVERY_MOUNT_DIR?.trim()) ??
+        env.DATABASE_CREDENTIAL_MOUNT_DIR?.trim() ??
         ''
     const target =
-        env['DEPLOYER_DATABASE_CONNECTION_TARGET_DIR']?.trim() || null
+        env.DEPLOYER_DATABASE_CONNECTION_TARGET_DIR?.trim() ?? null
     return {
         mountDir: mount === '' ? null : mount,
         targetDir: target,

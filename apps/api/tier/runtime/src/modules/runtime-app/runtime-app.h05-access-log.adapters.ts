@@ -1,7 +1,7 @@
 import { Effect, Context } from 'effect'
 
-import type { AccessLogSource } from '@deployer/runtime-app-contracts/modules/access-log/index'
 import type { DockerEngineShape } from '@deployer/docker'
+import type { AccessLogSource } from '@deployer/runtime-app-contracts/modules/access-log/index'
 
 import {
     resolveKubernetesClusterConfig,
@@ -13,6 +13,7 @@ import {
     type NomadClusterConfig,
     type NomadEnvKey,
 } from '../runners/nomad/nomad-cluster-config'
+
 import {
     parseAccessLogLines,
     type AccessLogFormat,
@@ -204,11 +205,11 @@ export function liveDockerAccessLogPort(
             )
             return containers.map((container) => ({
                 id: container.Id,
-                name: (container.Names?.[0] ?? container.Id)
+                name: (container.Names[0] ?? container.Id)
                     .replace(/^\//, '')
                     .split('.')[0],
                 image: container.Image,
-                labels: container.Labels ?? {},
+                labels: container.Labels,
             }))
         },
         inspectContainer: async (id) => {
@@ -218,9 +219,9 @@ export function liveDockerAccessLogPort(
             return {
                 Args: inspected.Args,
                 Config: {
-                    Cmd: inspected.Config?.Cmd,
-                    Image: inspected.Config?.Image,
-                    Labels: inspected.Config?.Labels,
+                    Cmd: inspected.Config.Cmd,
+                    Image: inspected.Config.Image,
+                    Labels: inspected.Config.Labels,
                 },
                 Name: inspected.Name,
             }
@@ -265,7 +266,7 @@ export function createTraefikAccessLogAdapter(input: {
     return {
         source: 'traefik',
         async collectOnce(request) {
-            let containers: readonly DockerAccessLogContainer[] = []
+            let containers: readonly DockerAccessLogContainer[]
             try {
                 const labelled = await input.docker.listContainers({
                     labels: [`${INGRESS_ROLE_LABEL}=ingress`],
@@ -402,7 +403,7 @@ export function createDockerAccessLogAdapter(input: {
     return {
         source: 'docker',
         async collectOnce(request) {
-            let containers: DockerAccessLogContainer[] = []
+            const containers: DockerAccessLogContainer[] = []
             try {
                 const byAccess = await input.docker.listContainers({
                     labels: ['deployer.access_log=true'],
@@ -912,7 +913,7 @@ export function liveNomadAccessLogRuntime(
                     `Nomad job list failed: HTTP ${String(jobsResponse.status)}`
                 )
             }
-            const jobs = (await jobsResponse.json()) as unknown
+            const jobs = (await jobsResponse.json())
             if (!Array.isArray(jobs)) return []
             const allocations: NomadAccessLogAllocation[] = []
             for (const job of jobs.slice(0, 100)) {
@@ -930,7 +931,7 @@ export function liveNomadAccessLogRuntime(
                     { headers: nomadHeaders(config) }
                 )
                 if (!allocResponse.ok) continue
-                const list = (await allocResponse.json()) as unknown
+                const list = (await allocResponse.json())
                 if (!Array.isArray(list)) continue
                 for (const item of list.slice(0, 50)) {
                     if (typeof item !== 'object' || item === null) continue
@@ -947,7 +948,7 @@ export function liveNomadAccessLogRuntime(
                         typeof alloc.TaskStates === 'object' &&
                         alloc.TaskStates !== null
                             ? Object.keys(
-                                  alloc.TaskStates as Record<string, unknown>
+                                  alloc.TaskStates
                               )
                             : []
                     const task =

@@ -31,6 +31,7 @@ import {
     type FakeEngine,
     type MemoryG04Repository,
 } from './runtime-app.g04.test-helpers'
+import { RuntimeAppPortLeasesService } from './runtime-app.port-leases.service'
 import {
     RUNTIME_APP_PROCESS_APPROVAL_DEPENDENCY,
     RUNTIME_APP_PROCESS_CREATE_ACTION,
@@ -51,7 +52,6 @@ import {
     RuntimeAppEgressDefaultDenyPort,
     type RuntimeAppEgressDefaultDenyPortShape,
 } from './runtime-app.process-egress.port'
-import { RuntimeAppPortLeasesService } from './runtime-app.port-leases.service'
 import {
     RuntimeAppProcessesService,
     type ProcessLogStreamItem,
@@ -115,7 +115,7 @@ function makeHarness(
     })
     const provide = <A, E>(effect: Effect.Effect<A, E, unknown>) =>
         Effect.runPromise(
-            (effect as Effect.Effect<A, E, never>).pipe(
+            (effect as Effect.Effect<A, E>).pipe(
                 Effect.provide(context as never)
             )
         )
@@ -302,7 +302,7 @@ describe('G04 processes service', () => {
         if (!quota.ok) {
             expect(quota.error).toBeInstanceOf(RuntimeAppG03QuotaExceededError)
             expect(
-                (quota.error as RuntimeAppG03QuotaExceededError).reason
+                (quota.error).reason
             ).toBe('quota_exceeded')
         }
 
@@ -328,7 +328,7 @@ describe('G04 processes service', () => {
         expect(rate.ok).toBe(false)
         if (!rate.ok) {
             expect(rate.error).toBeInstanceOf(RuntimeAppG03QuotaExceededError)
-            expect((rate.error as RuntimeAppG03QuotaExceededError).reason).toBe(
+            expect((rate.error).reason).toBe(
                 'rate_limit_exceeded'
             )
         }
@@ -354,7 +354,7 @@ describe('G04 processes service', () => {
         expect(kill.ok).toBe(false)
         if (!kill.ok) {
             expect(kill.error).toBeInstanceOf(RuntimeAppG03PreconditionError)
-            expect((kill.error as RuntimeAppG03PreconditionError).reason).toBe(
+            expect((kill.error).reason).toBe(
                 'kill_switch_enabled'
             )
         }
@@ -381,10 +381,10 @@ describe('G04 processes service', () => {
         if (!cosign.ok) {
             expect(cosign.error).toBeInstanceOf(RuntimeAppG03PreconditionError)
             expect(
-                (cosign.error as RuntimeAppG03PreconditionError).reason
+                (cosign.error).reason
             ).toBe('cosign_enforce_unavailable')
             expect(
-                (cosign.error as RuntimeAppG03PreconditionError).details
+                (cosign.error).details
             ).toMatchObject({
                 dependency: 'cosign-enforce',
                 manualPath: expect.stringContaining('Operator → Images'),
@@ -413,10 +413,10 @@ describe('G04 processes service', () => {
         expect(egress.ok).toBe(false)
         if (!egress.ok) {
             expect(
-                (egress.error as RuntimeAppG03PreconditionError).reason
+                (egress.error).reason
             ).toBe('egress_default_deny_unavailable')
             expect(
-                (egress.error as RuntimeAppG03PreconditionError).details
+                (egress.error).details
             ).toMatchObject({
                 dependency: 'egress-default-deny',
                 manualPath: expect.stringContaining('NODE_AGENT_SOCKET'),
@@ -436,7 +436,7 @@ describe('G04 processes service', () => {
         expect(policy.ok).toBe(false)
         if (!policy.ok) {
             expect(
-                (policy.error as RuntimeAppG03PreconditionError).reason
+                (policy.error).reason
             ).toBe('image_policy_unavailable')
         }
 
@@ -452,7 +452,7 @@ describe('G04 processes service', () => {
         expect(down.ok).toBe(false)
         if (!down.ok) {
             expect(down.error).toBeInstanceOf(RuntimeAppG03UnavailableError)
-            expect((down.error as RuntimeAppG03UnavailableError).reason).toBe(
+            expect((down.error).reason).toBe(
                 'engine_unavailable'
             )
         }
@@ -472,7 +472,7 @@ describe('G04 processes service', () => {
         expect(result.ok).toBe(false)
         if (!result.ok) {
             expect(result.error).toBeInstanceOf(RuntimeAppG03ForbiddenError)
-            expect((result.error as RuntimeAppG03ForbiddenError).reason).toBe(
+            expect((result.error).reason).toBe(
                 'ownership_mismatch'
             )
         }
@@ -578,7 +578,7 @@ describe('G04 processes service', () => {
         expect(disabled.ok).toBe(false)
         if (!disabled.ok) {
             expect(
-                (disabled.error as RuntimeAppG03PreconditionError).reason
+                (disabled.error).reason
             ).toBe('exec_disabled')
         }
 
@@ -633,7 +633,7 @@ describe('G04 processes service', () => {
         )
         expect(approval.ok).toBe(false)
         if (!approval.ok) {
-            const error = approval.error as RuntimeAppG03PreconditionError
+            const error = approval.error
             expect(error.reason).toBe('approval_required')
             expect(error.details).toMatchObject({
                 dependency: RUNTIME_APP_PROCESS_APPROVAL_DEPENDENCY,
@@ -706,7 +706,7 @@ describe('G04 processes service', () => {
             ttlSeconds: 3600,
         })
         if (!result.ok) {
-            const error = result.error as RuntimeAppG03PreconditionError
+            const error = result.error
             expect(error.reason).toBe('approval_required')
             expect(error.details).toMatchObject({
                 dependency: RUNTIME_APP_PROCESS_APPROVAL_DEPENDENCY,
@@ -794,7 +794,7 @@ describe('G04 processes service', () => {
         expect(refused.ok).toBe(false)
         if (!refused.ok) {
             expect(
-                (refused.error as RuntimeAppG03PreconditionError).reason
+                (refused.error).reason
             ).toBe('cosign_enforce_unavailable')
         }
         expect(unavailable.repo.state.processes).toHaveLength(0)
@@ -863,7 +863,7 @@ describe('G04 processes service', () => {
         expect(invalid.ok).toBe(false)
         if (!invalid.ok) {
             expect(
-                (invalid.error as RuntimeAppG03InvalidArgumentError).reason
+                (invalid.error).reason
             ).toBe('invalid_cursor')
         }
 
@@ -915,7 +915,7 @@ describe('G04 processes service', () => {
         expect(denied.ok).toBe(false)
         if (!denied.ok) {
             expect(
-                (denied.error as RuntimeAppG03PreconditionError).reason
+                (denied.error).reason
             ).toBe('command_not_allowed')
         }
 
@@ -926,7 +926,7 @@ describe('G04 processes service', () => {
         expect(noImage.ok).toBe(false)
         if (!noImage.ok) {
             expect(
-                (noImage.error as RuntimeAppG03PreconditionError).reason
+                (noImage.error).reason
             ).toBe('image_unavailable')
         }
         h.repo.state.workloadImage = {
@@ -953,13 +953,6 @@ describe('G04 processes service', () => {
 
         // TTL expiry on a still-pending task.
         const expiredTaskId = '77777777-7777-4777-8777-777777777777'
-        const base = {
-            ...task,
-            taskId: expiredTaskId,
-            status: 'pending' as const,
-            expiresAt: new Date(NOW.getTime() - 1000).toISOString(),
-        }
-        void base
         const taskRow = h.repo.state.tasks[0]!
         h.repo.state.tasks.push({
             ...taskRow,
@@ -1000,7 +993,7 @@ describe('G04 port leases service', () => {
         expect(duplicate.ok).toBe(false)
         if (!duplicate.ok) {
             expect(duplicate.error).toBeInstanceOf(RuntimeAppG03ConflictError)
-            expect((duplicate.error as RuntimeAppG03ConflictError).reason).toBe(
+            expect((duplicate.error).reason).toBe(
                 'port_lease_conflict'
             )
         }
@@ -1016,7 +1009,7 @@ describe('G04 port leases service', () => {
         expect(nodeConflict.ok).toBe(false)
         if (!nodeConflict.ok) {
             expect(
-                (nodeConflict.error as RuntimeAppG03ConflictError).reason
+                (nodeConflict.error).reason
             ).toBe('node_port_conflict')
         }
 

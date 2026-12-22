@@ -1,7 +1,6 @@
 import { isRecord } from '@n0safe-labs/type-guards'
 
 import { canonicalJson } from '@deployer/capabilities'
-import { sha256Hex } from '@deployer/shared-utils/hash-node'
 import type {
     AutoscalingPolicy,
     AutoSleepSchedule,
@@ -35,6 +34,7 @@ import {
     serviceSidecarsSchema,
 } from '@deployer/contracts-entities'
 import type { DeploymentTriggerSource } from '@deployer/runtime-contracts/modules/deployment/crud'
+import { sha256Hex } from '@deployer/shared-utils/hash-node'
 
 import { RuntimeInvalid } from '../../../../core/runtime.errors'
 import {
@@ -42,7 +42,6 @@ import {
     summarizeServicePatches,
     type AppliedServicePatch,
 } from '../../builders/service-patches/service-patches'
-
 import { resolveSecurityScanPolicy } from '../deployment-security-scan/deployment-security-scan.policy'
 import { resolveSupplyChainPolicy } from '../deployment-supply-chain.policy'
 

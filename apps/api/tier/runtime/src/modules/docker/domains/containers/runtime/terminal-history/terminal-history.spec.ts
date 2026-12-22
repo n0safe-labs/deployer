@@ -10,17 +10,17 @@ import { DockerContainers } from '../../orchestration/docker-containers/docker-c
 import { TerminalSessionManager } from '../docker-terminal-session-manager/docker-terminal-session-manager'
 
 import {
-    boundTerminalHistoryData,
-    MAX_TERMINAL_HISTORY_EVENT_CHARS,
-    redactTerminalSecrets,
-} from './terminal-redaction'
-import {
     DrizzleTerminalHistoryRepository,
     TerminalHistoryRepository,
     type PersistedTerminalEvent,
     type PersistedTerminalSession,
     type TerminalHistoryRepositoryShape,
 } from './terminal-history.repository'
+import {
+    boundTerminalHistoryData,
+    MAX_TERMINAL_HISTORY_EVENT_CHARS,
+    redactTerminalSecrets,
+} from './terminal-redaction'
 
 describe('terminal history redaction and bounds', () => {
     it('redacts tokens, bearer headers, private keys and connection-string passwords', () => {
@@ -54,10 +54,11 @@ type Store = {
 
 function memoryPort(store: Store) {
     return {
-        createSession: async (session: PersistedTerminalSession) => {
+        createSession: (session: PersistedTerminalSession) => {
             store.sessions.set(session.sessionId, { ...session })
+            return Promise.resolve()
         },
-        appendEvent: async (event: PersistedTerminalEvent) => {
+        appendEvent: (event: PersistedTerminalEvent) => {
             if (
                 store.events.some(
                     (entry) =>
@@ -65,7 +66,7 @@ function memoryPort(store: Store) {
                         entry.sequence === event.sequence
                 )
             ) {
-                return
+                return Promise.resolve()
             }
             store.events.push({ ...event })
             const session = store.sessions.get(event.sessionId)
@@ -78,8 +79,9 @@ function memoryPort(store: Store) {
                     ),
                 })
             }
+            return Promise.resolve()
         },
-        closeSession: async (input: {
+        closeSession: (input: {
             sessionId: string
             closedAt: Date
             closeReason: string
@@ -98,6 +100,7 @@ function memoryPort(store: Store) {
                     ),
                 })
             }
+            return Promise.resolve()
         },
     }
 }

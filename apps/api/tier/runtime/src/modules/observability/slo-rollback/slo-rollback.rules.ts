@@ -77,10 +77,11 @@ export function validateSloRollbackPolicyConfig(
     if (typeof input.enabled !== 'boolean') {
         return 'enabled must be a boolean'
     }
-    const objective = input.objective
-    if (typeof objective !== 'object' || objective === null) {
+    const rawObjective: unknown = input.objective
+    if (typeof rawObjective !== 'object' || rawObjective === null) {
         return 'objective is required'
     }
+    const objective = input.objective
     if (
         typeof objective.metric !== 'string' ||
         objective.metric.trim().length === 0 ||
@@ -105,17 +106,19 @@ export function validateSloRollbackPolicyConfig(
     ) {
         return 'objective.target must be greater than 0 and less than 1'
     }
-    if (!Array.isArray(input.windows)) {
+    const rawWindows: unknown = input.windows
+    if (!Array.isArray(rawWindows)) {
         return 'windows must be an array'
     }
+    const windows = input.windows
     if (
-        input.windows.length < 1 ||
-        input.windows.length > SLO_ROLLBACK_MAX_WINDOWS
+        windows.length < 1 ||
+        windows.length > SLO_ROLLBACK_MAX_WINDOWS
     ) {
         return `windows must contain between 1 and ${String(SLO_ROLLBACK_MAX_WINDOWS)} entries`
     }
     const seen = new Set<number>()
-    for (const [index, window] of input.windows.entries()) {
+    for (const [index, window] of windows.entries()) {
         if (
             !Number.isInteger(window.windowSeconds) ||
             window.windowSeconds < SLO_ROLLBACK_MIN_WINDOW_SECONDS ||

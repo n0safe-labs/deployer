@@ -9,11 +9,20 @@ const POLICY_ID = '44444444-4444-4444-8444-444444444444'
 const STATE_ID = '55555555-5555-4555-8555-555555555555'
 
 function makeFakeDb(result: unknown) {
-    const calls: Record<string, unknown[]> = {}
+    const calls = {
+        select: [] as unknown[],
+        from: [] as unknown[],
+        where: [] as unknown[],
+        limit: [] as unknown[],
+        insert: [] as unknown[],
+        values: [] as unknown[],
+        onConflictDoUpdate: [] as unknown[],
+        returning: [] as unknown[],
+    }
     const chain: Record<string, unknown> = {}
-    const recorder = (name: string, terminal: boolean) =>
+    const recorder = (name: keyof typeof calls, terminal: boolean) =>
         vi.fn((...args: unknown[]) => {
-            ;(calls[name] ??= []).push(...args)
+            calls[name].push(...args)
             return terminal ? Promise.resolve(result) : chain
         })
     for (const name of [
@@ -25,13 +34,13 @@ function makeFakeDb(result: unknown) {
         'values',
         'onConflictDoUpdate',
         'returning',
-    ]) {
+    ] as const) {
         chain[name] = recorder(name, name === 'limit' || name === 'returning')
     }
     return {
         db: {
-            select: chain.select,
-            insert: chain.insert,
+            select: recorder('select', false),
+            insert: recorder('insert', false),
         },
         calls,
     }

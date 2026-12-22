@@ -43,24 +43,28 @@ import {
     type RuntimeAppG04RepositoryShape,
 } from './runtime-app.g04.repository'
 import {
-    HARDENING_DEFAULTS,
-    PROCESS_ENGINE_HARDENING_MANUAL_PATH,
-    PROCESS_ENGINE_MANUAL_PATH,
-    applyProcessHardeningToSpec,
-    checkProcessPolicyUpdate,
-    evaluateProcessHardening,
-    normalizeHardeningPolicy,
-    verifyProcessInspectHardening,
-    type ProcessHardeningConfig,
-    type ProcessHardeningPolicy,
-} from './runtime-app.process-hardening'
-import {
-    RuntimeAppProcessPolicyRepository,
-    type RuntimeAppProcessPolicyAuditEvent,
-    type RuntimeAppProcessPolicyPatch,
-    type RuntimeAppProcessPolicyRepositoryShape,
-    type RuntimeAppProcessPolicyUpdateResult,
-} from './runtime-app.process-policy.repository'
+    RUNTIME_PROCESS_CREATE_RATE_WINDOW_MS,
+    RUNTIME_PROCESS_DEFAULT_DISK_BYTES,
+    RUNTIME_PROCESS_DEFAULT_LOG_CONFIG,
+    buildHardenedProcessSpec,
+    canonicalCommandDigest,
+    compareProcessLogPositions,
+    decodeProcessLogCursor,
+    processIdentityFromClaims,
+    processLogLineFromEntry,
+    randomId,
+    redactProcessOutput,
+    resolveDeploymentImage,
+    selectOrphanProcessContainers,
+    splitDigestImage,
+    taskAllowlistFor,
+    taskCommandAllowed,
+    toRuntimeProcess,
+    toRuntimeTask,
+    truncateUtf8Bytes,
+    type RuntimeAppProcessRecord,
+    type RuntimeAppTaskRecord as TaskRecord,
+} from './runtime-app.g04.rules'
 import {
     RUNTIME_APP_PROCESS_APPROVAL_DEPENDENCY,
     RUNTIME_APP_PROCESS_APPROVAL_MANUAL_PATH,
@@ -84,29 +88,24 @@ import {
     RuntimeAppEgressDefaultDenyPort,
 } from './runtime-app.process-egress.port'
 import {
-    RUNTIME_PROCESS_CREATE_RATE_WINDOW_MS,
-    RUNTIME_PROCESS_DEFAULT_DISK_BYTES,
-    RUNTIME_PROCESS_DEFAULT_LOG_CONFIG,
-    buildHardenedProcessSpec,
-    canonicalCommandDigest,
-    compareProcessLogPositions,
-    decodeProcessLogCursor,
-    processIdentityFromClaims,
-    processLogLineFromEntry,
-    randomId,
-    redactProcessOutput,
-    resolveDeploymentImage,
-    selectOrphanProcessContainers,
-    splitDigestImage,
-    taskAllowlistFor,
-    taskCommandAllowed,
-    toRuntimeProcess,
-    toRuntimeTask,
-    truncateUtf8Bytes,
-    type RuntimeAppProcessRecord,
-    type RuntimeAppTaskRecord,
-    type RuntimeAppTaskRecord as TaskRecord,
-} from './runtime-app.g04.rules'
+    HARDENING_DEFAULTS,
+    PROCESS_ENGINE_HARDENING_MANUAL_PATH,
+    PROCESS_ENGINE_MANUAL_PATH,
+    applyProcessHardeningToSpec,
+    checkProcessPolicyUpdate,
+    evaluateProcessHardening,
+    normalizeHardeningPolicy,
+    verifyProcessInspectHardening,
+    type ProcessHardeningConfig,
+    type ProcessHardeningPolicy,
+} from './runtime-app.process-hardening'
+import {
+    RuntimeAppProcessPolicyRepository,
+    type RuntimeAppProcessPolicyAuditEvent,
+    type RuntimeAppProcessPolicyPatch,
+    type RuntimeAppProcessPolicyRepositoryShape,
+    type RuntimeAppProcessPolicyUpdateResult,
+} from './runtime-app.process-policy.repository'
 
 export type RuntimeAppProcessesServiceOptions = {
     readonly now?: () => Date
@@ -482,7 +481,7 @@ function envFromHardenedSpec(
     spec: RuntimeAppProcessRecord['spec']
 ): Record<string, string> {
     const env: Record<string, string> = {}
-    for (const pair of spec.Env ?? []) {
+    for (const pair of spec.Env) {
         const index = pair.indexOf('=')
         if (index <= 0) continue
         env[pair.slice(0, index)] = pair.slice(index + 1)
@@ -575,9 +574,12 @@ export class RuntimeAppProcessesService extends Context.Service<
                     })
                 )
                 if (row.containerId !== null) {
+                    const expiredContainerId = row.containerId
                     yield* Effect.promise(() =>
                         engine
-                            .removeProcess(row.containerId!, { force: true })
+                            .removeProcess(expiredContainerId, {
+                                force: true,
+                            })
                             .catch(() => undefined)
                     )
                 }
@@ -669,7 +671,6 @@ export class RuntimeAppProcessesService extends Context.Service<
                     if (cause instanceof RuntimeAppG03UnavailableError) {
                         return cause
                     }
-                    void cause
                     return new RuntimeAppG03UnavailableError(
                         'process_engine_unavailable',
                         'Process engine inspect failed; container cannot be verified',
@@ -967,9 +968,7 @@ export class RuntimeAppProcessesService extends Context.Service<
                 }
                 const { revision, ...rest } = parsed.data
                 const patch = Object.fromEntries(
-                    Object.entries(rest).filter(
-                        ([, value]) => value !== undefined
-                    )
+                    Object.entries(rest)
                 ) as RuntimeAppProcessPolicyPatch
                 const stored: Effect.Effect<
                     RuntimeAppProcessPolicyUpdateResult,
@@ -1729,11 +1728,12 @@ export class RuntimeAppProcessesService extends Context.Service<
                     )
                 }
                 if (row.containerId !== null) {
+                    const restartContainerId = row.containerId
                     const removed = yield* Effect.result(
                         Effect.tryPromise({
                             try: async (signal) => {
                                 signal.throwIfAborted()
-                                await engine.removeProcess(row.containerId!, {
+                                await engine.removeProcess(restartContainerId, {
                                     force: true,
                                 })
                                 signal.throwIfAborted()
@@ -2113,11 +2113,12 @@ export class RuntimeAppProcessesService extends Context.Service<
                     )
                 }
                 if (row.containerId !== null) {
+                    const startContainerId = row.containerId
                     const removed = yield* Effect.result(
                         Effect.tryPromise({
                             try: async (signal) => {
                                 signal.throwIfAborted()
-                                await engine.removeProcess(row.containerId!, {
+                                await engine.removeProcess(startContainerId, {
                                     force: true,
                                 })
                                 signal.throwIfAborted()
@@ -2564,22 +2565,13 @@ export class RuntimeAppProcessesService extends Context.Service<
                         )
                     )
                 }
+                const logContainerId = current.containerId
                 const entries = yield* engineCall(() =>
-                    engine.logsProcess(current.containerId!, {
+                    engine.logsProcess(logContainerId, {
                         tail: opts.tail,
                     })
                 )
-                const self = this
-                void self
-                const iterator = entries[Symbol.asyncIterator]
-                    ? entries[Symbol.asyncIterator]()
-                    : (
-                          entries as unknown as AsyncIterable<{
-                              readonly at: Date | string
-                              readonly stream: 'stdout' | 'stderr'
-                              readonly text: string
-                          }>
-                      )[Symbol.asyncIterator]()
+                const iterator = entries[Symbol.asyncIterator]()
                 yield* Effect.promise(() =>
                     recordG04Audit(repository, {
                         claims,
@@ -2788,13 +2780,13 @@ export class RuntimeAppProcessesService extends Context.Service<
                         }
                     )
                 }
-                const startedAt = Date.now()
+                const execContainerId = current.containerId
                 const result = yield* engineCall(() =>
-                    engine.execProcess(current.containerId!, {
+                    engine.execProcess(execContainerId, {
                         command: body.command,
                         timeoutMs: body.timeoutMs,
                         maxOutputBytes: body.maxOutputBytes,
-                        user: `${hardeningPolicy.runAsUid}:${hardeningPolicy.runAsGid}`,
+                        user: `${String(hardeningPolicy.runAsUid)}:${String(hardeningPolicy.runAsGid)}`,
                     })
                 )
                 const limited = truncateUtf8Bytes(
@@ -2804,7 +2796,7 @@ export class RuntimeAppProcessesService extends Context.Service<
                 const output = redactProcessOutput(limited.text)
                 const durationMs = Math.max(
                     0,
-                    Math.floor(result.durationMs ?? Date.now() - startedAt)
+                    Math.floor(result.durationMs)
                 )
                 const execId = randomId()
                 yield* Effect.promise(() =>

@@ -13,6 +13,7 @@ import {
 import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 
 import { RuntimeAppG03Repository } from './runtime-app.g03.repository'
+import { RuntimeAppVolumeBackupsController } from './runtime-app.volume-backups.controller'
 import {
     RuntimeVolumeBackupStorePort,
     type RuntimeVolumeBackupStoreShape,
@@ -22,7 +23,6 @@ import {
     type RuntimeAppVolumeBackupsRepositoryShape,
 } from './runtime-app.volume-backups.repository'
 import { RuntimeAppVolumeBackupsService } from './runtime-app.volume-backups.service'
-import { RuntimeAppVolumeBackupsController } from './runtime-app.volume-backups.controller'
 
 const SECRET = 'test-platform-secret'
 const NOW_SECONDS = Math.floor(Date.now() / 1000)
@@ -59,10 +59,20 @@ function contextWith(options: {
 }) {
     const audits: unknown[] = []
     const repository: Partial<RuntimeAppVolumeBackupsRepositoryShape> = {
-        countActiveBackups: async () => (options.quotaFull === true ? 10 : 0),
-        listBackups: async () => [],
-        findBackup: async () => null,
+        countActiveBackups: async () => {
+            await Promise.resolve();
+            return options.quotaFull === true ? 10 : 0
+        },
+        listBackups: async () => {
+            await Promise.resolve();
+            return []
+        },
+        findBackup: async () => {
+            await Promise.resolve();
+            return null
+        },
         recordAudit: async (event) => {
+            await Promise.resolve();
             audits.push(event)
         },
     }
@@ -85,7 +95,9 @@ function contextWith(options: {
                         accepted: () => Effect.succeed([SECRET]),
                     }),
                     Context.add(RuntimeAppG03Repository, {
-                        workloadStorageSource: async () => ({
+                        workloadStorageSource: async () => {
+                            await Promise.resolve();
+                            return {
                             deployment: {
                                 id: baseInput.deploymentId,
                                 organizationId: baseInput.organizationId,
@@ -107,7 +119,8 @@ function contextWith(options: {
                                 projectId: baseInput.projectId,
                                 metadata: null,
                             },
-                        }),
+                        }
+                        },
                     } as never),
                     Context.add(
                         RuntimeAppVolumeBackupsRepository,

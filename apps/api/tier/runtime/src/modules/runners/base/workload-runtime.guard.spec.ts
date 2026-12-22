@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
+import type { EnvService } from '@deployer/shared/config/env/env.module'
+
 import { RuntimeInvalid } from '../../../core/runtime.errors'
 
 import {
@@ -13,7 +15,6 @@ import {
     workloadTokenMountSource,
 } from './workload-runtime.guard'
 
-import type { EnvService } from '@deployer/shared/config/env/env.module'
 
 function envOf(values: Record<string, string | undefined>): EnvService {
     return {

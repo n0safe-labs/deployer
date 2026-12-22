@@ -43,7 +43,7 @@ describe('SloRollbackRepository SQL', () => {
     it('scopes policy reads and writes by organization and maps rows', async () => {
         const captured: unknown[] = []
         const db = {
-            execute: vi.fn(async (query: unknown) => {
+            execute: vi.fn((query: unknown) => {
                 captured.push(query)
                 return { rows: [fakePolicyRow()], rowCount: 1 }
             }),
@@ -99,7 +99,7 @@ describe('SloRollbackRepository SQL', () => {
             code: '23505',
         })
         const db = {
-            execute: vi.fn(async () => {
+            execute: vi.fn((_query: unknown) => {
                 throw conflict
             }),
         }
@@ -139,7 +139,8 @@ describe('SloRollbackRepository SQL', () => {
             now: NOW,
         })
         expect(claimed).toBeNull()
-        const insertSql = compiled(db.execute.mock.calls.at(-1)?.[0])
+        const lastInsert = db.execute.mock.calls.at(-1)
+        const insertSql = compiled(lastInsert?.[0])
         expect(insertSql.sql).toContain('INSERT INTO slo_rollback_actions')
         expect(insertSql.params).toContain('rollback_claimed')
     })
@@ -147,7 +148,7 @@ describe('SloRollbackRepository SQL', () => {
     it('reads real metric samples with tenant scope and bound comparator/threshold', async () => {
         const captured: unknown[] = []
         const db = {
-            execute: vi.fn(async (query: unknown) => {
+            execute: vi.fn((query: unknown) => {
                 captured.push(query)
                 return { rows: [{ samples: 100, good: 90 }], rowCount: 1 }
             }),
@@ -183,7 +184,7 @@ describe('SloRollbackRepository SQL', () => {
     it('finds the current and prior successful deployment in the tenant scope', async () => {
         const captured: unknown[] = []
         const db = {
-            execute: vi.fn(async (query: unknown) => {
+            execute: vi.fn((query: unknown) => {
                 captured.push(query)
                 return {
                     rows: [
@@ -246,7 +247,7 @@ describe('SloRollbackRepository SQL', () => {
             updated_at: NOW,
         }
         const db = {
-            execute: vi.fn(async (query: unknown) => {
+            execute: vi.fn((query: unknown) => {
                 captured.push(query)
                 return { rows: [actionRow], rowCount: 1 }
             }),
@@ -299,7 +300,7 @@ describe('SloRollbackRepository SQL', () => {
     it('updates and finishes actions only inside the owning organization', async () => {
         const captured: unknown[] = []
         const db = {
-            execute: vi.fn(async (query: unknown) => {
+            execute: vi.fn((query: unknown) => {
                 captured.push(query)
                 return { rows: [], rowCount: 0 }
             }),

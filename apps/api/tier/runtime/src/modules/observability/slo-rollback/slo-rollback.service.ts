@@ -14,6 +14,7 @@ import type {
 } from '@deployer/runtime-contracts/modules/observability/slo-rollback'
 
 import { RuntimeNotFound } from '../../../core/runtime.errors'
+
 import { SloRollbackRefused, sloRollbackRefused } from './slo-rollback.errors'
 import { SloRollbackExecutor } from './slo-rollback.executor'
 import { SloRollbackDeploymentPort } from './slo-rollback.ports'
@@ -103,7 +104,15 @@ function errorOf(cause: unknown): Error {
 }
 
 function database<A>(run: () => Promise<A>): Effect.Effect<A, Error> {
-    return Effect.tryPromise({ try: run, catch: errorOf })
+    return Effect.tryPromise({
+        try: async (signal) => {
+            signal.throwIfAborted()
+            const value = await run()
+            signal.throwIfAborted()
+            return value
+        },
+        catch: errorOf,
+    })
 }
 
 function evaluationResult(input: {
@@ -602,7 +611,7 @@ export class SloRollbackService extends Context.Service<
                     })
                 }
 
-                const breachReason = `SLO burn-rate breach: ${evaluation.reason}`
+                const breachReason = `SLO burn-rate breach: ${evaluation.reason ?? 'burn-rate threshold exceeded'}`
                 const claimed = yield* database(() =>
                     repository.claimRollbackAction({
                         organizationId: policy.organizationId,

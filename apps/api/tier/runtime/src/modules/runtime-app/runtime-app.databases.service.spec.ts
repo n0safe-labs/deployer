@@ -8,10 +8,15 @@ import {
     RuntimeInvalid,
     RuntimeNotFound,
 } from '../../core/runtime.errors'
-import { ManagedDatabaseLifecycleService } from '../database/services/managed-database-lifecycle/managed-database-lifecycle.service'
 import { ManagedDatabaseService } from '../database/services/managed-database/managed-database.service'
+import { ManagedDatabaseLifecycleService } from '../database/services/managed-database-lifecycle/managed-database-lifecycle.service'
 import { DatabaseBranchStore } from '../deployment/database/repositories/database-branch.repository'
 import { DatabaseBranchService } from '../deployment/database/services/database-branch.service'
+
+import {
+    RuntimeAppDatabasesService,
+    type RuntimeAppDatabasesServiceOptions,
+} from './runtime-app.databases.service'
 import {
     RuntimeAppG03InvalidArgumentError,
     RuntimeAppG03NotFoundError,
@@ -24,11 +29,8 @@ import {
     type RuntimeAppG03AuditEvent,
     type RuntimeAppG03RepositoryShape,
 } from './runtime-app.g03.repository'
+
 import type { WorkloadManagedDatabaseRow } from './runtime-app.g03.rules'
-import {
-    RuntimeAppDatabasesService,
-    type RuntimeAppDatabasesServiceOptions,
-} from './runtime-app.databases.service'
 
 const NOW = new Date('2026-01-05T00:00:00.000Z')
 const SOURCE_ID = '66666666-6666-4666-8666-666666666666'
@@ -37,7 +39,7 @@ const BRANCH_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const CLONE_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
 const OTHER_BRANCH_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
 const ACTUAL_PASSWORD = 'ACTUAL-SECRET-PASSWORD'
-const OWNER = `workload:${'11111111-1111-4111-8111-111111111111'}:${'22222222-2222-4222-8222-222222222222'}`
+const OWNER = `workload:11111111-1111-4111-8111-111111111111:22222222-2222-4222-8222-222222222222`
 
 const claims: WorkloadAssertionClaims = {
     v: 1,
@@ -133,14 +135,14 @@ type HarnessOptions = {
     rotateImpl?: (input: {
         databaseId: string
         actor: string | null
-    }) => Effect.Effect<unknown, unknown, never>
-    branchGetImpl?: (branchId: string) => Effect.Effect<unknown, unknown, never>
+    }) => Effect.Effect<unknown, unknown>
+    branchGetImpl?: (branchId: string) => Effect.Effect<unknown, unknown>
     branchCreateImpl?: (
         input: Record<string, unknown>
-    ) => Effect.Effect<unknown, unknown, never>
+    ) => Effect.Effect<unknown, unknown>
     branchRemoveImpl?: (
         branchId: string
-    ) => Effect.Effect<unknown, unknown, never>
+    ) => Effect.Effect<unknown, unknown>
     findByIdFails?: boolean
 }
 
@@ -155,25 +157,28 @@ function harness(options: HarnessOptions = {}) {
     const listOwnedCalls: { owner: string; limit: number | undefined }[] = []
 
     const repository: RuntimeAppG03RepositoryShape = {
-        workloadStorageSource: async () => null,
-        findProjectBucket: async () => null,
-        countAllowedPresigns: async () => 0,
-        recordAudit: async (event) => {
+        workloadStorageSource: () => Promise.resolve(null),
+        findProjectBucket: () => Promise.resolve(null),
+        countAllowedPresigns: () => Promise.resolve(0),
+        recordAudit: (event) => {
             audits.push(event)
+            return Promise.resolve()
         },
-        activeLeasesForWorkloadBucket: async () => [],
-        markLeaseStatus: async () => undefined,
-        insertLease: async () => ({ id: BRANCH_ID }),
-        managedDatabasesForWorkload: async (c) =>
-            rows.filter(
-                (row) =>
-                    row.projectId === c.projectId &&
-                    row.serviceId === c.serviceId
+        activeLeasesForWorkloadBucket: () => Promise.resolve([]),
+        markLeaseStatus: () => Promise.resolve(),
+        insertLease: () => Promise.resolve({ id: BRANCH_ID }),
+        managedDatabasesForWorkload: (c) =>
+            Promise.resolve(
+                rows.filter(
+                    (row) =>
+                        row.projectId === c.projectId &&
+                        row.serviceId === c.serviceId
+                )
             ),
     }
 
     const managedDatabases = {
-        connectionHelper: vi.fn((databaseId: string) => {
+        connectionHelper: vi.fn((_databaseId: string) => {
             if (options.connectionHelperError !== undefined) {
                 return Effect.fail(options.connectionHelperError)
             }
@@ -307,9 +312,9 @@ function harness(options: HarnessOptions = {}) {
                 lastError: null,
                 metadata: {
                     ...(input.metadata as Record<string, unknown>),
-                    ...(input.cloneOfBranchId === undefined
-                        ? {}
-                        : { cloneOfBranchId: String(input.cloneOfBranchId) }),
+                    ...(typeof input.cloneOfBranchId === 'string'
+                        ? { cloneOfBranchId: input.cloneOfBranchId }
+                        : {}),
                 },
                 createdAt: NOW,
                 updatedAt: NOW,
@@ -380,8 +385,7 @@ function run<A, E>(
     return Effect.runPromise(
         effect(service).pipe(Effect.provide(h.context)) as Effect.Effect<
             A,
-            E,
-            never
+            E
         >
     )
 }
@@ -395,8 +399,7 @@ function runFlip<A, E>(
         Effect.flip(
             effect(service).pipe(Effect.provide(h.context)) as Effect.Effect<
                 A,
-                E,
-                never
+                E
             >
         )
     )

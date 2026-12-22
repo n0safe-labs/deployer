@@ -1,11 +1,11 @@
 import { createModuleContext, serviceLifecycle } from '@deployer/nest-effect'
-import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project-core.module'
+import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
 import {
     GlobalDatabaseService,
     type GlobalDatabaseServiceShape,
 } from '@deployer/shared/core/modules/database/services/global-database.service'
+import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project-core.module'
 
-import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
 
 import { DeploymentDomainModule } from '../../deployment/deployment.module'
 import { DeploymentRepositoryPort } from '../../deployment/ports/deployment.ports'

@@ -15,12 +15,12 @@ import type {
     DeploymentWindowEvent,
     DeploymentWindowGroupBy,
 } from '@deployer/runtime-contracts/modules/deployment/window'
-import type { GlobalDatabase } from '@deployer/shared/core/modules/database/services/global-database.service'
-import { attempt } from '@deployer/shared/core/utils/effects'
 import {
     deploymentRollbacks,
     deployments,
 } from '@deployer/schema/global/runtime/deployment'
+import type { GlobalDatabase } from '@deployer/shared/core/modules/database/services/global-database.service'
+import { attempt } from '@deployer/shared/core/utils/effects'
 
 import {
     keyCounts,

@@ -171,7 +171,7 @@ describe('managed database non-Docker rules', () => {
             datacenter: 'dc1',
             hostVolume: 'db-data',
         })
-        const job = built.job as Record<string, unknown>
+        const job = built.job
         expect(job.Meta).toMatchObject({
             'deployer-managed-database-id': DB_ID,
         })

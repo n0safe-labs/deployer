@@ -5,11 +5,6 @@ import type { RuntimeAppAuditEventInsert } from '@deployer/schema/global/runtime
 import { ControlPlaneLeaderService } from '@deployer/shared/core/modules/database/services/control-plane-leader.service'
 
 import {
-    RuntimeAppPlatformSecretBindingsRepository,
-    type RuntimeAppPlatformSecretBindingsRepositoryShape,
-    type RuntimePlatformSecretBindingExpiredRecord,
-} from './runtime-app.platform-secret-bindings.repository'
-import {
     RUNTIME_APP_PLATFORM_SECRET_BINDING_REAPER_DEFAULT_BATCH_LIMIT,
     RUNTIME_APP_PLATFORM_SECRET_BINDING_REAPER_DEFAULT_INTERVAL_MS,
     RUNTIME_APP_PLATFORM_SECRET_BINDING_REAPER_LEASE,
@@ -17,6 +12,11 @@ import {
     RuntimeAppPlatformSecretBindingReaperWorker,
     resolveRuntimeAppPlatformSecretBindingReaperConfig,
 } from './runtime-app.platform-secret-bindings.reaper.worker'
+import {
+    RuntimeAppPlatformSecretBindingsRepository,
+    type RuntimeAppPlatformSecretBindingsRepositoryShape,
+    type RuntimePlatformSecretBindingExpiredRecord,
+} from './runtime-app.platform-secret-bindings.repository'
 
 const NOW = new Date('2026-01-02T00:00:00.000Z')
 const ORG = '00000000-0000-4000-8000-000000000001'
@@ -49,7 +49,7 @@ function row(index: number, overrides: Partial<ReaperRow> = {}): ReaperRow {
         serviceId: SERVICE,
         deploymentId: 'dep-1',
         workloadId: 'wl_1',
-        platformSecretKey: `KEY_${index}`,
+        platformSecretKey: `KEY_${String(index)}`,
         status: 'active',
         expiresAt: new Date(NOW.getTime() - 1_000),
         updatedAt: new Date(NOW.getTime() - 60_000),
@@ -65,30 +65,34 @@ function makeWorld(options: {
     const rows = options.rows ?? []
     const audits: RuntimeAppAuditEventInsert[] = []
     const leaseCalls: string[] = []
-    const expireCalls: Array<{ now: Date; limit: number }> = []
-    const unsupported = async (): Promise<never> => {
+    const expireCalls: { now: Date; limit: number }[] = []
+    const unsupported = (): never => {
         throw new Error('unused')
     }
     const repository: RuntimeAppPlatformSecretBindingsRepositoryShape = {
         listBindings: unsupported,
         findBindingById: unsupported,
         findBindingByKey: unsupported,
-        expireExpiredBindings: async ({ now, limit }) => {
+        expireExpiredBindings: ({ now, limit }) => {
             expireCalls.push({ now, limit })
             if (options.expireFails === true) {
-                throw new Error('store unavailable')
+                return Promise.reject(new Error('store unavailable'))
             }
             const due = rows
                 .filter(
-                    (entry) =>
+                    (
+                        entry
+                    ): entry is ReaperRow & {
+                        readonly expiresAt: Date
+                    } =>
                         entry.status === 'active' &&
                         entry.expiresAt !== null &&
                         entry.expiresAt.getTime() <= now.getTime()
                 )
                 .sort(
                     (left, right) =>
-                        left.expiresAt!.getTime() -
-                            right.expiresAt!.getTime() ||
+                        left.expiresAt.getTime() -
+                            right.expiresAt.getTime() ||
                         left.id.localeCompare(right.id)
                 )
                 .slice(0, limit)
@@ -102,27 +106,30 @@ function makeWorld(options: {
                     }
                 }
             }
-            return due.map(
-                (entry): RuntimePlatformSecretBindingExpiredRecord => ({
-                    id: entry.id,
-                    organizationId: entry.organizationId,
-                    projectId: entry.projectId,
-                    environmentId: entry.environmentId,
-                    environment: entry.environment,
-                    serviceId: entry.serviceId,
-                    deploymentId: entry.deploymentId,
-                    workloadId: entry.workloadId,
-                    platformSecretKey: entry.platformSecretKey,
-                    expiresAt: entry.expiresAt!,
-                })
+            return Promise.resolve(
+                due.map(
+                    (entry): RuntimePlatformSecretBindingExpiredRecord => ({
+                        id: entry.id,
+                        organizationId: entry.organizationId,
+                        projectId: entry.projectId,
+                        environmentId: entry.environmentId,
+                        environment: entry.environment,
+                        serviceId: entry.serviceId,
+                        deploymentId: entry.deploymentId,
+                        workloadId: entry.workloadId,
+                        platformSecretKey: entry.platformSecretKey,
+                        expiresAt: entry.expiresAt,
+                    })
+                )
             )
         },
         findGrantById: unsupported,
         findPlatformSecretById: unsupported,
         findPlatformSecretVersion: unsupported,
         insertLease: unsupported,
-        recordAudit: async (event) => {
+        recordAudit: (event) => {
             audits.push(event)
+            return Promise.resolve()
         },
         insertStepUpProof: unsupported,
         findStepUpProofByTokenHash: unsupported,
@@ -143,7 +150,7 @@ function makeWorld(options: {
     })
     const run = <A, E>(effect: Effect.Effect<A, E, unknown>) =>
         Effect.runPromise(
-            (effect as Effect.Effect<A, E, never>).pipe(
+            (effect as Effect.Effect<A, E>).pipe(
                 Effect.provide(
                     Context.empty().pipe(
                         Context.add(

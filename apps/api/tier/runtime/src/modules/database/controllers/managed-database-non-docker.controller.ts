@@ -89,7 +89,7 @@ function resolveIdempotencyKey(
     context: unknown
 ): Effect.Effect<string, ORPCError<string, unknown>> {
     const key = inputKey ?? headerOf(context, 'idempotency-key')
-    if (key === null || key === undefined || key.length === 0) {
+    if (key === null || key.length === 0) {
         return Effect.fail(
             new ORPCError(
                 'BAD_REQUEST',
@@ -153,8 +153,7 @@ function authorizeDatabase(input: {
                 )
             )
         if (
-            database === null ||
-            database.organizationId !== organizationId ||
+            database?.organizationId !== organizationId ||
             database.id !== input.managedDatabaseId
         ) {
             return yield* Effect.fail(notFound())
@@ -440,7 +439,8 @@ export class ManagedDatabaseNonDockerController {
             .use(accessDeferred(ACCESS_REASON))
             .effect(function* ({ input, context }) {
                 const organizationId = currentOrganizationId()
-                if (input.query.managedDatabaseId === undefined) {
+                const managedDatabaseId = input.query?.managedDatabaseId
+                if (managedDatabaseId === undefined) {
                     if (!isPlatformOperator(context)) {
                         return yield* Effect.fail(
                             forbidden(
@@ -450,7 +450,7 @@ export class ManagedDatabaseNonDockerController {
                     }
                 } else {
                     yield* authorizeDatabase({
-                        managedDatabaseId: input.query.managedDatabaseId,
+                        managedDatabaseId,
                         context,
                         roles: READ_ROLES,
                     })
@@ -460,12 +460,9 @@ export class ManagedDatabaseNonDockerController {
                 const resources = yield* mapFailures(
                     lifecycle.getResources({
                         organizationId,
-                        ...(input.query.managedDatabaseId === undefined
+                        ...(managedDatabaseId === undefined
                             ? {}
-                            : {
-                                  managedDatabaseId:
-                                      input.query.managedDatabaseId,
-                              }),
+                            : { managedDatabaseId }),
                     })
                 )
                 return { data: resources }

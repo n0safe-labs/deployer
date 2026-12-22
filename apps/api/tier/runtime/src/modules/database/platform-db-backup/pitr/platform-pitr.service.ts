@@ -1,40 +1,7 @@
 import { Context, Effect } from 'effect'
 
-import {
-    parsePitrBaseBackupManifest,
-    walSegmentName,
-} from '../../pitr/pitr.rules'
+import type { DockerEngine } from '@deployer/docker'
 
-import {
-    PLATFORM_PITR_ARCHIVE_MANUAL_PATH,
-    PLATFORM_PITR_BASE_MANUAL_PATH,
-    PLATFORM_PITR_CONNECTION_MANUAL_PATH,
-    PLATFORM_PITR_CUTOVER_MANUAL_PATH,
-    PLATFORM_PITR_WAL_MANUAL_PATH,
-    assertPlatformPitrArchiveDestination,
-    assertPlatformPitrArchiveVolume,
-    buildPlatformPitrStatus,
-    platformPitrArchiveBaseCandidates,
-    platformPitrArchiveWalSegments,
-    platformPitrPlanAsRecord,
-    platformPitrPlanFromRecord,
-    platformPitrVerificationAsRecord,
-    platformPitrVerificationFromRecord,
-    planPlatformPitrRestore,
-    planPlatformPitrRetention,
-    recoverablePlatformWindow,
-    platformPitrWalSummary,
-} from './platform-pitr.rules'
-import { platformPitrDependencyMissing } from './platform-pitr-dependency-missing.error'
-import { platformPitrRefused } from './platform-pitr-refused.error'
-import { PlatformPitrConfigPort } from './platform-pitr-config.port'
-import { PlatformPitrCommandPort } from './platform-pitr-command.port'
-import { PlatformPitrDockerPort } from './platform-pitr-docker.port'
-import { PlatformPitrStore } from './platform-pitr.repository'
-
-import type { PlatformDbConnection } from '../platform-db-backup.rules'
-import type { PlatformPitrDependencyMissing } from './platform-pitr-dependency-missing.error'
-import type { PlatformPitrRefused } from './platform-pitr-refused.error'
 import type {
     PlatformPitrBaseBackup,
     PlatformPitrBaseBackupsResponse,
@@ -56,6 +23,43 @@ import type {
     PlatformPitrWalSegment,
 } from '@deployer/runtime-contracts/modules/platform-db-pitr'
 
+import { RuntimeDatabasePort, RuntimeDb } from '../../../../core/database/runtime-db'
+import {
+    parsePitrBaseBackupManifest,
+    walSegmentName,
+} from '../../pitr/pitr.rules'
+
+import { PlatformPitrCommandPort } from './platform-pitr-command.port'
+import { PlatformPitrConfigPort } from './platform-pitr-config.port'
+import { platformPitrDependencyMissing } from './platform-pitr-dependency-missing.error'
+import { PlatformPitrDockerPort } from './platform-pitr-docker.port'
+import { platformPitrRefused } from './platform-pitr-refused.error'
+import { PlatformPitrStore } from './platform-pitr.repository'
+import type { PlatformDbBackupConfigPort } from '../platform-db-backup.ports'
+import {
+    PLATFORM_PITR_ARCHIVE_MANUAL_PATH,
+    PLATFORM_PITR_BASE_MANUAL_PATH,
+    PLATFORM_PITR_CONNECTION_MANUAL_PATH,
+    PLATFORM_PITR_CUTOVER_MANUAL_PATH,
+    PLATFORM_PITR_WAL_MANUAL_PATH,
+    assertPlatformPitrArchiveDestination,
+    assertPlatformPitrArchiveVolume,
+    buildPlatformPitrStatus,
+    platformPitrArchiveBaseCandidates,
+    platformPitrArchiveWalSegments,
+    platformPitrPlanAsRecord,
+    platformPitrPlanFromRecord,
+    platformPitrVerificationAsRecord,
+    platformPitrVerificationFromRecord,
+    planPlatformPitrRestore,
+    planPlatformPitrRetention,
+    recoverablePlatformWindow,
+    platformPitrWalSummary,
+} from './platform-pitr.rules'
+
+import type { PlatformDbConnection } from '../platform-db-backup.rules'
+import type { PlatformPitrDependencyMissing } from './platform-pitr-dependency-missing.error'
+import type { PlatformPitrRefused } from './platform-pitr-refused.error'
 import type { PlatformPitrArchiveFile } from './platform-pitr.rules'
 
 export type PlatformPitrAccess = {
@@ -80,62 +84,90 @@ export type PlatformPitrConfigureServiceInput = PlatformPitrAccess &
         readonly archiveVolume: string
     }
 
+type PlatformPitrReadRequirements =
+    | PlatformPitrStore
+    | RuntimeDb
+    | RuntimeDatabasePort
+
+type PlatformPitrConfigRequirements =
+    | PlatformPitrReadRequirements
+    | PlatformPitrConfigPort
+
+type PlatformPitrDockerRequirements =
+    | PlatformPitrConfigRequirements
+    | PlatformPitrDockerPort
+    | DockerEngine
+    | PlatformPitrCommandPort
+
+type PlatformPitrConnectionRequirements =
+    | PlatformPitrDockerRequirements
+    | PlatformDbBackupConfigPort
+
 export type PlatformPitrServiceShape = {
     readonly status: () => Effect.Effect<
         PlatformPitrStatusResponse,
         unknown,
-        PlatformPitrStore
+        PlatformPitrReadRequirements
     >
     readonly configure: (
         input: PlatformPitrConfigureServiceInput
-    ) => Effect.Effect<PlatformPitrConfig, unknown, PlatformPitrStore>
+    ) => Effect.Effect<
+        PlatformPitrConfig,
+        unknown,
+        PlatformPitrConfigRequirements
+    >
     readonly listBaseBackups: () => Effect.Effect<
         PlatformPitrBaseBackupsResponse,
         unknown,
-        PlatformPitrStore
+        PlatformPitrReadRequirements
     >
     readonly listWal: () => Effect.Effect<
         PlatformPitrWalResponse,
         unknown,
-        PlatformPitrStore
+        PlatformPitrReadRequirements
     >
     readonly retentionPlan: (
         input?: PlatformPitrAccess
     ) => Effect.Effect<
         PlatformPitrRetentionPlanResponse,
         unknown,
-        PlatformPitrStore | PlatformPitrConfigPort
+        PlatformPitrConfigRequirements
     >
     readonly planRestore: (
         input: PlatformPitrPlanRestoreServiceInput
     ) => Effect.Effect<
         PlatformPitrRestorePlanResponse,
         unknown,
-        PlatformPitrStore | PlatformPitrConfigPort | PlatformPitrDockerPort
+        PlatformPitrDockerRequirements
     >
     readonly verifyRestore: (
         input: PlatformPitrVerifyRestoreServiceInput
     ) => Effect.Effect<
         PlatformPitrVerifyRestoreResponse,
         unknown,
-        | PlatformPitrStore
-        | PlatformPitrConfigPort
-        | PlatformPitrDockerPort
-        | PlatformPitrCommandPort
+        PlatformPitrConnectionRequirements
     >
     readonly cutover: (
         input: PlatformPitrCutoverServiceInput
     ) => Effect.Effect<
         PlatformPitrCutoverResponse,
         unknown,
-        PlatformPitrStore | PlatformPitrConfigPort | PlatformPitrDockerPort
+        PlatformPitrConnectionRequirements
     >
     readonly history: (input?: {
         readonly limit?: number
-    }) => Effect.Effect<PlatformPitrHistoryResponse, unknown, PlatformPitrStore>
+    }) => Effect.Effect<
+        PlatformPitrHistoryResponse,
+        unknown,
+        PlatformPitrReadRequirements
+    >
     readonly events: (input?: {
         readonly limit?: number
-    }) => Effect.Effect<PlatformPitrEventsResponse, unknown, PlatformPitrStore>
+    }) => Effect.Effect<
+        PlatformPitrEventsResponse,
+        unknown,
+        PlatformPitrReadRequirements
+    >
 }
 
 type EffectivePlatformPitrConfig = {
@@ -242,7 +274,7 @@ export class PlatformPitrService extends Context.Service<
         private effectiveConfig(): Effect.Effect<
             EffectivePlatformPitrConfig,
             unknown,
-            PlatformPitrStore | PlatformPitrConfigPort
+            PlatformPitrStore | PlatformPitrConfigPort | RuntimeDb | RuntimeDatabasePort
         > {
             return Effect.gen(function* () {
                 const store = yield* PlatformPitrStore
@@ -271,7 +303,7 @@ export class PlatformPitrService extends Context.Service<
         private connection(): Effect.Effect<
             PlatformDbConnection,
             PlatformPitrRefused,
-            PlatformPitrConfigPort
+            PlatformPitrConfigPort | PlatformDbBackupConfigPort
         > {
             return Effect.gen(function* () {
                 const configPort = yield* PlatformPitrConfigPort
@@ -294,7 +326,11 @@ export class PlatformPitrService extends Context.Service<
             readonly actor: string | null
             readonly restorePointId: string | null
             readonly message: string
-        }): Effect.Effect<PlatformPitrEvent, unknown, PlatformPitrStore> {
+        }): Effect.Effect<
+            PlatformPitrEvent,
+            unknown,
+            PlatformPitrStore | RuntimeDb | RuntimeDatabasePort
+        > {
             return Effect.gen(function* () {
                 const store = yield* PlatformPitrStore
                 return yield* store.appendEvent({
@@ -316,7 +352,11 @@ export class PlatformPitrService extends Context.Service<
             readonly actor: string | null
             readonly baseBackupId?: string | null
             readonly plan?: Record<string, unknown> | null
-        }): Effect.Effect<never, unknown, PlatformPitrStore> {
+        }): Effect.Effect<
+            never,
+            unknown,
+            PlatformPitrStore | RuntimeDb | RuntimeDatabasePort
+        > {
             return Effect.gen({ self: this }, function* () {
                 const store = yield* PlatformPitrStore
                 const now = this.now()
@@ -363,7 +403,12 @@ export class PlatformPitrService extends Context.Service<
                 readonly segments: PlatformPitrWalSegment[]
             },
             unknown,
-            PlatformPitrStore | PlatformPitrDockerPort
+            | PlatformPitrStore
+            | PlatformPitrDockerPort
+            | RuntimeDb
+            | RuntimeDatabasePort
+            | DockerEngine
+            | PlatformPitrCommandPort
         > {
             return Effect.gen({ self: this }, function* () {
                 const store = yield* PlatformPitrStore
@@ -824,7 +869,7 @@ export class PlatformPitrService extends Context.Service<
                     point.baseBackupId === null
                         ? null
                         : yield* store.findBaseBackup(point.baseBackupId)
-                if (base === null || base.status !== 'completed') {
+                if (base?.status !== 'completed') {
                     const reason = `Base backup '${point.baseBackupId ?? 'unknown'}' for platform restore point '${point.id}' is unavailable`
                     yield* store.updateRestorePoint(point.id, {
                         status: 'failed',
@@ -947,7 +992,16 @@ export class PlatformPitrService extends Context.Service<
                 const failVerification = (inputFailure: {
                     readonly code: 'verification_failed' | 'probe_failed'
                     readonly reason: string
-                }): Effect.Effect<never, unknown, PlatformPitrStore> =>
+                }): Effect.Effect<
+                    never,
+                    unknown,
+                    | PlatformPitrStore
+                    | PlatformPitrDockerPort
+                    | RuntimeDb
+                    | RuntimeDatabasePort
+                    | DockerEngine
+                    | PlatformPitrCommandPort
+                > =>
                     Effect.gen({ self: this }, function* () {
                         yield* docker.cleanupScratch({
                             scratchVolume,
