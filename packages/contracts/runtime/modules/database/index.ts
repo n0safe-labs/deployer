@@ -51,6 +51,14 @@ import {
     databaseUpgradeEngineInputSchema,
 } from './lifecycle'
 import {
+    managedDatabaseNonDockerDeleteContract,
+    managedDatabaseNonDockerProvisionContract,
+    managedDatabaseNonDockerReconcileContract,
+    managedDatabaseNonDockerResourcesContract,
+    managedDatabaseNonDockerStatusContract,
+    managedDatabaseNonDockerUpdateContract,
+} from './non-docker-lifecycle'
+import {
     databasePitrBaseBackupResponseSchema,
     databasePitrEnableInputSchema,
     databasePitrRestoreHistoryResponseSchema,
@@ -83,6 +91,7 @@ export * from './connection-helper'
 export * from './ha'
 export * from './import'
 export * from './lifecycle'
+export * from './non-docker-lifecycle'
 export * from './pitr'
 export * from './volume-backup-schedules'
 
@@ -944,4 +953,10 @@ export const databaseContract = oc
         volumeBackupScheduleDelete: serviceVolumeBackupScheduleDeleteContract,
         volumeBackupScheduleRun: serviceVolumeBackupScheduleRunContract,
         volumeBackupScheduleRuns: serviceVolumeBackupScheduleRunsContract,
+        nonDockerProvision: managedDatabaseNonDockerProvisionContract,
+        nonDockerUpdate: managedDatabaseNonDockerUpdateContract,
+        nonDockerDelete: managedDatabaseNonDockerDeleteContract,
+        nonDockerReconcile: managedDatabaseNonDockerReconcileContract,
+        nonDockerStatus: managedDatabaseNonDockerStatusContract,
+        nonDockerResources: managedDatabaseNonDockerResourcesContract,
     })

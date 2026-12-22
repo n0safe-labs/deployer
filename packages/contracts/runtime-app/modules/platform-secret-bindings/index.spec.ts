@@ -33,6 +33,7 @@ describe('platform-secret bindings contracts', () => {
             'secret.resolve',
             'secret.bind',
             'secret.reveal',
+            'secret.write',
         ])
         expect(
             runtimeStepUpIssueInputSchema.parse({

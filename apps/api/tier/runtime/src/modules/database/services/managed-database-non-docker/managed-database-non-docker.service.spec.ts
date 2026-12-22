@@ -220,6 +220,21 @@ class FakeRepository implements ManagedDatabaseNonDockerRepositoryShape {
             )
             .map((row) => ({ ...row }))
     }
+
+    async listReconcileCandidates(input: { readonly limit: number }) {
+        return [...this.resources.values()]
+            .filter(
+                (row) =>
+                    ['active', 'provisioning', 'failed'].includes(row.status) &&
+                    row.lastOperationId !== null
+            )
+            .sort(
+                (left, right) =>
+                    left.updatedAt.getTime() - right.updatedAt.getTime()
+            )
+            .slice(0, input.limit)
+            .map((row) => ({ ...row }))
+    }
 }
 
 type AdapterScript = {
@@ -411,6 +426,39 @@ describe('ManagedDatabaseNonDockerLifecycleService', () => {
             error: 'missing token',
         })
         expect(JSON.stringify(result.success)).not.toContain('SUPER-SECRET')
+    })
+
+    it('persists Nomad adapter dependency refusal with dependency and manual path', async () => {
+        const h = harness({
+            script: {
+                failWith: new ManagedDatabaseRuntimeDependencyError(
+                    'NOMAD_TOKEN',
+                    'Set NOMAD_TOKEN and run `nomad job run` manually',
+                    'Nomad token is missing',
+                    'nomad'
+                ),
+            },
+        })
+        const result = await h.run(
+            h.service.provision({ ...baseInput, provider: 'nomad' })
+        )
+        expect(Result.isSuccess(result)).toBe(true)
+        if (Result.isFailure(result)) return
+        expect(result.success.operation).toMatchObject({
+            provider: 'nomad',
+            status: 'refused',
+            refusalCode: 'managed_db_runtime_unavailable',
+            dependency: 'NOMAD_TOKEN',
+            manualPath: 'Set NOMAD_TOKEN and run `nomad job run` manually',
+            error: 'Nomad token is missing',
+        })
+        expect(result.success.resource).toMatchObject({
+            provider: 'nomad',
+            status: 'refused',
+            refusalCode: 'managed_db_runtime_unavailable',
+            dependency: 'NOMAD_TOKEN',
+            manualPath: 'Set NOMAD_TOKEN and run `nomad job run` manually',
+        })
     })
 
     it('persists upstream/partial failure and ownership refusals without faking active', async () => {

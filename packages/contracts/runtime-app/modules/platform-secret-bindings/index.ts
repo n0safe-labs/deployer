@@ -18,6 +18,7 @@ export const runtimeStepUpActionSchema = z.enum([
     'secret.resolve',
     'secret.bind',
     'secret.reveal',
+    'secret.write',
 ])
 export type RuntimeStepUpAction = z.infer<typeof runtimeStepUpActionSchema>
 

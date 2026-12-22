@@ -514,18 +514,28 @@ function service() {
 function runWrite(
     fake: State,
     input: RuntimeSecretWriteInput,
-    runClaims: WorkloadAssertionClaims = claims
+    options: {
+        readonly runClaims?: WorkloadAssertionClaims
+        readonly verifier?: unknown
+    } = {}
 ) {
-    return Effect.runPromise(
-        service()
-            .write(runClaims, input)
-            .pipe(
-                Effect.provideService(
-                    RuntimeSecretWriteRepository,
-                    fakeRepository(fake)
-                )
+    let effect = service()
+        .write(options.runClaims ?? claims, input)
+        .pipe(
+            Effect.provideService(
+                RuntimeSecretWriteRepository,
+                fakeRepository(fake)
             )
-    )
+        )
+    if (options.verifier !== undefined) {
+        effect = effect.pipe(
+            Effect.provideService(
+                RuntimeStepUpProofVerifierPort,
+                options.verifier as never
+            )
+        )
+    }
+    return Effect.runPromise(effect)
 }
 
 function runBind(
@@ -748,6 +758,139 @@ describe('runtime app secret write service', () => {
             statusCode: 403,
             reason: 'grant_denied',
         })
+    })
+
+    it('enforces write step-up grants with the secret.write proof', async () => {
+        const required = state({
+            grants: [grant({ stepUpRequired: true })],
+        })
+        const missingProof = await runWrite(required, {
+            name: 'API_KEY',
+            value: 'secret-value',
+        }).catch((error: unknown) => error)
+        expectG03Error(missingProof, {
+            statusCode: 412,
+            reason: 'step_up_required',
+        })
+        expect(missingProof).toMatchObject({
+            details: {
+                dependency: 'workload-step-up',
+                manualPath:
+                    'Issue a workload step-up proof for the secret.write action and retry',
+            },
+        })
+        expect(required.secrets).toHaveLength(0)
+        expect(required.audits).toContainEqual(
+            expect.objectContaining({
+                action: 'secrets.write',
+                outcome: 'failed',
+                reason: 'step_up_required',
+                resourceId: 'app-secret:API_KEY',
+            })
+        )
+
+        const noVerifier = await runWrite(required, {
+            name: 'API_KEY',
+            value: 'secret-value',
+            stepUpProof: 'proof',
+        }).catch((error: unknown) => error)
+        expectG03Error(noVerifier, {
+            statusCode: 412,
+            reason: 'step_up_required',
+        })
+        expect(noVerifier).toMatchObject({
+            details: { verifier: 'unavailable' },
+        })
+        expect(required.secrets).toHaveLength(0)
+
+        const calls: Array<{
+            readonly claims: WorkloadAssertionClaims
+            readonly input: {
+                readonly proof: string
+                readonly action: string
+                readonly resourceRef: string
+            }
+        }> = []
+        const verifier = {
+            verify: (
+                verifyClaims: WorkloadAssertionClaims,
+                input: {
+                    readonly proof: string
+                    readonly action: string
+                    readonly resourceRef: string
+                }
+            ) => {
+                calls.push({ claims: verifyClaims, input })
+                return Effect.succeed(
+                    input.proof === 'good'
+                        ? { ok: true as const }
+                        : { ok: false as const, reason: 'bad_proof' }
+                )
+            },
+        }
+        const rejected = await runWrite(
+            required,
+            { name: 'API_KEY', value: 'secret-value', stepUpProof: 'bad' },
+            { verifier }
+        ).catch((error: unknown) => error)
+        expectG03Error(rejected, {
+            statusCode: 412,
+            reason: 'step_up_required',
+        })
+        expect(rejected).toMatchObject({
+            details: { verifierReason: 'bad_proof' },
+        })
+        expect(required.secrets).toHaveLength(0)
+
+        const written = await runWrite(
+            required,
+            { name: 'API_KEY', value: 'secret-value', stepUpProof: ' good ' },
+            { verifier }
+        )
+        expect(written.ref).toBe('app-secret:API_KEY')
+        expect(required.secrets).toHaveLength(1)
+        expect(calls.at(-1)).toMatchObject({
+            claims: { organizationId: ORG, serviceId: SERVICE, sub: 'wl_1' },
+            input: {
+                proof: 'good',
+                action: 'secret.write',
+                resourceRef: 'app-secret:API_KEY',
+            },
+        })
+
+        const throwingVerifier = {
+            verify: () => Effect.fail(new Error('verifier down')),
+        }
+        const failedVerifier = await runWrite(
+            state({ grants: [grant({ stepUpRequired: true })] }),
+            { name: 'API_KEY', value: 'secret-value', stepUpProof: 'proof' },
+            { verifier: throwingVerifier }
+        ).catch((error: unknown) => error)
+        expectG03Error(failedVerifier, {
+            statusCode: 412,
+            reason: 'step_up_required',
+        })
+        expect(failedVerifier).toMatchObject({
+            details: { verifierReason: 'verifier_unavailable' },
+        })
+
+        const notRequired = state({
+            grants: [grant({ stepUpRequired: false })],
+        })
+        let verifierCalls = 0
+        const spyVerifier = {
+            verify: () => {
+                verifierCalls += 1
+                return Effect.succeed({ ok: true as const })
+            },
+        }
+        const plain = await runWrite(
+            notRequired,
+            { name: 'API_KEY', value: 'secret-value' },
+            { verifier: spyVerifier }
+        )
+        expect(plain.ref).toBe('app-secret:API_KEY')
+        expect(verifierCalls).toBe(0)
     })
 
     it('binds active secret with app_owned lease and rebind revokes prior binding', async () => {

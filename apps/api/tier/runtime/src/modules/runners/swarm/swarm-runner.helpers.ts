@@ -13,6 +13,7 @@ import { requireObjectStoreBindingMetadata } from '../../deployment/storage/buck
 import { assertExecutorLabelAllowed } from '../base/reserved-labels'
 
 import type { RuntimeExecutionInput } from '../runtime-runner.interface'
+import type { FleetAdmissionWorkload } from '../../deployment/services/workload-token/deployment-fleet-admission.rules'
 
 /**
  * The swarm runner's pure decisions: what a task list means, where a workload may be scheduled,
@@ -272,4 +273,30 @@ export function buildStorageMounts(
             readOnly: false,
         },
     ]
+}
+
+/**
+ * The resource footprint the Swarm runner asks fleet admission for: the
+ * scheduler reservation (or limit when no separate reservation is saved) per
+ * task, multiplied by the desired replica count in the admission evaluator.
+ */
+export function swarmFleetAdmissionWorkload(
+    deployment: RuntimeExecutionInput['deployment']
+): FleetAdmissionWorkload {
+    const cpuCores =
+        deployment.cpuReservationShares ?? deployment.cpuShares ?? 0
+    const memoryBytes =
+        deployment.memoryReservationBytes ?? deployment.memoryLimitBytes ?? 0
+    const replicas =
+        typeof deployment.replicas === 'number' &&
+        Number.isFinite(deployment.replicas) &&
+        deployment.replicas >= 0
+            ? Math.floor(deployment.replicas)
+            : 1
+    return {
+        cpuMillicores: Math.round(Math.max(0, cpuCores) * 1000),
+        memoryMb: Math.ceil(Math.max(0, memoryBytes) / 1_048_576),
+        replicas,
+        services: 1,
+    }
 }

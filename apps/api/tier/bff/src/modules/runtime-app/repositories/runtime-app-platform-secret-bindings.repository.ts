@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, lt, lte, or, sql } from 'drizzle-orm'
+import { and, desc, eq, gt, isNull, lt, lte, or, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import type {
@@ -130,6 +130,7 @@ export type RuntimeAppPlatformSecretBindingsRepositoryShape = {
         readonly serviceId: string
         readonly deploymentId: string | null
         readonly platformSecretId: string
+        readonly now: Date
     }) => Effect.Effect<boolean, StorageFailure, DatabasePort>
     readonly findServiceOwner: (
         serviceId: string
@@ -328,6 +329,36 @@ export function platformSecretByKeyWhere(
     )
 }
 
+export function activeDuplicateWhere(
+    organizationId: string,
+    input: {
+        readonly serviceId: string
+        readonly deploymentId: string | null
+        readonly platformSecretId: string
+        readonly now: Date
+    }
+) {
+    return and(
+        eq(runtimeAppPlatformSecretBindings.organizationId, organizationId),
+        eq(runtimeAppPlatformSecretBindings.serviceId, input.serviceId),
+        input.deploymentId === null
+            ? isNull(runtimeAppPlatformSecretBindings.deploymentId)
+            : eq(
+                  runtimeAppPlatformSecretBindings.deploymentId,
+                  input.deploymentId
+              ),
+        eq(
+            runtimeAppPlatformSecretBindings.platformSecretId,
+            input.platformSecretId
+        ),
+        eq(runtimeAppPlatformSecretBindings.status, 'active'),
+        or(
+            isNull(runtimeAppPlatformSecretBindings.expiresAt),
+            gt(runtimeAppPlatformSecretBindings.expiresAt, input.now)
+        )
+    )
+}
+
 /**
  * BFF Drizzle repository for H03 platform-secret binding admin CRUD. Every
  * query is scoped to the current tenant organization and never selects the
@@ -447,6 +478,7 @@ export class RuntimeAppPlatformSecretBindingsRepository extends Context.Service<
             readonly serviceId: string
             readonly deploymentId: string | null
             readonly platformSecretId: string
+            readonly now: Date
         }): ReturnType<
             RuntimeAppPlatformSecretBindingsRepositoryShape['findActiveDuplicate']
         > {
@@ -457,34 +489,7 @@ export class RuntimeAppPlatformSecretBindingsRepository extends Context.Service<
                     const [row] = await db
                         .select({ id: runtimeAppPlatformSecretBindings.id })
                         .from(runtimeAppPlatformSecretBindings)
-                        .where(
-                            and(
-                                eq(
-                                    runtimeAppPlatformSecretBindings.organizationId,
-                                    organizationId
-                                ),
-                                eq(
-                                    runtimeAppPlatformSecretBindings.serviceId,
-                                    input.serviceId
-                                ),
-                                input.deploymentId === null
-                                    ? isNull(
-                                          runtimeAppPlatformSecretBindings.deploymentId
-                                      )
-                                    : eq(
-                                          runtimeAppPlatformSecretBindings.deploymentId,
-                                          input.deploymentId
-                                      ),
-                                eq(
-                                    runtimeAppPlatformSecretBindings.platformSecretId,
-                                    input.platformSecretId
-                                ),
-                                eq(
-                                    runtimeAppPlatformSecretBindings.status,
-                                    'active'
-                                )
-                            )
-                        )
+                        .where(activeDuplicateWhere(organizationId, input))
                         .limit(1)
                     return row !== undefined
                 })

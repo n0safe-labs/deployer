@@ -2,7 +2,7 @@ import { Context, Effect } from 'effect'
 
 import type { WorkloadAssertionClaims } from '@deployer/runtime-app-contracts'
 
-export type RuntimeStepUpProofAction = 'secret.bind'
+export type RuntimeStepUpProofAction = 'secret.bind' | 'secret.write'
 
 export type RuntimeStepUpProofVerifyInput = {
     readonly proof: string

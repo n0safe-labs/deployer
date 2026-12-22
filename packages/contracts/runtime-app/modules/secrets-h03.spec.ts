@@ -57,8 +57,16 @@ describe('secrets H03 contracts', () => {
                 name: 'API_KEY',
                 value: 'secret-value',
                 expectedVersion: 2,
+                stepUpProof: 'proof',
             }).success
         ).toBe(true)
+        expect(
+            runtimeSecretWriteInputSchema.safeParse({
+                name: 'API_KEY',
+                value: 'secret-value',
+                stepUpProof: 3,
+            }).success
+        ).toBe(false)
         expect(
             runtimeSecretWriteInputSchema.safeParse({
                 name: 'API_KEY',

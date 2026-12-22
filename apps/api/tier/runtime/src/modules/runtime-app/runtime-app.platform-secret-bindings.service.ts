@@ -316,7 +316,7 @@ export class RuntimeAppPlatformSecretBindingsService extends Context.Service<
                     const key = bindingLookupKey(input.ref ?? '')
                     if (key !== null) {
                         binding = yield* attemptStore(() =>
-                            repository.findBindingByKey(claims, key)
+                            repository.findBindingByKey(claims, key, now)
                         )
                     }
                 }

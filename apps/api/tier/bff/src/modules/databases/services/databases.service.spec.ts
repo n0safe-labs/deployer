@@ -713,4 +713,118 @@ describe('the managed-database forwarding surface', () => {
             )
         ).resolves.toBe(runList)
     })
+
+    it('forwards the non-Docker managed database lifecycle surface unchanged', async () => {
+        const outcome = {
+            operation: {
+                id: DATABASE_ID,
+                organizationId: 'org-1',
+                managedDatabaseId: DATABASE_ID,
+                provider: 'kubernetes' as const,
+                operation: 'provision' as const,
+                status: 'succeeded' as const,
+                idempotencyKey: 'key-1',
+                requestHash: 'a'.repeat(64),
+                externalName: 'deployer-db-1111111111111111',
+                externalUid: null,
+                refusalCode: null,
+                dependency: null,
+                manualPath: null,
+                error: null,
+                result: {},
+                startedAt: new Date('2026-01-05T00:00:00.000Z'),
+                finishedAt: new Date('2026-01-05T00:00:01.000Z'),
+                createdAt: new Date('2026-01-05T00:00:00.000Z'),
+            },
+            resource: null,
+        }
+        const resources = { data: [] }
+        const runtime = {
+            nonDockerProvision: vi.fn(() => Effect.succeed(outcome)),
+            nonDockerUpdate: vi.fn(() => Effect.succeed(outcome)),
+            nonDockerDelete: vi.fn(() => Effect.succeed(outcome)),
+            nonDockerReconcile: vi.fn(() => Effect.succeed(outcome)),
+            nonDockerStatus: vi.fn(() => Effect.succeed(outcome)),
+            nonDockerResources: vi.fn(() => Effect.succeed(resources)),
+        }
+        const { service, effectFor } = makeService(runtime)
+
+        const body = {
+            provider: 'kubernetes' as const,
+            namespace: 'prod',
+            idempotencyKey: 'key-1',
+        }
+        await expect(
+            Effect.runPromise(
+                service.nonDockerProvision({
+                    params: { id: DATABASE_ID },
+                    body,
+                })
+            )
+        ).resolves.toBe(outcome)
+        await expect(
+            Effect.runPromise(
+                service.nonDockerUpdate({
+                    params: { id: DATABASE_ID },
+                    body,
+                })
+            )
+        ).resolves.toBe(outcome)
+        await expect(
+            Effect.runPromise(
+                service.nonDockerDelete({
+                    params: { id: DATABASE_ID },
+                    body,
+                })
+            )
+        ).resolves.toBe(outcome)
+        await expect(
+            Effect.runPromise(
+                service.nonDockerReconcile({
+                    params: { id: DATABASE_ID },
+                    body,
+                })
+            )
+        ).resolves.toBe(outcome)
+        await expect(
+            Effect.runPromise(
+                service.nonDockerStatus({
+                    params: { id: DATABASE_ID },
+                    query: { provider: 'kubernetes', idempotencyKey: 'key-1' },
+                })
+            )
+        ).resolves.toBe(outcome)
+        await expect(
+            Effect.runPromise(
+                service.nonDockerResources({
+                    query: { managedDatabaseId: DATABASE_ID },
+                })
+            )
+        ).resolves.toBe(resources)
+
+        expect(effectFor).toHaveBeenCalledWith('runtime', expect.anything())
+        expect(runtime.nonDockerProvision).toHaveBeenCalledWith({
+            params: { id: DATABASE_ID },
+            body,
+        })
+        expect(runtime.nonDockerUpdate).toHaveBeenCalledWith({
+            params: { id: DATABASE_ID },
+            body,
+        })
+        expect(runtime.nonDockerDelete).toHaveBeenCalledWith({
+            params: { id: DATABASE_ID },
+            body,
+        })
+        expect(runtime.nonDockerReconcile).toHaveBeenCalledWith({
+            params: { id: DATABASE_ID },
+            body,
+        })
+        expect(runtime.nonDockerStatus).toHaveBeenCalledWith({
+            params: { id: DATABASE_ID },
+            query: { provider: 'kubernetes', idempotencyKey: 'key-1' },
+        })
+        expect(runtime.nonDockerResources).toHaveBeenCalledWith({
+            query: { managedDatabaseId: DATABASE_ID },
+        })
+    })
 })

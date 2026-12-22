@@ -27,7 +27,7 @@ export type RuntimeAppPlatformSecretVersionMode = 'pinned' | 'latest'
 export type RuntimeAppPlatformSecretBindingStatus =
     'active' | 'revoked' | 'expired'
 export type RuntimeAppStepUpProofAction =
-    'secret.resolve' | 'secret.bind' | 'secret.reveal'
+    'secret.resolve' | 'secret.bind' | 'secret.reveal' | 'secret.write'
 export type RuntimeAppStepUpProofStatus =
     'issued' | 'used' | 'expired' | 'revoked'
 
@@ -178,7 +178,7 @@ export const runtimeAppStepUpProofs = pgTable(
         ),
         check(
             'runtime_app_step_up_proofs_action_check',
-            sql`${table.action} IN ('secret.resolve', 'secret.bind', 'secret.reveal')`
+            sql`${table.action} IN ('secret.resolve', 'secret.bind', 'secret.reveal', 'secret.write')`
         ),
         check(
             'runtime_app_step_up_proofs_action_length_check',

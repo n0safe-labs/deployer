@@ -255,12 +255,17 @@ function makeWorld(
             bindings.find(
                 (row) => row.id === id && bindingMatchesClaims(row, scopeClaims)
             ) ?? null,
-        findBindingByKey: async (scopeClaims, key) =>
+        findBindingByKey: async (scopeClaims, key, now) =>
             [...bindings]
                 .filter(
                     (row) =>
                         row.platformSecretKey === key &&
-                        bindingMatchesClaims(row, scopeClaims)
+                        bindingMatchesClaims(row, scopeClaims) &&
+                        !(
+                            row.status === 'active' &&
+                            row.expiresAt !== null &&
+                            row.expiresAt.getTime() <= now.getTime()
+                        )
                 )
                 .sort((left, right) => {
                     const leftDeployment = left.deploymentId === null ? 1 : 0
@@ -270,6 +275,42 @@ function makeWorld(
                     }
                     return right.createdAt.getTime() - left.createdAt.getTime()
                 })[0] ?? null,
+        expireExpiredBindings: async ({ now, limit }) => {
+            const due = bindings
+                .filter(
+                    (row) =>
+                        row.status === 'active' &&
+                        row.expiresAt !== null &&
+                        row.expiresAt.getTime() <= now.getTime()
+                )
+                .sort(
+                    (left, right) =>
+                        left.expiresAt!.getTime() - right.expiresAt!.getTime()
+                )
+                .slice(0, limit)
+            for (const row of due) {
+                const index = bindings.indexOf(row)
+                if (index >= 0) {
+                    bindings[index] = {
+                        ...row,
+                        status: 'expired',
+                        updatedAt: now,
+                    }
+                }
+            }
+            return due.map((row) => ({
+                id: row.id,
+                organizationId: row.organizationId,
+                projectId: row.projectId,
+                environmentId: row.environmentId,
+                environment: row.environment,
+                serviceId: row.serviceId,
+                deploymentId: row.deploymentId,
+                workloadId: row.workloadId,
+                platformSecretKey: row.platformSecretKey,
+                expiresAt: row.expiresAt!,
+            }))
+        },
         findGrantById: async (grantId, organizationId) =>
             grants.find(
                 (grant) =>
@@ -735,6 +776,52 @@ describe('RuntimeAppPlatformSecretBindingsService.resolve', () => {
         expect(failureOf(mismatch)).toMatchObject({
             statusCode: 400,
             reason: 'invalid_binding_ref',
+        })
+    })
+
+    it('prefers a valid active binding over an expired stored-active row by ref', async () => {
+        const valid = bindingFixture({
+            id: BINDING_ID,
+            createdAt: new Date('2026-01-01T00:00:00.000Z'),
+            expiresAt: new Date(NOW.getTime() + 60_000),
+        })
+        const expired = bindingFixture({
+            id: '00000000-0000-4000-8000-0000000000e2',
+            createdAt: new Date('2026-01-03T00:00:00.000Z'),
+            expiresAt: new Date(NOW.getTime() - 1_000),
+        })
+        const world = makeWorld({ bindings: [expired, valid] })
+        const result = await resolveWithFreshProof(world, {
+            ref: 'platform-secret:DATABASE_URL',
+            bindingId: undefined,
+        })
+        expect(result._tag).toBe('Success')
+        if (result._tag === 'Success') {
+            expect(result.value.bindingId).toBe(BINDING_ID)
+        }
+    })
+
+    it('hides an expired stored-active row from ref lookup but keeps explicit id expiry refusal', async () => {
+        const world = makeWorld({
+            bindings: [
+                bindingFixture({
+                    id: BINDING_ID,
+                    expiresAt: new Date(NOW.getTime()),
+                }),
+            ],
+        })
+        const byRef = await resolveWithFreshProof(world, {
+            ref: 'platform-secret:DATABASE_URL',
+            bindingId: undefined,
+        })
+        expect(failureOf(byRef)).toMatchObject({
+            statusCode: 404,
+            reason: 'binding_not_found',
+        })
+        const byId = await resolveWithFreshProof(world)
+        expect(failureOf(byId)).toMatchObject({
+            statusCode: 412,
+            reason: 'binding_expired',
         })
     })
 

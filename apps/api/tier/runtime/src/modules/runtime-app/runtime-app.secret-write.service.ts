@@ -32,7 +32,10 @@ import {
     validateBindInput,
     validateWriteInput,
 } from './runtime-app.secret-write.rules'
-import { RuntimeStepUpProofVerifierPort } from './runtime-app.secret-write.ports'
+import {
+    RuntimeStepUpProofVerifierPort,
+    type RuntimeStepUpProofAction,
+} from './runtime-app.secret-write.ports'
 import {
     RuntimeSecretWriteRepository,
     type RuntimeSecretWriteRepositoryShape,
@@ -70,12 +73,11 @@ export type RuntimeSecretWriteServiceShape = {
 }
 
 const PLATFORM_RESERVED_MANUAL_PATH = 'Operator settings → Secrets'
-const WORKLOAD_STEP_UP_MANUAL_PATH =
-    'Issue a workload step-up proof for the secret.bind action and retry'
-const STEP_UP_DETAILS = {
-    dependency: 'workload-step-up',
-    manualPath: WORKLOAD_STEP_UP_MANUAL_PATH,
-} as const
+const STEP_UP_DEPENDENCY = 'workload-step-up'
+
+function stepUpManualPath(action: RuntimeStepUpProofAction): string {
+    return `Issue a workload step-up proof for the ${action} action and retry`
+}
 
 function toIso(value: Date | string): string {
     return (value instanceof Date ? value : new Date(value)).toISOString()
@@ -196,12 +198,19 @@ function reservedNameError(): RuntimeAppG03PreconditionError {
 }
 
 function stepUpRequiredError(
+    action: RuntimeStepUpProofAction,
     extra: Record<string, unknown> = {}
 ): RuntimeAppG03PreconditionError {
     return new RuntimeAppG03PreconditionError(
         'step_up_required',
-        'A valid step-up proof is required to bind this secret',
-        { ...STEP_UP_DETAILS, ...extra }
+        action === 'secret.write'
+            ? 'A valid step-up proof is required to write this secret'
+            : 'A valid step-up proof is required to bind this secret',
+        {
+            dependency: STEP_UP_DEPENDENCY,
+            manualPath: stepUpManualPath(action),
+            ...extra,
+        }
     )
 }
 
@@ -291,6 +300,45 @@ export class RuntimeSecretWriteService extends Context.Service<
             })
         }
 
+        private requireStepUpProof(
+            claims: WorkloadAssertionClaims,
+            action: RuntimeStepUpProofAction,
+            ref: string,
+            proofInput: string | undefined
+        ): Effect.Effect<void, RuntimeAppG03ServiceError> {
+            return Effect.gen(function* () {
+                const proof = proofInput?.trim() ?? ''
+                if (proof.length === 0) {
+                    return yield* Effect.fail(stepUpRequiredError(action))
+                }
+                const verifier = yield* Effect.serviceOption(
+                    RuntimeStepUpProofVerifierPort
+                )
+                if (Option.isNone(verifier)) {
+                    return yield* Effect.fail(
+                        stepUpRequiredError(action, { verifier: 'unavailable' })
+                    )
+                }
+                const verified = yield* verifier.value
+                    .verify(claims, { proof, action, resourceRef: ref })
+                    .pipe(
+                        Effect.catch(() =>
+                            Effect.succeed({
+                                ok: false as const,
+                                reason: 'verifier_unavailable',
+                            })
+                        )
+                    )
+                if (!verified.ok) {
+                    return yield* Effect.fail(
+                        stepUpRequiredError(action, {
+                            verifierReason: verified.reason,
+                        })
+                    )
+                }
+            })
+        }
+
         write(
             claims: WorkloadAssertionClaims,
             input: RuntimeSecretWriteInput
@@ -324,7 +372,21 @@ export class RuntimeSecretWriteService extends Context.Service<
                             )
                         }
                         const ref = validation.ref
-                        yield* this.checkGrants(repository, claims, ref, now)
+                        const decision = yield* this.checkGrants(
+                            repository,
+                            claims,
+                            ref,
+                            now
+                        )
+                        // Step-up proofs bind the canonical app-secret:<name> ref.
+                        if (decision.stepUpRequired) {
+                            yield* this.requireStepUpProof(
+                                claims,
+                                'secret.write',
+                                ref,
+                                input.stepUpProof
+                            )
+                        }
                         const reserved = yield* store(() =>
                             repository.platformSecretConflict(
                                 claims,
@@ -549,41 +611,12 @@ export class RuntimeSecretWriteService extends Context.Service<
                             now
                         )
                         if (decision.stepUpRequired) {
-                            const proof = input.stepUpProof?.trim() ?? ''
-                            if (proof.length === 0) {
-                                return yield* Effect.fail(stepUpRequiredError())
-                            }
-                            const verifier = yield* Effect.serviceOption(
-                                RuntimeStepUpProofVerifierPort
+                            yield* this.requireStepUpProof(
+                                claims,
+                                'secret.bind',
+                                ref,
+                                input.stepUpProof
                             )
-                            if (Option.isNone(verifier)) {
-                                return yield* Effect.fail(
-                                    stepUpRequiredError({
-                                        verifier: 'unavailable',
-                                    })
-                                )
-                            }
-                            const verified = yield* verifier.value
-                                .verify(claims, {
-                                    proof,
-                                    action: 'secret.bind',
-                                    resourceRef: ref,
-                                })
-                                .pipe(
-                                    Effect.catch(() =>
-                                        Effect.succeed({
-                                            ok: false as const,
-                                            reason: 'verifier_unavailable',
-                                        })
-                                    )
-                                )
-                            if (!verified.ok) {
-                                return yield* Effect.fail(
-                                    stepUpRequiredError({
-                                        verifierReason: verified.reason,
-                                    })
-                                )
-                            }
                         }
                         const activeBindings = yield* store(() =>
                             repository.countActiveBindings({

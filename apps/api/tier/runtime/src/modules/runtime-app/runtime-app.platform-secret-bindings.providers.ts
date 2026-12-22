@@ -1,3 +1,4 @@
+import { serviceLifecycle } from '@deployer/nest-effect'
 import {
     GlobalDatabaseService,
     type GlobalDatabaseServiceShape,
@@ -5,6 +6,7 @@ import {
 
 import { RuntimeAppPlatformSecretBindingsController } from './runtime-app.platform-secret-bindings.controller'
 import { RuntimeAppPlatformSecretBindingsRepository } from './runtime-app.platform-secret-bindings.repository'
+import { RuntimeAppPlatformSecretBindingReaperWorker } from './runtime-app.platform-secret-bindings.reaper.worker'
 import { RuntimeAppPlatformSecretBindingsService } from './runtime-app.platform-secret-bindings.service'
 import { RuntimeAppStepUpService } from './runtime-app.step-up.service'
 
@@ -27,4 +29,9 @@ export const RUNTIME_APP_PLATFORM_SECRET_BINDINGS_PROVIDERS = [
         provide: RuntimeAppPlatformSecretBindingsService,
         useClass: RuntimeAppPlatformSecretBindingsService.live,
     },
+    {
+        provide: RuntimeAppPlatformSecretBindingReaperWorker,
+        useClass: RuntimeAppPlatformSecretBindingReaperWorker.live,
+    },
+    serviceLifecycle(RuntimeAppPlatformSecretBindingReaperWorker),
 ]

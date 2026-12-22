@@ -77,6 +77,7 @@ function makeWorld(options: { now?: () => Date } = {}): World {
         listBindings: unsupported,
         findBindingById: unsupported,
         findBindingByKey: unsupported,
+        expireExpiredBindings: async () => [],
         findGrantById: unsupported,
         findPlatformSecretById: unsupported,
         findPlatformSecretVersion: unsupported,
@@ -250,6 +251,27 @@ describe('RuntimeAppStepUpService.issue', () => {
         )
         expect(bindOk._tag).toBe('Success')
 
+        const writeScopeOk = await run(
+            world,
+            world.service.issue(claims({ scopes: ['secrets.write'] }), {
+                action: 'secret.write',
+                resourceRef: RESOURCE,
+            })
+        )
+        expect(writeScopeOk._tag).toBe('Success')
+        const writeNoWrite = await run(
+            world,
+            world.service.issue(claims({ scopes: ['secrets.read'] }), {
+                action: 'secret.write',
+                resourceRef: RESOURCE,
+            })
+        )
+        expect(failureOf(writeNoWrite)).toMatchObject({
+            statusCode: 403,
+            reason: 'scope_missing',
+            details: { scope: 'secrets.write' },
+        })
+
         const revealNoScope = await run(
             world,
             world.service.issue(claims({ scopes: [] }), {
@@ -263,7 +285,7 @@ describe('RuntimeAppStepUpService.issue', () => {
             details: { scope: 'secrets.read' },
         })
         const denied = world.audits.filter((a) => a.outcome === 'denied')
-        expect(denied).toHaveLength(3)
+        expect(denied).toHaveLength(4)
         for (const audit of denied) {
             expect(audit.action).toBe('step_up.issue')
             expect(audit.metadata).not.toHaveProperty('proof')
@@ -385,6 +407,47 @@ describe('RuntimeAppStepUpService.verifyAndConsume', () => {
     it('rejects wrong principal, deployment, action and resource', async () => {
         const world = makeWorld()
         const proof = await issued(world)
+        const writeProof = await run(
+            world,
+            world.service.issue(claims(), {
+                action: 'secret.write',
+                resourceRef: RESOURCE,
+            })
+        )
+        if (writeProof._tag !== 'Success') {
+            throw new Error('issue failed')
+        }
+        const verifiedWrite = await run(
+            world,
+            world.service.verifyAndConsume(claims(), {
+                proof: writeProof.value.proof,
+                action: 'secret.write',
+                resourceRef: RESOURCE,
+            })
+        )
+        expect(verifiedWrite._tag).toBe('Success')
+        const writeProofAgain = await run(
+            world,
+            world.service.issue(claims(), {
+                action: 'secret.write',
+                resourceRef: RESOURCE,
+            })
+        )
+        if (writeProofAgain._tag !== 'Success') {
+            throw new Error('issue failed')
+        }
+        const wrongWriteAction = await run(
+            world,
+            world.service.verifyAndConsume(claims(), {
+                proof: writeProofAgain.value.proof,
+                action: 'secret.resolve',
+                resourceRef: RESOURCE,
+            })
+        )
+        expect(failureOf(wrongWriteAction)).toMatchObject({
+            statusCode: 403,
+            reason: 'step_up_action_mismatch',
+        })
         const wrongDeployment = await run(
             world,
             world.service.verifyAndConsume(claims({ deploymentId: 'dep-2' }), {

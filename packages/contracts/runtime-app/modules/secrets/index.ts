@@ -129,6 +129,7 @@ export const runtimeSecretWriteInputSchema = z
         name: runtimeAppSecretNameSchema,
         value: z.string().min(1).max(65536),
         expectedVersion: z.number().int().positive().optional(),
+        stepUpProof: z.string().optional(),
     })
     .strict()
 

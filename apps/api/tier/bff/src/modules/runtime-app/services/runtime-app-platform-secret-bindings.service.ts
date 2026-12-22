@@ -435,6 +435,7 @@ class RuntimeAppPlatformSecretBindingsServiceImpl implements RuntimeAppPlatformS
                 serviceId: input.serviceId,
                 deploymentId,
                 platformSecretId: secret.id,
+                now,
             })
             if (duplicate) {
                 return yield* Effect.fail(

@@ -4,6 +4,7 @@ import {
     serviceLifecycle,
 } from '@deployer/nest-effect'
 import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
+import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
 import {
     GlobalDatabaseService,
     type GlobalDatabaseServiceShape,
@@ -23,6 +24,7 @@ import { BackupDestinationAdapterController } from './backup-destination/backup-
 import { BackupDestinationAdapter } from './backup-destination/backup-destination-adapter.service'
 import { DatabaseController } from './controllers/database.controller'
 import { HaController } from './controllers/ha.controller'
+import { ManagedDatabaseNonDockerController } from './controllers/managed-database-non-docker.controller'
 import { PitrController } from './controllers/pitr.controller'
 import { PlatformDbBackupController } from './controllers/platform-db-backup.controller'
 import {
@@ -58,6 +60,7 @@ import {
     ManagedDatabaseNonDockerSourcePort,
     liveManagedDatabaseNonDockerSource,
 } from './services/managed-database-non-docker/managed-database-non-docker.repository'
+import { ManagedDatabaseNonDockerReconcileWorker } from './services/managed-database-non-docker/managed-database-non-docker.reconcile.worker'
 import { ManagedDatabaseNonDockerLifecycleService } from './services/managed-database-non-docker/managed-database-non-docker.service'
 import { PitrScheduler } from './services/pitr-scheduler/pitr-scheduler.service'
 import { PitrService } from './services/pitr/pitr.service'
@@ -76,6 +79,7 @@ import { PlatformDbBackupService } from './services/platform-db-backup/platform-
  */
 export class DatabaseDomainModule extends createModuleContext({
     imports: [
+        DatabaseModule,
         CoreDockerModule,
         ProjectCoreModule,
         EnvModule,
@@ -90,6 +94,7 @@ export class DatabaseDomainModule extends createModuleContext({
         HaController,
         PlatformDbBackupController,
         BackupDestinationAdapterController,
+        ManagedDatabaseNonDockerController,
     ],
     providers: [
         effectHostProvider(),
@@ -142,6 +147,11 @@ export class DatabaseDomainModule extends createModuleContext({
             provide: ManagedDatabaseNonDockerLifecycleService,
             useClass: ManagedDatabaseNonDockerLifecycleService.live,
         },
+        {
+            provide: ManagedDatabaseNonDockerReconcileWorker,
+            useClass: ManagedDatabaseNonDockerReconcileWorker.live,
+        },
+        serviceLifecycle(ManagedDatabaseNonDockerReconcileWorker),
         {
             provide: BackupDestinationAdapter,
             useClass: BackupDestinationAdapter.live,

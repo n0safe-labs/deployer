@@ -221,7 +221,8 @@ export class RuntimeAppPlatformSecretBindingsController {
                     )
                 }
                 const requiredScope: RuntimeScope =
-                    parsed.data.action === 'secret.bind'
+                    parsed.data.action === 'secret.bind' ||
+                    parsed.data.action === 'secret.write'
                         ? 'secrets.write'
                         : 'secrets.read'
                 if (!claims.scopes.includes(requiredScope)) {

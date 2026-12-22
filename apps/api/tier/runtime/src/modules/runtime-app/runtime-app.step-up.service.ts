@@ -60,7 +60,9 @@ export class RuntimeAppStepUpError extends Error {
 export const stepUpScopeForAction = (
     action: RuntimeStepUpAction
 ): 'secrets.read' | 'secrets.write' =>
-    action === 'secret.bind' ? 'secrets.write' : 'secrets.read'
+    action === 'secret.bind' || action === 'secret.write'
+        ? 'secrets.write'
+        : 'secrets.read'
 
 /** Bind a proof to one stable workload principal and deployment. */
 export function stepUpPrincipalHash(claims: WorkloadAssertionClaims): string {

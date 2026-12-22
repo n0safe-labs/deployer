@@ -1,5 +1,8 @@
 import { domainError } from '@n0safe-labs/effect-core'
 
+import type { FleetAdmissionRefusal } from './deployment-fleet-admission.rules'
+import { WorkloadCredentialSyncError } from './workload-token.errors'
+
 /** Typed refusal when the target node set is empty or cannot be resolved. */
 export class WorkloadCredentialTargetError extends domainError(
     'WorkloadCredentialTargetError',
@@ -48,4 +51,130 @@ export class WorkloadTokenFileError extends domainError(
     override publicMessage() {
         return `Workload token file ${this.operation} failed: ${this.reason}`
     }
+}
+
+export type DeploymentFleetAdmissionDependencyCode =
+    'node_capacity_unknown' | 'admission_dependency_missing'
+
+/**
+ * Typed refusal for fleet allocation/capacity and project quota admission.
+ * The error keeps the existing `WorkloadCredentialTargetError` tag so existing
+ * gateway/workflow catch paths preserve it, and carries the structured refusal
+ * code/fields for clients and tests. `validation` is classified permanent by
+ * the deployment queue.
+ */
+export class DeploymentFleetAdmissionError extends WorkloadCredentialTargetError {
+    declare readonly code: Exclude<
+        FleetAdmissionRefusal['code'],
+        DeploymentFleetAdmissionDependencyCode
+    >
+    declare readonly nodeId?: string
+    declare readonly allocationId?: string
+    declare readonly resource?: FleetAdmissionRefusal['resource']
+    declare readonly requested?: number
+    declare readonly limit?: number
+    declare readonly available?: number
+    declare readonly dependency?: string
+    declare readonly manualPath?: string
+
+    constructor(input: FleetAdmissionRefusal) {
+        super(input)
+    }
+
+    override publicMessage() {
+        return this.reason
+    }
+
+    override publicData(): Record<string, unknown> {
+        return {
+            code: this.code,
+            reason: this.reason,
+            ...(this.nodeId === undefined ? {} : { nodeId: this.nodeId }),
+            ...(this.allocationId === undefined
+                ? {}
+                : { allocationId: this.allocationId }),
+            ...(this.resource === undefined ? {} : { resource: this.resource }),
+            ...(this.requested === undefined
+                ? {}
+                : { requested: this.requested }),
+            ...(this.limit === undefined ? {} : { limit: this.limit }),
+            ...(this.available === undefined
+                ? {}
+                : { available: this.available }),
+            ...(this.dependency === undefined
+                ? {}
+                : { dependency: this.dependency }),
+            ...(this.manualPath === undefined
+                ? {}
+                : { manualPath: this.manualPath }),
+        }
+    }
+}
+
+/**
+ * Typed dependency refusal for an unknown node ceiling or an unreadable fleet
+ * admission ledger. `dependency_missing` is classified transient/retryable by
+ * the deployment queue; the message names the missing dependency and manual
+ * path instead of guessing a capacity number.
+ */
+export class DeploymentFleetAdmissionDependencyError extends WorkloadCredentialSyncError {
+    declare readonly code: DeploymentFleetAdmissionDependencyCode
+    declare readonly nodeId?: string
+    declare readonly allocationId?: string
+    declare readonly dependency?: string
+    declare readonly manualPath?: string
+
+    constructor(
+        input: FleetAdmissionRefusal & {
+            readonly code: DeploymentFleetAdmissionDependencyCode
+        }
+    ) {
+        super(input)
+    }
+
+    override publicMessage() {
+        return this.reason
+    }
+
+    override publicData(): Record<string, unknown> {
+        return {
+            code: this.code,
+            reason: this.reason,
+            ...(this.nodeId === undefined ? {} : { nodeId: this.nodeId }),
+            ...(this.allocationId === undefined
+                ? {}
+                : { allocationId: this.allocationId }),
+            ...(this.dependency === undefined
+                ? {}
+                : { dependency: this.dependency }),
+            ...(this.manualPath === undefined
+                ? {}
+                : { manualPath: this.manualPath }),
+        }
+    }
+}
+
+export type DeploymentFleetAdmissionFailure =
+    DeploymentFleetAdmissionError | DeploymentFleetAdmissionDependencyError
+
+/** Convert a pure evaluator refusal into the typed domain error. */
+export function fleetAdmissionErrorForRefusal(
+    refusal: FleetAdmissionRefusal
+): DeploymentFleetAdmissionFailure {
+    if (
+        refusal.code === 'node_capacity_unknown' ||
+        refusal.code === 'admission_dependency_missing'
+    ) {
+        return new DeploymentFleetAdmissionDependencyError({
+            ...refusal,
+            code: refusal.code,
+        })
+    }
+    return new DeploymentFleetAdmissionError({
+        ...refusal,
+        code: refusal.code as Exclude<
+            FleetAdmissionRefusal['code'],
+            DeploymentFleetAdmissionDependencyCode
+        >,
+    })
 }

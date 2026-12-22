@@ -126,6 +126,7 @@ function makeContext(options: { scopes?: readonly RuntimeScope[] } = {}) {
             id === BINDING_ID ? binding : null,
         findBindingByKey: async (_claims, key) =>
             key === 'DATABASE_URL' ? binding : null,
+        expireExpiredBindings: async () => [],
         findGrantById: async (id, org) =>
             id === GRANT_ID && org === ORG ? grant : null,
         findPlatformSecretById: async (id, org) =>
@@ -388,6 +389,31 @@ describe('RuntimeAppPlatformSecretBindingsController', () => {
             },
         })
         expect(JSON.stringify(bindDenied)).toContain('secrets.write')
+
+        const writeProof = await callProcedure<{
+            action: string
+        }>(
+            controller.stepUpIssue(),
+            { action: 'secret.write', resourceRef: BINDING_ID },
+            makeContext({ scopes: ['secrets.write'] })
+        )
+        expect(writeProof).toMatchObject({ action: 'secret.write' })
+        const writeDenied = await callProcedure(
+            controller.stepUpIssue(),
+            { action: 'secret.write', resourceRef: BINDING_ID },
+            makeContext({ scopes: ['secrets.read'] })
+        ).catch((error: unknown) => error)
+        expect(writeDenied).toMatchObject({
+            code: 'PERMISSION_DENIED',
+            data: {
+                statusCode: 403,
+                reason: 'scope_missing',
+                details: {
+                    reason: 'scope_missing',
+                    scope: 'secrets.write',
+                },
+            },
+        })
 
         for (const action of ['secret.resolve', 'secret.reveal'] as const) {
             const proof = await callProcedure<{
