@@ -2925,9 +2925,9 @@ OpenAPI document: **Deployer Runtime API** (version `1.0.0`).
   - `X-Request-Id` (header, optional): string
   - `X-Deployer-Timeout-Ms` (header, optional): string
 - Request body: required
-  - `application/json`: object { action: enum("secret.resolve", "secret.bind", "secret.reveal"); resourceRef: string }
+  - `application/json`: object { action: enum("secret.resolve", "secret.bind", "secret.reveal", "secret.write"); resourceRef: string }
 - Responses:
-  - `200` `application/json` — OK: object { action: enum("secret.resolve", "secret.bind", "secret.reveal"); expiresAt: string; issuedAt: string; nonce: string; proof: string; proofId: string; resourceRef: string }
+  - `200` `application/json` — OK: object { action: enum("secret.resolve", "secret.bind", "secret.reveal", "secret.write"); expiresAt: string; issuedAt: string; nonce: string; proof: string; proofId: string; resourceRef: string }
   - `400` `application/json` — Invalid argument (400 INVALID_ARGUMENT).: `RuntimeErrorBody`
   - `401` `application/json` — Missing, malformed or rejected bearer token (401 UNAUTHENTICATED).: `RuntimeErrorBody`
   - `403` `application/json` — Token lacks a required scope (403 PERMISSION_DENIED).: `RuntimeErrorBody`
@@ -2952,7 +2952,7 @@ OpenAPI document: **Deployer Runtime API** (version `1.0.0`).
   - `X-Request-Id` (header, optional): string
   - `X-Deployer-Timeout-Ms` (header, optional): string
 - Request body: required
-  - `application/json`: object { expectedVersion?: integer; name: string; value: string }
+  - `application/json`: object { expectedVersion?: integer; name: string; stepUpProof?: string; value: string }
 - Responses:
   - `200` `application/json` — OK: object { createdAt: string; name: string; ref: string; rotatedAt: string | null; sizeBytes: integer; status: const "active"; version: integer }
   - `400` `application/json` — Invalid argument (400 INVALID_ARGUMENT).: `RuntimeErrorBody`
@@ -3007,7 +3007,7 @@ OpenAPI document: **Deployer Runtime API** (version `1.0.0`).
   - `X-Request-Id` (header, optional): string
   - `X-Deployer-Timeout-Ms` (header, optional): string
 - Request body: required
-  - `application/json`: object { command: array<string>; env?: object; envRefs?: array<{ name: string; secretRef: string }>; hardening?: { capabilitiesAdd?: array<string>; capabilitiesDrop?: array<string>; noNewPrivileges?: boolean; privileged?: boolean; readonlyRootfs?: boolean; runAsGid?: integer; runAsUid?: integer; seccompProfile?: string }; image: string; name?: string; parentProcessId?: string; ports?: array<{ port: integer; protocol: enum("tcp", "udp") }>; readiness?: { failureThreshold?: integer; httpGet?: { path: string; port: integer }; initialDelaySeconds?: integer; tcpSocket?: { port: integer }; timeoutSeconds?: integer }; resources?: { diskBytes?: integer; memoryBytes?: integer; nanoCpus?: integer; pidsLimit?: integer }; restartPolicy?: enum("no", "on_failure", "always"); ttlSeconds?: integer; volumes?: array<{ mountPath: string; name: string; sizeBytes?: integer }> }
+  - `application/json`: object { command: array<string>; env?: object; envRefProofs?: object; envRefs?: array<{ name: string; secretRef: string }>; hardening?: { capabilitiesAdd?: array<string>; capabilitiesDrop?: array<string>; noNewPrivileges?: boolean; privileged?: boolean; readonlyRootfs?: boolean; runAsGid?: integer; runAsUid?: integer; seccompProfile?: string }; image: string; name?: string; parentProcessId?: string; ports?: array<{ port: integer; protocol: enum("tcp", "udp") }>; readiness?: { failureThreshold?: integer; httpGet?: { path: string; port: integer }; initialDelaySeconds?: integer; tcpSocket?: { port: integer }; timeoutSeconds?: integer }; resources?: { diskBytes?: integer; memoryBytes?: integer; nanoCpus?: integer; pidsLimit?: integer }; restartPolicy?: enum("no", "on_failure", "always"); ttlSeconds?: integer; volumes?: array<{ mountPath: string; name: string; sizeBytes?: integer }> }
 - Responses:
   - `200` `application/json` — OK: object { command: array<string>; containerId: string | null; createdAt: string; deploymentId: string; diskBytes: integer; environment: string; exitCode: integer | null; expiresAt: string | null; health?: { reason: string | null; source: enum("engine", "none"); status: enum("healthy", "unhealthy", "unknown") } | null; id: string; image: string; imageDigest: string; lastError: string | null; memoryBytes: integer; name: string; nanoCpus: integer; nodeId: string; ownershipLabels: object; parentProcessId: string | null; pidsLimit: integer; removedAt: string | null; restartCount: integer; serviceId: string; spec: { env?: object; envRefs?: array<{ name: string; secretRef: string }>; hardening?: { capabilitiesAdd?: array<string>; capabilitiesDrop?: array<string>; noNewPrivileges?: boolean; privileged?: boolean; readonlyRootfs?: boolean; runAsGid?: integer; runAsUid?: integer; seccompProfile?: string }; ports?: array<{ port: integer; protocol: enum("tcp", "udp") }>; readiness?: { failureThreshold?: integer; httpGet?: { path: string; port: integer }; initialDelaySeconds?: integer; tcpSocket?: { port: integer }; timeoutSeconds?: integer }; resources?: { diskBytes?: integer; memoryBytes?: integer; nanoCpus?: integer; pidsLimit?: integer }; restartPolicy: enum("no", "on_failure", "always"); ttlSeconds: integer; volumes?: array<{ mountPath: string; name: string; sizeBytes?: integer }> }; status: enum("starting", "running", "stopped", "failed", "removed"); stoppedAt: string | null; updatedAt: string; workloadId: string }
   - `400` `application/json` — Invalid argument (400 INVALID_ARGUMENT).: `RuntimeErrorBody`
@@ -3122,7 +3122,8 @@ OpenAPI document: **Deployer Runtime API** (version `1.0.0`).
   - `X-Request-Id` (header, optional): string
   - `X-Deployer-Timeout-Ms` (header, optional): string
   - `sidecarId` (path, required): string
-- Request body: none
+- Request body: optional
+  - `application/json`: object { envRefProofs?: object }
 - Responses:
   - `200` `application/json` — OK: object { command: array<string>; containerId: string | null; createdAt: string; deploymentId: string; diskBytes: integer; environment: string; exitCode: integer | null; expiresAt: string | null; health?: { reason: string | null; source: enum("engine", "none"); status: enum("healthy", "unhealthy", "unknown") } | null; id: string; image: string; imageDigest: string; lastError: string | null; memoryBytes: integer; name: string; nanoCpus: integer; nodeId: string; ownershipLabels: object; parentProcessId: string | null; pidsLimit: integer; removedAt: string | null; restartCount: integer; serviceId: string; spec: { env?: object; envRefs?: array<{ name: string; secretRef: string }>; hardening?: { capabilitiesAdd?: array<string>; capabilitiesDrop?: array<string>; noNewPrivileges?: boolean; privileged?: boolean; readonlyRootfs?: boolean; runAsGid?: integer; runAsUid?: integer; seccompProfile?: string }; ports?: array<{ port: integer; protocol: enum("tcp", "udp") }>; readiness?: { failureThreshold?: integer; httpGet?: { path: string; port: integer }; initialDelaySeconds?: integer; tcpSocket?: { port: integer }; timeoutSeconds?: integer }; resources?: { diskBytes?: integer; memoryBytes?: integer; nanoCpus?: integer; pidsLimit?: integer }; restartPolicy: enum("no", "on_failure", "always"); ttlSeconds: integer; volumes?: array<{ mountPath: string; name: string; sizeBytes?: integer }> }; status: enum("starting", "running", "stopped", "failed", "removed"); stoppedAt: string | null; updatedAt: string; workloadId: string }
   - `400` `application/json` — Invalid argument (400 INVALID_ARGUMENT).: `RuntimeErrorBody`
@@ -4524,7 +4525,7 @@ OpenAPI document: **Deployer Runtime API** (version `1.0.0`).
 
 ### `RuntimeSecretWriteInput`
 
-- Shape: object { expectedVersion?: integer; name: string; value: string }
+- Shape: object { expectedVersion?: integer; name: string; stepUpProof?: string; value: string }
 
 ### `RuntimeSecretsList`
 
@@ -4540,7 +4541,7 @@ OpenAPI document: **Deployer Runtime API** (version `1.0.0`).
 
 ### `RuntimeSidecarCreateInput`
 
-- Shape: object { command: array<string>; env?: object; envRefs?: array<{ name: string; secretRef: string }>; hardening?: { capabilitiesAdd?: array<string>; capabilitiesDrop?: array<string>; noNewPrivileges?: boolean; privileged?: boolean; readonlyRootfs?: boolean; runAsGid?: integer; runAsUid?: integer; seccompProfile?: string }; image: string; name?: string; parentProcessId?: string; ports?: array<{ port: integer; protocol: enum("tcp", "udp") }>; readiness?: { failureThreshold?: integer; httpGet?: { path: string; port: integer }; initialDelaySeconds?: integer; tcpSocket?: { port: integer }; timeoutSeconds?: integer }; resources?: { diskBytes?: integer; memoryBytes?: integer; nanoCpus?: integer; pidsLimit?: integer }; restartPolicy?: enum("no", "on_failure", "always"); ttlSeconds?: integer; volumes?: array<{ mountPath: string; name: string; sizeBytes?: integer }> }
+- Shape: object { command: array<string>; env?: object; envRefProofs?: object; envRefs?: array<{ name: string; secretRef: string }>; hardening?: { capabilitiesAdd?: array<string>; capabilitiesDrop?: array<string>; noNewPrivileges?: boolean; privileged?: boolean; readonlyRootfs?: boolean; runAsGid?: integer; runAsUid?: integer; seccompProfile?: string }; image: string; name?: string; parentProcessId?: string; ports?: array<{ port: integer; protocol: enum("tcp", "udp") }>; readiness?: { failureThreshold?: integer; httpGet?: { path: string; port: integer }; initialDelaySeconds?: integer; tcpSocket?: { port: integer }; timeoutSeconds?: integer }; resources?: { diskBytes?: integer; memoryBytes?: integer; nanoCpus?: integer; pidsLimit?: integer }; restartPolicy?: enum("no", "on_failure", "always"); ttlSeconds?: integer; volumes?: array<{ mountPath: string; name: string; sizeBytes?: integer }> }
 
 ### `RuntimeSidecarLogs`
 
@@ -4560,11 +4561,11 @@ OpenAPI document: **Deployer Runtime API** (version `1.0.0`).
 
 ### `RuntimeStepUpIssueInput`
 
-- Shape: object { action: enum("secret.resolve", "secret.bind", "secret.reveal"); resourceRef: string }
+- Shape: object { action: enum("secret.resolve", "secret.bind", "secret.reveal", "secret.write"); resourceRef: string }
 
 ### `RuntimeStepUpProof`
 
-- Shape: object { action: enum("secret.resolve", "secret.bind", "secret.reveal"); expiresAt: string; issuedAt: string; nonce: string; proof: string; proofId: string; resourceRef: string }
+- Shape: object { action: enum("secret.resolve", "secret.bind", "secret.reveal", "secret.write"); expiresAt: string; issuedAt: string; nonce: string; proof: string; proofId: string; resourceRef: string }
 
 ### `RuntimeStorageCredentialRedeem`
 

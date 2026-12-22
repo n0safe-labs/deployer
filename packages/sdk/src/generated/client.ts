@@ -2,8 +2,8 @@
  * GENERATED FILE - DO NOT EDIT BY HAND.
  *
  * Regenerate with `bun run sdk:generate` (packages/sdk/scripts/generate-sdk.ts).
- * Source document: apps/api/tier/bff/src/orpc/openapi/snapshot-v1.json (fnv1a64:2cb89fbc1b500bb7).
- * Operations generated: 1254.
+ * Source document: apps/api/tier/bff/src/orpc/openapi/snapshot-v1.json (fnv1a64:088ff20faf845e82).
+ * Operations generated: 1298.
  * Refused operations (generator refused these; see report):
  * - uploads.create (POST /uploads/archives): uploads.create (POST /uploads/archives) has no application/json request body schema (content types: multipart/form-data)
  */
@@ -255,6 +255,21 @@ import type {
     AuthResetPasswordRequest,
     AuthResetPasswordResponse,
     AuthSessionResponse,
+    BackupDestinationsCreateRequest,
+    BackupDestinationsCreateResponse,
+    BackupDestinationsDeleteRequest,
+    BackupDestinationsDeleteResponse,
+    BackupDestinationsGetRequest,
+    BackupDestinationsGetResponse,
+    BackupDestinationsListRequest,
+    BackupDestinationsListResponse,
+    BackupDestinationsScheduleDestinationResponse,
+    BackupDestinationsSetScheduleDestinationRequest,
+    BackupDestinationsSetScheduleDestinationResponse,
+    BackupDestinationsTestRequest,
+    BackupDestinationsTestResponse,
+    BackupDestinationsUpdateRequest,
+    BackupDestinationsUpdateResponse,
     BackupsCopyRequest,
     BackupsCopyResponse,
     BackupsCreateRequest,
@@ -426,6 +441,20 @@ import type {
     ChatopsConnectionsListResponse,
     ChatopsInvocationsListRequest,
     ChatopsInvocationsListResponse,
+    ClusterSetupGetSpecRequest,
+    ClusterSetupGetSpecResponse,
+    ClusterSetupIssueJoinCodeRequest,
+    ClusterSetupIssueJoinCodeResponse,
+    ClusterSetupListRevisionsRequest,
+    ClusterSetupListRevisionsResponse,
+    ClusterSetupPreviewJoinCodeRequest,
+    ClusterSetupPreviewJoinCodeResponse,
+    ClusterSetupRedeemJoinCodeRequest,
+    ClusterSetupRedeemJoinCodeResponse,
+    ClusterSetupReviseSpecRequest,
+    ClusterSetupReviseSpecResponse,
+    ClusterSetupRevokeJoinCodeRequest,
+    ClusterSetupRevokeJoinCodeResponse,
     CommentsCreateRequest,
     CommentsCreateResponse,
     CommentsHistoryRequest,
@@ -587,6 +616,18 @@ import type {
     DatabasesImportExecutionStreamRequest,
     DatabasesListRequest,
     DatabasesListResponse,
+    DatabasesNonDockerDeleteRequest,
+    DatabasesNonDockerDeleteResponse,
+    DatabasesNonDockerProvisionRequest,
+    DatabasesNonDockerProvisionResponse,
+    DatabasesNonDockerReconcileRequest,
+    DatabasesNonDockerReconcileResponse,
+    DatabasesNonDockerResourcesRequest,
+    DatabasesNonDockerResourcesResponse,
+    DatabasesNonDockerStatusRequest,
+    DatabasesNonDockerStatusResponse,
+    DatabasesNonDockerUpdateRequest,
+    DatabasesNonDockerUpdateResponse,
     DatabasesOperationRequest,
     DatabasesOperationResponse,
     DatabasesOperationsRequest,
@@ -936,6 +977,10 @@ import type {
     GroupsUpdateRequest,
     GroupsUpdateResponse,
     HealthStatusResponse,
+    HeartbeatNotificationsListDeliveriesRequest,
+    HeartbeatNotificationsListDeliveriesResponse,
+    HeartbeatNotificationsTestSendRequest,
+    HeartbeatNotificationsTestSendResponse,
     I18nGetPreferenceResponse,
     I18nSetPreferenceRequest,
     I18nSetPreferenceResponse,
@@ -1001,6 +1046,10 @@ import type {
     InboxApprovalDecideRequest,
     InboxApprovalDecideResponse,
     InboxApprovalListResponse,
+    InboxApprovalRequestActionRequest,
+    InboxApprovalRequestActionResponse,
+    InboxApprovalRequireActionRequest,
+    InboxApprovalRequireActionResponse,
     InboxAttentionAssignRequest,
     InboxAttentionAssignResponse,
     InboxAttentionListRequest,
@@ -1187,6 +1236,8 @@ import type {
     LogDrainsUpdateResponse,
     LogsExploreRequest,
     LogsExploreResponse,
+    LogsStreamEvent,
+    LogsStreamRequest,
     MaintenanceCreateRequest,
     MaintenanceCreateResponse,
     MaintenanceOverviewRequest,
@@ -1848,6 +1899,19 @@ import type {
     RuntimeAppWorkloadCredentialsRevokeResponse,
     RuntimeAppWorkloadCredentialsRotateRequest,
     RuntimeAppWorkloadCredentialsRotateResponse,
+    SafeFaultDrillsAbortRequest,
+    SafeFaultDrillsAbortResponse,
+    SafeFaultDrillsCatalogueResponse,
+    SafeFaultDrillsCreateRequest,
+    SafeFaultDrillsCreateResponse,
+    SafeFaultDrillsGetRequest,
+    SafeFaultDrillsGetResponse,
+    SafeFaultDrillsListRequest,
+    SafeFaultDrillsListResponse,
+    SafeFaultDrillsReportRequest,
+    SafeFaultDrillsReportResponse,
+    SafeFaultDrillsStartRequest,
+    SafeFaultDrillsStartResponse,
     SavedViewsCreateRequest,
     SavedViewsCreateResponse,
     SavedViewsFavouriteCreateRequest,
@@ -1887,6 +1951,19 @@ import type {
     ScheduleExecutorsTriggerResponse,
     ScheduleExecutorsUpdateRequest,
     ScheduleExecutorsUpdateResponse,
+    SchemaCompatibilitySchemaCompatibilityCheckJoinRequest,
+    SchemaCompatibilitySchemaCompatibilityCheckJoinResponse,
+    SchemaCompatibilitySchemaCompatibilityCheckReadinessRequest,
+    SchemaCompatibilitySchemaCompatibilityCheckReadinessResponse,
+    SchemaCompatibilitySchemaCompatibilityCheckUpgradeRequest,
+    SchemaCompatibilitySchemaCompatibilityCheckUpgradeResponse,
+    SchemaCompatibilitySchemaCompatibilityMatrixRequest,
+    SchemaCompatibilitySchemaCompatibilityMatrixResponse,
+    SchemaCompatibilitySchemaCompatibilityRecomputeConsensusRequest,
+    SchemaCompatibilitySchemaCompatibilityRecomputeConsensusResponse,
+    SchemaCompatibilitySchemaCompatibilityReportRequest,
+    SchemaCompatibilitySchemaCompatibilityReportResponse,
+    SchemaCompatibilitySchemaCompatibilityStatusResponse,
     SearchGetRequest,
     SearchGetResponse,
     SecretRotationHealthResponse,
@@ -2199,6 +2276,14 @@ import type {
     StatusDomainsRemoveResponse,
     StatusDomainsRequestCertificateRequest,
     StatusDomainsRequestCertificateResponse,
+    StatusDomainsRoutingPublishRouteRequest,
+    StatusDomainsRoutingPublishRouteResponse,
+    StatusDomainsRoutingRenewCertificateRequest,
+    StatusDomainsRoutingRenewCertificateResponse,
+    StatusDomainsRoutingRollbackCertificateRequest,
+    StatusDomainsRoutingRollbackCertificateResponse,
+    StatusDomainsRoutingRouteBindingRequest,
+    StatusDomainsRoutingRouteBindingResponse,
     StatusDomainsStatusRequest,
     StatusDomainsStatusResponse,
     StatusDomainsVerifyRequest,
@@ -2486,6 +2571,7 @@ export class GeneratedDeployerClient {
     readonly audit: AuditNamespace
     readonly auditStream: AuditStreamNamespace
     readonly auth: AuthNamespace
+    readonly backupDestinations: BackupDestinationsNamespace
     readonly backups: BackupsNamespace
     readonly billing: BillingNamespace
     readonly board: BoardNamespace
@@ -2494,6 +2580,7 @@ export class GeneratedDeployerClient {
     readonly buildServers: BuildServersNamespace
     readonly cdn: CdnNamespace
     readonly chatops: ChatopsNamespace
+    readonly clusterSetup: ClusterSetupNamespace
     readonly comments: CommentsNamespace
     readonly config: ConfigNamespace
     readonly configRepo: ConfigRepoNamespace
@@ -2516,6 +2603,7 @@ export class GeneratedDeployerClient {
     readonly groupAccess: GroupAccessNamespace
     readonly groups: GroupsNamespace
     readonly health: HealthNamespace
+    readonly heartbeatNotifications: HeartbeatNotificationsNamespace
     readonly i18n: I18nNamespace
     readonly identitySso: IdentitySsoNamespace
     readonly inboundWebhooks: InboundWebhooksNamespace
@@ -2548,8 +2636,10 @@ export class GeneratedDeployerClient {
     readonly runbooks: RunbooksNamespace
     readonly runtimeApp: RuntimeAppNamespace
     readonly runtimeAppGovernance: RuntimeAppGovernanceNamespace
+    readonly safeFaultDrills: SafeFaultDrillsNamespace
     readonly savedViews: SavedViewsNamespace
     readonly scheduleExecutors: ScheduleExecutorsNamespace
+    readonly schemaCompatibility: SchemaCompatibilityNamespace
     readonly search: SearchNamespace
     readonly secretRotation: SecretRotationNamespace
     readonly secretsProviders: SecretsProvidersNamespace
@@ -2561,6 +2651,7 @@ export class GeneratedDeployerClient {
     readonly settings: SettingsNamespace
     readonly stacks: StacksNamespace
     readonly statusDomains: StatusDomainsNamespace
+    readonly statusDomainsRouting: StatusDomainsRoutingNamespace
     readonly statusPage: StatusPageNamespace
     readonly statusPageAdmin: StatusPageAdminNamespace
     readonly storage: StorageNamespace
@@ -4325,6 +4416,117 @@ export class GeneratedDeployerClient {
                     options
                 ),
         }
+        this.backupDestinations = {
+            list: (
+                input?: BackupDestinationsListRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<BackupDestinationsListResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate: '/backup-destinations',
+                        procedure: 'backupDestinations.list',
+                        hasBody: false,
+                    },
+                    input,
+                    options
+                ),
+            create: (
+                input: BackupDestinationsCreateRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<BackupDestinationsCreateResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/backup-destinations',
+                        procedure: 'backupDestinations.create',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            get: (
+                input: BackupDestinationsGetRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<BackupDestinationsGetResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate: '/backup-destinations/{id}',
+                        procedure: 'backupDestinations.get',
+                        hasBody: false,
+                    },
+                    input,
+                    options
+                ),
+            delete: (
+                input: BackupDestinationsDeleteRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<BackupDestinationsDeleteResponse>(
+                    {
+                        method: 'DELETE',
+                        pathTemplate: '/backup-destinations/{id}',
+                        procedure: 'backupDestinations.delete',
+                        hasBody: false,
+                    },
+                    input,
+                    options
+                ),
+            update: (
+                input: BackupDestinationsUpdateRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<BackupDestinationsUpdateResponse>(
+                    {
+                        method: 'PATCH',
+                        pathTemplate: '/backup-destinations/{id}',
+                        procedure: 'backupDestinations.update',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            test: (
+                input: BackupDestinationsTestRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<BackupDestinationsTestResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/backup-destinations/{id}/test',
+                        procedure: 'backupDestinations.test',
+                        hasBody: false,
+                    },
+                    input,
+                    options
+                ),
+            scheduleDestination: (options?: GeneratedCallOptions) =>
+                this.request<BackupDestinationsScheduleDestinationResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate: '/backups/schedule/destination',
+                        procedure: 'backupDestinations.scheduleDestination',
+                        hasBody: false,
+                    },
+                    undefined,
+                    options
+                ),
+            setScheduleDestination: (
+                input: BackupDestinationsSetScheduleDestinationRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<BackupDestinationsSetScheduleDestinationResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/backups/schedule/destination',
+                        procedure: 'backupDestinations.setScheduleDestination',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+        }
         this.backups = {
             list: (options?: GeneratedCallOptions) =>
                 this.request<BackupsListResponse>(
@@ -5589,6 +5791,106 @@ export class GeneratedDeployerClient {
                     options
                 ),
         }
+        this.clusterSetup = {
+            issueJoinCode: (
+                input: ClusterSetupIssueJoinCodeRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<ClusterSetupIssueJoinCodeResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/fleet/cluster-setup/join-codes',
+                        procedure: 'clusterSetup.issueJoinCode',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            previewJoinCode: (
+                input: ClusterSetupPreviewJoinCodeRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<ClusterSetupPreviewJoinCodeResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/fleet/cluster-setup/join-codes/preview',
+                        procedure: 'clusterSetup.previewJoinCode',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            redeemJoinCode: (
+                input: ClusterSetupRedeemJoinCodeRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<ClusterSetupRedeemJoinCodeResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/fleet/cluster-setup/join-codes/redeem',
+                        procedure: 'clusterSetup.redeemJoinCode',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            revokeJoinCode: (
+                input: ClusterSetupRevokeJoinCodeRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<ClusterSetupRevokeJoinCodeResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/fleet/cluster-setup/join-codes/revoke',
+                        procedure: 'clusterSetup.revokeJoinCode',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            listRevisions: (
+                input?: ClusterSetupListRevisionsRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<ClusterSetupListRevisionsResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate: '/fleet/cluster-setup/revisions',
+                        procedure: 'clusterSetup.listRevisions',
+                        hasBody: false,
+                    },
+                    input,
+                    options
+                ),
+            getSpec: (
+                input?: ClusterSetupGetSpecRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<ClusterSetupGetSpecResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate: '/fleet/cluster-setup/spec',
+                        procedure: 'clusterSetup.getSpec',
+                        hasBody: false,
+                    },
+                    input,
+                    options
+                ),
+            reviseSpec: (
+                input: ClusterSetupReviseSpecRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<ClusterSetupReviseSpecResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/fleet/cluster-setup/spec',
+                        procedure: 'clusterSetup.reviseSpec',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+        }
         this.comments = {
             list: (
                 input: CommentsListRequest,
@@ -6479,6 +6781,20 @@ export class GeneratedDeployerClient {
                     input,
                     options
                 ),
+            nonDockerResources: (
+                input?: DatabasesNonDockerResourcesRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<DatabasesNonDockerResourcesResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate: '/databases/non-docker/resources',
+                        procedure: 'databases.nonDockerResources',
+                        hasBody: false,
+                    },
+                    input,
+                    options
+                ),
             volumeBackupScheduleList: (
                 input?: DatabasesVolumeBackupScheduleListRequest,
                 options?: GeneratedCallOptions
@@ -6828,6 +7144,76 @@ export class GeneratedDeployerClient {
                             '/databases/{id}/imports/{executionId}/stream',
                         procedure: 'databases.importExecutionStream',
                         hasBody: false,
+                    },
+                    input,
+                    options
+                ),
+            nonDockerDelete: (
+                input: DatabasesNonDockerDeleteRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<DatabasesNonDockerDeleteResponse>(
+                    {
+                        method: 'DELETE',
+                        pathTemplate: '/databases/{id}/non-docker',
+                        procedure: 'databases.nonDockerDelete',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            nonDockerProvision: (
+                input: DatabasesNonDockerProvisionRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<DatabasesNonDockerProvisionResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/databases/{id}/non-docker/provision',
+                        procedure: 'databases.nonDockerProvision',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            nonDockerReconcile: (
+                input: DatabasesNonDockerReconcileRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<DatabasesNonDockerReconcileResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/databases/{id}/non-docker/reconcile',
+                        procedure: 'databases.nonDockerReconcile',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            nonDockerStatus: (
+                input: DatabasesNonDockerStatusRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<DatabasesNonDockerStatusResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate: '/databases/{id}/non-docker/status',
+                        procedure: 'databases.nonDockerStatus',
+                        hasBody: false,
+                    },
+                    input,
+                    options
+                ),
+            nonDockerUpdate: (
+                input: DatabasesNonDockerUpdateRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<DatabasesNonDockerUpdateResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/databases/{id}/non-docker/update',
+                        procedure: 'databases.nonDockerUpdate',
+                        hasBody: true,
                     },
                     input,
                     options
@@ -9281,6 +9667,36 @@ export class GeneratedDeployerClient {
                     options
                 ),
         }
+        this.heartbeatNotifications = {
+            listDeliveries: (
+                input: HeartbeatNotificationsListDeliveriesRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<HeartbeatNotificationsListDeliveriesResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate: '/monitors/{id}/notifications',
+                        procedure: 'heartbeatNotifications.listDeliveries',
+                        hasBody: false,
+                    },
+                    input,
+                    options
+                ),
+            testSend: (
+                input: HeartbeatNotificationsTestSendRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<HeartbeatNotificationsTestSendResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/monitors/{id}/notifications/test',
+                        procedure: 'heartbeatNotifications.testSend',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+        }
         this.i18n = {
             getPreference: (options?: GeneratedCallOptions) =>
                 this.request<I18nGetPreferenceResponse>(
@@ -9770,6 +10186,34 @@ export class GeneratedDeployerClient {
                 ),
         }
         this.inbox = {
+            approvalRequestAction: (
+                input: InboxApprovalRequestActionRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<InboxApprovalRequestActionResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/approvals/action',
+                        procedure: 'inbox.approvalRequestAction',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            approvalRequireAction: (
+                input: InboxApprovalRequireActionRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<InboxApprovalRequireActionResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/approvals/require-action',
+                        procedure: 'inbox.approvalRequireAction',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
             list: (input?: InboxListRequest, options?: GeneratedCallOptions) =>
                 this.request<InboxListResponse>(
                     {
@@ -11166,6 +11610,20 @@ export class GeneratedDeployerClient {
                         method: 'GET',
                         pathTemplate: '/logs/explore',
                         procedure: 'logs.explore',
+                        hasBody: false,
+                    },
+                    input,
+                    options
+                ),
+            stream: (
+                input?: LogsStreamRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.stream<LogsStreamEvent>(
+                    {
+                        method: 'GET',
+                        pathTemplate: '/logs/stream',
+                        procedure: 'logs.stream',
                         hasBody: false,
                     },
                     input,
@@ -16121,6 +16579,103 @@ export class GeneratedDeployerClient {
                     options
                 ),
         }
+        this.safeFaultDrills = {
+            catalogue: (options?: GeneratedCallOptions) =>
+                this.request<SafeFaultDrillsCatalogueResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate: '/fleet/safe-fault-drills/catalogue',
+                        procedure: 'safeFaultDrills.catalogue',
+                        hasBody: false,
+                    },
+                    undefined,
+                    options
+                ),
+            list: (
+                input?: SafeFaultDrillsListRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<SafeFaultDrillsListResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate: '/fleet/safe-fault-drills/drills',
+                        procedure: 'safeFaultDrills.list',
+                        hasBody: false,
+                    },
+                    input,
+                    options
+                ),
+            create: (
+                input: SafeFaultDrillsCreateRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<SafeFaultDrillsCreateResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/fleet/safe-fault-drills/drills',
+                        procedure: 'safeFaultDrills.create',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            abort: (
+                input: SafeFaultDrillsAbortRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<SafeFaultDrillsAbortResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/fleet/safe-fault-drills/drills/abort',
+                        procedure: 'safeFaultDrills.abort',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            get: (
+                input: SafeFaultDrillsGetRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<SafeFaultDrillsGetResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate: '/fleet/safe-fault-drills/drills/get',
+                        procedure: 'safeFaultDrills.get',
+                        hasBody: false,
+                    },
+                    input,
+                    options
+                ),
+            report: (
+                input: SafeFaultDrillsReportRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<SafeFaultDrillsReportResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate: '/fleet/safe-fault-drills/drills/report',
+                        procedure: 'safeFaultDrills.report',
+                        hasBody: false,
+                    },
+                    input,
+                    options
+                ),
+            start: (
+                input: SafeFaultDrillsStartRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<SafeFaultDrillsStartResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/fleet/safe-fault-drills/drills/start',
+                        procedure: 'safeFaultDrills.start',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+        }
         this.savedViews = {
             favouriteList: (options?: GeneratedCallOptions) =>
                 this.request<SavedViewsFavouriteListResponse>(
@@ -16408,6 +16963,113 @@ export class GeneratedDeployerClient {
                         hasBody: true,
                     },
                     input,
+                    options
+                ),
+        }
+        this.schemaCompatibility = {
+            schemaCompatibilityCheckJoin: (
+                input: SchemaCompatibilitySchemaCompatibilityCheckJoinRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<SchemaCompatibilitySchemaCompatibilityCheckJoinResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/fleet/schema-compatibility/check-join',
+                        procedure:
+                            'schemaCompatibility.schemaCompatibilityCheckJoin',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            schemaCompatibilityCheckReadiness: (
+                input: SchemaCompatibilitySchemaCompatibilityCheckReadinessRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<SchemaCompatibilitySchemaCompatibilityCheckReadinessResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate:
+                            '/fleet/schema-compatibility/check-readiness',
+                        procedure:
+                            'schemaCompatibility.schemaCompatibilityCheckReadiness',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            schemaCompatibilityCheckUpgrade: (
+                input: SchemaCompatibilitySchemaCompatibilityCheckUpgradeRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<SchemaCompatibilitySchemaCompatibilityCheckUpgradeResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate:
+                            '/fleet/schema-compatibility/check-upgrade',
+                        procedure:
+                            'schemaCompatibility.schemaCompatibilityCheckUpgrade',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            schemaCompatibilityRecomputeConsensus: (
+                input: SchemaCompatibilitySchemaCompatibilityRecomputeConsensusRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<SchemaCompatibilitySchemaCompatibilityRecomputeConsensusResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate:
+                            '/fleet/schema-compatibility/consensus/recompute',
+                        procedure:
+                            'schemaCompatibility.schemaCompatibilityRecomputeConsensus',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            schemaCompatibilityMatrix: (
+                input?: SchemaCompatibilitySchemaCompatibilityMatrixRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<SchemaCompatibilitySchemaCompatibilityMatrixResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate: '/fleet/schema-compatibility/matrix',
+                        procedure:
+                            'schemaCompatibility.schemaCompatibilityMatrix',
+                        hasBody: false,
+                    },
+                    input,
+                    options
+                ),
+            schemaCompatibilityReport: (
+                input: SchemaCompatibilitySchemaCompatibilityReportRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<SchemaCompatibilitySchemaCompatibilityReportResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate: '/fleet/schema-compatibility/report',
+                        procedure:
+                            'schemaCompatibility.schemaCompatibilityReport',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            schemaCompatibilityStatus: (options?: GeneratedCallOptions) =>
+                this.request<SchemaCompatibilitySchemaCompatibilityStatusResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate: '/fleet/schema-compatibility/status',
+                        procedure:
+                            'schemaCompatibility.schemaCompatibilityStatus',
+                        hasBody: false,
+                    },
+                    undefined,
                     options
                 ),
         }
@@ -18731,6 +19393,67 @@ export class GeneratedDeployerClient {
                         method: 'POST',
                         pathTemplate: '/status-domains/{domainId}/verify',
                         procedure: 'statusDomains.verify',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+        }
+        this.statusDomainsRouting = {
+            renewCertificate: (
+                input: StatusDomainsRoutingRenewCertificateRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<StatusDomainsRoutingRenewCertificateResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate:
+                            '/status-domains/{domainId}/certificate/renew',
+                        procedure: 'statusDomainsRouting.renewCertificate',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            rollbackCertificate: (
+                input: StatusDomainsRoutingRollbackCertificateRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<StatusDomainsRoutingRollbackCertificateResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate:
+                            '/status-domains/{domainId}/certificate/rollback',
+                        procedure: 'statusDomainsRouting.rollbackCertificate',
+                        hasBody: true,
+                    },
+                    input,
+                    options
+                ),
+            routeBinding: (
+                input: StatusDomainsRoutingRouteBindingRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<StatusDomainsRoutingRouteBindingResponse>(
+                    {
+                        method: 'GET',
+                        pathTemplate: '/status-domains/{domainId}/route',
+                        procedure: 'statusDomainsRouting.routeBinding',
+                        hasBody: false,
+                    },
+                    input,
+                    options
+                ),
+            publishRoute: (
+                input: StatusDomainsRoutingPublishRouteRequest,
+                options?: GeneratedCallOptions
+            ) =>
+                this.request<StatusDomainsRoutingPublishRouteResponse>(
+                    {
+                        method: 'POST',
+                        pathTemplate:
+                            '/status-domains/{domainId}/route/publish',
+                        procedure: 'statusDomainsRouting.publishRoute',
                         hasBody: true,
                     },
                     input,
@@ -21078,6 +21801,48 @@ export interface AuthNamespace {
     session(options?: GeneratedCallOptions): Promise<AuthSessionResponse>
 }
 
+export interface BackupDestinationsNamespace {
+    /** Create a managed backup destination */
+    create(
+        input: BackupDestinationsCreateRequest,
+        options?: GeneratedCallOptions
+    ): Promise<BackupDestinationsCreateResponse>
+    /** Delete a managed backup destination */
+    delete(
+        input: BackupDestinationsDeleteRequest,
+        options?: GeneratedCallOptions
+    ): Promise<BackupDestinationsDeleteResponse>
+    /** Read one managed backup destination (no credentials) */
+    get(
+        input: BackupDestinationsGetRequest,
+        options?: GeneratedCallOptions
+    ): Promise<BackupDestinationsGetResponse>
+    /** List managed backup destinations (no credentials) */
+    list(
+        input?: BackupDestinationsListRequest,
+        options?: GeneratedCallOptions
+    ): Promise<BackupDestinationsListResponse>
+    /** Read the platform backup schedule destination binding */
+    scheduleDestination(
+        options?: GeneratedCallOptions
+    ): Promise<BackupDestinationsScheduleDestinationResponse>
+    /** Bind or clear the platform backup schedule destination */
+    setScheduleDestination(
+        input: BackupDestinationsSetScheduleDestinationRequest,
+        options?: GeneratedCallOptions
+    ): Promise<BackupDestinationsSetScheduleDestinationResponse>
+    /** Test a managed backup destination with its real adapter */
+    test(
+        input: BackupDestinationsTestRequest,
+        options?: GeneratedCallOptions
+    ): Promise<BackupDestinationsTestResponse>
+    /** Update a managed backup destination */
+    update(
+        input: BackupDestinationsUpdateRequest,
+        options?: GeneratedCallOptions
+    ): Promise<BackupDestinationsUpdateResponse>
+}
+
 export interface BackupsNamespace {
     /** Create a new backupsCopy */
     copy(
@@ -21572,6 +22337,44 @@ export interface ChatopsNamespace {
     ): Promise<ChatopsInvocationsListResponse>
 }
 
+export interface ClusterSetupNamespace {
+    /** List bffClusterSetupSpecRevisions */
+    getSpec(
+        input?: ClusterSetupGetSpecRequest,
+        options?: GeneratedCallOptions
+    ): Promise<ClusterSetupGetSpecResponse>
+    /** Create a new bffClusterSetupIssuedJoinCode */
+    issueJoinCode(
+        input: ClusterSetupIssueJoinCodeRequest,
+        options?: GeneratedCallOptions
+    ): Promise<ClusterSetupIssueJoinCodeResponse>
+    /** List bffClusterSetupSpecRevisionLists */
+    listRevisions(
+        input?: ClusterSetupListRevisionsRequest,
+        options?: GeneratedCallOptions
+    ): Promise<ClusterSetupListRevisionsResponse>
+    /** Create a new bffClusterSetupJoinCodePreview */
+    previewJoinCode(
+        input: ClusterSetupPreviewJoinCodeRequest,
+        options?: GeneratedCallOptions
+    ): Promise<ClusterSetupPreviewJoinCodeResponse>
+    /** Create a new bffClusterSetupRedeemJoinCodeResult */
+    redeemJoinCode(
+        input: ClusterSetupRedeemJoinCodeRequest,
+        options?: GeneratedCallOptions
+    ): Promise<ClusterSetupRedeemJoinCodeResponse>
+    /** Create a new bffClusterSetupSpecRevision */
+    reviseSpec(
+        input: ClusterSetupReviseSpecRequest,
+        options?: GeneratedCallOptions
+    ): Promise<ClusterSetupReviseSpecResponse>
+    /** Create a new bffClusterSetupJoinCodeCapability */
+    revokeJoinCode(
+        input: ClusterSetupRevokeJoinCodeRequest,
+        options?: GeneratedCallOptions
+    ): Promise<ClusterSetupRevokeJoinCodeResponse>
+}
+
 export interface CommentsNamespace {
     /** Create a new bffComment */
     create(
@@ -21956,6 +22759,36 @@ export interface DatabasesNamespace {
         input?: DatabasesListRequest,
         options?: GeneratedCallOptions
     ): Promise<DatabasesListResponse>
+    /** Delete managedDatabaseRuntimeOperation */
+    nonDockerDelete(
+        input: DatabasesNonDockerDeleteRequest,
+        options?: GeneratedCallOptions
+    ): Promise<DatabasesNonDockerDeleteResponse>
+    /** Create a new managedDatabaseRuntimeOperation */
+    nonDockerProvision(
+        input: DatabasesNonDockerProvisionRequest,
+        options?: GeneratedCallOptions
+    ): Promise<DatabasesNonDockerProvisionResponse>
+    /** Create a new managedDatabaseRuntimeOperation */
+    nonDockerReconcile(
+        input: DatabasesNonDockerReconcileRequest,
+        options?: GeneratedCallOptions
+    ): Promise<DatabasesNonDockerReconcileResponse>
+    /** List managedDatabaseNonDockerResourceLists */
+    nonDockerResources(
+        input?: DatabasesNonDockerResourcesRequest,
+        options?: GeneratedCallOptions
+    ): Promise<DatabasesNonDockerResourcesResponse>
+    /** Get managedDatabaseRuntimeOperation by id */
+    nonDockerStatus(
+        input: DatabasesNonDockerStatusRequest,
+        options?: GeneratedCallOptions
+    ): Promise<DatabasesNonDockerStatusResponse>
+    /** Create a new managedDatabaseRuntimeOperation */
+    nonDockerUpdate(
+        input: DatabasesNonDockerUpdateRequest,
+        options?: GeneratedCallOptions
+    ): Promise<DatabasesNonDockerUpdateResponse>
     /** Get databaseOperation by id */
     operation(
         input: DatabasesOperationRequest,
@@ -22944,6 +23777,19 @@ export interface HealthNamespace {
     status(options?: GeneratedCallOptions): Promise<HealthStatusResponse>
 }
 
+export interface HeartbeatNotificationsNamespace {
+    /** List heartbeatNotificationDeliveriess */
+    listDeliveries(
+        input: HeartbeatNotificationsListDeliveriesRequest,
+        options?: GeneratedCallOptions
+    ): Promise<HeartbeatNotificationsListDeliveriesResponse>
+    /** Create a new heartbeatNotificationTestSend */
+    testSend(
+        input: HeartbeatNotificationsTestSendRequest,
+        options?: GeneratedCallOptions
+    ): Promise<HeartbeatNotificationsTestSendResponse>
+}
+
 export interface I18nNamespace {
     /** Get i18nPreference by id */
     getPreference(
@@ -23148,6 +23994,16 @@ export interface InboxNamespace {
     approvalList(
         options?: GeneratedCallOptions
     ): Promise<InboxApprovalListResponse>
+    /** Create a new inboxApprovalAction */
+    approvalRequestAction(
+        input: InboxApprovalRequestActionRequest,
+        options?: GeneratedCallOptions
+    ): Promise<InboxApprovalRequestActionResponse>
+    /** Create a new inboxApprovalRequireAction */
+    approvalRequireAction(
+        input: InboxApprovalRequireActionRequest,
+        options?: GeneratedCallOptions
+    ): Promise<InboxApprovalRequireActionResponse>
     /** Create a new inboxAttentionAssign */
     attentionAssign(
         input: InboxAttentionAssignRequest,
@@ -23640,6 +24496,11 @@ export interface LogsNamespace {
         input?: LogsExploreRequest,
         options?: GeneratedCallOptions
     ): Promise<LogsExploreResponse>
+    /** Follow logs across the services a caller can see */
+    stream(
+        input?: LogsStreamRequest,
+        options?: GeneratedCallOptions
+    ): AsyncIterable<LogsStreamEvent>
 }
 
 export interface MaintenanceNamespace {
@@ -25471,6 +26332,43 @@ export interface RuntimeAppGovernanceQuotaPoliciesNamespace {
     ): Promise<RuntimeAppGovernanceQuotaPoliciesUpdateResponse>
 }
 
+export interface SafeFaultDrillsNamespace {
+    /** Create a new bffSafeFaultDrill */
+    abort(
+        input: SafeFaultDrillsAbortRequest,
+        options?: GeneratedCallOptions
+    ): Promise<SafeFaultDrillsAbortResponse>
+    /** List bffSafeFaultDrillCatalogues */
+    catalogue(
+        options?: GeneratedCallOptions
+    ): Promise<SafeFaultDrillsCatalogueResponse>
+    /** Create a new bffSafeFaultDrill */
+    create(
+        input: SafeFaultDrillsCreateRequest,
+        options?: GeneratedCallOptions
+    ): Promise<SafeFaultDrillsCreateResponse>
+    /** List bffSafeFaultDrills */
+    get(
+        input: SafeFaultDrillsGetRequest,
+        options?: GeneratedCallOptions
+    ): Promise<SafeFaultDrillsGetResponse>
+    /** List bffSafeFaultDrillLists */
+    list(
+        input?: SafeFaultDrillsListRequest,
+        options?: GeneratedCallOptions
+    ): Promise<SafeFaultDrillsListResponse>
+    /** List bffSafeFaultDrillReports */
+    report(
+        input: SafeFaultDrillsReportRequest,
+        options?: GeneratedCallOptions
+    ): Promise<SafeFaultDrillsReportResponse>
+    /** Create a new bffSafeFaultDrill */
+    start(
+        input: SafeFaultDrillsStartRequest,
+        options?: GeneratedCallOptions
+    ): Promise<SafeFaultDrillsStartResponse>
+}
+
 export interface SavedViewsNamespace {
     /** Save a view, replacing the filters of a same-named view */
     create(
@@ -25574,6 +26472,43 @@ export interface ScheduleExecutorsNamespace {
         input: ScheduleExecutorsUpdateRequest,
         options?: GeneratedCallOptions
     ): Promise<ScheduleExecutorsUpdateResponse>
+}
+
+export interface SchemaCompatibilityNamespace {
+    /** Create a new bffSchemaCompatibilityVerdict */
+    schemaCompatibilityCheckJoin(
+        input: SchemaCompatibilitySchemaCompatibilityCheckJoinRequest,
+        options?: GeneratedCallOptions
+    ): Promise<SchemaCompatibilitySchemaCompatibilityCheckJoinResponse>
+    /** Create a new bffSchemaCompatibilityReadiness */
+    schemaCompatibilityCheckReadiness(
+        input: SchemaCompatibilitySchemaCompatibilityCheckReadinessRequest,
+        options?: GeneratedCallOptions
+    ): Promise<SchemaCompatibilitySchemaCompatibilityCheckReadinessResponse>
+    /** Create a new bffSchemaCompatibilityVerdict */
+    schemaCompatibilityCheckUpgrade(
+        input: SchemaCompatibilitySchemaCompatibilityCheckUpgradeRequest,
+        options?: GeneratedCallOptions
+    ): Promise<SchemaCompatibilitySchemaCompatibilityCheckUpgradeResponse>
+    /** List bffSchemaCompatibilityMatrixs */
+    schemaCompatibilityMatrix(
+        input?: SchemaCompatibilitySchemaCompatibilityMatrixRequest,
+        options?: GeneratedCallOptions
+    ): Promise<SchemaCompatibilitySchemaCompatibilityMatrixResponse>
+    /** Create a new bffSchemaCompatibilityConsensusState */
+    schemaCompatibilityRecomputeConsensus(
+        input: SchemaCompatibilitySchemaCompatibilityRecomputeConsensusRequest,
+        options?: GeneratedCallOptions
+    ): Promise<SchemaCompatibilitySchemaCompatibilityRecomputeConsensusResponse>
+    /** Create a new bffSchemaCompatibilityNodeVersion */
+    schemaCompatibilityReport(
+        input: SchemaCompatibilitySchemaCompatibilityReportRequest,
+        options?: GeneratedCallOptions
+    ): Promise<SchemaCompatibilitySchemaCompatibilityReportResponse>
+    /** List bffSchemaCompatibilityStatuss */
+    schemaCompatibilityStatus(
+        options?: GeneratedCallOptions
+    ): Promise<SchemaCompatibilitySchemaCompatibilityStatusResponse>
 }
 
 export interface SearchNamespace {
@@ -26433,6 +27368,29 @@ export interface StatusDomainsNamespace {
         input: StatusDomainsVerifyRequest,
         options?: GeneratedCallOptions
     ): Promise<StatusDomainsVerifyResponse>
+}
+
+export interface StatusDomainsRoutingNamespace {
+    /** Publish the ingress route and TLS lane for a verified active domain */
+    publishRoute(
+        input: StatusDomainsRoutingPublishRouteRequest,
+        options?: GeneratedCallOptions
+    ): Promise<StatusDomainsRoutingPublishRouteResponse>
+    /** Renew a custom domain certificate inside its renewal window */
+    renewCertificate(
+        input: StatusDomainsRoutingRenewCertificateRequest,
+        options?: GeneratedCallOptions
+    ): Promise<StatusDomainsRoutingRenewCertificateResponse>
+    /** Restore the previous certificate metadata version */
+    rollbackCertificate(
+        input: StatusDomainsRoutingRollbackCertificateRequest,
+        options?: GeneratedCallOptions
+    ): Promise<StatusDomainsRoutingRollbackCertificateResponse>
+    /** Read the persisted route/TLS-lane binding of a custom domain */
+    routeBinding(
+        input: StatusDomainsRoutingRouteBindingRequest,
+        options?: GeneratedCallOptions
+    ): Promise<StatusDomainsRoutingRouteBindingResponse>
 }
 
 export interface StatusPageNamespace {

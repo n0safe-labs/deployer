@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "operationCount": 1259,
+  "operationCount": 1303,
   "namespaces": [
     {
       "namespace": "access",
@@ -1112,6 +1112,75 @@
       ]
     },
     {
+      "namespace": "backupDestinations",
+      "operations": [
+        {
+          "name": "backupDestinations.create",
+          "method": "POST",
+          "path": "/backup-destinations",
+          "summary": "Create a managed backup destination",
+          "description": "Create a new backupDestination in the system",
+          "tags": []
+        },
+        {
+          "name": "backupDestinations.delete",
+          "method": "DELETE",
+          "path": "/backup-destinations/{id}",
+          "summary": "Delete a managed backup destination",
+          "description": "Delete a backupDestinationDelete by id",
+          "tags": []
+        },
+        {
+          "name": "backupDestinations.get",
+          "method": "GET",
+          "path": "/backup-destinations/{id}",
+          "summary": "Read one managed backup destination (no credentials)",
+          "description": "Retrieve a specific backupDestination by their id",
+          "tags": []
+        },
+        {
+          "name": "backupDestinations.list",
+          "method": "GET",
+          "path": "/backup-destinations",
+          "summary": "List managed backup destinations (no credentials)",
+          "description": "Retrieve a list of backupDestinationLists",
+          "tags": []
+        },
+        {
+          "name": "backupDestinations.scheduleDestination",
+          "method": "GET",
+          "path": "/backups/schedule/destination",
+          "summary": "Read the platform backup schedule destination binding",
+          "description": "Retrieve a specific backupScheduleDestination by their id",
+          "tags": []
+        },
+        {
+          "name": "backupDestinations.setScheduleDestination",
+          "method": "POST",
+          "path": "/backups/schedule/destination",
+          "summary": "Bind or clear the platform backup schedule destination",
+          "description": "Create a new backupScheduleDestination in the system",
+          "tags": []
+        },
+        {
+          "name": "backupDestinations.test",
+          "method": "POST",
+          "path": "/backup-destinations/{id}/test",
+          "summary": "Test a managed backup destination with its real adapter",
+          "description": "Create a new backupDestinationTest in the system",
+          "tags": []
+        },
+        {
+          "name": "backupDestinations.update",
+          "method": "PATCH",
+          "path": "/backup-destinations/{id}",
+          "summary": "Update a managed backup destination",
+          "description": "Update specific fields of backupDestination",
+          "tags": []
+        }
+      ]
+    },
+    {
       "namespace": "backups",
       "operations": [
         {
@@ -2044,6 +2113,81 @@
       ]
     },
     {
+      "namespace": "clusterSetup",
+      "operations": [
+        {
+          "name": "clusterSetup.getSpec",
+          "method": "GET",
+          "path": "/fleet/cluster-setup/spec",
+          "summary": "List bffClusterSetupSpecRevisions",
+          "description": "Retrieve a list of bffClusterSetupSpecRevisions",
+          "tags": [
+            "Cluster setup"
+          ]
+        },
+        {
+          "name": "clusterSetup.issueJoinCode",
+          "method": "POST",
+          "path": "/fleet/cluster-setup/join-codes",
+          "summary": "Create a new bffClusterSetupIssuedJoinCode",
+          "description": "Create a new bffClusterSetupIssuedJoinCode in the system",
+          "tags": [
+            "Cluster setup"
+          ]
+        },
+        {
+          "name": "clusterSetup.listRevisions",
+          "method": "GET",
+          "path": "/fleet/cluster-setup/revisions",
+          "summary": "List bffClusterSetupSpecRevisionLists",
+          "description": "Retrieve a list of bffClusterSetupSpecRevisionLists",
+          "tags": [
+            "Cluster setup"
+          ]
+        },
+        {
+          "name": "clusterSetup.previewJoinCode",
+          "method": "POST",
+          "path": "/fleet/cluster-setup/join-codes/preview",
+          "summary": "Create a new bffClusterSetupJoinCodePreview",
+          "description": "Create a new bffClusterSetupJoinCodePreview in the system",
+          "tags": [
+            "Cluster setup"
+          ]
+        },
+        {
+          "name": "clusterSetup.redeemJoinCode",
+          "method": "POST",
+          "path": "/fleet/cluster-setup/join-codes/redeem",
+          "summary": "Create a new bffClusterSetupRedeemJoinCodeResult",
+          "description": "Create a new bffClusterSetupRedeemJoinCodeResult in the system",
+          "tags": [
+            "Cluster setup"
+          ]
+        },
+        {
+          "name": "clusterSetup.reviseSpec",
+          "method": "POST",
+          "path": "/fleet/cluster-setup/spec",
+          "summary": "Create a new bffClusterSetupSpecRevision",
+          "description": "Create a new bffClusterSetupSpecRevision in the system",
+          "tags": [
+            "Cluster setup"
+          ]
+        },
+        {
+          "name": "clusterSetup.revokeJoinCode",
+          "method": "POST",
+          "path": "/fleet/cluster-setup/join-codes/revoke",
+          "summary": "Create a new bffClusterSetupJoinCodeCapability",
+          "description": "Create a new bffClusterSetupJoinCodeCapability in the system",
+          "tags": [
+            "Cluster setup"
+          ]
+        }
+      ]
+    },
+    {
       "namespace": "comments",
       "operations": [
         {
@@ -2827,6 +2971,66 @@
           "path": "/databases",
           "summary": "List managedDatabases",
           "description": "Retrieve a paginated list of managedDatabases with optional filtering and sorting",
+          "tags": [
+            "Databases"
+          ]
+        },
+        {
+          "name": "databases.nonDockerDelete",
+          "method": "DELETE",
+          "path": "/databases/{id}/non-docker",
+          "summary": "Delete managedDatabaseRuntimeOperation",
+          "description": "Delete a managedDatabaseRuntimeOperation by id",
+          "tags": [
+            "Databases"
+          ]
+        },
+        {
+          "name": "databases.nonDockerProvision",
+          "method": "POST",
+          "path": "/databases/{id}/non-docker/provision",
+          "summary": "Create a new managedDatabaseRuntimeOperation",
+          "description": "Create a new managedDatabaseRuntimeOperation in the system",
+          "tags": [
+            "Databases"
+          ]
+        },
+        {
+          "name": "databases.nonDockerReconcile",
+          "method": "POST",
+          "path": "/databases/{id}/non-docker/reconcile",
+          "summary": "Create a new managedDatabaseRuntimeOperation",
+          "description": "Create a new managedDatabaseRuntimeOperation in the system",
+          "tags": [
+            "Databases"
+          ]
+        },
+        {
+          "name": "databases.nonDockerResources",
+          "method": "GET",
+          "path": "/databases/non-docker/resources",
+          "summary": "List managedDatabaseNonDockerResourceLists",
+          "description": "Retrieve a list of managedDatabaseNonDockerResourceLists",
+          "tags": [
+            "Databases"
+          ]
+        },
+        {
+          "name": "databases.nonDockerStatus",
+          "method": "GET",
+          "path": "/databases/{id}/non-docker/status",
+          "summary": "Get managedDatabaseRuntimeOperation by id",
+          "description": "Retrieve a specific managedDatabaseRuntimeOperation by their id",
+          "tags": [
+            "Databases"
+          ]
+        },
+        {
+          "name": "databases.nonDockerUpdate",
+          "method": "POST",
+          "path": "/databases/{id}/non-docker/update",
+          "summary": "Create a new managedDatabaseRuntimeOperation",
+          "description": "Create a new managedDatabaseRuntimeOperation in the system",
           "tags": [
             "Databases"
           ]
@@ -4479,6 +4683,27 @@
       ]
     },
     {
+      "namespace": "heartbeatNotifications",
+      "operations": [
+        {
+          "name": "heartbeatNotifications.listDeliveries",
+          "method": "GET",
+          "path": "/monitors/{id}/notifications",
+          "summary": "List heartbeatNotificationDeliveriess",
+          "description": "Retrieve a list of heartbeatNotificationDeliveriess",
+          "tags": []
+        },
+        {
+          "name": "heartbeatNotifications.testSend",
+          "method": "POST",
+          "path": "/monitors/{id}/notifications/test",
+          "summary": "Create a new heartbeatNotificationTestSend",
+          "description": "Create a new heartbeatNotificationTestSend in the system",
+          "tags": []
+        }
+      ]
+    },
+    {
       "namespace": "i18n",
       "operations": [
         {
@@ -4834,6 +5059,22 @@
           "path": "/inbox/approvals",
           "summary": "List inboxApprovals",
           "description": "Retrieve a list of inboxApprovals",
+          "tags": []
+        },
+        {
+          "name": "inbox.approvalRequestAction",
+          "method": "POST",
+          "path": "/approvals/action",
+          "summary": "Create a new inboxApprovalAction",
+          "description": "Create a new inboxApprovalAction in the system",
+          "tags": []
+        },
+        {
+          "name": "inbox.approvalRequireAction",
+          "method": "POST",
+          "path": "/approvals/require-action",
+          "summary": "Create a new inboxApprovalRequireAction",
+          "description": "Create a new inboxApprovalRequireAction in the system",
           "tags": []
         },
         {
@@ -5677,6 +5918,16 @@
           "path": "/logs/explore",
           "summary": "Read logs across the services a caller can see",
           "description": "Retrieve a list of logsExplorers",
+          "tags": [
+            "Logs"
+          ]
+        },
+        {
+          "name": "logs.stream",
+          "method": "GET",
+          "path": "/logs/stream",
+          "summary": "Follow logs across the services a caller can see",
+          "description": "Retrieve a list of logsStreams",
           "tags": [
             "Logs"
           ]
@@ -8687,6 +8938,81 @@
       ]
     },
     {
+      "namespace": "safeFaultDrills",
+      "operations": [
+        {
+          "name": "safeFaultDrills.abort",
+          "method": "POST",
+          "path": "/fleet/safe-fault-drills/drills/abort",
+          "summary": "Create a new bffSafeFaultDrill",
+          "description": "Create a new bffSafeFaultDrill in the system",
+          "tags": [
+            "Safe-fault game day drills"
+          ]
+        },
+        {
+          "name": "safeFaultDrills.catalogue",
+          "method": "GET",
+          "path": "/fleet/safe-fault-drills/catalogue",
+          "summary": "List bffSafeFaultDrillCatalogues",
+          "description": "Retrieve a list of bffSafeFaultDrillCatalogues",
+          "tags": [
+            "Safe-fault game day drills"
+          ]
+        },
+        {
+          "name": "safeFaultDrills.create",
+          "method": "POST",
+          "path": "/fleet/safe-fault-drills/drills",
+          "summary": "Create a new bffSafeFaultDrill",
+          "description": "Create a new bffSafeFaultDrill in the system",
+          "tags": [
+            "Safe-fault game day drills"
+          ]
+        },
+        {
+          "name": "safeFaultDrills.get",
+          "method": "GET",
+          "path": "/fleet/safe-fault-drills/drills/get",
+          "summary": "List bffSafeFaultDrills",
+          "description": "Retrieve a list of bffSafeFaultDrills",
+          "tags": [
+            "Safe-fault game day drills"
+          ]
+        },
+        {
+          "name": "safeFaultDrills.list",
+          "method": "GET",
+          "path": "/fleet/safe-fault-drills/drills",
+          "summary": "List bffSafeFaultDrillLists",
+          "description": "Retrieve a list of bffSafeFaultDrillLists",
+          "tags": [
+            "Safe-fault game day drills"
+          ]
+        },
+        {
+          "name": "safeFaultDrills.report",
+          "method": "GET",
+          "path": "/fleet/safe-fault-drills/drills/report",
+          "summary": "List bffSafeFaultDrillReports",
+          "description": "Retrieve a list of bffSafeFaultDrillReports",
+          "tags": [
+            "Safe-fault game day drills"
+          ]
+        },
+        {
+          "name": "safeFaultDrills.start",
+          "method": "POST",
+          "path": "/fleet/safe-fault-drills/drills/start",
+          "summary": "Create a new bffSafeFaultDrill",
+          "description": "Create a new bffSafeFaultDrill in the system",
+          "tags": [
+            "Safe-fault game day drills"
+          ]
+        }
+      ]
+    },
+    {
       "namespace": "savedViews",
       "operations": [
         {
@@ -8879,6 +9205,81 @@
           "tags": [
             "Schedule executors",
             "Schedule executors"
+          ]
+        }
+      ]
+    },
+    {
+      "namespace": "schemaCompatibility",
+      "operations": [
+        {
+          "name": "schemaCompatibility.schemaCompatibilityCheckJoin",
+          "method": "POST",
+          "path": "/fleet/schema-compatibility/check-join",
+          "summary": "Create a new bffSchemaCompatibilityVerdict",
+          "description": "Create a new bffSchemaCompatibilityVerdict in the system",
+          "tags": [
+            "Schema compatibility"
+          ]
+        },
+        {
+          "name": "schemaCompatibility.schemaCompatibilityCheckReadiness",
+          "method": "POST",
+          "path": "/fleet/schema-compatibility/check-readiness",
+          "summary": "Create a new bffSchemaCompatibilityReadiness",
+          "description": "Create a new bffSchemaCompatibilityReadiness in the system",
+          "tags": [
+            "Schema compatibility"
+          ]
+        },
+        {
+          "name": "schemaCompatibility.schemaCompatibilityCheckUpgrade",
+          "method": "POST",
+          "path": "/fleet/schema-compatibility/check-upgrade",
+          "summary": "Create a new bffSchemaCompatibilityVerdict",
+          "description": "Create a new bffSchemaCompatibilityVerdict in the system",
+          "tags": [
+            "Schema compatibility"
+          ]
+        },
+        {
+          "name": "schemaCompatibility.schemaCompatibilityMatrix",
+          "method": "GET",
+          "path": "/fleet/schema-compatibility/matrix",
+          "summary": "List bffSchemaCompatibilityMatrixs",
+          "description": "Retrieve a list of bffSchemaCompatibilityMatrixs",
+          "tags": [
+            "Schema compatibility"
+          ]
+        },
+        {
+          "name": "schemaCompatibility.schemaCompatibilityRecomputeConsensus",
+          "method": "POST",
+          "path": "/fleet/schema-compatibility/consensus/recompute",
+          "summary": "Create a new bffSchemaCompatibilityConsensusState",
+          "description": "Create a new bffSchemaCompatibilityConsensusState in the system",
+          "tags": [
+            "Schema compatibility"
+          ]
+        },
+        {
+          "name": "schemaCompatibility.schemaCompatibilityReport",
+          "method": "POST",
+          "path": "/fleet/schema-compatibility/report",
+          "summary": "Create a new bffSchemaCompatibilityNodeVersion",
+          "description": "Create a new bffSchemaCompatibilityNodeVersion in the system",
+          "tags": [
+            "Schema compatibility"
+          ]
+        },
+        {
+          "name": "schemaCompatibility.schemaCompatibilityStatus",
+          "method": "GET",
+          "path": "/fleet/schema-compatibility/status",
+          "summary": "List bffSchemaCompatibilityStatuss",
+          "description": "Retrieve a list of bffSchemaCompatibilityStatuss",
+          "tags": [
+            "Schema compatibility"
           ]
         }
       ]
@@ -10356,6 +10757,43 @@
           "path": "/status-domains/{domainId}/verify",
           "summary": "Verify custom domain DNS ownership",
           "description": "Create a new statusDomainVerify in the system",
+          "tags": []
+        }
+      ]
+    },
+    {
+      "namespace": "statusDomainsRouting",
+      "operations": [
+        {
+          "name": "statusDomainsRouting.publishRoute",
+          "method": "POST",
+          "path": "/status-domains/{domainId}/route/publish",
+          "summary": "Publish the ingress route and TLS lane for a verified active domain",
+          "description": "Create a new statusDomainRouteBinding in the system",
+          "tags": []
+        },
+        {
+          "name": "statusDomainsRouting.renewCertificate",
+          "method": "POST",
+          "path": "/status-domains/{domainId}/certificate/renew",
+          "summary": "Renew a custom domain certificate inside its renewal window",
+          "description": "Create a new statusDomainRenew in the system",
+          "tags": []
+        },
+        {
+          "name": "statusDomainsRouting.rollbackCertificate",
+          "method": "POST",
+          "path": "/status-domains/{domainId}/certificate/rollback",
+          "summary": "Restore the previous certificate metadata version",
+          "description": "Create a new statusDomainRollback in the system",
+          "tags": []
+        },
+        {
+          "name": "statusDomainsRouting.routeBinding",
+          "method": "GET",
+          "path": "/status-domains/{domainId}/route",
+          "summary": "Read the persisted route/TLS-lane binding of a custom domain",
+          "description": "Retrieve a specific statusDomainRouteBindingRead by their id",
           "tags": []
         }
       ]

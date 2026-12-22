@@ -15168,6 +15168,9 @@
             "pattern": "^[A-Za-z][A-Za-z0-9._-]{0,127}$",
             "type": "string"
           },
+          "stepUpProof": {
+            "type": "string"
+          },
           "value": {
             "maxLength": 65536,
             "minLength": 1,
@@ -15865,6 +15868,19 @@
           "env": {
             "additionalProperties": {
               "maxLength": 4096,
+              "type": "string"
+            },
+            "propertyNames": {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "envRefProofs": {
+            "additionalProperties": {
+              "maxLength": 4096,
+              "minLength": 1,
               "type": "string"
             },
             "propertyNames": {
@@ -16763,7 +16779,8 @@
             "enum": [
               "secret.resolve",
               "secret.bind",
-              "secret.reveal"
+              "secret.reveal",
+              "secret.write"
             ],
             "type": "string"
           },
@@ -16786,7 +16803,8 @@
             "enum": [
               "secret.resolve",
               "secret.bind",
-              "secret.reveal"
+              "secret.reveal",
+              "secret.write"
             ],
             "type": "string"
           },
@@ -46134,7 +46152,8 @@
                     "enum": [
                       "secret.resolve",
                       "secret.bind",
-                      "secret.reveal"
+                      "secret.reveal",
+                      "secret.write"
                     ],
                     "type": "string"
                   },
@@ -46165,7 +46184,8 @@
                       "enum": [
                         "secret.resolve",
                         "secret.bind",
-                        "secret.reveal"
+                        "secret.reveal",
+                        "secret.write"
                       ],
                       "type": "string"
                     },
@@ -46289,6 +46309,9 @@
                   },
                   "name": {
                     "pattern": "^[A-Za-z][A-Za-z0-9._-]{0,127}$",
+                    "type": "string"
+                  },
+                  "stepUpProof": {
                     "type": "string"
                   },
                   "value": {
@@ -47054,6 +47077,19 @@
                   "env": {
                     "additionalProperties": {
                       "maxLength": 4096,
+                      "type": "string"
+                    },
+                    "propertyNames": {
+                      "maxLength": 256,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
+                  "envRefProofs": {
+                    "additionalProperties": {
+                      "maxLength": 4096,
+                      "minLength": 1,
                       "type": "string"
                     },
                     "propertyNames": {
@@ -48721,6 +48757,31 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "envRefProofs": {
+                    "additionalProperties": {
+                      "maxLength": 4096,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "propertyNames": {
+                      "maxLength": 256,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "type": "object"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
