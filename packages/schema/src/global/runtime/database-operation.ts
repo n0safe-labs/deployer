@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm'
 import {
     index,
     integer,
@@ -122,6 +123,11 @@ export const databaseOperations = pgTable(
             table.status,
             table.createdAt
         ),
+        uniqueIndex('database_operations_drill_active_uidx')
+            .on(table.databaseId)
+            .where(
+                sql`"deployer_database_operation_kind_text"("kind") = 'drill' AND "status" IN ('pending', 'running')`
+            ),
     ]
 )
 

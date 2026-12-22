@@ -64,12 +64,12 @@ export type { AlertTone, LinkComponent, Tone } from './lib/types'
 
 // layout
 export { Breadcrumbs, type Crumb } from './layout/breadcrumbs'
+export { DirProvider } from './layout/dir-provider'
 export {
-    DirProvider,
     dirForLocale,
     RTL_BASE_LANGUAGES,
     type TextDirection,
-} from './layout/dir-provider'
+} from './layout/direction'
 export { PageFrame, PageHeader } from './layout/page-frame'
 export { Panel, Section } from './layout/panel'
 export { SectionTabs } from './layout/section-tabs'
