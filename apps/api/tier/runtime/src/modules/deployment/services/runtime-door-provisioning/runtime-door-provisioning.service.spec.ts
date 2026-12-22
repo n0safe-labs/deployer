@@ -2033,7 +2033,7 @@ describe('RuntimeDoorProvisioningService policy-only lifecycle mode', () => {
                 scope,
                 provider: 'nomad',
                 namespace: 'batch',
-                idempotencyKey: 'nomad-policy-1',
+                idempotencyKey: 'idem-1',
                 deployment: baseDeployment,
                 includeWorkload: false,
             })

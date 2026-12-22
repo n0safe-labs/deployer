@@ -31,7 +31,7 @@ function commentItem(overrides: Partial<OutboxItem> = {}): OutboxItem {
             resourceId: 'svc-1',
             body: 'Ship the fix to production today',
         },
-        idempotencyKey: 'idem_0123456789abcdef',
+        idempotencyKey: 'idem-1',
         createdAt: CREATED,
         expiresAt: EXPIRES,
         attempts: 0,
@@ -127,7 +127,7 @@ describe('outbox item views', () => {
             canRemove: true,
             attemptsLabel: null,
         })
-        expect(queued.idempotencyLabel).toContain('idem_0123456789abcdef')
+        expect(queued.idempotencyLabel).toContain('idem-1')
         expect(queued.actionLabel).toBe('Post comment')
 
         const retrying = outboxItemView(

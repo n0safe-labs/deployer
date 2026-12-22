@@ -482,7 +482,7 @@ export function sourceLink(fromFile: string, toFile: string, line = 1): string {
 }
 
 function escapeCell(value: string): string {
-    return cell(value).replace(/\|/g, '\\|')
+    return cell(value).replace(/\\/g, '\\\\').replace(/\|/g, '\\|')
 }
 
 function cell(value: string): string {
