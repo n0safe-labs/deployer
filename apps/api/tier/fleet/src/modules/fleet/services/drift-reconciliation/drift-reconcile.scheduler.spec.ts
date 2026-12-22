@@ -4,13 +4,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EffectHostShape } from '@deployer/nest-effect'
 import { ControlPlaneLeaderService } from '@deployer/shared/core/modules/database/services/control-plane-leader.service'
 
-import { DriftReconcileService } from './drift-reconcile.service'
-
 import {
     DRIFT_RECONCILE_SWEEP_LEASE,
     DriftReconcileScheduler,
     driftReconcileSweep,
 } from './drift-reconcile.scheduler'
+import { DriftReconcileService } from './drift-reconcile.service'
+
 
 function fakeHost() {
     const forks: { label: string; effect: unknown }[] = []

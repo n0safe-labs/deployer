@@ -41,7 +41,6 @@ function refusal(
             ? error.manualPath
             : BUILDER_ENROLLMENT_MANUAL_PATH
     return new ORPCError('BUILDER_ENROLLMENT_REFUSED', {
-        status: 403,
         message,
         data: {
             code: 'builder_enrollment_refused',
@@ -68,15 +67,14 @@ export class BuildMembersController {
             .effect(function* ({ input }) {
                 const preview = yield* Effect.try({
                     try: () => {
-                        const body = input.body
-                        assertBuilderEnrollmentIsolation(body)
+                        assertBuilderEnrollmentIsolation(input)
                         return builderEnrollmentPreviewSchema.parse({
-                            nodeId: body.nodeId,
-                            memberKind: body.memberKind,
-                            capabilities: [...body.capabilities],
-                            region: body.region ?? null,
-                            labels: { ...(body.labels ?? {}) },
-                            maxJobs: body.maxJobs ?? 1,
+                            nodeId: input.nodeId,
+                            memberKind: input.memberKind,
+                            capabilities: [...input.capabilities],
+                            region: input.region ?? null,
+                            labels: { ...(input.labels ?? {}) },
+                            maxJobs: input.maxJobs ?? 1,
                             rootless: true,
                             egressAllowlistRequired: true,
                             platformSecretIncluded: false,

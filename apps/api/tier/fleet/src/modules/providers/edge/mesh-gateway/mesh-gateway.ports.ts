@@ -154,11 +154,13 @@ export class MeshGatewayAgentPort extends Context.Service<
                 detail,
             })
             return Effect.tryPromise({
-                try: async () => {
+                try: async (signal) => {
+                    signal.throwIfAborted()
                     const [view, status] = await Promise.all([
                         door.view(),
                         door.status(),
                     ])
+                    signal.throwIfAborted()
                     if (view === null)
                         return missing(
                             'The mesh agent did not answer its node door.'
@@ -233,14 +235,14 @@ export type MeshGatewayDnsShape = {
         input: MeshGatewayDnsPublishInput
     ) => Effect.Effect<
         void,
-        MeshGatewayRefused | unknown,
+        unknown,
         DnsProviderRegistryServices
     >
     readonly inspect: (
         input: MeshGatewayDnsPublishInput
     ) => Effect.Effect<
         MeshGatewayDnsInspectResult,
-        MeshGatewayRefused | unknown,
+        unknown,
         DnsProviderRegistryServices
     >
     readonly remove: (input: {
@@ -248,7 +250,7 @@ export type MeshGatewayDnsShape = {
         readonly domain: string
     }) => Effect.Effect<
         void,
-        MeshGatewayRefused | unknown,
+        unknown,
         DnsProviderRegistryServices
     >
 }
@@ -318,7 +320,7 @@ export class MeshGatewayDnsPort extends Context.Service<
         ): ReturnType<MeshGatewayDnsShape['publish']> {
             return Effect.gen({ self: this }, function* () {
                 const registry = yield* DnsProviderRegistryService
-                const zone = yield* self.locateZone(registry, input.domain)
+                const zone = yield* this.locateZone(registry, input.domain)
                 if (zone === null) {
                     return yield* dnsRefusal(
                         'dns_unavailable',
@@ -340,7 +342,7 @@ export class MeshGatewayDnsPort extends Context.Service<
                     const keep =
                         record.type === 'A' &&
                         input.addresses.includes(record.content) &&
-                        record.proxied === false
+                        !record.proxied
                     if (!keep) {
                         yield* registry.deleteRecord(
                             zone.account,
@@ -378,7 +380,7 @@ export class MeshGatewayDnsPort extends Context.Service<
                                 record.name.toLowerCase() ===
                                     input.name.toLowerCase() &&
                                 record.type === 'A' &&
-                                record.proxied === false
+                                !record.proxied
                         )
                         .map((record) => record.content)
                 )
@@ -404,7 +406,7 @@ export class MeshGatewayDnsPort extends Context.Service<
         ): ReturnType<MeshGatewayDnsShape['inspect']> {
             return Effect.gen({ self: this }, function* () {
                 const registry = yield* DnsProviderRegistryService
-                const zone = yield* self.locateZone(registry, input.domain)
+                const zone = yield* this.locateZone(registry, input.domain)
                 if (zone === null) {
                     return yield* dnsRefusal(
                         'dns_unavailable',
@@ -427,7 +429,7 @@ export class MeshGatewayDnsPort extends Context.Service<
                         .filter(
                             (record) =>
                                 record.type === 'A' &&
-                                record.proxied === false &&
+                                !record.proxied &&
                                 desired.has(record.content)
                         )
                         .map((record) => record.content)
@@ -466,7 +468,7 @@ export class MeshGatewayDnsPort extends Context.Service<
             const manualInput = { name: input.name, addresses: [] as string[] }
             return Effect.gen({ self: this }, function* () {
                 const registry = yield* DnsProviderRegistryService
-                const zone = yield* self.locateZone(registry, input.domain)
+                const zone = yield* this.locateZone(registry, input.domain)
                 if (zone === null) {
                     return yield* dnsRefusal(
                         'dns_unavailable',
@@ -502,7 +504,7 @@ export class MeshGatewayDnsPort extends Context.Service<
                 if (remaining.length > 0) {
                     return yield* dnsRefusal(
                         'dns_unavailable',
-                        `The DNS provider still serves ${remaining.length} record(s) at ${input.name} after deletion.`,
+                        `The DNS provider still serves ${String(remaining.length)} record(s) at ${input.name} after deletion.`,
                         manualInput
                     )
                 }
@@ -546,21 +548,21 @@ export type MeshGatewayRoutesShape = {
         input: MeshGatewayRoutePlan
     ) => Effect.Effect<
         { readonly routes: number },
-        MeshGatewayRefused | unknown,
+        unknown,
         PlatformRoutesSource | TraefikConfigRefresher
     >
     readonly inspect: (
         input: MeshGatewayRoutePlan
     ) => Effect.Effect<
         MeshGatewayRoutesInspectResult,
-        MeshGatewayRefused | unknown,
+        unknown,
         PlatformRoutesSource | TraefikConfigRefresher
     >
     readonly withdraw: (
         name: string
     ) => Effect.Effect<
         void,
-        MeshGatewayRefused | unknown,
+        unknown,
         PlatformRoutesSource | TraefikConfigRefresher
     >
 }

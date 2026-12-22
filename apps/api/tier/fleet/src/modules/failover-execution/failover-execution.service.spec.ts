@@ -2,8 +2,8 @@ import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import { Actor, CurrentActor } from '@n0safe-labs/effect-core'
-import { DockerEngine } from '@deployer/docker'
 
+import { DockerEngine } from '@deployer/docker'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { runWithTenant } from '@deployer/shared/core/modules/tenant/tenant-context'
 
@@ -37,25 +37,25 @@ import {
 
 const service = new FailoverExecutionService.live()
 
-type Env = {
+type Env<S extends FailoverSwitchPortShape = FailoverSwitchPortShape> = {
     readonly repo: InMemoryFailoverRepository
     readonly facts: FakeFactsPort
-    readonly switchPort: FakeSwitchPort | FailoverSwitchPortShape
+    readonly switchPort: S
     readonly trafficTransport: FakeTrafficTransport | undefined
     readonly org: string
     readonly actorId: string
 }
 
-function makeEnv(
+function makeEnv<S extends FailoverSwitchPortShape = FakeSwitchPort>(
     over: Partial<{
         repo: InMemoryFailoverRepository
         facts: FakeFactsPort
-        switchPort: FakeSwitchPort | FailoverSwitchPortShape
+        switchPort: S
         trafficTransport: FakeTrafficTransport
         org: string
         actorId: string
     }> = {}
-): Env {
+): Env<S | FakeSwitchPort> {
     return {
         repo: over.repo ?? new InMemoryFailoverRepository(),
         facts: over.facts ?? new FakeFactsPort(),
@@ -879,8 +879,7 @@ describe('live traffic switch adapter (DNS/edge transport)', () => {
 
     it('restores the persisted original routes when live traffic verification fails and compensation rolls back', async () => {
         let listCalls = 0
-        let transport!: FakeTrafficTransport
-        transport = new FakeTrafficTransport({
+        const transport = new FakeTrafficTransport({
             mode: 'flip',
             dependency: 'dns-provider',
             endpoints: {

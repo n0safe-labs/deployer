@@ -132,7 +132,7 @@ function scanHandoffMaterial(
     }
     if (Array.isArray(value)) {
         for (let index = 0; index < value.length; index += 1) {
-            const entry = value[index]
+            const entry: unknown = value[index]
             if (
                 typeof entry === 'string' &&
                 (path.endsWith('env') || path.endsWith('environment'))

@@ -25,9 +25,12 @@ import {
     SchemaCompatibilityValidation,
 } from './schema-compatibility.errors'
 import {
+    SchemaCompatibilityRepository,
+    type ClusterMigrationStateRow,
+    type NodeSchemaVersionRow,
+} from './schema-compatibility.repository'
+import {
     MIGRATION_COMPATIBILITY_MANUAL_PATH,
-    SCHEMA_AHEAD,
-    SCHEMA_BEHIND,
     SCHEMA_INCOMPATIBLE,
     SCHEMA_STATE_UNKNOWN,
     buildCompatibilityMatrix,
@@ -35,11 +38,6 @@ import {
     compareSemverLoose,
     evaluateSchemaCompatibility,
 } from './schema-compatibility.rules'
-import {
-    SchemaCompatibilityRepository,
-    type ClusterMigrationStateRow,
-    type NodeSchemaVersionRow,
-} from './schema-compatibility.repository'
 
 type ServiceEnv = SchemaCompatibilityRepository | FleetDb | DatabasePort
 
@@ -328,9 +326,13 @@ class SchemaCompatibilityServiceImpl implements SchemaCompatibilityServiceShape 
             const existing = yield* repo.readClusterMigrationState()
             const allRows = yield* repo.listNodeSchemaVersions()
             const byNodeId = new Map(allRows.map((row) => [row.nodeId, row]))
-            const missing = activeNodeIds.filter(
-                (nodeId) => !byNodeId.has(nodeId)
-            )
+            const participating: NodeSchemaVersionRow[] = []
+            const missing: string[] = []
+            for (const nodeId of activeNodeIds) {
+                const row = byNodeId.get(nodeId)
+                if (row === undefined) missing.push(nodeId)
+                else participating.push(row)
+            }
             if (missing.length > 0) {
                 return yield* Effect.fail(
                     new SchemaCompatibilityRefused({
@@ -341,9 +343,6 @@ class SchemaCompatibilityServiceImpl implements SchemaCompatibilityServiceShape 
                     })
                 )
             }
-            const participating = activeNodeIds.map(
-                (nodeId) => byNodeId.get(nodeId) as NodeSchemaVersionRow
-            )
 
             const consensus = consensusSchemaVersion(participating)
             if (!consensus.ok) {

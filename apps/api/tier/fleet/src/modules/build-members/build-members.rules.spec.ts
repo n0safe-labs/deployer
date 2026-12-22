@@ -56,14 +56,12 @@ describe('builder member kind helpers', () => {
 
 describe('assertBuilderEnrollmentIsolation', () => {
     it('accepts a rootless builder enrollment with no control handoff', () => {
-        expect(() =>
-            assertBuilderEnrollmentIsolation(validEnrollment)
+        expect(() => { assertBuilderEnrollmentIsolation(validEnrollment); }
         ).not.toThrow()
-        expect(() =>
-            assertBuilderEnrollmentIsolation({
+        expect(() => { assertBuilderEnrollmentIsolation({
                 ...validEnrollment,
                 env: [],
-            })
+            }); }
         ).not.toThrow()
     })
 
@@ -92,11 +90,10 @@ describe('assertBuilderEnrollmentIsolation', () => {
             { memberKind: 'control' },
         ]) {
             expect(
-                () =>
-                    assertBuilderEnrollmentIsolation({
+                () => { assertBuilderEnrollmentIsolation({
                         ...validEnrollment,
                         ...forbidden,
-                    }),
+                    }); },
                 JSON.stringify(forbidden)
             ).toThrow(BuilderEnrollmentIsolationViolation)
         }

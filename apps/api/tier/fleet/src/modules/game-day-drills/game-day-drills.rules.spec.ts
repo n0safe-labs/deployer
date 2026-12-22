@@ -294,12 +294,12 @@ describe('computeDrillMetrics and buildRtoReport', () => {
     ]
     const injections = [
         {
-            status: 'reverted',
+            status: 'reverted' as const,
             injectedAt: at(100),
             revertedAt: at(5_800),
         },
         {
-            status: 'reverted',
+            status: 'reverted' as const,
             injectedAt: at(200),
             revertedAt: at(5_600),
         },

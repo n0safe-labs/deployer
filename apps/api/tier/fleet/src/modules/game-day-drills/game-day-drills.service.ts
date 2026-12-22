@@ -1120,8 +1120,8 @@ class SafeFaultDrillsServiceImpl implements SafeFaultDrillsServiceShape {
             current = yield* this.saveDrill(current, principal.actorId, {
                 status: outcome === 'aborted' ? 'aborted' : 'completed',
                 finishedAt,
-                metrics: metrics as unknown as Record<string, unknown>,
-                rtoReport: report as unknown as Record<string, unknown>,
+                metrics: metrics,
+                rtoReport: report,
                 failureCode: null,
                 failureReason: null,
                 updatedAt: finishedAt,
@@ -1203,8 +1203,8 @@ class SafeFaultDrillsServiceImpl implements SafeFaultDrillsServiceShape {
                     generatedAt: now.toISOString(),
                 })
                 current = yield* this.saveDrill(current, principal.actorId, {
-                    metrics: metrics as unknown as Record<string, unknown>,
-                    rtoReport: report as unknown as Record<string, unknown>,
+                    metrics: metrics,
+                    rtoReport: report,
                     updatedAt: now,
                 })
                 yield* this.writeAudit(

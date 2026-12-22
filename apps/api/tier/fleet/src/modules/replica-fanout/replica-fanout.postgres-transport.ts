@@ -3,11 +3,12 @@ import { Effect, Queue, Stream } from 'effect'
 import {
     ReplicaFanoutPublishFailed,
     ReplicaFanoutUnavailable,
-    type ReplicaFanoutTransportError,
 } from './replica-fanout.errors'
+
 import type {
     ReplicaFanoutEnvelope,
     ReplicaFanoutTransport,
+    ReplicaFanoutTransportError,
 } from './replica-fanout.port'
 
 const POSTGRES_MANUAL_PATH =
@@ -101,10 +102,14 @@ export class PostgresReplicaFanoutTransport implements ReplicaFanoutTransport {
             )
         }
         return Effect.tryPromise({
-            try: () =>
-                this.pool
-                    .query('SELECT pg_notify($1, $2)', [channel, payload])
-                    .then(() => undefined),
+            try: async (signal) => {
+                signal.throwIfAborted()
+                await this.pool.query('SELECT pg_notify($1, $2)', [
+                    channel,
+                    payload,
+                ])
+                signal.throwIfAborted()
+            },
             catch: (cause) =>
                 new ReplicaFanoutPublishFailed({
                     channel,
@@ -131,7 +136,15 @@ export class PostgresReplicaFanoutTransport implements ReplicaFanoutTransport {
         >((queue) =>
             Effect.gen({ self: this }, function* () {
                 const client = yield* Effect.tryPromise({
-                    try: () => this.pool.connect(),
+                    try: async (signal) => {
+                        signal.throwIfAborted()
+                        const connected = await this.pool.connect()
+                        if (signal.aborted) {
+                            connected.release()
+                            signal.throwIfAborted()
+                        }
+                        return connected
+                    },
                     catch: (cause) =>
                         new ReplicaFanoutUnavailable({
                             dependency: 'postgres',
@@ -163,7 +176,11 @@ export class PostgresReplicaFanoutTransport implements ReplicaFanoutTransport {
 
                 client.on('notification', handle)
                 yield* Effect.tryPromise({
-                    try: () => client.query(`LISTEN ${channel}`),
+                    try: async (signal) => {
+                        signal.throwIfAborted()
+                        await client.query(`LISTEN ${channel}`)
+                        signal.throwIfAborted()
+                    },
                     catch: (cause) =>
                         new ReplicaFanoutUnavailable({
                             dependency: 'postgres',

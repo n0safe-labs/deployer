@@ -36,7 +36,8 @@ export class DbIslandRosterPort implements IslandRosterPortShape {
     roster() {
         const { database } = this
         return Effect.tryPromise({
-            try: async () => {
+            try: async (signal) => {
+                signal.throwIfAborted()
                 const rows = await database.db
                     .select({
                         nodeId: clusterNodes.nodeId,
@@ -44,6 +45,7 @@ export class DbIslandRosterPort implements IslandRosterPortShape {
                         status: clusterNodes.status,
                     })
                     .from(clusterNodes)
+                signal.throwIfAborted()
                 const peerIds: string[] = []
                 const peerLastSeen: Record<string, number | null> = {}
                 for (const row of rows) {
@@ -75,7 +77,8 @@ export class DbIslandReachabilityPort implements IslandReachabilityPortShape {
     reachablePeerIds() {
         const { database } = this
         return Effect.tryPromise({
-            try: async () => {
+            try: async (signal) => {
+                signal.throwIfAborted()
                 const rows = await database.db
                     .select({ nodeId: clusterNodes.nodeId })
                     .from(clusterNodes)
@@ -85,6 +88,7 @@ export class DbIslandReachabilityPort implements IslandReachabilityPortShape {
                             eq(clusterNodes.healthy, true)
                         )
                     )
+                signal.throwIfAborted()
                 return rows
                     .map((row) => row.nodeId)
                     .filter((nodeId) => nodeId.length > 0)
@@ -149,6 +153,7 @@ export class FileIslandLastGoodIngressPort implements IslandLastGoodIngressPortS
     constructor(directory?: string) {
         this.directory =
             directory ??
+            // eslint-disable-next-line turbo/no-undeclared-env-vars -- runtime cache directory override, not a build input
             process.env.DEPLOYER_ISLAND_LAST_GOOD_DIR ??
             join(
                 process.env.NODE_AGENT_DATA_DIR ?? '.deployer',

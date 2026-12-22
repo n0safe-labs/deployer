@@ -1,11 +1,11 @@
 import { Context, Effect } from 'effect'
 
 import { DockerEngine } from '@deployer/docker'
-import { deploymentPeerContract } from '@deployer/runtime-contracts'
 import {
     DRIFT_DOCKER_DEPENDENCY,
     DRIFT_TRIGGER_DEPENDENCY,
 } from '@deployer/fleet-contracts/modules/drift-reconciliation/schemas'
+import { deploymentPeerContract } from '@deployer/runtime-contracts'
 import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 import { signSystemActorClaim } from '@deployer/shared/core/modules/auth/system-actor/system-actor'
 
@@ -128,7 +128,7 @@ class LiveDriftActualStatePort implements DriftActualStatePortShape {
 
             for (const container of containersResult.success) {
                 const observation = observationFromLabels({
-                    labels: container.Labels ?? {},
+                    labels: container.Labels,
                     image: container.Image,
                     source: 'container',
                 })
@@ -141,13 +141,13 @@ class LiveDriftActualStatePort implements DriftActualStatePortShape {
 
             for (const service of servicesResult.success) {
                 const labels = {
-                    ...(service.Spec?.Labels ?? {}),
-                    ...(service.Spec?.TaskTemplate?.ContainerSpec?.Labels ??
+                    ...service.Spec.Labels,
+                    ...(service.Spec.TaskTemplate?.ContainerSpec?.Labels ??
                         {}),
                 }
                 const observation = observationFromLabels({
                     labels,
-                    image: service.Spec?.TaskTemplate?.ContainerSpec?.Image,
+                    image: service.Spec.TaskTemplate?.ContainerSpec?.Image,
                     source: 'swarm_service',
                 })
                 if (observation === null) continue
@@ -277,14 +277,18 @@ class LiveDriftReconcileTriggerPort implements DriftReconcileTriggerPortShape {
             })
 
             const started = yield* Effect.tryPromise({
-                try: () =>
-                    client.triggerAsSystem({
+                try: async (signal) => {
+                    signal.throwIfAborted()
+                    const result = await client.triggerAsSystem({
                         serviceId: input.serviceId,
                         environment: input.environment,
                         ...(input.environmentId === null
                             ? {}
                             : { environmentId: input.environmentId }),
-                    }),
+                    })
+                    signal.throwIfAborted()
+                    return result
+                },
                 catch: (cause) =>
                     refused({
                         code: 'runtime_trigger_failed',

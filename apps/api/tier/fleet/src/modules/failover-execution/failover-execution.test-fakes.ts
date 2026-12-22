@@ -1,11 +1,5 @@
 import { Effect } from 'effect'
 
-import type {
-    CreateDnsRecordInput,
-    DnsProviderAccountRef,
-    DnsProviderRecord,
-    DnsProviderZone,
-} from '@/shared/dns/dns-provider.interface'
 
 import type {
     FailoverOperation,
@@ -21,6 +15,13 @@ import type {
     NewFleetGameDayDrillRow,
 } from '@deployer/schema/global/fleet/failover-execution'
 
+import type {
+    CreateDnsRecordInput,
+    DnsProviderAccountRef,
+    DnsProviderRecord,
+    DnsProviderZone,
+} from '@/shared/dns/dns-provider.interface'
+
 import { FailoverExecutionConflictError } from './failover-execution.errors'
 import {
     FailoverCapabilityRefusal,
@@ -35,11 +36,7 @@ import {
     type FailoverTrafficTransportShape,
     type NewFailoverTrafficRoute,
 } from './failover-execution.ports'
-import type {
-    FailoverTrafficCapability,
-    FailoverTrafficEndpointInput,
-    FailoverTrafficMode,
-} from './failover-execution.traffic'
+
 
 import type {
     FailoverDrillListFilter,
@@ -51,6 +48,11 @@ import type {
 } from './failover-execution.repository'
 import type { FailoverSwitchAvailability } from './failover-execution.rules'
 import type { FailoverFacts } from './failover-execution.rules'
+import type {
+    FailoverTrafficCapability,
+    FailoverTrafficEndpointInput,
+    FailoverTrafficMode,
+} from './failover-execution.traffic'
 
 let sequence = 0
 

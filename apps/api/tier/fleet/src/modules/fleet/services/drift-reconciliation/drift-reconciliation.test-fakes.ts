@@ -10,6 +10,7 @@ import type {
 } from '@deployer/schema/global/fleet/drift-reconciliation'
 
 import { DriftReconciliationConflictError } from './drift-reconciliation.errors'
+
 import type {
     DriftActualStateInput,
     DriftActualStatePortShape,
@@ -111,7 +112,7 @@ export class InMemoryDriftReconciliationRepository implements DriftReconciliatio
     ): ReturnType<DriftReconciliationRepositoryShape['updatePolicy']> {
         const key = this.policyKey(input.organizationId, input.environment)
         const row = this.policies.get(key)
-        if (row === undefined || row.rowVersion !== input.expectedRowVersion) {
+        if (row?.rowVersion !== input.expectedRowVersion) {
             return Effect.succeed(null)
         }
         const patch = input.patch

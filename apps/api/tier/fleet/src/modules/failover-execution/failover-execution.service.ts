@@ -1,8 +1,8 @@
 import { Context, Effect } from 'effect'
 
 import { CurrentActor } from '@n0safe-labs/effect-core'
-import { DockerEngine } from '@deployer/docker'
 
+import { DockerEngine } from '@deployer/docker'
 import type {
     CreateFailoverDrillInput,
     CreateFailoverExecutionInput,
@@ -45,10 +45,6 @@ import {
     FailoverSwitchPort,
 } from './failover-execution.ports'
 import { FailoverExecutionRepository } from './failover-execution.repository'
-import type {
-    FailoverTrafficTransportEnv,
-    FailoverTrafficRoute,
-} from './failover-execution.traffic'
 import {
     DEFAULT_DRILL_CHECKLIST,
     DEFAULT_MAX_REPLICATION_LAG_SECONDS,
@@ -61,6 +57,11 @@ import {
     type FailoverRefusal,
     type FailoverSwitchAvailability,
 } from './failover-execution.rules'
+
+import type {
+    FailoverTrafficTransportEnv,
+    FailoverTrafficRoute,
+} from './failover-execution.traffic'
 
 type ServiceEnv =
     | FailoverExecutionRepository

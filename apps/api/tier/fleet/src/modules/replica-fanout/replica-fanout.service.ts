@@ -2,11 +2,11 @@ import { randomUUID } from 'node:crypto'
 
 import { Cause, Context, Effect, Queue, Stream } from 'effect'
 
-import type { ReplicaFanoutTransportError } from './replica-fanout.errors'
 import type {
     ReplicaFanoutBus,
     ReplicaFanoutEnvelope,
     ReplicaFanoutTransport,
+    ReplicaFanoutTransportError,
 } from './replica-fanout.port'
 
 const MAX_SEEN_EVENT_IDS = 4_096
@@ -52,44 +52,42 @@ export class ReplicaFanoutService extends Context.Service<
         publish(
             input: Parameters<ReplicaFanoutBus['publish']>[0]
         ): ReturnType<ReplicaFanoutBus['publish']> {
-            const self = this
-            return Effect.gen(function* () {
-                self.sequence += 1
+            return Effect.gen({ self: this }, function* () {
+                this.sequence += 1
                 const envelope: ReplicaFanoutEnvelope = {
                     channel: input.channel,
                     eventId: input.eventId ?? randomUUID(),
-                    sequence: self.sequence,
-                    originReplica: self.replicaId,
+                    sequence: this.sequence,
+                    originReplica: this.replicaId,
                     payload: input.payload,
-                    emittedAt: self.now().toISOString(),
+                    emittedAt: this.now().toISOString(),
                 }
-                yield* self.transport.publish(input.channel, envelope)
-                self.rememberEventId(envelope.eventId)
-                self.fanout(input.channel, envelope)
+                yield* this.transport.publish(input.channel, envelope)
+                this.rememberEventId(envelope.eventId)
+                this.fanout(input.channel, envelope)
                 return envelope
             })
         }
 
         subscribe(channel: string): ReturnType<ReplicaFanoutBus['subscribe']> {
-            const self = this
             const local = Stream.callback<
                 ReplicaFanoutEnvelope,
                 ReplicaFanoutTransportError
             >((queue) =>
-                Effect.gen(function* () {
-                    let set = self.subscribers.get(channel)
+                Effect.gen({ self: this }, function* () {
+                    let set = this.subscribers.get(channel)
                     if (set === undefined) {
                         set = new Set()
-                        self.subscribers.set(channel, set)
+                        this.subscribers.set(channel, set)
                     }
                     set.add(queue)
                     yield* Effect.addFinalizer(() =>
                         Effect.sync(() => {
-                            const current = self.subscribers.get(channel)
+                            const current = this.subscribers.get(channel)
                             if (current === undefined) return
                             current.delete(queue)
                             if (current.size === 0) {
-                                self.subscribers.delete(channel)
+                                this.subscribers.delete(channel)
                             }
                         })
                     )
@@ -98,7 +96,7 @@ export class ReplicaFanoutService extends Context.Service<
             const remote = this.transport.subscribe(channel).pipe(
                 Stream.tap((envelope) =>
                     Effect.sync(() => {
-                        self.acceptRemote(channel, envelope)
+                        this.acceptRemote(channel, envelope)
                     })
                 ),
                 Stream.filter(() => false)

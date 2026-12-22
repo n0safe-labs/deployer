@@ -267,7 +267,7 @@ describe('Swarm mutation guard policy', () => {
                 expect(decision).toEqual({ allowed: true })
             } else {
                 // The policy is exhaustive: every mutation is classified.
-                expect(quorumSensitive || localAllowed).toBe(true)
+                expect(quorumSensitive).toBe(true)
             }
         }
         expect(blockedMutationsForState('degraded')).toEqual(

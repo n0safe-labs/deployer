@@ -177,8 +177,7 @@ class InMemoryClusterSetupRepository implements ClusterSetupRepositoryShape {
                 candidate.jti === input.jti
         )
         if (
-            row === undefined ||
-            row.status !== 'issued' ||
+            row?.status !== 'issued' ||
             row.expiresAt.getTime() <= input.now.getTime()
         ) {
             return Effect.succeed(null)
@@ -308,7 +307,7 @@ function run<A, E, R>(
             ),
             Effect.provideService(FleetDb, {} as never),
             Effect.provideService(DatabasePort, {} as never)
-        ) as Effect.Effect<A, never, never>
+        ) as Effect.Effect<A>
     )
 }
 

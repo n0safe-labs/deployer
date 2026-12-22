@@ -1,12 +1,12 @@
 import { createModuleContext } from '@deployer/nest-effect'
-import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { GlobalDatabaseModule } from '@deployer/shared/core/modules/database/global/global-database.module'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { FleetDb } from '@/core/database/fleet-db'
 
-import { ClusterSetupController } from './controllers/cluster-setup.controller'
 import { ClusterSetupRepository } from './cluster-setup.repository'
 import { ClusterSetupService } from './cluster-setup.service'
+import { ClusterSetupController } from './controllers/cluster-setup.controller'
 
 /**
  * I06 F1 — cluster setup spec revisions, signed one-time join capabilities and

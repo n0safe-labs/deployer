@@ -12,6 +12,7 @@ import type {
     DrRestoreStatus,
     DrShardStatus,
 } from '@deployer/schema/global/fleet/dr-replication'
+import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import {
     DR_REPLICATION_MANUAL_PATH,
@@ -19,6 +20,8 @@ import {
     DrStorageFailure,
     type DrRosterUnavailable,
 } from './dr-replication.errors'
+
+import type { FleetDb } from '../../core/database/fleet-db'
 
 /* -------------------------------------------------------------------------- */
 /* Mesh peer shard transfer                                                    */
@@ -329,92 +332,172 @@ export type NewDrRecoveryShareRecord = Omit<DrRecoveryShareRecord, 'id'>
 export type DrReplicationRepositoryShape = {
     readonly createManifest: (
         input: NewDrManifestRecord
-    ) => Effect.Effect<DrManifestRecord, DrStorageFailure>
+    ) => Effect.Effect<
+        DrManifestRecord,
+        DrStorageFailure,
+        FleetDb | DatabasePort
+    >
     readonly getManifest: (
         organizationId: string,
         manifestId: string
-    ) => Effect.Effect<DrManifestRecord | null, DrStorageFailure>
+    ) => Effect.Effect<
+        DrManifestRecord | null,
+        DrStorageFailure,
+        FleetDb | DatabasePort
+    >
     readonly getManifestBySnapshot: (
         organizationId: string,
         snapshotId: string
-    ) => Effect.Effect<DrManifestRecord | null, DrStorageFailure>
+    ) => Effect.Effect<
+        DrManifestRecord | null,
+        DrStorageFailure,
+        FleetDb | DatabasePort
+    >
     readonly listManifests: (filter: {
         readonly organizationId: string
         readonly status?: DrManifestStatus
         readonly limit?: number
-    }) => Effect.Effect<DrManifestRecord[], DrStorageFailure>
+    }) => Effect.Effect<
+        DrManifestRecord[],
+        DrStorageFailure,
+        FleetDb | DatabasePort
+    >
     readonly updateManifestStatus: (input: {
         readonly organizationId: string
         readonly id: string
         readonly status: DrManifestStatus
         readonly rosterSettingKey?: string | null
         readonly updatedAt: Date
-    }) => Effect.Effect<DrManifestRecord | null, DrStorageFailure>
+    }) => Effect.Effect<
+        DrManifestRecord | null,
+        DrStorageFailure,
+        FleetDb | DatabasePort
+    >
 
     readonly upsertShardReplica: (
         input: NewDrShardReplicaRecord
-    ) => Effect.Effect<DrShardReplicaRecord, DrStorageFailure>
+    ) => Effect.Effect<
+        DrShardReplicaRecord,
+        DrStorageFailure,
+        FleetDb | DatabasePort
+    >
     readonly listShardReplicas: (
         organizationId: string,
         manifestId: string
-    ) => Effect.Effect<DrShardReplicaRecord[], DrStorageFailure>
+    ) => Effect.Effect<
+        DrShardReplicaRecord[],
+        DrStorageFailure,
+        FleetDb | DatabasePort
+    >
     readonly updateShardReplica: (input: {
         readonly organizationId: string
         readonly id: string
         readonly patch: DrShardReplicaPatch
-    }) => Effect.Effect<DrShardReplicaRecord | null, DrStorageFailure>
+    }) => Effect.Effect<
+        DrShardReplicaRecord | null,
+        DrStorageFailure,
+        FleetDb | DatabasePort
+    >
 
     readonly createRepairJob: (
         input: NewDrRepairJobRecord
-    ) => Effect.Effect<DrRepairJobRecord, DrStorageFailure>
+    ) => Effect.Effect<
+        DrRepairJobRecord,
+        DrStorageFailure,
+        FleetDb | DatabasePort
+    >
     readonly updateRepairJob: (input: {
         readonly organizationId: string
         readonly id: string
         readonly patch: DrRepairJobPatch
-    }) => Effect.Effect<DrRepairJobRecord | null, DrStorageFailure>
+    }) => Effect.Effect<
+        DrRepairJobRecord | null,
+        DrStorageFailure,
+        FleetDb | DatabasePort
+    >
     readonly listRepairJobs: (
         organizationId: string,
         manifestId: string
-    ) => Effect.Effect<DrRepairJobRecord[], DrStorageFailure>
+    ) => Effect.Effect<
+        DrRepairJobRecord[],
+        DrStorageFailure,
+        FleetDb | DatabasePort
+    >
 
     readonly createRestoreAttestation: (
         input: NewDrRestoreAttestationRecord
-    ) => Effect.Effect<DrRestoreAttestationRecord, DrStorageFailure>
+    ) => Effect.Effect<
+        DrRestoreAttestationRecord,
+        DrStorageFailure,
+        FleetDb | DatabasePort
+    >
     readonly listRestoreAttestations: (
         organizationId: string,
         manifestId: string,
         limit?: number
-    ) => Effect.Effect<DrRestoreAttestationRecord[], DrStorageFailure>
+    ) => Effect.Effect<
+        DrRestoreAttestationRecord[],
+        DrStorageFailure,
+        FleetDb | DatabasePort
+    >
 
     readonly createRecoveryKit: (
         input: NewDrRecoveryKitRecord
-    ) => Effect.Effect<DrRecoveryKitRecord, DrStorageFailure>
+    ) => Effect.Effect<
+        DrRecoveryKitRecord,
+        DrStorageFailure,
+        FleetDb | DatabasePort
+    >
     readonly findRecoveryKitByKitId: (
         organizationId: string,
         kitId: string
-    ) => Effect.Effect<DrRecoveryKitRecord | null, DrStorageFailure>
+    ) => Effect.Effect<
+        DrRecoveryKitRecord | null,
+        DrStorageFailure,
+        FleetDb | DatabasePort
+    >
     readonly listRecoveryKits: (filter: {
         readonly organizationId: string
         readonly limit?: number
-    }) => Effect.Effect<DrRecoveryKitRecord[], DrStorageFailure>
+    }) => Effect.Effect<
+        DrRecoveryKitRecord[],
+        DrStorageFailure,
+        FleetDb | DatabasePort
+    >
     readonly updateRecoveryKitStatus: (input: {
         readonly organizationId: string
         readonly id: string
         readonly status: DrRecoveryKitStatus
         readonly updatedAt: Date
-    }) => Effect.Effect<DrRecoveryKitRecord | null, DrStorageFailure>
+    }) => Effect.Effect<
+        DrRecoveryKitRecord | null,
+        DrStorageFailure,
+        FleetDb | DatabasePort
+    >
 
     readonly createRecoveryShares: (
         inputs: readonly NewDrRecoveryShareRecord[]
-    ) => Effect.Effect<DrRecoveryShareRecord[], DrStorageFailure>
+    ) => Effect.Effect<
+        DrRecoveryShareRecord[],
+        DrStorageFailure,
+        FleetDb | DatabasePort
+    >
     readonly listRecoveryShares: (
         organizationId: string,
         kitId: string
-    ) => Effect.Effect<DrRecoveryShareRecord[], DrStorageFailure>
+    ) => Effect.Effect<
+        DrRecoveryShareRecord[],
+        DrStorageFailure,
+        FleetDb | DatabasePort
+    >
     readonly updateRecoveryShare: (input: {
         readonly organizationId: string
         readonly id: string
         readonly status: DrRecoveryShareStatus
         readonly collectedAt?: Date | null
-    }) => Effect.Effect<DrRecoveryShareRecord | null, DrStorageFailure>
+    }) => Effect.Effect<
+        DrRecoveryShareRecord | null,
+        DrStorageFailure,
+        FleetDb | DatabasePort
+    >
 }

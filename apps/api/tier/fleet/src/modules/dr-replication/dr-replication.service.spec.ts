@@ -19,6 +19,27 @@ import {
     DrShardChecksumMismatch,
     DrShardMissing,
 } from './dr-replication.errors'
+import {
+    DrClockPort,
+    DrMeshPeerTransferPort,
+    DrRosterManifestPort,
+    DrSecretSealPort,
+    DrSignerPort,
+} from './dr-replication.ports'
+import { DrReplicationRepository } from './dr-replication.repository'
+import {
+    checksumHex,
+    publicKeyKeyId,
+    signEd25519,
+    verifyEd25519,
+    verifySignedDrManifest,
+    verifySignedDrRestoreAttestation,
+} from './dr-replication.rules'
+import {
+    DrReplication,
+    type DrReplicationRequirements,
+} from './dr-replication.service'
+
 import type {
     DrManifestRecord,
     DrRecoveryKitRecord,
@@ -41,23 +62,6 @@ import type {
     NewDrRestoreAttestationRecord,
     NewDrShardReplicaRecord,
 } from './dr-replication.ports'
-import {
-    DrClockPort,
-    DrMeshPeerTransferPort,
-    DrRosterManifestPort,
-    DrSecretSealPort,
-    DrSignerPort,
-} from './dr-replication.ports'
-import { DrReplicationRepository } from './dr-replication.repository'
-import {
-    checksumHex,
-    publicKeyKeyId,
-    signEd25519,
-    verifyEd25519,
-    verifySignedDrManifest,
-    verifySignedDrRestoreAttestation,
-} from './dr-replication.rules'
-import { DrReplication } from './dr-replication.service'
 
 const service = new DrReplication.live()
 const NOW = new Date('2026-12-22T12:00:00.000Z')
@@ -111,7 +115,7 @@ class InMemoryDrReplicationRepository implements DrReplicationRepositoryShape {
     getManifest(organizationId: string, manifestId: string) {
         const record = this.manifests.get(manifestId)
         return Effect.succeed(
-            record !== undefined && record.organizationId === organizationId
+            record?.organizationId === organizationId
                 ? record
                 : null
         )
@@ -148,8 +152,7 @@ class InMemoryDrReplicationRepository implements DrReplicationRepositoryShape {
     }) {
         const existing = this.manifests.get(input.id)
         if (
-            existing === undefined ||
-            existing.organizationId !== input.organizationId
+            existing?.organizationId !== input.organizationId
         ) {
             return Effect.succeed(null)
         }
@@ -238,8 +241,7 @@ class InMemoryDrReplicationRepository implements DrReplicationRepositoryShape {
     }) {
         const existing = this.jobs.get(input.id)
         if (
-            existing === undefined ||
-            existing.organizationId !== input.organizationId
+            existing?.organizationId !== input.organizationId
         ) {
             return Effect.succeed(null)
         }
@@ -326,8 +328,7 @@ class InMemoryDrReplicationRepository implements DrReplicationRepositoryShape {
     }) {
         const existing = this.kits.get(input.id)
         if (
-            existing === undefined ||
-            existing.organizationId !== input.organizationId
+            existing?.organizationId !== input.organizationId
         ) {
             return Effect.succeed(null)
         }
@@ -372,8 +373,7 @@ class InMemoryDrReplicationRepository implements DrReplicationRepositoryShape {
     }) {
         const existing = this.shares.get(input.id)
         if (
-            existing === undefined ||
-            existing.organizationId !== input.organizationId
+            existing?.organizationId !== input.organizationId
         ) {
             return Effect.succeed(null)
         }
@@ -598,16 +598,7 @@ function makeEnv(): Env {
 }
 
 function run<A, E>(
-    effect: Effect.Effect<
-        A,
-        E,
-        | DrReplicationRepository
-        | DrMeshPeerTransferPort
-        | DrRosterManifestPort
-        | DrSignerPort
-        | DrClockPort
-        | DrSecretSealPort
-    >,
+    effect: Effect.Effect<A, E, DrReplicationRequirements>,
     env: Env
 ): Promise<A> {
     const wrapped = effect.pipe(

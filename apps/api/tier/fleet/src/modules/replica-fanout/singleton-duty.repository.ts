@@ -136,7 +136,7 @@ export class DrizzleSingletonDutyFenceRepository implements SingletonDutyFenceRe
                     })
                     .from(replicaSingletonFences)
                     .where(eq(replicaSingletonFences.duty, input.duty))
-                const epoch = Number(maxRows[0]?.epoch ?? 0) + 1
+                const epoch = (maxRows[0]?.epoch ?? 0) + 1
                 // A same-holder reacquire or an expired prior term is closed before
                 // the new term starts, so at most one active row remains.
                 await tx

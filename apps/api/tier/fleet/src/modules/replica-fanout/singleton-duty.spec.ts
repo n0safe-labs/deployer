@@ -6,6 +6,7 @@ import {
     ReplicaStaleFence,
 } from './replica-fanout.errors'
 import { SingletonDuty, type SingletonLeaderPort } from './singleton-duty'
+
 import type {
     SingletonDutyFenceAcquireInput,
     SingletonDutyFenceRecordInput,

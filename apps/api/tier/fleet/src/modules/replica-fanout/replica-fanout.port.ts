@@ -1,9 +1,9 @@
-import type { Effect, Stream } from 'effect'
-
 import type {
     ReplicaFanoutPublishFailed,
     ReplicaFanoutUnavailable,
 } from './replica-fanout.errors'
+import type { Effect, Stream } from 'effect'
+
 
 /** Channel names owned by the replica fan-out transports. */
 export const REPLICA_FANOUT_CHANNELS = {
@@ -16,7 +16,7 @@ export const REPLICA_FANOUT_CHANNELS = {
 export type ReplicaFanoutChannelName =
     (typeof REPLICA_FANOUT_CHANNELS)[keyof typeof REPLICA_FANOUT_CHANNELS]
 
-export type ReplicaFanoutChannel = ReplicaFanoutChannelName | string
+export type ReplicaFanoutChannel = string
 
 /** The wire envelope every replica transport carries. */
 export type ReplicaFanoutEnvelope = {

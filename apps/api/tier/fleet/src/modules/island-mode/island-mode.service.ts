@@ -50,6 +50,8 @@ import {
     type IslandDetection,
 } from './island-mode.rules'
 
+import type { FleetDatabasePort } from '../fleet/repositories/fleet.repository'
+
 const LANE = /^[a-z0-9][a-z0-9._-]{0,127}$/
 
 type StatusEnv =
@@ -57,6 +59,7 @@ type StatusEnv =
     | IslandReachabilityPort
     | IslandTransitionRepository
     | IslandClockPort
+    | FleetDatabasePort
 
 type ViewEnv = StatusEnv | IslandLastGoodIngressPort
 

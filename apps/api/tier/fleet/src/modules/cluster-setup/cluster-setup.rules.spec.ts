@@ -81,7 +81,8 @@ describe('cluster setup signed join code rules', () => {
     it('rejects a tampered payload or signature as signature_invalid', () => {
         const payload = payloadFor()
         const code = signJoinCode(payload, key.privateKeyPem)
-        const [version, payloadPart, signaturePart] = code.split('.')
+        const [version = '', payloadPart = '', signaturePart = ''] =
+            code.split('.')
         const tamperedPayload = Buffer.from(
             JSON.stringify({ ...payload, clusterName: 'Evil cluster' }),
             'utf8'
@@ -95,7 +96,7 @@ describe('cluster setup signed join code rules', () => {
             reasonCode: 'join_code_signature_invalid',
         })
 
-        const signature = signaturePart ?? ''
+        const signature = signaturePart
         const sigIndex = Math.floor(signature.length / 2)
         const sigChar = signature[sigIndex] ?? 'A'
         const flipped =

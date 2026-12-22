@@ -83,6 +83,10 @@ function canonicalTarget(target: Record<string, unknown>): string {
     return JSON.stringify(canonical(target))
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
 export function validateFaultPlan(
     faults: readonly SafeFaultDrillPlanItem[]
 ): FaultPlanValidationDecision {
@@ -109,13 +113,11 @@ export function validateFaultPlan(
             return {
                 ok: false,
                 code: 'invalid_fault_plan',
-                reason: `Unknown fault kind '${String(fault.kind)}'.`,
+                reason: `Unknown fault kind '${fault.kind}'.`,
             }
         }
         if (
-            fault.target === null ||
-            typeof fault.target !== 'object' ||
-            Array.isArray(fault.target) ||
+            !isRecord(fault.target) ||
             Object.keys(fault.target).length === 0
         ) {
             return {
@@ -305,7 +307,7 @@ export type SafeFaultTimelineMetricEvent = {
 }
 
 export type SafeFaultInjectionMetricRow = {
-    readonly status?: SafeFaultDrillInjectionStatus | string
+    readonly status?: string
     readonly injectedAt: Date | string | null
     readonly revertedAt: Date | string | null
 }

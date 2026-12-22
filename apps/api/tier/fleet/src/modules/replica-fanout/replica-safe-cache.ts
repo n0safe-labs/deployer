@@ -1,12 +1,10 @@
 import { Context, Effect, Stream } from 'effect'
 
-import {
-    ReplicaStaleFence,
-    type ReplicaFanoutTransportError,
-} from './replica-fanout.errors'
+import { ReplicaStaleFence } from './replica-fanout.errors'
 import {
     REPLICA_FANOUT_CHANNELS,
     type ReplicaFanoutBus,
+    type ReplicaFanoutTransportError,
 } from './replica-fanout.port'
 
 export type ReplicaCacheEntry = {
@@ -115,11 +113,10 @@ export class ReplicaSafeCache extends Context.Service<
         set(
             input: Parameters<ReplicaSafeCacheShape['set']>[0]
         ): ReturnType<ReplicaSafeCacheShape['set']> {
-            const self = this
-            return Effect.gen(function* () {
+            return Effect.gen({ self: this }, function* () {
                 const id = cacheKey(input.namespace, input.key)
-                const existing = self.entries.get(id)
-                const floor = self.floors.get(id)
+                const existing = this.entries.get(id)
+                const floor = this.floors.get(id)
                 const expectedEpoch = Math.max(
                     existing?.epoch ?? 0,
                     floor?.epoch ?? 0
@@ -137,8 +134,8 @@ export class ReplicaSafeCache extends Context.Service<
                 }
                 const version =
                     Math.max(existing?.version ?? 0, floor?.version ?? 0) + 1
-                const emittedAt = self.now().toISOString()
-                yield* self.bus.publish({
+                const emittedAt = this.now().toISOString()
+                yield* this.bus.publish({
                     channel: REPLICA_FANOUT_CHANNELS.cache,
                     payload: {
                         kind: 'set',
@@ -146,7 +143,7 @@ export class ReplicaSafeCache extends Context.Service<
                         key: input.key,
                         epoch: input.epoch,
                         version,
-                        originReplica: self.bus.replicaId,
+                        originReplica: this.bus.replicaId,
                         emittedAt,
                     } satisfies ReplicaCacheInvalidation,
                 })
@@ -158,8 +155,8 @@ export class ReplicaSafeCache extends Context.Service<
                     version,
                     updatedAt: emittedAt,
                 }
-                self.entries.set(id, entry)
-                self.floors.set(id, {
+                this.entries.set(id, entry)
+                this.floors.set(id, {
                     epoch: input.epoch,
                     version,
                 })
@@ -170,11 +167,10 @@ export class ReplicaSafeCache extends Context.Service<
         delete(
             input: Parameters<ReplicaSafeCacheShape['delete']>[0]
         ): ReturnType<ReplicaSafeCacheShape['delete']> {
-            const self = this
-            return Effect.gen(function* () {
+            return Effect.gen({ self: this }, function* () {
                 const id = cacheKey(input.namespace, input.key)
-                const existing = self.entries.get(id)
-                const floor = self.floors.get(id)
+                const existing = this.entries.get(id)
+                const floor = this.floors.get(id)
                 const expectedEpoch = Math.max(
                     existing?.epoch ?? 0,
                     floor?.epoch ?? 0
@@ -193,8 +189,8 @@ export class ReplicaSafeCache extends Context.Service<
                 }
                 const version =
                     Math.max(existing?.version ?? 0, floor?.version ?? 0) + 1
-                const emittedAt = self.now().toISOString()
-                yield* self.bus.publish({
+                const emittedAt = this.now().toISOString()
+                yield* this.bus.publish({
                     channel: REPLICA_FANOUT_CHANNELS.cache,
                     payload: {
                         kind: 'delete',
@@ -202,21 +198,20 @@ export class ReplicaSafeCache extends Context.Service<
                         key: input.key,
                         epoch,
                         version,
-                        originReplica: self.bus.replicaId,
+                        originReplica: this.bus.replicaId,
                         emittedAt,
                     } satisfies ReplicaCacheInvalidation,
                 })
-                self.entries.delete(id)
-                self.floors.set(id, { epoch, version })
+                this.entries.delete(id)
+                this.floors.set(id, { epoch, version })
                 return existing !== undefined
             })
         }
 
         invalidations(): ReturnType<ReplicaSafeCacheShape['invalidations']> {
-            const self = this
             return this.bus.subscribe(REPLICA_FANOUT_CHANNELS.cache).pipe(
                 Stream.filter(
-                    (envelope) => envelope.originReplica !== self.bus.replicaId
+                    (envelope) => envelope.originReplica !== this.bus.replicaId
                 ),
                 Stream.map((envelope) => envelope.payload),
                 Stream.filter(isInvalidation)
@@ -246,10 +241,9 @@ export class ReplicaSafeCache extends Context.Service<
         }
 
         listen(): ReturnType<ReplicaSafeCacheShape['listen']> {
-            const self = this
             return this.invalidations().pipe(
                 Stream.runForEach((invalidation) =>
-                    self.applyInvalidation(invalidation)
+                    this.applyInvalidation(invalidation)
                 )
             )
         }

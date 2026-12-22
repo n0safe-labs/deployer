@@ -26,6 +26,7 @@ import type {
     PublicLane,
 } from '@deployer/contracts-entities/entities/ingress/index'
 import type { EffectHostShape } from '@deployer/nest-effect'
+import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import type {
     EdgeContext,
     EdgeDnsRecord,
@@ -33,6 +34,9 @@ import type {
     EdgeProvider,
 } from '@deployer/shared/core/modules/edge/edge-provider'
 import { EdgeStateStore } from '@deployer/shared/core/modules/edge/edge-state.store'
+import type { PlatformRoutesSource } from '@deployer/shared/core/modules/platform-ingress/services/platform-routes-source/platform-routes-source.service'
+import type { NodeNetworkConfigRepository } from '@deployer/shared/core/modules/reachability/repositories/node-network-config.repository'
+import type { TraefikConfigRefresher } from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher/traefik-config-refresher.service'
 
 import type { DnsProviderRegistryServices } from '@/shared/dns/dns-provider-registry.service'
 
@@ -52,10 +56,6 @@ import {
     type MeshGatewayRoutePlan,
 } from './mesh-gateway.ports'
 
-import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
-import type { PlatformRoutesSource } from '@deployer/shared/core/modules/platform-ingress/services/platform-routes-source/platform-routes-source.service'
-import type { NodeNetworkConfigRepository } from '@deployer/shared/core/modules/reachability/repositories/node-network-config.repository'
-import type { TraefikConfigRefresher } from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher/traefik-config-refresher.service'
 
 export const MESH_GATEWAY_EDGE_ID = 'mesh-gateway'
 /** The label an operator sets on a member to make it the public gateway. */
@@ -278,36 +278,36 @@ export type MeshGatewayEdgeShape = {
     /** Publish DNS + routes for the selected gateway members and persist the snapshot. Idempotent. */
     readonly publish: (
         ctx: EdgeContext
-    ) => Effect.Effect<void, MeshGatewayRefused | unknown, MeshGatewayEdgeNeeds>
+    ) => Effect.Effect<void, unknown, MeshGatewayEdgeNeeds>
     /** Live health of the selected gateways, overlay, DNS records and route source. */
     readonly health: (
         ctx: EdgeContext
     ) => Effect.Effect<
         MeshGatewayHealth,
-        MeshGatewayRefused | unknown,
+        unknown,
         MeshGatewayEdgeNeeds
     >
     /** Remove the published DNS records and re-converge the ingress, then forget state. Idempotent. */
     readonly teardown: () => Effect.Effect<
         void,
-        MeshGatewayRefused | unknown,
+        unknown,
         MeshGatewayEdgeNeeds
     >
     /** No connector process: the gateway members are existing cluster nodes. */
-    readonly connector: (ctx: EdgeContext) => Effect.Effect<null, never>
+    readonly connector: (ctx: EdgeContext) => Effect.Effect<null>
     /** The A records the public lane needs: declared IPv4 addresses of gateway members only. */
     readonly dnsRecords: (
         ctx: EdgeContext
     ) => Effect.Effect<
         EdgeDnsRecord[],
-        MeshGatewayRefused | unknown,
+        unknown,
         MeshGatewayEdgeNeeds
     >
     readonly status: (
         ctx: EdgeContext
     ) => Effect.Effect<
         EdgeStatus,
-        MeshGatewayRefused | unknown,
+        unknown,
         MeshGatewayEdgeNeeds
     >
 }
@@ -316,7 +316,7 @@ const healthOf = (
     ctx: EdgeContext
 ): Effect.Effect<
     MeshGatewayHealth,
-    MeshGatewayRefused | unknown,
+    unknown,
     MeshGatewayEdgeNeeds
 > =>
     Effect.gen(function* () {
@@ -505,7 +505,7 @@ export class MeshGatewayEdge extends Context.Service<
             })
         }
 
-        connector(_ctx: EdgeContext): Effect.Effect<null, never> {
+        connector(_ctx: EdgeContext): Effect.Effect<null> {
             return Effect.succeed(null)
         }
 

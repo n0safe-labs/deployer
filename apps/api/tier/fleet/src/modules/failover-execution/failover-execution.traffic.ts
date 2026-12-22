@@ -1,4 +1,3 @@
-import type { Effect } from 'effect'
 
 import {
     DNS_SWITCH_MANUAL_PATH,
@@ -10,6 +9,7 @@ import type { NodeNetworkConfigRepository } from '@deployer/shared/core/modules/
 import type { DnsProviderRegistryServices } from '@/shared/dns/dns-provider-registry.service'
 
 import type { NodeInventoryPort } from '../cluster/cluster.ports'
+import type { Effect } from 'effect'
 
 /**
  * I03 F5 — live multi-region failover traffic routing.
@@ -319,7 +319,7 @@ function clampTargetWeight(value: number | undefined): number {
 function distributeTargetWeight(
     endpoints: readonly FailoverTrafficEndpoint[],
     totalWeight: number
-): Array<{ readonly value: string; readonly weight: number }> {
+): { readonly value: string; readonly weight: number }[] {
     if (endpoints.length === 0) return []
     if (endpoints.length === 1) {
         const only = endpoints[0]

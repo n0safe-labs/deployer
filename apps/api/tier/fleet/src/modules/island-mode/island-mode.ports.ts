@@ -10,6 +10,7 @@ import type {
 } from '@deployer/schema/global/fleet/island-mode'
 
 import type { IslandPeerLastSeen } from './island-mode.rules'
+import type { FleetDatabasePort } from '../fleet/repositories/fleet.repository'
 
 /** Roster peers and their last-seen times, with an optional explicit quorum. */
 export type IslandRosterSnapshot = {
@@ -39,16 +40,28 @@ export class IslandReachabilityPort extends Context.Service<
 export type IslandTransitionRepositoryShape = {
     readonly record: (
         values: IslandModeTransitionInsert
-    ) => Effect.Effect<IslandModeTransitionRow, unknown>
+    ) => Effect.Effect<
+        IslandModeTransitionRow,
+        unknown,
+        FleetDatabasePort
+    >
     readonly latestForNode: (
         organizationId: string,
         nodeId: string
-    ) => Effect.Effect<IslandModeTransitionRow | null, unknown>
+    ) => Effect.Effect<
+        IslandModeTransitionRow | null,
+        unknown,
+        FleetDatabasePort
+    >
     readonly listRecent: (
         organizationId: string,
         nodeId: string,
         limit: number
-    ) => Effect.Effect<readonly IslandModeTransitionRow[], unknown>
+    ) => Effect.Effect<
+        readonly IslandModeTransitionRow[],
+        unknown,
+        FleetDatabasePort
+    >
 }
 
 export class IslandTransitionRepository extends Context.Service<
@@ -79,7 +92,7 @@ export class IslandLastGoodIngressPort extends Context.Service<
 >()('fleet/IslandLastGoodIngressPort') {}
 
 export type IslandClockPortShape = {
-    readonly now: () => Effect.Effect<Date, never>
+    readonly now: () => Effect.Effect<Date>
 }
 
 export class IslandClockPort extends Context.Service<

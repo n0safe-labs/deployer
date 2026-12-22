@@ -12,11 +12,11 @@ import {
 
 import { Cluster } from '@/core/access/fleet.resources'
 
+import { DriftReconcileService } from './drift-reconcile.service'
 import {
     DriftReconciliationConflictError,
     DriftReconciliationRefusedError,
 } from './drift-reconciliation.errors'
-import { DriftReconcileService } from './drift-reconcile.service'
 
 const CLUSTER_OPERATOR_ROLES = ['superAdmin', 'admin', 'operator'] as const
 

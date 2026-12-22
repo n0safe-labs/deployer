@@ -224,11 +224,11 @@ function makeWorld(options: Partial<World> = {}) {
                 now: () => Effect.succeed(new Date(world.nowMs)),
             }),
             Effect.provideService(IslandLastGoodIngressPort, lastGoodPort)
-        ) as Effect.Effect<A, E, never>
+        ) as Effect.Effect<A, E>
     const run = <A, E>(effect: Effect.Effect<A, E, any>) =>
         Effect.runPromise(provide(effect))
     const fail = <A, E>(effect: Effect.Effect<A, E, any>) =>
-        Effect.runPromise(Effect.flip(provide(effect))) as Promise<E>
+        Effect.runPromise(Effect.flip(provide(effect)))
 
     return { world, service, run, fail }
 }
@@ -355,7 +355,7 @@ describe('IslandMode service', () => {
     })
 
     it('blocks quorum-sensitive mutations in degraded but allows local label/service updates', async () => {
-        const { world, service, run, fail } = makeWorld({
+        const { service, run, fail } = makeWorld({
             reachable: ['node-1', 'node-2'],
         })
         const status = await run(

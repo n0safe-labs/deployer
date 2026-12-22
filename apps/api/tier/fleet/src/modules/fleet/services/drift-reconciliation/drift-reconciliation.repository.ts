@@ -15,8 +15,8 @@ import {
     type NewFleetDriftPolicyRow,
     type NewFleetDriftReportRow,
 } from '@deployer/schema/global/fleet/drift-reconciliation'
-import { deployments } from '@deployer/schema/global/runtime/deployment'
 import { services } from '@deployer/schema/global/project/deployment'
+import { deployments } from '@deployer/schema/global/runtime/deployment'
 import {
     storage,
     StorageFailure,
@@ -249,19 +249,15 @@ class DriftReconciliationRepositoryImpl implements DriftReconciliationRepository
     ): ReturnType<DriftReconciliationRepositoryShape['insertPolicy']> {
         return Effect.gen(function* () {
             const database = yield* FleetDatabasePort
-            return yield* Effect.tryPromise({
-                try: async (): Promise<FleetDriftPolicyRow> => {
+            const row = yield* Effect.tryPromise({
+                try: async (signal) => {
+                    signal.throwIfAborted()
                     const rows = await database.db
                         .insert(fleetDriftPolicies)
                         .values(values)
                         .returning()
-                    const row = rows[0]
-                    if (row === undefined) {
-                        throw new Error(
-                            'fleet_drift_policies insert returned no row'
-                        )
-                    }
-                    return row
+                    signal.throwIfAborted()
+                    return rows[0] ?? null
                 },
                 catch: (error) =>
                     isUniqueViolation(error)
@@ -272,6 +268,16 @@ class DriftReconciliationRepositoryImpl implements DriftReconciliationRepository
                           })
                         : new StorageFailure({ cause: error }),
             })
+            if (row === null) {
+                return yield* Effect.fail(
+                    new StorageFailure({
+                        cause: new Error(
+                            'fleet_drift_policies insert returned no row'
+                        ),
+                    })
+                )
+            }
+            return row
         })
     }
 

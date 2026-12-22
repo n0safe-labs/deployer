@@ -12,11 +12,6 @@ import {
 } from '@deployer/shared/core/modules/edge/edge-state.store'
 
 import {
-    MESH_GATEWAY_MANUAL_PATHS,
-    MeshGatewayRefused,
-    meshGatewayDnsManualPath,
-} from './mesh-gateway.errors'
-import {
     MESH_GATEWAY_EDGE_ID,
     MeshGatewayEdge,
     MeshGatewayEdgeProvider,
@@ -24,6 +19,11 @@ import {
     meshGatewayDnsName,
     selectGatewayMembers,
 } from './mesh-gateway.edge-provider'
+import {
+    MESH_GATEWAY_MANUAL_PATHS,
+    MeshGatewayRefused,
+    meshGatewayDnsManualPath,
+} from './mesh-gateway.errors'
 import {
     MeshGatewayAgentPort,
     MeshGatewayDnsPort,
@@ -282,7 +282,7 @@ function setup(
 }
 
 const refusalOf = async (
-    effect: Effect.Effect<unknown, unknown, never>
+    effect: Effect.Effect<unknown, unknown>
 ): Promise<MeshGatewayRefused> => {
     const exit = await Effect.runPromiseExit(effect)
     expect(Exit.isFailure(exit)).toBe(true)

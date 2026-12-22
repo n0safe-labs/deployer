@@ -44,7 +44,6 @@ function mapIslandFailure<A, E, R>(
                     error.publicMessage()
                 )
                 return new ORPCError('FAILED_DEPENDENCY', {
-                    status: options.status,
                     message: options.message,
                     data: {
                         ...options.data,
@@ -104,7 +103,7 @@ export class IslandModeController {
             .effect(function* ({ input }) {
                 const service = yield* IslandMode
                 return yield* mapIslandFailure(
-                    service.lastGoodIngress(input.query.lane)
+                    service.lastGoodIngress(input.query?.lane)
                 )
             })
     }
@@ -120,7 +119,7 @@ export class IslandModeController {
                     service.statusView({
                         organizationId: currentOrganizationId(),
                         nodeId: input.params.nodeId,
-                        lane: input.query.lane,
+                        lane: input.query?.lane,
                     })
                 )
                 return view.lastGoodIngress

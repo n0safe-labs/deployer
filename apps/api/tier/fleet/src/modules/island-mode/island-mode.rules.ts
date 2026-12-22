@@ -222,7 +222,7 @@ export function classifyPartition(
     const detection =
         'state' in input
             ? input
-            : detectIslandState(input as DetectIslandStateInput)
+            : detectIslandState(input)
     if (detection.state === 'unknown' || detection.rosterCount === 0) {
         return 'unknown'
     }
@@ -391,7 +391,7 @@ function canonicalValue(value: unknown, depth = 0): unknown {
     if (value !== null && typeof value === 'object') {
         const output: Record<string, unknown> = {}
         for (const key of Object.keys(
-            value as Record<string, unknown>
+            value
         ).sort()) {
             const entry = (value as Record<string, unknown>)[key]
             if (entry !== undefined) {
@@ -405,8 +405,7 @@ function canonicalValue(value: unknown, depth = 0): unknown {
 
 /** Deterministic JSON used for content hashing (object keys recursively sorted). */
 export function canonicalIslandJson(value: unknown): string {
-    const json = JSON.stringify(canonicalValue(value))
-    return json === undefined ? 'null' : json
+    return JSON.stringify(canonicalValue(value) ?? null)
 }
 
 export function islandIngressContentHash(content: unknown): string {

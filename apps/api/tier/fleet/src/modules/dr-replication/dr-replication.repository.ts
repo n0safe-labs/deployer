@@ -8,25 +8,22 @@ import {
     drRestoreAttestations,
     drShardReplicas,
     drSnapshotManifests,
-    type DrManifestStatus,
     type DrRecoveryKitRow,
     type DrRecoveryKitStatus,
     type DrRecoveryShareRow,
     type DrRecoveryShareStatus,
     type DrRepairJobRow,
-    type DrRepairStatus,
     type DrRestoreAttestationRow,
-    type DrRestoreStatus,
     type DrShardReplicaRow,
-    type DrShardStatus,
     type DrSnapshotManifestRow,
 } from '@deployer/schema/global/fleet/dr-replication'
-import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import type { GlobalDatabase } from '@deployer/shared/core/modules/database/services/global-database.service'
+import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { FleetDb } from '../../core/database/fleet-db'
 
 import { DrStorageFailure } from './dr-replication.errors'
+
 import type {
     DrManifestRecord,
     DrRecoveryKitRecord,
@@ -57,7 +54,7 @@ function toManifestRecord(row: DrSnapshotManifestRow): DrManifestRecord {
         signerKeyId: row.signerKeyId,
         signerPublicKey: row.signerPublicKey,
         rosterSettingKey: row.rosterSettingKey,
-        status: row.status as DrManifestStatus,
+        status: row.status,
         createdBy: row.createdBy,
         rowVersion: row.rowVersion,
         createdAt: row.createdAt,
@@ -75,7 +72,7 @@ function toShardReplicaRecord(row: DrShardReplicaRow): DrShardReplicaRecord {
         peerNodeId: row.peerNodeId,
         checksum: row.checksum,
         sizeBytes: row.sizeBytes,
-        status: row.status as DrShardStatus,
+        status: row.status,
         attempts: row.attempts,
         lastVerifiedAt: row.lastVerifiedAt,
         createdAt: row.createdAt,
@@ -91,7 +88,7 @@ function toRepairJobRecord(row: DrRepairJobRow): DrRepairJobRecord {
         shardIndex: row.shardIndex,
         sourcePeerId: row.sourcePeerId,
         targetPeerId: row.targetPeerId,
-        status: row.status as DrRepairStatus,
+        status: row.status,
         attempts: row.attempts,
         lastError: row.lastError,
         rowVersion: row.rowVersion,
@@ -109,7 +106,7 @@ function toRestoreAttestationRecord(
         manifestId: row.manifestId,
         restoreNodeId: row.restoreNodeId,
         drillId: row.drillId,
-        status: row.status as DrRestoreStatus,
+        status: row.status,
         attestation: row.attestation,
         attestationHash: row.attestationHash,
         signature: row.signature,
@@ -129,7 +126,7 @@ function toRecoveryKitRecord(row: DrRecoveryKitRow): DrRecoveryKitRecord {
         threshold: row.threshold,
         totalShares: row.totalShares,
         secretFingerprint: row.secretFingerprint,
-        status: row.status as DrRecoveryKitStatus,
+        status: row.status,
         createdBy: row.createdBy,
         rowVersion: row.rowVersion,
         createdAt: row.createdAt,
@@ -146,7 +143,7 @@ function toRecoveryShareRecord(row: DrRecoveryShareRow): DrRecoveryShareRecord {
         custodian: row.custodian,
         shareSealed: row.shareSealed,
         shareChecksum: row.shareChecksum,
-        status: row.status as DrRecoveryShareStatus,
+        status: row.status,
         collectedAt: row.collectedAt,
         createdAt: row.createdAt,
     }

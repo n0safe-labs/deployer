@@ -49,13 +49,14 @@ import {
     type UpdateSafeFaultDrillInput,
     type UpdateSafeFaultInjectionInput,
 } from './game-day-drills.repository'
+import { SafeFaultDrillsService } from './game-day-drills.service'
+
 import type {
     SafeFaultAbortAvailabilityFact,
     SafeFaultBackupFreshnessFact,
     SafeFaultBlastRadiusFact,
     SafeFaultClusterNodesFact,
 } from './game-day-drills.rules'
-import { SafeFaultDrillsService } from './game-day-drills.service'
 
 const service = new SafeFaultDrillsService.live()
 
@@ -283,12 +284,11 @@ class FakeClock implements DrillClockPortShape {
 
     wait(ms: number): ReturnType<DrillClockPortShape['wait']> {
         this.waitCalls.push(ms)
-        const clock = this
-        return Effect.gen(function* () {
-            if (clock.onWait !== undefined) {
-                yield* Effect.promise(clock.onWait)
+        return Effect.gen({ self: this }, function* () {
+            if (this.onWait !== undefined) {
+                yield* Effect.promise(this.onWait)
             }
-            clock.current += ms
+            this.current += ms
         })
     }
 }
@@ -911,7 +911,7 @@ describe('safe-fault abort handling', () => {
         expect(aborted.rtoReport).toMatchObject({ outcome: 'aborted' })
         expect(
             aborted.rtoReport?.recoveryChecks.every(
-                (check) => check.recovered === false
+                (check) => !check.recovered
             )
         ).toBe(true)
         expect(env.ports.events).toEqual([])
@@ -1155,14 +1155,14 @@ describe('safe-fault live ports', () => {
 
     it('live facts port refuses unavailable facts and live clock reads time and waits', async () => {
         const facts = new DrillFactsPort.live()
-        const nodes = await Effect.runPromise(facts.clusterNodes() as never)
+        const nodes = await Effect.runPromise(facts.clusterNodes())
         expect(nodes).toMatchObject({
             available: false,
             dependency: 'cluster-membership',
             manualPath: SAFE_FAULT_RUNBOOK_PATH,
         })
         const backup = await Effect.runPromise(
-            facts.backupFreshness({ maxAgeMs: 86_400_000 }) as never
+            facts.backupFreshness({ maxAgeMs: 86_400_000 })
         )
         expect(backup).toMatchObject({
             available: false,
@@ -1170,7 +1170,7 @@ describe('safe-fault live ports', () => {
             manualPath: SAFE_FAULT_RUNBOOK_PATH,
         })
         const blast = await Effect.runPromise(
-            facts.blastRadius({ plan: DEFAULT_FAULTS }) as never
+            facts.blastRadius({ plan: DEFAULT_FAULTS })
         )
         expect(blast).toMatchObject({
             available: false,
@@ -1180,7 +1180,7 @@ describe('safe-fault live ports', () => {
 
         const clock = new DrillClockPort.live()
         expect(clock.now()).toBeInstanceOf(Date)
-        await Effect.runPromise(clock.wait(1) as never)
+        await Effect.runPromise(clock.wait(1))
     })
 
     it('live facts make start refuse honestly as blocked', async () => {

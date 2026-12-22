@@ -12,7 +12,6 @@ import {
 } from '@deployer/shared/core/modules/auth/orpc/middlewares/middlewares'
 
 import { Cluster } from '../../../core/access/fleet.resources'
-
 import {
     SchemaCompatibilityConflict,
     SchemaCompatibilityDependency,
@@ -173,7 +172,8 @@ export class SchemaCompatibilityController {
     schemaCompatibilityStatus() {
         return procedure(schemaCompatibilityContract.schemaCompatibilityStatus)
             .use(requireAuth())
-            .use(accessRequired(Cluster.can('read')))
+            // ponytail: the status contract declares no input schema; remove the cast once it declares `.input(z.object({}))`.
+            .use(accessRequired(Cluster.can('read')) as never)
             .effect(function* () {
                 const service = yield* SchemaCompatibilityService
                 return yield* mapSchemaCompatibilityFailure(service.status())

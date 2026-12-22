@@ -148,8 +148,6 @@ const REVISE_BODY = {
     rolePolicy: { allowManagerJoins: false },
 }
 
-const ISSUE_BODY = { roleCap: 'worker' }
-
 describe('ClusterSetupController', () => {
     beforeEach(() => vi.clearAllMocks())
 

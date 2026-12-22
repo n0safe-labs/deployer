@@ -1,9 +1,9 @@
 import { Cause, Effect, Queue, Stream } from 'effect'
 
-import type { ReplicaFanoutTransportError } from './replica-fanout.errors'
 import type {
     ReplicaFanoutEnvelope,
     ReplicaFanoutTransport,
+    ReplicaFanoutTransportError,
 } from './replica-fanout.port'
 
 type ListenerQueue = Queue.Queue<

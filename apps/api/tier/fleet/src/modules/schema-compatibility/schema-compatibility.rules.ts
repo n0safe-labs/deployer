@@ -382,11 +382,8 @@ function evaluateUpgrade(
         baselineVersion = input.currentVersion
         targetVersion = input.targetVersion
 
-        if (input.requiredAppVersion !== undefined) {
-            const floorTarget =
-                input.appVersion !== undefined
-                    ? input.appVersion
-                    : input.targetVersion
+        if (input.requiredAppVersion !== undefined && input.requiredAppVersion !== null) {
+            const floorTarget = input.appVersion
             const cmp = compareSemverLoose(
                 floorTarget,
                 input.requiredAppVersion
@@ -409,8 +406,8 @@ function evaluateUpgrade(
             }
         }
     } else if (
-        input.appVersion !== undefined &&
-        input.requiredAppVersion !== undefined
+        input.requiredAppVersion !== undefined &&
+        input.requiredAppVersion !== null
     ) {
         baselineVersion = input.requiredAppVersion
         targetVersion = input.appVersion

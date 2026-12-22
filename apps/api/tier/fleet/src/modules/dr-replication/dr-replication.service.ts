@@ -8,6 +8,7 @@ import type {
     DrRestoreStatus,
     DrShardStatus,
 } from '@deployer/schema/global/fleet/dr-replication'
+import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tenant-context'
 
 import { FleetInvalid } from '../../core/fleet.errors'
@@ -67,6 +68,8 @@ import {
     type SignedDrRestoreAttestation,
     type ShamirShare,
 } from './dr-replication.rules'
+
+import type { FleetDb } from '../../core/database/fleet-db'
 
 const DR_MANIFEST_SETTING_PREFIX = 'dr.manifest.'
 
@@ -280,6 +283,8 @@ export type DrReplicationRequirements =
     | DrSignerPort
     | DrClockPort
     | DrSecretSealPort
+    | FleetDb
+    | DatabasePort
 
 export type DrReplicationShape = {
     readonly publishSignedManifest: (
@@ -499,7 +504,7 @@ export class DrReplication extends Context.Service<
         ): Effect.Effect<
             DrRestoreAttestationRecord,
             DrRestoreAttestationInvalid | DrStorageFailure,
-            DrReplicationRepository | DrSignerPort
+            DrReplicationRepository | DrSignerPort | FleetDb | DatabasePort
         > {
             return Effect.gen(function* () {
                 const repo = yield* DrReplicationRepository
@@ -554,7 +559,7 @@ export class DrReplication extends Context.Service<
                     restoreNodeId: statement.restoreNodeId,
                     drillId: statement.drillId ?? null,
                     status: statement.outcome,
-                    attestation: signed as unknown as Record<string, unknown>,
+                    attestation: signed,
                     attestationHash,
                     signature,
                     signerKeyId,
@@ -674,7 +679,7 @@ export class DrReplication extends Context.Service<
                     organizationId,
                     snapshotId: body.snapshotId,
                     sourceNodeId: body.sourceNodeId,
-                    manifest: signed as unknown as Record<string, unknown>,
+                    manifest: signed,
                     manifestHash,
                     signature,
                     signerKeyId,
@@ -695,7 +700,7 @@ export class DrReplication extends Context.Service<
                         manifestHash,
                         signature,
                         signerKeyId,
-                        manifest: signed as unknown as Record<string, unknown>,
+                        manifest: signed,
                     },
                 })
                 const plan = planShardPlacement({
@@ -739,22 +744,19 @@ export class DrReplication extends Context.Service<
                                 result.sizeBytes !== shard.sizeBytes
                             ) {
                                 status = 'corrupt'
-                                if (firstFailure === null) {
-                                    firstFailure = new DrShardChecksumMismatch({
+                                firstFailure ??= new DrShardChecksumMismatch({
                                         manifestId: manifestRecord.id,
                                         shardIndex: placement.shardIndex,
                                         peerNodeId,
                                         expectedChecksum: shard.checksum,
                                         actualChecksum: result.checksum,
                                         reason: 'Peer acknowledged a different shard checksum or size.',
-                                    })
-                                }
+                                    });
                             } else {
                                 status = 'stored'
                                 lastVerifiedAt = now
                             }
-                        } else if (firstFailure === null) {
-                            firstFailure = new DrPeerTransferRefused({
+                        } else firstFailure ??= new DrPeerTransferRefused({
                                 code: result.code,
                                 peerNodeId,
                                 dependency:
@@ -764,8 +766,7 @@ export class DrReplication extends Context.Service<
                                     result.manualPath ??
                                     DR_REPLICATION_MANUAL_PATH,
                                 reason: result.reason,
-                            })
-                        }
+                            });
                         const replica = yield* repo.upsertShardReplica({
                             organizationId,
                             manifestId: manifestRecord.id,

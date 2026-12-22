@@ -6,6 +6,7 @@ import {
 } from '@deployer/fleet-contracts/modules/game-day-drills/schemas'
 
 import { SafeFaultPortUnavailableError } from './game-day-drills.errors'
+
 import type {
     SafeFaultAbortAvailabilityFact,
     SafeFaultBackupFreshnessFact,
@@ -47,9 +48,8 @@ export class FaultReplicaPort extends Context.Service<
 >()('fleet/FaultReplicaPort') {
     static readonly live = class LiveFaultReplicaPort implements FaultReplicaPortShape {
         stopReplica(
-            target: SafeFaultTarget
+            _target: SafeFaultTarget
         ): ReturnType<FaultReplicaPortShape['stopReplica']> {
-            void target
             return livePortUnavailable(
                 'swarm-service-control',
                 'Swarm replica stop/restore'
@@ -57,9 +57,8 @@ export class FaultReplicaPort extends Context.Service<
         }
 
         restoreReplica(
-            target: SafeFaultTarget
+            _target: SafeFaultTarget
         ): ReturnType<FaultReplicaPortShape['restoreReplica']> {
-            void target
             return livePortUnavailable(
                 'swarm-service-control',
                 'Swarm replica stop/restore'
@@ -87,9 +86,8 @@ export class FaultPgTaskPort extends Context.Service<
 >()('fleet/FaultPgTaskPort') {
     static readonly live = class LiveFaultPgTaskPort implements FaultPgTaskPortShape {
         killPgTask(
-            target: SafeFaultTarget
+            _target: SafeFaultTarget
         ): ReturnType<FaultPgTaskPortShape['killPgTask']> {
-            void target
             return livePortUnavailable(
                 'postgres-control',
                 'Postgres backend task kill/verify'
@@ -97,9 +95,8 @@ export class FaultPgTaskPort extends Context.Service<
         }
 
         verifyPgTaskRecovered(
-            target: SafeFaultTarget
+            _target: SafeFaultTarget
         ): ReturnType<FaultPgTaskPortShape['verifyPgTaskRecovered']> {
-            void target
             return livePortUnavailable(
                 'postgres-control',
                 'Postgres backend task kill/verify'
@@ -127,9 +124,8 @@ export class FaultWireguardPort extends Context.Service<
 >()('fleet/FaultWireguardPort') {
     static readonly live = class LiveFaultWireguardPort implements FaultWireguardPortShape {
         dropPeer(
-            target: SafeFaultTarget
+            _target: SafeFaultTarget
         ): ReturnType<FaultWireguardPortShape['dropPeer']> {
-            void target
             return livePortUnavailable(
                 'wireguard-control',
                 'WireGuard peer drop/restore'
@@ -137,9 +133,8 @@ export class FaultWireguardPort extends Context.Service<
         }
 
         restorePeer(
-            target: SafeFaultTarget
+            _target: SafeFaultTarget
         ): ReturnType<FaultWireguardPortShape['restorePeer']> {
-            void target
             return livePortUnavailable(
                 'wireguard-control',
                 'WireGuard peer drop/restore'
@@ -167,9 +162,8 @@ export class FaultApiDoorPort extends Context.Service<
 >()('fleet/FaultApiDoorPort') {
     static readonly live = class LiveFaultApiDoorPort implements FaultApiDoorPortShape {
         blockDoor(
-            target: SafeFaultTarget
+            _target: SafeFaultTarget
         ): ReturnType<FaultApiDoorPortShape['blockDoor']> {
-            void target
             return livePortUnavailable(
                 'api-door-control',
                 'API door lane block/unblock'
@@ -177,9 +171,8 @@ export class FaultApiDoorPort extends Context.Service<
         }
 
         unblockDoor(
-            target: SafeFaultTarget
+            _target: SafeFaultTarget
         ): ReturnType<FaultApiDoorPortShape['unblockDoor']> {
-            void target
             return livePortUnavailable(
                 'api-door-control',
                 'API door lane block/unblock'
@@ -222,7 +215,6 @@ export class DrillFactsPort extends Context.Service<
         backupFreshness(_input: {
             readonly maxAgeMs: number
         }): ReturnType<DrillFactsPortShape['backupFreshness']> {
-            void _input
             return Effect.succeed({
                 available: false,
                 dependency: 'platform-backup',
@@ -234,7 +226,6 @@ export class DrillFactsPort extends Context.Service<
         blastRadius(_input: {
             readonly plan: readonly SafeFaultDrillPlanItem[]
         }): ReturnType<DrillFactsPortShape['blastRadius']> {
-            void _input
             return Effect.succeed({
                 available: false,
                 dependency: 'drill-facts',
@@ -269,14 +260,19 @@ export class DrillClockPort extends Context.Service<
         }
 
         wait(ms: number): ReturnType<DrillClockPortShape['wait']> {
-            return Effect.callback<void>((resume, signal) => {
-                const handle = setTimeout(
-                    () => resume(Effect.void),
-                    Math.max(0, ms)
+            return Effect.callback((resume, signal) => {
+                const handle = setTimeout(() => {
+                    resume(Effect.void)
+                }, Math.max(0, ms))
+                signal.addEventListener(
+                    'abort',
+                    () => {
+                        clearTimeout(handle)
+                    },
+                    {
+                        once: true,
+                    }
                 )
-                signal.addEventListener('abort', () => clearTimeout(handle), {
-                    once: true,
-                })
             })
         }
     }

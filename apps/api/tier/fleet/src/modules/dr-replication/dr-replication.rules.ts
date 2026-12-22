@@ -414,7 +414,7 @@ export function parseDrManifestBody(input: unknown): DrManifestBody {
     let totalShards: number | null = null
     const shards = record.shards.map((entry) => {
         const descriptor = parseManifestShardDescriptor(entry)
-        if (totalShards === null) totalShards = descriptor.totalShards
+        totalShards ??= descriptor.totalShards;
         if (descriptor.totalShards !== totalShards) {
             throw new Error('manifest shards must share one totalShards value')
         }

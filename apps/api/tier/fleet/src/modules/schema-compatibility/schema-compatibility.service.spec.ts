@@ -1,7 +1,7 @@
 import { Effect } from 'effect'
+import { TestClock } from 'effect/testing'
 import { describe, expect, it } from 'vitest'
 
-import { TestClock } from 'effect/testing'
 
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
@@ -107,8 +107,7 @@ class InMemorySchemaCompatibilityRepository implements SchemaCompatibilityReposi
             return Effect.succeed(row)
         }
         if (
-            this.state === null ||
-            this.state.recordVersion !== input.expectedRecordVersion
+            this.state?.recordVersion !== input.expectedRecordVersion
         ) {
             return Effect.succeed(null)
         }
@@ -180,12 +179,12 @@ function seedState(
     }
 }
 
-async function captureFailure(
-    effect: Effect.Effect<unknown, unknown, never>,
+async function captureFailure<A, E, R>(
+    effect: Effect.Effect<A, E, R>,
     env: Env
 ): Promise<unknown> {
     try {
-        await run(effect as never, env)
+        await run(effect, env)
         return null
     } catch (error) {
         return error

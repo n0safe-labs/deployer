@@ -257,7 +257,7 @@ export class DnsFailoverTrafficTransport implements FailoverTrafficTransportShap
                 const values = new Set<string>()
                 for (const row of rows) {
                     if (
-                        row.labels?.['deployer.region'] !== region ||
+                        row.labels['deployer.region'] !== region ||
                         row.state !== 'active' ||
                         row.availability !== 'active'
                     ) {

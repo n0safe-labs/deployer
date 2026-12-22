@@ -1,15 +1,11 @@
 import { Context, Effect } from 'effect'
 
 import { DockerEngine } from '@deployer/docker'
-
 import { DNS_SWITCH_MANUAL_PATH } from '@deployer/fleet-contracts/modules/failover-execution/schemas'
 
 import { NodeInventoryPort, SwarmClusterPort } from '../cluster/cluster.ports'
 
 import { switchHealthRefusal } from './failover-execution.rules'
-
-import { DnsFailoverTrafficTransport } from './failover-traffic.transport'
-
 import {
     FailoverCapabilityRefusal,
     matchingTrafficRoutes,
@@ -26,6 +22,7 @@ import {
     type FailoverTrafficTransportShape,
     type NewFailoverTrafficRoute,
 } from './failover-execution.traffic'
+import { DnsFailoverTrafficTransport } from './failover-traffic.transport'
 
 import type {
     FailoverFacts,

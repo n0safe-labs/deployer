@@ -3,11 +3,12 @@ import { Effect, Queue, Stream } from 'effect'
 import {
     ReplicaFanoutPublishFailed,
     ReplicaFanoutUnavailable,
-    type ReplicaFanoutTransportError,
 } from './replica-fanout.errors'
+
 import type {
     ReplicaFanoutEnvelope,
     ReplicaFanoutTransport,
+    ReplicaFanoutTransportError,
     RedisFanoutClient,
 } from './replica-fanout.port'
 
@@ -51,10 +52,11 @@ export class RedisReplicaFanoutTransport implements ReplicaFanoutTransport {
         }
         const client = this.client
         return Effect.tryPromise({
-            try: () =>
-                client
-                    .publish(channel, JSON.stringify(envelope))
-                    .then(() => undefined),
+            try: async (signal) => {
+                signal.throwIfAborted()
+                await client.publish(channel, JSON.stringify(envelope))
+                signal.throwIfAborted()
+            },
             catch: (cause) =>
                 new ReplicaFanoutPublishFailed({
                     channel,
@@ -79,25 +81,35 @@ export class RedisReplicaFanoutTransport implements ReplicaFanoutTransport {
         >((queue) =>
             Effect.gen(function* () {
                 const off = yield* Effect.tryPromise({
-                    try: () =>
-                        client.subscribe(channel, (message) => {
-                            try {
-                                const parsed: unknown = JSON.parse(message)
-                                if (
-                                    parsed !== null &&
-                                    typeof parsed === 'object' &&
-                                    (parsed as ReplicaFanoutEnvelope)
-                                        .channel === channel
-                                ) {
-                                    Queue.offerUnsafe(
-                                        queue,
-                                        parsed as ReplicaFanoutEnvelope
-                                    )
+                    try: async (signal) => {
+                        signal.throwIfAborted()
+                        const unsubscribe = await client.subscribe(
+                            channel,
+                            (message) => {
+                                try {
+                                    const parsed: unknown = JSON.parse(message)
+                                    if (
+                                        parsed !== null &&
+                                        typeof parsed === 'object' &&
+                                        (parsed as ReplicaFanoutEnvelope)
+                                            .channel === channel
+                                    ) {
+                                        Queue.offerUnsafe(
+                                            queue,
+                                            parsed as ReplicaFanoutEnvelope
+                                        )
+                                    }
+                                } catch {
+                                    // Ignore malformed pub/sub frames.
                                 }
-                            } catch {
-                                // Ignore malformed pub/sub frames.
                             }
-                        }),
+                        )
+                        if (signal.aborted) {
+                            await unsubscribe()
+                            signal.throwIfAborted()
+                        }
+                        return unsubscribe
+                    },
                     catch: (cause) =>
                         new ReplicaFanoutUnavailable({
                             dependency: 'redis',

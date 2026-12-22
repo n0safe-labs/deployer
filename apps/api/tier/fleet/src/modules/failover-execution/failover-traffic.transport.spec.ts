@@ -12,11 +12,11 @@ import {
     FailoverTrafficTransport,
     type FailoverTrafficRoute,
 } from './failover-execution.ports'
-import { DnsFailoverTrafficTransport } from './failover-traffic.transport'
 import {
     FakeDnsProviderRegistry,
     goodFacts,
 } from './failover-execution.test-fakes'
+import { DnsFailoverTrafficTransport } from './failover-traffic.transport'
 
 type FakeNode = {
     readonly nodeId: string
@@ -101,8 +101,8 @@ function provideLiveEnvironment<A, E, R>(
         readonly inventoryMissing?: boolean | undefined
         readonly configMissing?: boolean | undefined
     }
-): Effect.Effect<A, E, never> {
-    let provided: Effect.Effect<A, E, never> = effect.pipe(
+): Effect.Effect<A, E> {
+    let provided: Effect.Effect<A, E> = effect.pipe(
         Effect.provideService(
             DnsProviderRegistryService,
             input.registry as never
@@ -117,7 +117,7 @@ function provideLiveEnvironment<A, E, R>(
             Effect.provideService(NodeInventoryPort, {
                 list: () => Effect.succeed(input.nodes ?? nodes),
             } as never)
-        ) as never
+        )
     }
     if (input.configMissing !== true) {
         provided = provided.pipe(
@@ -132,7 +132,7 @@ function provideLiveEnvironment<A, E, R>(
                 upsert: () => Effect.void,
                 deleteByNodeId: () => Effect.succeed(0),
             } as never)
-        ) as never
+        )
     }
     return provided
 }

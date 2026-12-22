@@ -121,7 +121,7 @@ describe('ReplicaFanoutService', () => {
             payload: { n: 'stale' },
             emittedAt: new Date().toISOString(),
         })
-        transport.emit(CHANNEL, subscription.events[0] as ReplicaFanoutEnvelope)
+        transport.emit(CHANNEL, subscription.events[0]!)
         await new Promise((resolve) => setTimeout(resolve, 25))
         expect(subscription.events).toHaveLength(3)
         await Effect.runPromise(Fiber.interrupt(subscription.fiber))

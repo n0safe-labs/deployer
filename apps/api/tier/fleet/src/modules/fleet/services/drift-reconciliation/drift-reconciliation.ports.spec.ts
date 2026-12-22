@@ -19,7 +19,7 @@ const DEPLOYMENT = '22222222-2222-4222-8222-222222222222'
 const PROJECT = '33333333-3333-4333-8333-333333333333'
 const SECRET = 'a-platform-secret-long-enough-for-tests'
 
-async function failureOf(effect: Effect.Effect<unknown, unknown, never>) {
+async function failureOf(effect: Effect.Effect<unknown, unknown>) {
     try {
         await Effect.runPromise(effect)
     } catch (error) {
@@ -194,7 +194,7 @@ describe('LiveDriftReconcileTriggerPort', () => {
     }
 
     it('calls runtime triggerAsSystem with a signed system-actor claim', async () => {
-        const triggerAsSystem = vi.fn(async () => ({
+        const triggerAsSystem = vi.fn(() => ({
             deploymentId: '55555555-5555-4555-8555-555555555555',
             status: 'queued',
             message: 'Deployment queued',
@@ -258,7 +258,7 @@ describe('LiveDriftReconcileTriggerPort', () => {
             new DriftReconcileTriggerPort.live().trigger(input).pipe(
                 Effect.provideService(SystemActorClients, {
                     systemActorClientFor: () => ({
-                        triggerAsSystem: async () => {
+                        triggerAsSystem: () => {
                             throw new Error('runtime 503 unavailable')
                         },
                     }),

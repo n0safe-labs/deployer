@@ -8,20 +8,22 @@ import { runWithTenant } from '@deployer/shared/core/modules/tenant/tenant-conte
 import { FleetNotFound } from '../../../../core/fleet.errors'
 import { NodeEventPort } from '../../../cluster/cluster.ports'
 import { FleetDatabasePort } from '../../repositories/fleet.repository'
+
+import { DriftReconcileService } from './drift-reconcile.service'
 import { DriftReconciliationRefusedError } from './drift-reconciliation.errors'
 import {
     DriftActualStatePort,
     DriftReconcileTriggerPort,
 } from './drift-reconciliation.ports'
-import type { DriftDesiredDeploymentRow } from './drift-reconciliation.repository'
-import { observationFromLabels } from './drift-reconciliation.rules'
 import { DriftReconciliationRepository } from './drift-reconciliation.repository'
-import { DriftReconcileService } from './drift-reconcile.service'
+import { observationFromLabels } from './drift-reconciliation.rules'
 import {
     FakeDriftActualStatePort,
     FakeDriftReconcileTriggerPort,
     InMemoryDriftReconciliationRepository,
 } from './drift-reconciliation.test-fakes'
+
+import type { DriftDesiredDeploymentRow } from './drift-reconciliation.repository'
 
 const SERVICE_A = '11111111-1111-4111-8111-111111111111'
 const SERVICE_B = '11111111-1111-4111-8111-222222222222'
@@ -92,7 +94,7 @@ function run<A>(
     )
     return runWithTenant(over.org ?? env.org, () =>
         Effect.runPromise(wrapped as never)
-    ) as Promise<A>
+    )
 }
 
 function desired(

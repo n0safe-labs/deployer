@@ -38,26 +38,25 @@ type Ed25519Pair = {
 }
 
 function loadSignerPair(): Ed25519Pair {
+    // eslint-disable-next-line turbo/no-undeclared-env-vars -- runtime signer key override, not a build input
     const configured = process.env.DEPLOYER_DR_SIGNING_PRIVATE_KEY_PEM
     if (configured !== undefined && configured.trim().length > 0) {
         const privateKey = configured.replace(/\\n/g, '\n').trim()
+        // eslint-disable-next-line turbo/no-undeclared-env-vars -- runtime signer key override, not a build input
         const configuredPublic = process.env.DEPLOYER_DR_SIGNING_PUBLIC_KEY_PEM
         const publicKey =
             configuredPublic !== undefined && configuredPublic.trim().length > 0
                 ? configuredPublic.replace(/\\n/g, '\n').trim()
                 : createPublicKey(privateKey)
                       .export({ type: 'spki', format: 'pem' })
-                      .toString()
         return { privateKey, publicKey }
     }
     const generated = generateKeyPairSync('ed25519')
     return {
         privateKey: generated.privateKey
-            .export({ type: 'pkcs8', format: 'pem' })
-            .toString(),
+            .export({ type: 'pkcs8', format: 'pem' }),
         publicKey: generated.publicKey
-            .export({ type: 'spki', format: 'pem' })
-            .toString(),
+            .export({ type: 'spki', format: 'pem' }),
     }
 }
 
@@ -139,7 +138,8 @@ export class DbDrRosterManifestPort implements DrRosterManifestPortShape {
     }) {
         const { database } = this
         return Effect.tryPromise({
-            try: async () => {
+            try: async (signal) => {
+                signal.throwIfAborted()
                 const [row] = await database.db
                     .select()
                     .from(drSnapshotManifests)
@@ -156,6 +156,7 @@ export class DbDrRosterManifestPort implements DrRosterManifestPortShape {
                         )
                     )
                     .limit(1)
+                signal.throwIfAborted()
                 if (row === undefined) {
                     throw new Error(
                         `Manifest ${input.record.snapshotId} was not persisted before roster publish`
@@ -188,7 +189,8 @@ export class DbDrRosterManifestPort implements DrRosterManifestPortShape {
     }) {
         const { database } = this
         return Effect.tryPromise({
-            try: async () => {
+            try: async (signal) => {
+                signal.throwIfAborted()
                 const [row] = await database.db
                     .select()
                     .from(drSnapshotManifests)
@@ -206,6 +208,7 @@ export class DbDrRosterManifestPort implements DrRosterManifestPortShape {
                         )
                     )
                     .limit(1)
+                signal.throwIfAborted()
                 if (row === undefined) return null
                 return {
                     key: row.rosterSettingKey ?? input.key,
@@ -249,6 +252,7 @@ export class FileDrMeshPeerTransferPort implements DrMeshPeerTransferPortShape {
     constructor(root?: string) {
         this.root =
             root ??
+            // eslint-disable-next-line turbo/no-undeclared-env-vars -- runtime shard directory override, not a build input
             process.env.DEPLOYER_DR_SHARD_DIR ??
             join(process.env.NODE_AGENT_DATA_DIR ?? '.deployer', 'dr-shards')
     }

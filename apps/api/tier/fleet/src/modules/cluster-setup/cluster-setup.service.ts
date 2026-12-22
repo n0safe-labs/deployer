@@ -314,16 +314,15 @@ class ClusterSetupServiceImpl implements ClusterSetupServiceShape {
             const latest = yield* repo.latestSpecRevision(requestedClusterId)
             if (input.expectedRevision !== undefined) {
                 if (
-                    latest === null ||
-                    latest.revision !== input.expectedRevision
+                    latest?.revision !== input.expectedRevision
                 ) {
                     return yield* Effect.fail(
                         new ClusterSetupConflictError({
                             code: 'cluster_spec_conflict',
                             reason:
                                 latest === null
-                                    ? `Expected spec revision ${input.expectedRevision}, but no cluster spec exists yet.`
-                                    : `Expected spec revision ${input.expectedRevision}, but the current revision is ${latest.revision}.`,
+                                    ? `Expected spec revision ${String(input.expectedRevision)}, but no cluster spec exists yet.`
+                                    : `Expected spec revision ${String(input.expectedRevision)}, but the current revision is ${String(latest.revision)}.`,
                             currentRevision: latest?.revision ?? null,
                         })
                     )

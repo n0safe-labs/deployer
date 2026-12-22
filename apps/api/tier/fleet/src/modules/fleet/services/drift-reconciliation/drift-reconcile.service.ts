@@ -30,7 +30,7 @@ import { currentOrganizationId } from '@deployer/shared/core/modules/tenant/tena
 
 import { FleetInvalid, FleetNotFound } from '../../../../core/fleet.errors'
 import { NodeEventPort } from '../../../cluster/cluster.ports'
-import type { FleetDatabasePort } from '../../repositories/fleet.repository'
+
 import {
     DriftReconciliationConflictError,
     DriftReconciliationRefusedError,
@@ -63,6 +63,8 @@ import {
     type ServiceDesiredState,
     type ServiceDriftRecord,
 } from './drift-reconciliation.service'
+
+import type { FleetDatabasePort } from '../../repositories/fleet.repository'
 
 export type DriftSweepSummary = {
     readonly scannedScopes: number

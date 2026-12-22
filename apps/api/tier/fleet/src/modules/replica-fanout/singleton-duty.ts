@@ -8,6 +8,7 @@ import {
     ReplicaDutyNotLeader,
     ReplicaStaleFence,
 } from './replica-fanout.errors'
+
 import type { SingletonDutyFenceRepositoryShape } from './singleton-duty.repository'
 
 export const SINGLETON_DUTY_TTL_MS = 30_000
@@ -43,7 +44,7 @@ export type SingletonDutyShape = {
     readonly recordFence: (
         duty: string,
         epoch: number
-    ) => Effect.Effect<number, ReplicaStaleFence | StorageFailure, never>
+    ) => Effect.Effect<number, ReplicaStaleFence | StorageFailure>
     readonly release: (
         duty: string,
         epoch: number
@@ -88,9 +89,8 @@ export class SingletonDuty extends Context.Service<
             E | ReplicaDutyNotLeader | ReplicaStaleFence | StorageFailure,
             R
         > {
-            const self = this
-            return Effect.gen(function* () {
-                const leader = self.leader
+            return Effect.gen({ self: this }, function* () {
+                const leader = this.leader
                 if (leader !== undefined) {
                     const leading = yield* leader
                         .tryAcquire(duty)
@@ -114,7 +114,7 @@ export class SingletonDuty extends Context.Service<
                     }
                     return yield* run(epoch)
                 }
-                const repository = self.repository
+                const repository = this.repository
                 if (repository === undefined) {
                     return yield* Effect.fail(
                         new ReplicaDutyNotLeader({
@@ -125,9 +125,9 @@ export class SingletonDuty extends Context.Service<
                 }
                 const grant = yield* repository.acquire({
                     duty,
-                    holderId: self.holderId,
-                    now: self.now(),
-                    ttlMs: self.ttlMs,
+                    holderId: this.holderId,
+                    now: this.now(),
+                    ttlMs: this.ttlMs,
                 })
                 if (grant === null) {
                     return yield* Effect.fail(
@@ -141,10 +141,16 @@ export class SingletonDuty extends Context.Service<
                     Effect.ensuring(
                         repository.release({
                             duty,
-                            holderId: self.holderId,
+                            holderId: this.holderId,
                             epoch: grant.epoch,
-                            now: self.now(),
-                        })
+                            now: this.now(),
+                        }).pipe(
+                            Effect.catch((cause) =>
+                                Effect.logWarning(
+                                    `Could not release singleton duty ${duty}: ${String(cause)}`
+                                )
+                            )
+                        )
                     )
                 )
             })
@@ -154,9 +160,8 @@ export class SingletonDuty extends Context.Service<
             duty: string,
             epoch: number
         ): ReturnType<SingletonDutyShape['recordFence']> {
-            const self = this
-            return Effect.gen(function* () {
-                const leader = self.leader
+            return Effect.gen({ self: this }, function* () {
+                const leader = this.leader
                 if (leader !== undefined) {
                     if (
                         !leader.isLeader(duty) ||
@@ -172,7 +177,7 @@ export class SingletonDuty extends Context.Service<
                     }
                     return epoch
                 }
-                const repository = self.repository
+                const repository = this.repository
                 if (repository === undefined) {
                     return yield* Effect.fail(
                         new ReplicaStaleFence({
@@ -184,10 +189,10 @@ export class SingletonDuty extends Context.Service<
                 }
                 const grant = yield* repository.recordFence({
                     duty,
-                    holderId: self.holderId,
+                    holderId: this.holderId,
                     epoch,
-                    now: self.now(),
-                    ttlMs: self.ttlMs,
+                    now: this.now(),
+                    ttlMs: this.ttlMs,
                 })
                 if (grant === null) {
                     return yield* Effect.fail(

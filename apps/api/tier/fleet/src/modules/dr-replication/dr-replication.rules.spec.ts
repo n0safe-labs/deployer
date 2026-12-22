@@ -31,11 +31,11 @@ function keyPair() {
         privateKey: pair.privateKey.export({
             type: 'pkcs8',
             format: 'pem',
-        }) as string,
+        }),
         publicKey: pair.publicKey.export({
             type: 'spki',
             format: 'pem',
-        }) as string,
+        }),
     }
 }
 
@@ -87,7 +87,7 @@ describe('Shamir secret sharing over GF(256)', () => {
         expect(combineShares(shares, 2)).toEqual(new Uint8Array([0x42]))
         expect(
             combineShares(
-                [shares[1] as ShamirShare, shares[0] as ShamirShare],
+                [shares[1]!, shares[0]!],
                 2
             )
         ).toEqual(new Uint8Array([0x42]))
@@ -117,8 +117,8 @@ describe('Shamir secret sharing over GF(256)', () => {
         const shares = splitSecret(secret, 2, 3)
         expect(
             verifyShareChecksum(
-                shares[0] as ShamirShare,
-                shareChecksum(shares[0] as ShamirShare)
+                shares[0]!,
+                shareChecksum(shares[0]!)
             )
         ).toBe(true)
         const tampered: ShamirShare = {
@@ -131,7 +131,7 @@ describe('Shamir secret sharing over GF(256)', () => {
         expect(
             verifyShareChecksum(
                 tampered,
-                shareChecksum(shares[0] as ShamirShare)
+                shareChecksum(shares[0]!)
             )
         ).toBe(false)
         expect(
@@ -513,9 +513,9 @@ describe('fresh-node restore plan', () => {
             planFreshNodeRestore({
                 manifest: signed,
                 shards: [
-                    fetched[0] as (typeof fetched)[number],
+                    fetched[0]!,
                     {
-                        ...(fetched[1] as (typeof fetched)[number]),
+                        ...(fetched[1]!),
                         checksum: 'c'.repeat(64),
                     },
                 ],
@@ -527,9 +527,9 @@ describe('fresh-node restore plan', () => {
             planFreshNodeRestore({
                 manifest: signed,
                 shards: [
-                    fetched[0] as (typeof fetched)[number],
+                    fetched[0]!,
                     {
-                        ...(fetched[1] as (typeof fetched)[number]),
+                        ...(fetched[1]!),
                         sizeBytes: 99,
                     },
                 ],

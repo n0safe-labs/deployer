@@ -95,8 +95,7 @@ export function generateSigningKeyPair(): {
     return {
         publicKeyJwk: { ...jwk },
         privateKeyPem: privateKey
-            .export({ type: 'pkcs8', format: 'pem' })
-            .toString(),
+            .export({ type: 'pkcs8', format: 'pem' }),
     }
 }
 
@@ -162,10 +161,10 @@ export function verifyJoinCode(
         return { ok: false, reasonCode: 'join_code_malformed' }
     }
 
-    let signatureValid = false
+    let signatureValid: boolean
     try {
         const publicKey = createPublicKey({
-            key: payload.publicKeyJwk as never,
+            key: payload.publicKeyJwk,
             format: 'jwk',
         })
         const signature = Buffer.from(signatureB64Url, 'base64url')
@@ -215,7 +214,7 @@ export function verifySpecRevision(
 ): boolean {
     try {
         const publicKey = createPublicKey({
-            key: publicKeyJwk as never,
+            key: publicKeyJwk,
             format: 'jwk',
         })
         return verify(
