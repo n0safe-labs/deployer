@@ -109,6 +109,15 @@ export type ApplyDeploymentInput = {
     readonly idempotencyKey: string
     readonly deployment: RuntimeDeploymentSpec
     readonly constraints?: readonly NomadConstraint[] | undefined
+    /**
+     * When false, only the deployment-owned policy resources (NetworkPolicy and
+     * PodDisruptionBudget) are planned and applied. Lifecycle callers use this
+     * when the runtime runner already owns the Deployment/Service/Job, so no
+     * duplicate workload is created.
+     */
+    readonly includeWorkload?: boolean | undefined
+    /** Pod selector labels used by policy resources when the workload is runner-owned. */
+    readonly selectorLabels?: Readonly<Record<string, string>> | undefined
 }
 
 export type ReconcileDeploymentInput = {
@@ -222,7 +231,7 @@ export type RuntimeDoorProvisioningServiceShape = {
 type RepoReq =
     RuntimeDoorProvisioningRepository | RuntimeDoorRepositoryRequirements
 
-type RuntimeDoorProvisioningServiceRequirements =
+export type RuntimeDoorProvisioningServiceRequirements =
     | RuntimeDoorProvisioningRepository
     | RuntimeDoorRepositoryRequirements
     | KubernetesRuntimeDoorAdapter
@@ -1401,6 +1410,8 @@ export class RuntimeDoorProvisioningService extends Context.Service<
                         datacenter: input.datacenter ?? '',
                         deployment: input.deployment,
                         constraints: input.constraints ?? [],
+                        includeWorkload: input.includeWorkload !== false,
+                        selectorLabels: input.selectorLabels ?? null,
                     },
                 })
                 const started = yield* this.startOperation({
@@ -1449,6 +1460,8 @@ export class RuntimeDoorProvisioningService extends Context.Service<
                             scope: actor.scope,
                             namespace,
                             spec: input.deployment,
+                            includeWorkload: input.includeWorkload !== false,
+                            selectorLabels: input.selectorLabels,
                         })
                     )
                 } else {
@@ -1462,16 +1475,19 @@ export class RuntimeDoorProvisioningService extends Context.Service<
                     nomadConfig = resolved.config
                     clusterId = ''
                     namespace = resolved.namespace
-                    const plan = yield* pureRule(() =>
-                        planNomadRuntimeDeployment({
-                            scope: actor.scope,
-                            namespace,
-                            datacenter: resolved.datacenter,
-                            spec: input.deployment,
-                            constraints: input.constraints,
-                        })
-                    )
-                    planned = [plan]
+                    const plan =
+                        input.includeWorkload === false
+                            ? null
+                            : yield* pureRule(() =>
+                                  planNomadRuntimeDeployment({
+                                      scope: actor.scope,
+                                      namespace,
+                                      datacenter: resolved.datacenter,
+                                      spec: input.deployment,
+                                      constraints: input.constraints,
+                                  })
+                              )
+                    planned = plan === null ? [] : [plan]
                 }
                 const rows: DeploymentRuntimeResourceRecord[] = []
                 for (const item of planned) {
@@ -1697,6 +1713,7 @@ export class RuntimeDoorProvisioningService extends Context.Service<
                     detail: {
                         provider: input.provider,
                         operation: 'apply',
+                        includeWorkload: input.includeWorkload !== false,
                         clusterId,
                         namespace,
                         resources: resultRows.map((row) => ({

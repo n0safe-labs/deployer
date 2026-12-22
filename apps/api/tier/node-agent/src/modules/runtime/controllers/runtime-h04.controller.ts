@@ -25,6 +25,7 @@ import {
     runtimeSidecarStartContract,
     runtimeSidecarStopContract,
     runtimeSidecarsListContract,
+    type RuntimeSidecarStartBody,
     runtimeWebhooksInboundCreateContract,
     runtimeWebhooksInboundDeleteContract,
     runtimeWebhooksInboundDeliveriesContract,
@@ -948,20 +949,26 @@ export class RuntimeH04Controller {
                     'POST'
                 )
                 const params = input.params as { readonly sidecarId: string }
+                const body = input.body as RuntimeSidecarStartBody | undefined
                 const gateway = yield* RuntimeDomainGateway
                 const result = yield* mapH04(
-                    runIdempotent(context, 'sidecars.start', params, () =>
-                        gateway.startSidecar(
-                            domainCallOf(context),
-                            params.sidecarId
-                        )
+                    runIdempotent(
+                        context,
+                        'sidecars.start',
+                        { params, body },
+                        () =>
+                            gateway.startSidecar(
+                                domainCallOf(context),
+                                params.sidecarId,
+                                body
+                            )
                     ),
                     context,
                     errors
                 )
                 yield* recordUsage(
                     context,
-                    jsonBytesOf(params),
+                    jsonBytesOf({ params, body }),
                     jsonBytesOf(result)
                 )
                 return result

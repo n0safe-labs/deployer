@@ -123,8 +123,11 @@ export class RuntimeAppSidecarsController {
                     input as never as { params?: { sidecarId?: string } },
                     { sidecarId: '' }
                 )
+                const body = (
+                    input as never as { readonly body?: unknown } | undefined
+                )?.body
                 return yield* service
-                    .startSidecar(claims, params.sidecarId ?? '')
+                    .startSidecar(claims, params.sidecarId ?? '', body)
                     .pipe(
                         Effect.mapError((error) =>
                             mapRuntimeAppG03Error(error, claims, builders)

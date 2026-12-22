@@ -66,6 +66,7 @@ import { SwarmCluster } from '@deployer/swarm'
 
 import { BackupDestinationModule } from '../../core/backup/backup-destination.module'
 import { BackupEncryptionModule } from '../../core/backup/backup-encryption.module'
+import { RuntimeDatabaseModule } from '../../core/database/database.module'
 import { RuntimeDb, runtimeDbOver } from '../../core/database/runtime-db'
 import { BuildServersModule } from '../build-servers/build-servers.module'
 import { DockerRepositoriesModule } from '../docker/repositories/docker-repositories.module'
@@ -170,6 +171,10 @@ import {
 import { PreviewGatewayService } from './services/preview-gateway/preview-gateway.service'
 import { PreviewIdleSweeper } from './services/preview-idle-sweeper/preview-idle-sweeper.service'
 import { PreviewTeardownService } from './services/preview-teardown/preview-teardown.service'
+import { KubernetesRuntimeDoorAdapter } from './services/runtime-door-provisioning/kubernetes-runtime-door.adapter'
+import { NomadRuntimeDoorAdapter } from './services/runtime-door-provisioning/nomad-runtime-door.adapter'
+import { RuntimeDoorProvisioningRepository } from './services/runtime-door-provisioning/runtime-door-provisioning.repository'
+import { RuntimeDoorProvisioningService } from './services/runtime-door-provisioning/runtime-door-provisioning.service'
 import { RegistryImageDigest } from './services/registry-image-digest/registry-image-digest.service'
 import { ServiceTeardownService } from './services/service-teardown.service'
 import { VolumeBackupConfig } from './services/volume-backup/volume-backup.config'
@@ -209,6 +214,7 @@ const SERVICE_DELETION_CONSUMER = Symbol('runtime/ServiceDeletionConsumer')
 export class DeploymentDomainModule extends createModuleContext({
     imports: [
         DatabaseModule,
+        RuntimeDatabaseModule,
         ConfigurationCoreModule,
         // ── WHY A @Global MODULE STILL HAS TO BE IMPORTED ───────────────────
         // `DeploymentService` injects `DomainRoutingService`, provided by
@@ -848,6 +854,25 @@ export class DeploymentDomainModule extends createModuleContext({
         {
             provide: PreviewTeardownService,
             useClass: PreviewTeardownService.live,
+        },
+        // H02/I01: K8s/Nomad runtime-door provisioning, persisted resources and
+        // operation ledger; the workflow/delete lifecycle bridges into it for
+        // Kubernetes/Nomad deployments only.
+        {
+            provide: RuntimeDoorProvisioningRepository,
+            useClass: RuntimeDoorProvisioningRepository.live,
+        },
+        {
+            provide: KubernetesRuntimeDoorAdapter,
+            useClass: KubernetesRuntimeDoorAdapter.live,
+        },
+        {
+            provide: NomadRuntimeDoorAdapter,
+            useClass: NomadRuntimeDoorAdapter.live,
+        },
+        {
+            provide: RuntimeDoorProvisioningService,
+            useClass: RuntimeDoorProvisioningService.live,
         },
         // DEPLOY-079: the DEPLOY side of a delete. The handler is registered at
         // module construction (like the audit consumer) because the outbox

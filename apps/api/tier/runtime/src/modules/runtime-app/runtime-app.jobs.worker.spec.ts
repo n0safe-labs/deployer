@@ -802,7 +802,13 @@ describe('runtime-app jobs worker executors and persistence', () => {
                 claims,
                 enqueueInput(
                     'node-job',
-                    { kind: 'node-task', nodeId: 'node_a' },
+                    {
+                        kind: 'task',
+                        command: ['echo', 'node'],
+                        placement: 'node',
+                        image: JOBS_TEST_IMAGE_NAME,
+                        imageDigest: JOBS_TEST_IMAGE_DIGEST,
+                    },
                     { maxAttempts: 4 }
                 )
             )
@@ -829,7 +835,17 @@ describe('runtime-app jobs worker executors and persistence', () => {
         await mapped.run(
             mapped.jobs.enqueue(
                 claims,
-                enqueueInput('node-job-mapped', { placement: 'node' })
+                enqueueInput(
+                    'node-job-mapped',
+                    {
+                        kind: 'task',
+                        command: ['echo', 'node'],
+                        placement: 'node',
+                        image: JOBS_TEST_IMAGE_NAME,
+                        imageDigest: JOBS_TEST_IMAGE_DIGEST,
+                    },
+                    { maxAttempts: 1 }
+                )
             )
         )
         const mappedResult = await mapped.run(mapped.worker.tick())

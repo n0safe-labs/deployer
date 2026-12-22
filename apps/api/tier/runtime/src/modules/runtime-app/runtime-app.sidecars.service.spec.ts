@@ -193,16 +193,18 @@ function makeHarness(
         readonly resolver?: {
             resolve: (
                 scopedClaims: typeof claims,
-                refs: readonly { name: string; secretRef: string }[]
-            ) => Promise<
+                refs: readonly { name: string; secretRef: string }[],
+                proofs?: Readonly<Record<string, string>>
+            ) => Effect.Effect<
                 | { ok: true; env: Record<string, string> }
                 | {
                       ok: false
                       refusal: {
                           code: 'secret_binding_unavailable'
-                          dependency: 'platform-secrets'
+                          dependency: string
                           manualPath: string
                           message: string
+                          unavailable?: boolean
                       }
                   }
             >
@@ -220,12 +222,14 @@ function makeHarness(
         ...options.config,
     }
     const resolver = options.resolver ?? {
-        resolve: vi.fn(async (_c, refs) => ({
-            ok: true as const,
-            env: Object.fromEntries(
-                refs.map((ref) => [ref.name, `resolved-${ref.secretRef}`])
-            ),
-        })),
+        resolve: vi.fn((_c, refs) =>
+            Effect.succeed({
+                ok: true as const,
+                env: Object.fromEntries(
+                    refs.map((ref) => [ref.name, `resolved-${ref.secretRef}`])
+                ),
+            })
+        ),
     }
     const service = new RuntimeAppSidecarsService.live({
         now: () => now,
@@ -617,17 +621,17 @@ describe('sidecar service', () => {
         let resolvedCalled = false
         const refusing = makeHarness({
             resolver: {
-                resolve: async () => {
+                resolve: () => {
                     resolvedCalled = true
-                    return {
-                        ok: false,
+                    return Effect.succeed({
+                        ok: false as const,
                         refusal: {
-                            code: 'secret_binding_unavailable',
+                            code: 'secret_binding_unavailable' as const,
                             dependency: 'platform-secrets',
                             manualPath: 'Operator settings → Secrets',
                             message: 'secret unavailable',
                         },
-                    }
+                    })
                 },
             },
         })

@@ -1584,58 +1584,66 @@ export function planKubernetesRuntimeDeployment(input: {
     readonly scope: RuntimeDoorScope
     readonly namespace: string
     readonly spec: RuntimeDeploymentSpec
+    /** When false, plan only deployment-owned policy resources (NetworkPolicy + PDB). */
+    readonly includeWorkload?: boolean | undefined
+    /** Pod selector override for policy resources matching another workload owner (runner). */
+    readonly selectorLabels?: Readonly<Record<string, string>> | undefined
 }): PlannedRuntimeResource[] {
     const { scope, namespace, spec } = input
+    const includeWorkload = input.includeWorkload !== false
+    const selector = input.selectorLabels ?? runtimeSelectorLabels(scope)
     assertNamespace(namespace)
     const plan: PlannedRuntimeResource[] = []
-    const deploymentName = deriveRuntimeResourceName({
-        scope,
-        provider: 'kubernetes',
-        resourceKind: 'deployment',
-    })
-    const deployment = buildKubernetesDeploymentManifest({
-        scope,
-        namespace,
-        name: deploymentName,
-        spec,
-    })
-    plan.push({
-        resourceKind: 'deployment',
-        resourceName: deploymentName,
-        manifest: deployment,
-        specHash: specHashOf(deployment),
-    })
-    const serviceSpec = spec.service
-    if (serviceSpec !== false && serviceSpec !== null) {
-        const serviceName = deriveRuntimeResourceName({
+    if (includeWorkload) {
+        const deploymentName = deriveRuntimeResourceName({
             scope,
             provider: 'kubernetes',
-            resourceKind: 'service',
+            resourceKind: 'deployment',
         })
-        const defaultPort =
-            serviceSpec?.port ?? spec.ports?.[0]?.containerPort ?? 80
-        const service = buildKubernetesServiceManifest({
+        const deployment = buildKubernetesDeploymentManifest({
             scope,
             namespace,
-            name: serviceName,
-            labels: spec.labels,
-            service: {
-                ...(serviceSpec ?? {}),
-                port: defaultPort,
-                ...(serviceSpec?.targetPort === undefined
-                    ? {
-                          targetPort:
-                              spec.ports?.[0]?.containerPort ?? defaultPort,
-                      }
-                    : {}),
-            },
+            name: deploymentName,
+            spec,
         })
         plan.push({
-            resourceKind: 'service',
-            resourceName: serviceName,
-            manifest: service,
-            specHash: specHashOf(service),
+            resourceKind: 'deployment',
+            resourceName: deploymentName,
+            manifest: deployment,
+            specHash: specHashOf(deployment),
         })
+        const serviceSpec = spec.service
+        if (serviceSpec !== false && serviceSpec !== null) {
+            const serviceName = deriveRuntimeResourceName({
+                scope,
+                provider: 'kubernetes',
+                resourceKind: 'service',
+            })
+            const defaultPort =
+                serviceSpec?.port ?? spec.ports?.[0]?.containerPort ?? 80
+            const service = buildKubernetesServiceManifest({
+                scope,
+                namespace,
+                name: serviceName,
+                labels: spec.labels,
+                service: {
+                    ...(serviceSpec ?? {}),
+                    port: defaultPort,
+                    ...(serviceSpec?.targetPort === undefined
+                        ? {
+                              targetPort:
+                                  spec.ports?.[0]?.containerPort ?? defaultPort,
+                          }
+                        : {}),
+                },
+            })
+            plan.push({
+                resourceKind: 'service',
+                resourceName: serviceName,
+                manifest: service,
+                specHash: specHashOf(service),
+            })
+        }
     }
     const pdbEnabled =
         spec.podDisruptionBudget !== false &&
@@ -1662,7 +1670,7 @@ export function planKubernetesRuntimeDeployment(input: {
                 resourceKind: 'pod_disruption_budget',
                 resourceName: pdbName,
             }),
-            selector: runtimeSelectorLabels(scope),
+            selector,
             replicas: spec.replicas,
             ...(pdbOverrides.minAvailable === undefined
                 ? {}
@@ -1703,7 +1711,7 @@ export function planKubernetesRuntimeDeployment(input: {
                 resourceKind: 'network_policy',
                 resourceName: netName,
             }),
-            selector: runtimeSelectorLabels(scope),
+            selector,
             ingressPorts,
             peers: policy.peers ?? [],
             egress: policy.egress ?? { mode: 'platform' },
@@ -1717,6 +1725,7 @@ export function planKubernetesRuntimeDeployment(input: {
         })
     }
     if (
+        includeWorkload &&
         spec.placementJob !== false &&
         spec.placementJob !== null &&
         spec.placementJob !== undefined

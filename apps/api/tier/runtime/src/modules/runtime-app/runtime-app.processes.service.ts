@@ -51,6 +51,7 @@ import {
     evaluateProcessHardening,
     normalizeHardeningPolicy,
     verifyProcessInspectHardening,
+    type ProcessHardeningConfig,
     type ProcessHardeningPolicy,
 } from './runtime-app.process-hardening'
 import {
@@ -60,6 +61,28 @@ import {
     type RuntimeAppProcessPolicyRepositoryShape,
     type RuntimeAppProcessPolicyUpdateResult,
 } from './runtime-app.process-policy.repository'
+import {
+    RUNTIME_APP_PROCESS_APPROVAL_DEPENDENCY,
+    RUNTIME_APP_PROCESS_APPROVAL_MANUAL_PATH,
+    RUNTIME_APP_PROCESS_CREATE_ACTION,
+    RUNTIME_APP_PROCESS_CREATE_PERMISSION,
+    RUNTIME_APP_PROCESS_EXEC_ACTION,
+    RUNTIME_APP_PROCESS_EXEC_PERMISSION,
+    RuntimeAppProcessApprovalPort,
+    processCreateResourceHash,
+    processExecResourceHash,
+    type RuntimeAppProcessApprovalResult,
+} from './runtime-app.process-approval.port'
+import {
+    COSIGN_ENFORCE_DEPENDENCY,
+    COSIGN_ENFORCE_MANUAL_PATH,
+    RuntimeAppCosignEnforcePort,
+} from './runtime-app.process-cosign.port'
+import {
+    EGRESS_DEFAULT_DENY_DEPENDENCY,
+    EGRESS_DEFAULT_DENY_MANUAL_PATH,
+    RuntimeAppEgressDefaultDenyPort,
+} from './runtime-app.process-egress.port'
 import {
     RUNTIME_PROCESS_CREATE_RATE_WINDOW_MS,
     RUNTIME_PROCESS_DEFAULT_DISK_BYTES,
@@ -90,7 +113,12 @@ export type RuntimeAppProcessesServiceOptions = {
 }
 
 export type RuntimeAppProcessesRequirements =
-    RuntimeAppG04Config | RuntimeAppG04Repository | ProcessEnginePort
+    | RuntimeAppG04Config
+    | RuntimeAppG04Repository
+    | ProcessEnginePort
+    | RuntimeAppCosignEnforcePort
+    | RuntimeAppEgressDefaultDenyPort
+    | RuntimeAppProcessApprovalPort
 
 export type ProcessLogStreamItem = {
     readonly cursor: string
@@ -681,6 +709,105 @@ export class RuntimeAppProcessesService extends Context.Service<
             )
         }
 
+        private checkHardeningCapabilities(
+            claims: WorkloadAssertionClaims,
+            imagePolicyAvailable: boolean
+        ): Effect.Effect<
+            {
+                readonly error: RuntimeAppG03PreconditionError | null
+                readonly gateConfig: ProcessHardeningConfig
+            },
+            never,
+            RuntimeAppCosignEnforcePort | RuntimeAppEgressDefaultDenyPort
+        > {
+            return Effect.gen(function* () {
+                const cosignPort = yield* RuntimeAppCosignEnforcePort
+                const cosign = yield* cosignPort.probe()
+                if (!cosign.available) {
+                    return {
+                        error: new RuntimeAppG03PreconditionError(
+                            'cosign_enforce_unavailable',
+                            `Process workloads require cosign enforcement, which is unavailable${
+                                cosign.reason === null
+                                    ? ''
+                                    : `: ${cosign.reason}`
+                            }`,
+                            {
+                                dependency: COSIGN_ENFORCE_DEPENDENCY,
+                                manualPath: COSIGN_ENFORCE_MANUAL_PATH,
+                                ...(cosign.reason === null
+                                    ? {}
+                                    : { cause: cosign.reason }),
+                            }
+                        ),
+                        gateConfig: {
+                            cosignEnforceAvailable: false,
+                            egressDefaultDenyAvailable: false,
+                            imagePolicyAvailable,
+                        },
+                    }
+                }
+                const egressPort = yield* RuntimeAppEgressDefaultDenyPort
+                const egress = yield* egressPort.enforce(claims)
+                if (!egress.enforced) {
+                    return {
+                        error: new RuntimeAppG03PreconditionError(
+                            'egress_default_deny_unavailable',
+                            `Process workloads require default-deny egress, which could not be enforced: ${egress.reason}`,
+                            {
+                                dependency: EGRESS_DEFAULT_DENY_DEPENDENCY,
+                                manualPath: EGRESS_DEFAULT_DENY_MANUAL_PATH,
+                                cause: egress.reason,
+                                ...(egress.chain === null
+                                    ? {}
+                                    : { chain: egress.chain }),
+                            }
+                        ),
+                        gateConfig: {
+                            cosignEnforceAvailable: true,
+                            egressDefaultDenyAvailable: false,
+                            imagePolicyAvailable,
+                        },
+                    }
+                }
+                return {
+                    error: null,
+                    gateConfig: {
+                        cosignEnforceAvailable: cosign.available,
+                        egressDefaultDenyAvailable: egress.enforced,
+                        imagePolicyAvailable,
+                    },
+                }
+            })
+        }
+
+        private approvalRefusalError(
+            approval: Extract<
+                RuntimeAppProcessApprovalResult,
+                { readonly allowed: false }
+            >,
+            binding: {
+                readonly actionType:
+                    | typeof RUNTIME_APP_PROCESS_CREATE_ACTION
+                    | typeof RUNTIME_APP_PROCESS_EXEC_ACTION
+                readonly actionId: string
+                readonly resourceHash: string
+            }
+        ): RuntimeAppG03PreconditionError {
+            return new RuntimeAppG03PreconditionError(
+                approval.reason,
+                approval.message,
+                {
+                    dependency: RUNTIME_APP_PROCESS_APPROVAL_DEPENDENCY,
+                    manualPath: RUNTIME_APP_PROCESS_APPROVAL_MANUAL_PATH,
+                    ...binding,
+                    ...(approval.cause === undefined || approval.cause === null
+                        ? {}
+                        : { cause: approval.cause }),
+                }
+            )
+        }
+
         private buildSpecForRow(
             claims: WorkloadAssertionClaims,
             row: RuntimeAppProcessRecord,
@@ -1091,8 +1218,20 @@ export class RuntimeAppProcessesService extends Context.Service<
                         )
                     )
                 }
+                const capabilities = yield* this.checkHardeningCapabilities(
+                    claims,
+                    config.imagePolicyAvailable
+                )
+                if (capabilities.error !== null) {
+                    return yield* this.refuse(
+                        repository,
+                        claims,
+                        'processes.create',
+                        capabilities.error
+                    )
+                }
                 const gate = evaluateProcessHardening({
-                    config,
+                    config: capabilities.gateConfig,
                     policy: hardeningPolicy,
                 })
                 if (gate !== null) {
@@ -1146,7 +1285,7 @@ export class RuntimeAppProcessesService extends Context.Service<
                     hardeningPolicy
                 )
                 const specGate = evaluateProcessHardening({
-                    config,
+                    config: capabilities.gateConfig,
                     policy: hardeningPolicy,
                     spec,
                     expectedNetwork: spec.HostConfig.NetworkMode,
@@ -1157,6 +1296,40 @@ export class RuntimeAppProcessesService extends Context.Service<
                         claims,
                         'processes.create',
                         specGate
+                    )
+                }
+                const createResourceHash = processCreateResourceHash({
+                    claims,
+                    name,
+                    image: body.image,
+                    command: body.command,
+                    env: body.env,
+                    ttlSeconds: body.ttlSeconds,
+                })
+                const createApprovalPort = yield* RuntimeAppProcessApprovalPort
+                const createApproval = yield* createApprovalPort.requireAction({
+                    requesterId: claims.sub,
+                    actionType: RUNTIME_APP_PROCESS_CREATE_ACTION,
+                    actionId: name,
+                    resourceHash: createResourceHash,
+                    permission: RUNTIME_APP_PROCESS_CREATE_PERMISSION,
+                })
+                if (!createApproval.allowed) {
+                    return yield* this.refuse(
+                        repository,
+                        claims,
+                        'processes.create',
+                        this.approvalRefusalError(createApproval, {
+                            actionType: RUNTIME_APP_PROCESS_CREATE_ACTION,
+                            actionId: name,
+                            resourceHash: createResourceHash,
+                        }),
+                        null,
+                        {
+                            actionType: RUNTIME_APP_PROCESS_CREATE_ACTION,
+                            actionId: name,
+                            resourceHash: createResourceHash,
+                        }
                     )
                 }
                 const processId = randomId()
@@ -1529,8 +1702,21 @@ export class RuntimeAppProcessesService extends Context.Service<
                         processId
                     )
                 }
+                const capabilities = yield* this.checkHardeningCapabilities(
+                    claims,
+                    config.imagePolicyAvailable
+                )
+                if (capabilities.error !== null) {
+                    return yield* this.refuse(
+                        repository,
+                        claims,
+                        'processes.restart',
+                        capabilities.error,
+                        processId
+                    )
+                }
                 const gate = evaluateProcessHardening({
-                    config,
+                    config: capabilities.gateConfig,
                     policy: hardeningPolicy,
                 })
                 if (gate !== null) {
@@ -1569,7 +1755,7 @@ export class RuntimeAppProcessesService extends Context.Service<
                     config.workloadNetworkPrefix
                 )
                 const specGate = evaluateProcessHardening({
-                    config,
+                    config: capabilities.gateConfig,
                     policy: hardeningPolicy,
                     spec,
                     expectedNetwork: spec.HostConfig.NetworkMode,
@@ -1900,8 +2086,21 @@ export class RuntimeAppProcessesService extends Context.Service<
                         processId
                     )
                 }
+                const capabilities = yield* this.checkHardeningCapabilities(
+                    claims,
+                    config.imagePolicyAvailable
+                )
+                if (capabilities.error !== null) {
+                    return yield* this.refuse(
+                        repository,
+                        claims,
+                        'processes.start',
+                        capabilities.error,
+                        processId
+                    )
+                }
                 const gate = evaluateProcessHardening({
-                    config,
+                    config: capabilities.gateConfig,
                     policy: hardeningPolicy,
                 })
                 if (gate !== null) {
@@ -1940,7 +2139,7 @@ export class RuntimeAppProcessesService extends Context.Service<
                     config.workloadNetworkPrefix
                 )
                 const specGate = evaluateProcessHardening({
-                    config,
+                    config: capabilities.gateConfig,
                     policy: hardeningPolicy,
                     spec,
                     expectedNetwork: spec.HostConfig.NetworkMode,
@@ -2492,25 +2691,21 @@ export class RuntimeAppProcessesService extends Context.Service<
                         body.processId
                     )
                 }
-                if (policy.execRequiresApproval) {
+                const capabilities = yield* this.checkHardeningCapabilities(
+                    claims,
+                    config.imagePolicyAvailable
+                )
+                if (capabilities.error !== null) {
                     return yield* this.refuse(
                         repository,
                         claims,
                         'processes.exec',
-                        new RuntimeAppG03PreconditionError(
-                            'exec_approval_required',
-                            'Process exec requires approval, which is not available in this runtime',
-                            {
-                                dependency: 'approval-workflow',
-                                manualPath:
-                                    'Operator → Approvals → process exec approval (approval workflow is not wired)',
-                            }
-                        ),
+                        capabilities.error,
                         body.processId
                     )
                 }
                 const gate = evaluateProcessHardening({
-                    config,
+                    config: capabilities.gateConfig,
                     policy: hardeningPolicy,
                 })
                 if (gate !== null) {
@@ -2560,6 +2755,39 @@ export class RuntimeAppProcessesService extends Context.Service<
                     )
                 }
                 const commandDigest = canonicalCommandDigest(body.command)
+                const execResourceHash = processExecResourceHash({
+                    claims,
+                    processId: body.processId,
+                    command: body.command,
+                    timeoutMs: body.timeoutMs,
+                    maxOutputBytes: body.maxOutputBytes,
+                })
+                const execApprovalPort = yield* RuntimeAppProcessApprovalPort
+                const execApproval = yield* execApprovalPort.requireAction({
+                    requesterId: claims.sub,
+                    actionType: RUNTIME_APP_PROCESS_EXEC_ACTION,
+                    actionId: body.processId,
+                    resourceHash: execResourceHash,
+                    permission: RUNTIME_APP_PROCESS_EXEC_PERMISSION,
+                })
+                if (!execApproval.allowed) {
+                    return yield* this.refuse(
+                        repository,
+                        claims,
+                        'processes.exec',
+                        this.approvalRefusalError(execApproval, {
+                            actionType: RUNTIME_APP_PROCESS_EXEC_ACTION,
+                            actionId: body.processId,
+                            resourceHash: execResourceHash,
+                        }),
+                        body.processId,
+                        {
+                            actionType: RUNTIME_APP_PROCESS_EXEC_ACTION,
+                            actionId: body.processId,
+                            resourceHash: execResourceHash,
+                        }
+                    )
+                }
                 const startedAt = Date.now()
                 const result = yield* engineCall(() =>
                     engine.execProcess(current.containerId!, {
@@ -2680,8 +2908,20 @@ export class RuntimeAppProcessesService extends Context.Service<
                         )
                     )
                 }
+                const capabilities = yield* this.checkHardeningCapabilities(
+                    claims,
+                    config.imagePolicyAvailable
+                )
+                if (capabilities.error !== null) {
+                    return yield* this.refuse(
+                        repository,
+                        claims,
+                        'processes.task.run',
+                        capabilities.error
+                    )
+                }
                 const gate = evaluateProcessHardening({
-                    config,
+                    config: capabilities.gateConfig,
                     policy: hardeningPolicy,
                 })
                 if (gate !== null) {
@@ -2789,7 +3029,7 @@ export class RuntimeAppProcessesService extends Context.Service<
                     hardeningPolicy
                 )
                 const specGate = evaluateProcessHardening({
-                    config,
+                    config: capabilities.gateConfig,
                     policy: hardeningPolicy,
                     spec,
                     expectedNetwork: spec.HostConfig.NetworkMode,

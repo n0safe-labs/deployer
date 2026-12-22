@@ -197,15 +197,17 @@ function makeSidecarContext(
     }
     const resolver = {
         resolve: vi.fn(
-            async (
+            (
                 _c: unknown,
-                refs: readonly { name: string; secretRef: string }[]
-            ) => ({
-                ok: true as const,
-                env: Object.fromEntries(
-                    refs.map((ref) => [ref.name, `value-${ref.secretRef}`])
-                ),
-            })
+                refs: readonly { name: string; secretRef: string }[],
+                _proofs?: Readonly<Record<string, string>>
+            ) =>
+                Effect.succeed({
+                    ok: true as const,
+                    env: Object.fromEntries(
+                        refs.map((ref) => [ref.name, `value-${ref.secretRef}`])
+                    ),
+                })
         ),
     }
     const service = new RuntimeAppSidecarsService.live({
@@ -230,7 +232,7 @@ function makeSidecarContext(
             )
         ),
     }
-    return { context, repo, engine }
+    return { context, repo, engine, resolver }
 }
 
 function makePortsMemoryRepo() {
@@ -492,6 +494,82 @@ describe('sidecar and port controllers', () => {
             h.context
         )
         expect(removed).toEqual({ removed: true })
+    })
+
+    it('accepts sidecar envRefProofs on create and start body without leaking them', async () => {
+        const h = makeSidecarContext()
+        const createProof = 'v1.create-step-up-proof'
+        const created = await callProcedure<{
+            id: string
+            status: string
+            spec: { envRefs?: unknown[] }
+        }>(
+            sidecarsController.sidecarsCreate(),
+            {
+                name: 'secret-cache',
+                image: G04_TEST_IMAGE,
+                command: ['node', 'sidecar.js'],
+                envRefs: [
+                    {
+                        name: 'DATABASE_URL',
+                        secretRef: 'platform-secret:DATABASE_URL',
+                    },
+                ],
+                envRefProofs: { DATABASE_URL: createProof },
+            },
+            h.context
+        )
+        expect(created.status).toBe('running')
+        expect(created.spec.envRefs).toEqual([
+            {
+                name: 'DATABASE_URL',
+                secretRef: 'platform-secret:DATABASE_URL',
+            },
+        ])
+        expect(h.resolver.resolve).toHaveBeenLastCalledWith(
+            expect.anything(),
+            [
+                {
+                    name: 'DATABASE_URL',
+                    secretRef: 'platform-secret:DATABASE_URL',
+                },
+            ],
+            { DATABASE_URL: createProof }
+        )
+        const createdJson = JSON.stringify(created)
+        expect(createdJson).not.toContain(createProof)
+        expect(createdJson).not.toContain('value-platform-secret')
+        await callProcedure(
+            sidecarsController.sidecarsStop(),
+            { params: { sidecarId: created.id } },
+            h.context
+        )
+        const startProof = 'v1.start-step-up-proof'
+        const started = await callProcedure<{ status: string }>(
+            sidecarsController.sidecarsStart(),
+            {
+                params: { sidecarId: created.id },
+                body: { envRefProofs: { DATABASE_URL: startProof } },
+            },
+            h.context
+        )
+        expect(started.status).toBe('running')
+        expect(h.resolver.resolve).toHaveBeenLastCalledWith(
+            expect.anything(),
+            [
+                {
+                    name: 'DATABASE_URL',
+                    secretRef: 'platform-secret:DATABASE_URL',
+                },
+            ],
+            { DATABASE_URL: startProof }
+        )
+        const startedJson = JSON.stringify(started)
+        expect(startedJson).not.toContain(startProof)
+        expect(startedJson).not.toContain('value-platform-secret')
+        expect(JSON.stringify(h.repo.state.rows[0]!.spec)).not.toContain(
+            startProof
+        )
     })
 
     it('enforces sidecar scopes and maps foreign/missing sidecar to 404', async () => {

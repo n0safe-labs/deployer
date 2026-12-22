@@ -11,6 +11,8 @@ import {
     type GlobalDatabaseServiceShape,
 } from '@deployer/shared/core/modules/database/services/global-database.service'
 import { CoreDockerModule } from '@deployer/shared/core/modules/docker/docker.module'
+import { TraefikCoreModule } from '@deployer/shared/core/modules/traefik/traefik.module'
+import { ServiceClient, type ServiceClientShape } from '@deployer/shared/server'
 
 import { BackupDestinationModule } from '../../core/backup/backup-destination.module'
 import { RuntimeDb } from '../../core/database/runtime-db'
@@ -65,6 +67,9 @@ import {
 import { RuntimeAppJobsService } from './runtime-app.jobs.service'
 import { RuntimeAppJobsWorker } from './runtime-app.jobs.worker'
 import { RuntimeAppPortLeasesService } from './runtime-app.port-leases.service'
+import { RuntimeAppProcessApprovalPort } from './runtime-app.process-approval.port'
+import { RuntimeAppCosignEnforcePort } from './runtime-app.process-cosign.port'
+import { RuntimeAppEgressDefaultDenyPort } from './runtime-app.process-egress.port'
 import { RuntimeAppProcessPolicyRepository } from './runtime-app.process-policy.repository'
 import { RuntimeAppProcessesController } from './runtime-app.processes.controller'
 import { RuntimeAppProcessesService } from './runtime-app.processes.service'
@@ -159,6 +164,7 @@ export class RuntimeAppRouteModule extends createModuleContext({
         StorageBucketsModule,
         BackupDestinationModule,
         DeploymentDomainModule,
+        TraefikCoreModule,
         ObservabilityModule,
         EnvModule,
     ],
@@ -300,6 +306,22 @@ export class RuntimeAppRouteModule extends createModuleContext({
             useFactory: (engine: DockerEngineShape) =>
                 new ProcessEnginePortLive(engine),
             inject: [DockerEngine],
+        },
+        {
+            provide: RuntimeAppCosignEnforcePort,
+            useFactory: () => new RuntimeAppCosignEnforcePort.live(),
+        },
+        {
+            provide: RuntimeAppEgressDefaultDenyPort,
+            useFactory: () => new RuntimeAppEgressDefaultDenyPort.live(),
+        },
+        {
+            provide: RuntimeAppProcessApprovalPort,
+            useFactory: (
+                services: ServiceClientShape,
+                secrets: PlatformSecretShape
+            ) => new RuntimeAppProcessApprovalPort.live(services, secrets),
+            inject: [ServiceClient, PlatformSecret],
         },
         {
             provide: RuntimeAppProcessesService,

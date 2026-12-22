@@ -21,12 +21,18 @@ import {
 } from './runtime-app.g04.rules'
 import {
     G04_TEST_IMAGE,
+    makeFakeCosignEnforcePort,
+    makeFakeEgressDefaultDenyPort,
     makeFakeEngine,
+    makeFakeProcessApprovalPort,
     makeMemoryG04Repository,
     testClaims,
     type FakeEngine,
     type MemoryG04Repository,
 } from './runtime-app.g04.test-helpers'
+import { RuntimeAppCosignEnforcePort } from './runtime-app.process-cosign.port'
+import { RuntimeAppEgressDefaultDenyPort } from './runtime-app.process-egress.port'
+import { RuntimeAppProcessApprovalPort } from './runtime-app.process-approval.port'
 import { RuntimeAppEventsController } from './runtime-app.events.controller'
 import { RuntimeAppEventsService } from './runtime-app.events.service'
 import { RuntimeAppJobsController } from './runtime-app.jobs.controller'
@@ -72,10 +78,16 @@ function makeContext(
         config?: Partial<RuntimeAppG04ConfigShape>
         repo?: MemoryG04Repository
         engine?: FakeEngine
+        cosign?: ReturnType<typeof makeFakeCosignEnforcePort>['shape']
+        egress?: ReturnType<typeof makeFakeEgressDefaultDenyPort>['shape']
+        approval?: ReturnType<typeof makeFakeProcessApprovalPort>['shape']
     } = {}
 ) {
     const repo = options.repo ?? makeMemoryG04Repository()
     const engine = options.engine ?? makeFakeEngine()
+    const cosign = options.cosign ?? makeFakeCosignEnforcePort().shape
+    const egress = options.egress ?? makeFakeEgressDefaultDenyPort().shape
+    const approval = options.approval ?? makeFakeProcessApprovalPort().shape
     const config: RuntimeAppG04ConfigShape = {
         ...DEFAULT_G04_CONFIG,
         cosignEnforceAvailable: true,
@@ -105,6 +117,9 @@ function makeContext(
                 Context.add(RuntimeAppG04Repository, repo),
                 Context.add(ProcessEnginePort, engine),
                 Context.add(RuntimeAppG04Config, config),
+                Context.add(RuntimeAppCosignEnforcePort, cosign),
+                Context.add(RuntimeAppEgressDefaultDenyPort, egress),
+                Context.add(RuntimeAppProcessApprovalPort, approval),
                 Context.add(
                     RuntimeAppProcessesService,
                     new RuntimeAppProcessesService.live({ now: () => NOW })
@@ -225,7 +240,11 @@ describe('G04 controllers', () => {
         })
 
         const noCosign = makeContext({
-            config: { cosignEnforceAvailable: false },
+            config: { cosignEnforceAvailable: true },
+            cosign: makeFakeCosignEnforcePort({
+                available: false,
+                reason: 'cosign is not installed on this node',
+            }).shape,
         })
         const refused = await callProcedure(
             processesController.processesCreate(),
@@ -244,6 +263,23 @@ describe('G04 controllers', () => {
                 details: { dependency: 'cosign-enforce' },
             },
         })
+
+        const envFalseCapabilityTrue = makeContext({
+            config: {
+                cosignEnforceAvailable: false,
+                egressDefaultDenyAvailable: false,
+            },
+        })
+        const allowed = await callProcedure<{ status: string }>(
+            processesController.processesCreate(),
+            {
+                name: 'worker',
+                image: G04_TEST_IMAGE,
+                command: ['node', 'worker.js'],
+            },
+            envFalseCapabilityTrue.context
+        )
+        expect(allowed.status).toBe('running')
     })
 
     it('serves jobs enqueue/list/await/cancel and maps typed errors', async () => {

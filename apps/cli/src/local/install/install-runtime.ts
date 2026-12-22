@@ -63,7 +63,7 @@ export function parseInstallRuntimeOptions(
         readonly tokenPath?: string | undefined
     } = {}
 ): InstallRuntimeOptions {
-    const enabled = input.runtime === true
+    const enabled = input.runtime !== false
     const uidRaw = parseOwnerId(input.runtimeUid, '--runtime-uid')
     const gidRaw = parseOwnerId(input.runtimeGid, '--runtime-gid')
     if (!enabled && (uidRaw !== undefined || gidRaw !== undefined)) {

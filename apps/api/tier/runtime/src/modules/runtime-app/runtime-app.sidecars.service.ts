@@ -3,6 +3,7 @@ import { Context, Effect, Option, Result } from 'effect'
 import {
     runtimeSidecarCreateInputSchema,
     runtimeSidecarLogsQuerySchema,
+    runtimeSidecarStartBodySchema,
     type RuntimeSidecar,
     type RuntimeSidecarHealth,
     type RuntimeSidecarLogLine,
@@ -51,6 +52,7 @@ import {
     RUNTIME_APP_SIDECAR_ENV_DEPENDENCY,
     RUNTIME_APP_SIDECAR_ENV_MANUAL_PATH,
     RuntimeAppSidecarEnvResolver,
+    type RuntimeAppSidecarEnvResolverRequirements,
 } from './runtime-app.sidecars.env'
 import {
     RuntimeAppSidecarsRepository,
@@ -79,6 +81,7 @@ export type RuntimeAppSidecarsRequirements =
     | RuntimeAppSidecarsRepository
     | ProcessEnginePort
     | RuntimeAppSidecarEnvResolver
+    | RuntimeAppSidecarEnvResolverRequirements
     | RuntimeAppG04Config
 
 export type RuntimeAppSidecarsServiceOptions = {
@@ -113,7 +116,8 @@ export type RuntimeAppSidecarsServiceShape = {
     >
     readonly startSidecar: (
         claims: WorkloadAssertionClaims,
-        sidecarId: string
+        sidecarId: string,
+        input?: unknown
     ) => Effect.Effect<
         RuntimeSidecar,
         RuntimeAppG03ServiceError,
@@ -358,7 +362,8 @@ export class RuntimeAppSidecarsService extends Context.Service<
 
         private resolveEnv(
             claims: WorkloadAssertionClaims,
-            spec: NormalizedSidecarSpec
+            spec: NormalizedSidecarSpec,
+            proofs?: Readonly<Record<string, string>>
         ): Effect.Effect<
             | { readonly ok: true; readonly env: Record<string, string> }
             | {
@@ -368,7 +373,10 @@ export class RuntimeAppSidecarsService extends Context.Service<
                   readonly dependency: string
                   readonly manualPath: string
                   readonly unavailable: boolean
-              }
+              },
+            never,
+            | RuntimeAppSidecarEnvResolver
+            | RuntimeAppSidecarEnvResolverRequirements
         > {
             return Effect.gen(function* () {
                 if (spec.envRefs.length === 0) {
@@ -389,31 +397,25 @@ export class RuntimeAppSidecarsService extends Context.Service<
                     }
                 }
                 const resolver = resolverOption.value
-                const attempted = yield* Effect.result(
-                    Effect.tryPromise({
-                        try: async (signal) => {
-                            signal.throwIfAborted()
-                            const result = await resolver.resolve(
-                                claims,
-                                spec.envRefs
-                            )
-                            signal.throwIfAborted()
-                            return result
-                        },
-                        catch: () => 'failed' as const,
-                    })
-                )
-                if (Result.isFailure(attempted)) {
-                    return {
-                        ok: false as const,
-                        reason: 'secret_binding_unavailable' as const,
-                        message: 'Sidecar secret env resolution failed',
-                        dependency: RUNTIME_APP_SIDECAR_ENV_DEPENDENCY,
-                        manualPath: RUNTIME_APP_SIDECAR_ENV_MANUAL_PATH,
-                        unavailable: true,
-                    }
-                }
-                const resolved = attempted.success
+                const resolved = yield* resolver
+                    .resolve(claims, spec.envRefs, proofs)
+                    .pipe(
+                        Effect.catchCause(() =>
+                            Effect.succeed({
+                                ok: false as const,
+                                refusal: {
+                                    code: 'secret_binding_unavailable' as const,
+                                    dependency:
+                                        RUNTIME_APP_SIDECAR_ENV_DEPENDENCY,
+                                    manualPath:
+                                        RUNTIME_APP_SIDECAR_ENV_MANUAL_PATH,
+                                    message:
+                                        'Sidecar secret env resolution failed',
+                                    unavailable: true,
+                                },
+                            })
+                        )
+                    )
                 if (!resolved.ok) {
                     return {
                         ok: false as const,
@@ -421,7 +423,7 @@ export class RuntimeAppSidecarsService extends Context.Service<
                         message: resolved.refusal.message,
                         dependency: resolved.refusal.dependency,
                         manualPath: resolved.refusal.manualPath,
-                        unavailable: false,
+                        unavailable: resolved.refusal.unavailable === true,
                     }
                 }
                 return {
@@ -759,7 +761,8 @@ export class RuntimeAppSidecarsService extends Context.Service<
                 }
                 const envResult = yield* this.resolveEnv(
                     claims,
-                    validation.spec
+                    validation.spec,
+                    body.envRefProofs
                 )
                 if (!envResult.ok) {
                     const error = envResult.unavailable
@@ -1041,7 +1044,8 @@ export class RuntimeAppSidecarsService extends Context.Service<
 
         startSidecar(
             claims: WorkloadAssertionClaims,
-            sidecarId: string
+            sidecarId: string,
+            input?: unknown
         ): Effect.Effect<
             RuntimeSidecar,
             RuntimeAppG03ServiceError,
@@ -1052,6 +1056,22 @@ export class RuntimeAppSidecarsService extends Context.Service<
                 const engine = yield* ProcessEnginePort
                 const configService = yield* RuntimeAppG04Config
                 const now = this.now(configService)
+                const parsedStart = runtimeSidecarStartBodySchema.safeParse(
+                    input ?? {}
+                )
+                if (!parsedStart.success) {
+                    return yield* this.refuse(
+                        repository,
+                        claims,
+                        'sidecars.start',
+                        new RuntimeAppG03InvalidArgumentError(
+                            'invalid_argument',
+                            'Invalid sidecar start input'
+                        ),
+                        sidecarId
+                    )
+                }
+                const envRefProofs = parsedStart.data.envRefProofs
                 let row = yield* storeCall(() =>
                     repository.findSidecar(claims, sidecarId)
                 )
@@ -1215,7 +1235,11 @@ export class RuntimeAppSidecarsService extends Context.Service<
                         sidecarId
                     )
                 }
-                const envResult = yield* this.resolveEnv(claims, storedSpec)
+                const envResult = yield* this.resolveEnv(
+                    claims,
+                    storedSpec,
+                    envRefProofs
+                )
                 if (!envResult.ok) {
                     const error = envResult.unavailable
                         ? new RuntimeAppG03UnavailableError(

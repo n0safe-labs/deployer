@@ -46,6 +46,16 @@ export const runtimeSidecarEnvRefSchema = z
 
 export type RuntimeSidecarEnvRef = z.infer<typeof runtimeSidecarEnvRefSchema>
 
+export const runtimeSidecarEnvRefProofsSchema = z
+    .record(z.string().trim().min(1).max(256), z.string().min(1).max(4_096))
+    .refine((value) => Object.keys(value).length <= 32, {
+        message: 'Sidecar envRefProofs must have at most 32 entries',
+    })
+
+export type RuntimeSidecarEnvRefProofs = z.infer<
+    typeof runtimeSidecarEnvRefProofsSchema
+>
+
 export const runtimeSidecarPortSchema = z
     .object({
         port: z.number().int().min(1).max(65535),
@@ -202,6 +212,7 @@ export const runtimeSidecarCreateInputSchema = z
             .regex(/^[^\s@]+@sha256:[0-9a-f]{64}$/),
         command: z.array(z.string().trim().min(1).max(1024)).min(1).max(64),
         ...runtimeSidecarSpecFields,
+        envRefProofs: runtimeSidecarEnvRefProofsSchema.optional(),
     })
     .strict()
 
@@ -232,6 +243,16 @@ export const runtimeSidecarParamsSchema = z.object({
 })
 
 export type RuntimeSidecarParams = z.infer<typeof runtimeSidecarParamsSchema>
+
+export const runtimeSidecarStartBodySchema = z
+    .object({
+        envRefProofs: runtimeSidecarEnvRefProofsSchema.optional(),
+    })
+    .strict()
+
+export type RuntimeSidecarStartBody = z.infer<
+    typeof runtimeSidecarStartBodySchema
+>
 
 export const runtimeSidecarLogsQuerySchema = z.object({
     after: z.string().min(1).max(512).optional(),
@@ -300,7 +321,11 @@ export const runtimeSidecarStartContract = new RouteBuilder({
     path: '/v1/sidecars/{sidecarId}/start',
     use: new ZodPluginTransformer(),
 })
-    .input((b) => b.params(runtimeSidecarParamsSchema))
+    .input((b) =>
+        b
+            .params(runtimeSidecarParamsSchema)
+            .body(runtimeSidecarStartBodySchema.optional())
+    )
     .output(runtimeSidecarSchema)
     .errors((e) => [...runtimeErrorContracts(e)])
     .build()
@@ -382,7 +407,11 @@ export const domainAppSidecarsStartContract = new RouteBuilder({
     path: '/app/v1/runtime/sidecars/{sidecarId}/start',
     use: new ZodPluginTransformer(),
 })
-    .input((b) => b.params(runtimeSidecarParamsSchema))
+    .input((b) =>
+        b
+            .params(runtimeSidecarParamsSchema)
+            .body(runtimeSidecarStartBodySchema.optional())
+    )
     .output(runtimeSidecarSchema)
     .errors((e) => [...runtimeErrorContracts(e)])
     .build()

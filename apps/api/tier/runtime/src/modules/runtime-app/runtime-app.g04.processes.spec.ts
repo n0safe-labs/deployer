@@ -22,12 +22,35 @@ import {
 import {
     G04_TEST_IMAGE,
     G04_TEST_IMAGE_DIGEST,
+    makeFakeCosignEnforcePort,
+    makeFakeEgressDefaultDenyPort,
     makeFakeEngine,
+    makeFakeProcessApprovalPort,
     makeMemoryG04Repository,
     testClaims,
     type FakeEngine,
     type MemoryG04Repository,
 } from './runtime-app.g04.test-helpers'
+import {
+    RUNTIME_APP_PROCESS_APPROVAL_DEPENDENCY,
+    RUNTIME_APP_PROCESS_CREATE_ACTION,
+    RUNTIME_APP_PROCESS_CREATE_PERMISSION,
+    RUNTIME_APP_PROCESS_EXEC_ACTION,
+    RUNTIME_APP_PROCESS_EXEC_PERMISSION,
+    RuntimeAppProcessApprovalPort,
+    processCreateResourceHash,
+    processExecResourceHash,
+    type RuntimeAppProcessApprovalPortShape,
+    type RuntimeAppProcessApprovalResult,
+} from './runtime-app.process-approval.port'
+import {
+    RuntimeAppCosignEnforcePort,
+    type RuntimeAppCosignEnforcePortShape,
+} from './runtime-app.process-cosign.port'
+import {
+    RuntimeAppEgressDefaultDenyPort,
+    type RuntimeAppEgressDefaultDenyPortShape,
+} from './runtime-app.process-egress.port'
 import { RuntimeAppPortLeasesService } from './runtime-app.port-leases.service'
 import {
     RuntimeAppProcessesService,
@@ -54,8 +77,15 @@ type Harness = {
     >
 }
 
+type PortOverrides = {
+    readonly cosign?: RuntimeAppCosignEnforcePortShape
+    readonly egress?: RuntimeAppEgressDefaultDenyPortShape
+    readonly approval?: RuntimeAppProcessApprovalPortShape
+}
+
 function makeHarness(
-    configOverrides: Partial<RuntimeAppG04ConfigShape> = {}
+    configOverrides: Partial<RuntimeAppG04ConfigShape> = {},
+    portOverrides: PortOverrides = {}
 ): Harness {
     const repo = makeMemoryG04Repository()
     const engine = makeFakeEngine()
@@ -67,10 +97,17 @@ function makeHarness(
         now: () => now,
         ...configOverrides,
     }
+    const cosign = portOverrides.cosign ?? makeFakeCosignEnforcePort().shape
+    const egress = portOverrides.egress ?? makeFakeEgressDefaultDenyPort().shape
+    const approval =
+        portOverrides.approval ?? makeFakeProcessApprovalPort().shape
     const context = Context.empty().pipe(
         Context.add(RuntimeAppG04Repository, repo),
         Context.add(ProcessEnginePort, engine),
-        Context.add(RuntimeAppG04Config, config)
+        Context.add(RuntimeAppG04Config, config),
+        Context.add(RuntimeAppCosignEnforcePort, cosign),
+        Context.add(RuntimeAppEgressDefaultDenyPort, egress),
+        Context.add(RuntimeAppProcessApprovalPort, approval)
     )
     const service = new RuntimeAppProcessesService.live({ now: () => now })
     const portLeases = new RuntimeAppPortLeasesService.live({
@@ -324,7 +361,15 @@ describe('G04 processes service', () => {
     })
 
     it('typed-refuses missing hardening dependencies and engine outages', async () => {
-        const noCosign = makeHarness({ cosignEnforceAvailable: false })
+        const noCosign = makeHarness(
+            { cosignEnforceAvailable: true },
+            {
+                cosign: makeFakeCosignEnforcePort({
+                    available: false,
+                    reason: 'cosign is not installed on this node',
+                }).shape,
+            }
+        )
         const cosign = await noCosign.runExit(
             noCosign.service.createProcess(claims, {
                 name: 'worker',
@@ -336,11 +381,28 @@ describe('G04 processes service', () => {
         if (!cosign.ok) {
             expect(cosign.error).toBeInstanceOf(RuntimeAppG03PreconditionError)
             expect(
+                (cosign.error as RuntimeAppG03PreconditionError).reason
+            ).toBe('cosign_enforce_unavailable')
+            expect(
                 (cosign.error as RuntimeAppG03PreconditionError).details
-            ).toMatchObject({ dependency: 'cosign-enforce' })
+            ).toMatchObject({
+                dependency: 'cosign-enforce',
+                manualPath: expect.stringContaining('Operator → Images'),
+            })
         }
+        expect(noCosign.repo.state.processes).toHaveLength(0)
+        expect(noCosign.engine.containers.size).toBe(0)
 
-        const noEgress = makeHarness({ egressDefaultDenyAvailable: false })
+        const noEgress = makeHarness(
+            { egressDefaultDenyAvailable: true },
+            {
+                egress: makeFakeEgressDefaultDenyPort({
+                    enforced: false,
+                    reason: 'node agent egress status reported pending',
+                    chain: 'DEPLOYER-EG-00000000',
+                }).shape,
+            }
+        )
         const egress = await noEgress.runExit(
             noEgress.service.createProcess(claims, {
                 name: 'worker',
@@ -355,8 +417,13 @@ describe('G04 processes service', () => {
             ).toBe('egress_default_deny_unavailable')
             expect(
                 (egress.error as RuntimeAppG03PreconditionError).details
-            ).toMatchObject({ dependency: 'egress-default-deny' })
+            ).toMatchObject({
+                dependency: 'egress-default-deny',
+                manualPath: expect.stringContaining('NODE_AGENT_SOCKET'),
+            })
         }
+        expect(noEgress.repo.state.processes).toHaveLength(0)
+        expect(noEgress.engine.containers.size).toBe(0)
 
         const noPolicy = makeHarness({ imagePolicyAvailable: false })
         const policy = await noPolicy.runExit(
@@ -515,7 +582,11 @@ describe('G04 processes service', () => {
             ).toBe('exec_disabled')
         }
 
-        h.repo.state.policies.set(key, {
+        const approvalHarness = makeHarness()
+        const approvedProcess = await createProcess(approvalHarness, {
+            name: 'worker-approval',
+        })
+        approvalHarness.repo.state.policies.set(key, {
             maxChildren: 8,
             createRateLimitPerMinute: 10,
             killSwitch: false,
@@ -525,20 +596,209 @@ describe('G04 processes service', () => {
             maxCpuNano: 1_000_000_000,
             maxMemoryBytes: 536_870_912,
         })
-        const approval = await h.runExit(
-            h.service.execProcess(claims, {
-                processId: created.id,
+        const approved = await approvalHarness.run(
+            approvalHarness.service.execProcess(claims, {
+                processId: approvedProcess.id,
+                command: ['id'],
+            })
+        )
+        expect(approved.exitCode).toBe(0)
+
+        const approvalRequired: RuntimeAppProcessApprovalResult = {
+            allowed: false,
+            reason: 'approval_required',
+            message:
+                'approval_required: ask another admin to approve this action',
+        }
+        const deniedApproval = makeFakeProcessApprovalPort((input) =>
+            input.actionType === RUNTIME_APP_PROCESS_CREATE_ACTION
+                ? { allowed: true }
+                : approvalRequired
+        )
+        const deniedHarness = makeHarness(
+            {},
+            { approval: deniedApproval.shape }
+        )
+        const deniedProcess = await createProcess(deniedHarness, {
+            name: 'worker-denied',
+        })
+        const execBefore = deniedHarness.engine.calls.filter(
+            (call) => call === 'execProcess'
+        ).length
+        const approval = await deniedHarness.runExit(
+            deniedHarness.service.execProcess(claims, {
+                processId: deniedProcess.id,
                 command: ['id'],
             })
         )
         expect(approval.ok).toBe(false)
         if (!approval.ok) {
             const error = approval.error as RuntimeAppG03PreconditionError
-            expect(error.reason).toBe('exec_approval_required')
+            expect(error.reason).toBe('approval_required')
             expect(error.details).toMatchObject({
-                dependency: 'approval-workflow',
+                dependency: RUNTIME_APP_PROCESS_APPROVAL_DEPENDENCY,
+                actionType: RUNTIME_APP_PROCESS_EXEC_ACTION,
+                actionId: deniedProcess.id,
+                resourceHash: processExecResourceHash({
+                    claims,
+                    processId: deniedProcess.id,
+                    command: ['id'],
+                    timeoutMs: 10_000,
+                    maxOutputBytes: 65_536,
+                }),
             })
         }
+        expect(
+            deniedHarness.engine.calls.filter((call) => call === 'execProcess')
+                .length
+        ).toBe(execBefore)
+        expect(deniedHarness.repo.state.audits).toContainEqual(
+            expect.objectContaining({
+                action: 'processes.exec',
+                outcome: 'denied',
+                reason: 'approval_required',
+            })
+        )
+        const execApprovalCall = deniedApproval.calls.find(
+            (call) => call.actionType === RUNTIME_APP_PROCESS_EXEC_ACTION
+        )
+        expect(execApprovalCall).toMatchObject({
+            requesterId: claims.sub,
+            actionType: RUNTIME_APP_PROCESS_EXEC_ACTION,
+            actionId: deniedProcess.id,
+            permission: RUNTIME_APP_PROCESS_EXEC_PERMISSION,
+            resourceHash: processExecResourceHash({
+                claims,
+                processId: deniedProcess.id,
+                command: ['id'],
+                timeoutMs: 10_000,
+                maxOutputBytes: 65_536,
+            }),
+        })
+    })
+
+    it('requires action-bound approval for create with exact binding and refuses without side effects', async () => {
+        const approval = makeFakeProcessApprovalPort((input) => {
+            if (input.actionType === RUNTIME_APP_PROCESS_CREATE_ACTION) {
+                return {
+                    allowed: false,
+                    reason: 'approval_required',
+                    message:
+                        'approval_required: ask another admin to approve this action',
+                }
+            }
+            return { allowed: true }
+        })
+        const h = makeHarness({}, { approval: approval.shape })
+        const result = await h.runExit(
+            h.service.createProcess(claims, {
+                name: 'worker',
+                image: G04_TEST_IMAGE,
+                command: ['node', 'worker.js'],
+            })
+        )
+        expect(result.ok).toBe(false)
+        const expectedHash = processCreateResourceHash({
+            claims,
+            name: 'worker',
+            image: G04_TEST_IMAGE,
+            command: ['node', 'worker.js'],
+            ttlSeconds: 3600,
+        })
+        if (!result.ok) {
+            const error = result.error as RuntimeAppG03PreconditionError
+            expect(error.reason).toBe('approval_required')
+            expect(error.details).toMatchObject({
+                dependency: RUNTIME_APP_PROCESS_APPROVAL_DEPENDENCY,
+                actionType: RUNTIME_APP_PROCESS_CREATE_ACTION,
+                actionId: 'worker',
+                resourceHash: expectedHash,
+            })
+        }
+        expect(approval.calls).toEqual([
+            {
+                requesterId: claims.sub,
+                actionType: RUNTIME_APP_PROCESS_CREATE_ACTION,
+                actionId: 'worker',
+                resourceHash: expectedHash,
+                permission: RUNTIME_APP_PROCESS_CREATE_PERMISSION,
+            },
+        ])
+        expect(h.repo.state.processes).toHaveLength(0)
+        expect(h.engine.createInputs).toHaveLength(0)
+        expect(h.repo.state.audits).toContainEqual(
+            expect.objectContaining({
+                action: 'processes.create',
+                outcome: 'denied',
+                reason: 'approval_required',
+            })
+        )
+
+        const allowedApproval = makeFakeProcessApprovalPort()
+        const allowedHarness = makeHarness(
+            {},
+            { approval: allowedApproval.shape }
+        )
+        const created = await createProcess(allowedHarness)
+        expect(created.name).toBe('worker')
+        expect(allowedApproval.calls[0]).toMatchObject({
+            requesterId: claims.sub,
+            actionType: RUNTIME_APP_PROCESS_CREATE_ACTION,
+            actionId: 'worker',
+            permission: RUNTIME_APP_PROCESS_CREATE_PERMISSION,
+            resourceHash: processCreateResourceHash({
+                claims,
+                name: 'worker',
+                image: G04_TEST_IMAGE,
+                command: ['node', 'worker.js'],
+                ttlSeconds: 3600,
+            }),
+        })
+    })
+
+    it('gates on real capability ports instead of env booleans', async () => {
+        const cosign = makeFakeCosignEnforcePort()
+        const egress = makeFakeEgressDefaultDenyPort()
+        const h = makeHarness(
+            {
+                cosignEnforceAvailable: false,
+                egressDefaultDenyAvailable: false,
+            },
+            { cosign: cosign.shape, egress: egress.shape }
+        )
+        const created = await createProcess(h)
+        expect(created.id).toBeTruthy()
+        expect(cosign.probeCalls()).toBeGreaterThan(0)
+        expect(egress.calls.length).toBeGreaterThan(0)
+        expect(egress.calls[0]).toMatchObject({ sub: claims.sub })
+
+        const unavailable = makeHarness(
+            {
+                cosignEnforceAvailable: true,
+                egressDefaultDenyAvailable: true,
+            },
+            {
+                cosign: makeFakeCosignEnforcePort({
+                    available: false,
+                    reason: 'cosign is not installed on this node',
+                }).shape,
+            }
+        )
+        const refused = await unavailable.runExit(
+            unavailable.service.createProcess(claims, {
+                name: 'worker',
+                image: G04_TEST_IMAGE,
+                command: ['node', 'worker.js'],
+            })
+        )
+        expect(refused.ok).toBe(false)
+        if (!refused.ok) {
+            expect(
+                (refused.error as RuntimeAppG03PreconditionError).reason
+            ).toBe('cosign_enforce_unavailable')
+        }
+        expect(unavailable.repo.state.processes).toHaveLength(0)
+        expect(unavailable.engine.createInputs).toHaveLength(0)
     })
 
     it('streams redacted logs with cursor resume and cancellation cleanup', async () => {

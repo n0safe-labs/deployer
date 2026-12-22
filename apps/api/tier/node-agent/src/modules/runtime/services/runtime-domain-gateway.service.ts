@@ -1068,7 +1068,8 @@ export type RuntimeDomainGatewayShape = {
     >
     readonly startSidecar: (
         call: RuntimeDomainCall,
-        sidecarId: string
+        sidecarId: string,
+        body?: Readonly<{ readonly envRefProofs?: Record<string, string> }>
     ) => Effect.Effect<
         z.infer<typeof runtimeSidecarSchema>,
         RuntimeDomainError,
@@ -3233,13 +3234,15 @@ export class RuntimeDomainGatewayImpl implements RuntimeDomainGatewayShape {
 
     startSidecar(
         call: RuntimeDomainCall,
-        sidecarId: string
+        sidecarId: string,
+        body?: Readonly<{ readonly envRefProofs?: Record<string, string> }>
     ): ReturnType<RuntimeDomainGatewayShape['startSidecar']> {
         return this.requestJson('runtime', call, {
             path: `/app/v1/runtime/sidecars/${encodeURIComponent(sidecarId)}/start`,
             method: 'POST',
             scopes: ['sidecars.manage'],
             schema: runtimeSidecarSchema,
+            ...(body === undefined ? {} : { body }),
         })
     }
 

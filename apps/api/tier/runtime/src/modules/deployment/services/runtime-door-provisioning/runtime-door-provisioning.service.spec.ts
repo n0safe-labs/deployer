@@ -1967,3 +1967,86 @@ describe('RuntimeDoorProvisioningService Nomad jobs', () => {
         })
     })
 })
+
+describe('RuntimeDoorProvisioningService policy-only lifecycle mode', () => {
+    it('applies only NetworkPolicy and PDB with the runner selector and replays idempotently', async () => {
+        const h = makeHarness()
+        const selectorLabels = {
+            'app.kubernetes.io/name': 'deployer-svc-prod',
+            'app.kubernetes.io/instance': 'deployer-svc-prod',
+        }
+        const input = applyInput({
+            idempotencyKey: 'policy-key',
+            includeWorkload: false,
+            selectorLabels,
+            deployment: {
+                ...baseDeployment,
+                replicas: 2,
+                podDisruptionBudget: true,
+            },
+        })
+        const result = await h.execute(h.service.applyDeployment(input))
+        expect(result.ok).toBe(true)
+        expect(result.status).toBe('succeeded')
+        expect(result.resources.map((row) => row.resourceKind).sort()).toEqual([
+            'network_policy',
+            'pod_disruption_budget',
+        ])
+        const applyCalls = h.k8s.calls.filter((call) => call.op === 'apply')
+        expect(applyCalls.map((call) => call.kind).sort()).toEqual([
+            'networkpolicies',
+            'poddisruptionbudgets',
+        ])
+        for (const call of applyCalls) {
+            const spec = (call.manifest as { spec: Record<string, unknown> })
+                .spec
+            const selector = (spec.podSelector ?? spec.selector) as {
+                matchLabels: Record<string, string>
+            }
+            expect(selector.matchLabels).toEqual(selectorLabels)
+        }
+        expect(result.operation?.detail?.includeWorkload).toBe(false)
+
+        const callsBeforeReplay = h.k8s.calls.length
+        const replay = await h.execute(h.service.applyDeployment(input))
+        expect(replay.ok).toBe(true)
+        expect(replay.idempotentReplay).toBe(true)
+        expect(h.k8s.calls.length).toBe(callsBeforeReplay)
+
+        const conflict = await h.execute(
+            h.service.applyDeployment({
+                ...input,
+                includeWorkload: true,
+            })
+        )
+        expect(conflict).toMatchObject({
+            ok: false,
+            status: 'refused',
+            refusalCode: 'idempotency_conflict',
+        })
+    })
+
+    it('treats Nomad policy-only apply as a delegated no-op without submitting a duplicate job', async () => {
+        const h = makeHarness()
+        const result = await h.execute(
+            h.service.applyDeployment({
+                scope,
+                provider: 'nomad',
+                namespace: 'batch',
+                idempotencyKey: 'nomad-policy-1',
+                deployment: baseDeployment,
+                includeWorkload: false,
+            })
+        )
+        expect(result.ok).toBe(true)
+        expect(result.resources).toEqual([])
+        expect(
+            h.nomad.calls.filter((call) => call.op === 'submit')
+        ).toHaveLength(0)
+        expect(result.operation?.detail).toMatchObject({
+            provider: 'nomad',
+            operation: 'apply',
+            includeWorkload: false,
+        })
+    })
+})

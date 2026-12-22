@@ -160,6 +160,14 @@ export type DockerEngineShape = {
     readonly startContainer: (
         id: string
     ) => Effect.Effect<void, DockerEngineError>
+    /**
+     * Wait for a container to stop and answer its exit code, or null when
+     * the engine gave no status code. Optional so existing fakes keep working;
+     * the runtime admin job executor requires it for live execution.
+     */
+    readonly waitContainer?: (
+        id: string
+    ) => Effect.Effect<number | null, DockerEngineError>
     readonly removeContainer: (
         id: string
     ) => Effect.Effect<void, DockerEngineError>
@@ -621,6 +629,15 @@ export const SocketDockerEngine = {
                 Effect.asVoid(
                     optional(() => client.getContainer(id).start(), 304)
                 ),
+
+            waitContainer: (id) =>
+                attempt(async () => {
+                    const body = (await client.getContainer(id).wait()) as
+                        { readonly StatusCode?: unknown } | null | undefined
+                    return typeof body?.StatusCode === 'number'
+                        ? body.StatusCode
+                        : null
+                }),
 
             removeContainer: (id) =>
                 // 404 is "already gone", which is what was asked for.

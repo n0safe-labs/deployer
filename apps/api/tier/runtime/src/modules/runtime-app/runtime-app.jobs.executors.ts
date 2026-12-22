@@ -1,5 +1,6 @@
 import { Effect, Option } from 'effect'
 
+import { runtimeAdminJobPayloadSchema } from '@deployer/node-agent-contracts/node/runtime-job'
 import type { RuntimeProcessPolicy } from '@deployer/runtime-app-contracts'
 
 import {
@@ -37,6 +38,7 @@ import {
     RUNTIME_APP_JOBS_TASK_MAX_OUTPUT_BYTES,
     classifyJobPayload,
     syntheticJobClaims,
+    taskJobPayloadSchema,
     type ScheduleJobPayload,
     type TaskJobPayload,
 } from './runtime-app.jobs.rules'
@@ -404,6 +406,131 @@ function executeTaskJob(
     })
 }
 
+function executeNodeTaskJob(
+    ctx: RuntimeAppJobExecutorContext,
+    policy: RuntimeProcessPolicy,
+    payload: TaskJobPayload
+): Effect.Effect<RuntimeAppJobExecutionResult, ExecutorFailure> {
+    return Effect.gen(function* () {
+        const image = yield* resolveTaskImage(ctx, payload)
+        const timeoutMs = Math.max(
+            100,
+            Math.min(
+                300_000,
+                payload.timeoutMs !== undefined
+                    ? Math.min(payload.timeoutMs, ctx.row.timeoutMs)
+                    : ctx.row.timeoutMs
+            )
+        )
+        const taskId = randomId()
+        const spec = yield* buildSpec(ctx, policy, {
+            name: `deployer-app-job-${taskId.slice(0, 8)}`,
+            image: image.image,
+            imageDigest: image.imageDigest,
+            command: payload.command,
+            env: payload.env,
+        })
+        const hardening = normalizeHardeningPolicy(policy)
+        const remotePayloadParsed = runtimeAdminJobPayloadSchema.safeParse({
+            kind: 'task',
+            image: `${image.image}@${image.imageDigest}`,
+            command: payload.command,
+            ...(payload.env === undefined ? {} : { env: payload.env }),
+            timeoutMs,
+            maxOutputBytes: RUNTIME_APP_JOBS_TASK_MAX_OUTPUT_BYTES,
+            networkMode: spec.HostConfig.NetworkMode,
+            ownershipLabels: spec.Labels,
+            hardening: {
+                runAsUid: hardening.runAsUid,
+                runAsGid: hardening.runAsGid,
+                pidsLimit: spec.HostConfig.PidsLimit,
+                memoryBytes: spec.HostConfig.Memory,
+                nanoCpus: spec.HostConfig.NanoCpus,
+            },
+        })
+        if (!remotePayloadParsed.success) {
+            return yield* Effect.fail(
+                invalidPayload('Invalid node-targeted job payload')
+            )
+        }
+        // The persisted row's node id is the tenant-safe target; payload node
+        // fields are never trusted over it.
+        const nodeId = ctx.row.nodeId ?? 'local'
+        const attempt = Math.max(1, ctx.row.attempts)
+        const response = yield* Effect.tryPromise({
+            try: async (signal) => {
+                signal.throwIfAborted()
+                const result = await ctx.nodeTransport.executeNodeTask({
+                    nodeId,
+                    jobId: ctx.row.id,
+                    payload: remotePayloadParsed.data,
+                    leaseOwner: ctx.row.leaseOwner ?? 'unknown',
+                    attempt,
+                    leaseMs: 30_000,
+                    idempotencyKey:
+                        ctx.row.idempotencyKey ??
+                        `runtime-job:${ctx.row.id}:${String(attempt)}`,
+                })
+                signal.throwIfAborted()
+                return result
+            },
+            catch: (cause) =>
+                new ExecutorFailure({
+                    code: 'job_executor_unavailable',
+                    dependency: 'node-admin-transport',
+                    manualPath: NODE_ADMIN_SOCKET_MANUAL_PATH,
+                    retryable: true,
+                    detailMessage:
+                        cause instanceof Error
+                            ? cause.message
+                            : 'Node admin transport is unavailable',
+                }),
+        })
+        if (!response.ok) {
+            return yield* Effect.fail(
+                new ExecutorFailure({
+                    code: response.code,
+                    dependency: response.dependency,
+                    manualPath: response.manualPath,
+                    retryable: response.retryable,
+                    detailMessage: response.message,
+                })
+            )
+        }
+        const result = response.result
+        if (result.timedOut) {
+            return yield* Effect.fail(
+                new ExecutorFailure({
+                    code: 'job_timed_out',
+                    dependency: 'job-executor',
+                    manualPath:
+                        'Operator → Runtime → jobs (increase timeoutMs or inspect task output)',
+                    retryable: true,
+                    detailMessage: `Job timed out after ${String(timeoutMs)}ms`,
+                })
+            )
+        }
+        if (result.exitCode !== 0) {
+            return yield* Effect.fail(
+                new ExecutorFailure({
+                    code: 'job_failed',
+                    dependency: 'job-executor',
+                    manualPath:
+                        'Operator → Runtime → jobs (inspect task output and retry)',
+                    retryable: true,
+                    detailMessage: `Job exited with code ${String(result.exitCode)}`,
+                })
+            )
+        }
+        return {
+            taskId: result.taskId,
+            exitCode: result.exitCode,
+            outputTruncated: result.outputTruncated,
+            timedOut: result.timedOut,
+        }
+    })
+}
+
 function loadJobPolicy(
     claims: ReturnType<typeof syntheticJobClaims>
 ): Effect.Effect<RuntimeProcessPolicy, ExecutorFailure> {
@@ -449,42 +576,15 @@ export function executeRuntimeAppJob(
         }
         const classified = classifyJobPayload(ctx.row.payload)
         if (classified.kind === 'node-task') {
-            const nodeId = ctx.row.nodeId ?? 'local'
-            const response = yield* Effect.tryPromise({
-                try: async (signal) => {
-                    signal.throwIfAborted()
-                    const result = await ctx.nodeTransport.executeNodeTask({
-                        nodeId,
-                        jobId: ctx.row.id,
-                        payload: ctx.row.payload,
-                    })
-                    signal.throwIfAborted()
-                    return result
-                },
-                catch: (cause) =>
-                    new ExecutorFailure({
-                        code: 'job_executor_unavailable',
-                        dependency: 'node-admin-transport',
-                        manualPath: NODE_ADMIN_SOCKET_MANUAL_PATH,
-                        retryable: false,
-                        detailMessage:
-                            cause instanceof Error
-                                ? cause.message
-                                : 'Node admin transport is unavailable',
-                    }),
-            })
-            if (!response.ok) {
+            const parsedPayload = taskJobPayloadSchema.safeParse(
+                ctx.row.payload
+            )
+            if (!parsedPayload.success) {
                 return yield* Effect.fail(
-                    new ExecutorFailure({
-                        code: response.code,
-                        dependency: response.dependency,
-                        manualPath: response.manualPath,
-                        retryable: false,
-                        detailMessage: response.message,
-                    })
+                    invalidPayload('Invalid node-targeted job payload')
                 )
             }
-            return response.result
+            return yield* executeNodeTaskJob(ctx, policy, parsedPayload.data)
         }
         if (classified.kind === 'unsupported') {
             return yield* Effect.fail(

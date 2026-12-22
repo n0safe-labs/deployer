@@ -200,15 +200,15 @@ export const APPROVAL_ACTION_POLICIES: Readonly<
         allowCapableBypass: false,
     },
     // Runtime-app supervised child workloads: creation and exec are high-risk container actions.
-    'process.create': {
-        actionType: 'process.create',
-        permission: 'container:exec',
+    'processes.create': {
+        actionType: 'processes.create',
+        permission: 'container:write',
         requiredApprovals: 1,
         ttlSec: 3_600,
         allowCapableBypass: false,
     },
-    'process.exec': {
-        actionType: 'process.exec',
+    'processes.exec': {
+        actionType: 'processes.exec',
         permission: 'container:exec',
         requiredApprovals: 1,
         ttlSec: 3_600,

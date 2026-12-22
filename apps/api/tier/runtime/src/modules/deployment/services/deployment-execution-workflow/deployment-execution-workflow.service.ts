@@ -63,6 +63,12 @@ import {
 
 import { DeploymentCommand } from '../deployment-command/deployment-command.service'
 import {
+    applyDeploymentRuntimeDoor,
+    resolveDeploymentRuntimeDoorTarget,
+    summarizeDeploymentRuntimeDoorOutcome,
+    type DeploymentRuntimeDoorApplyOutcome,
+} from '../runtime-door-provisioning/deployment-runtime-door.lifecycle'
+import {
     evaluateSecurityScan,
     resolveSecurityScanPolicy,
     skippedSecurityScan,
@@ -2375,6 +2381,78 @@ export class DeploymentExecutionWorkflowImpl {
                 })
             }
 
+            const runtimeDoorTarget =
+                mode.kind === 'deploy'
+                    ? resolveDeploymentRuntimeDoorTarget({
+                          runnerKind: runtimeRunnerKind,
+                          runtimeRunnerOptions: runtimeRunnerOptions ?? null,
+                      })
+                    : null
+            let runtimeDoorOutcome: DeploymentRuntimeDoorApplyOutcome | null =
+                null
+            if (runtimeDoorTarget !== null) {
+                runtimeDoorOutcome = await this.host.run(
+                    applyDeploymentRuntimeDoor({
+                        target: runtimeDoorTarget,
+                        organizationId:
+                            (deployment as { organizationId?: string | null })
+                                .organizationId ?? null,
+                        projectId: projectId ?? null,
+                        serviceId: deployment.serviceId,
+                        deploymentId,
+                        environment: deployment.environment,
+                        actorId:
+                            typeof deployment.triggeredBy === 'string'
+                                ? deployment.triggeredBy
+                                : null,
+                        image:
+                            artifact.containerImage ??
+                            runtimeExecutionInput.deployment
+                                .deploymentContainerImage ??
+                            deployment.containerImage ??
+                            '',
+                        replicas:
+                            runtimeExecutionInput.deployment.replicas ??
+                            runtimeRunnerOptions?.replicas ??
+                            1,
+                        servicePort:
+                            runtimeExecutionInput.deployment.servicePort ??
+                            runtimeExecutionInput.healthCheck?.port ??
+                            null,
+                        network:
+                            runtimeExecutionInput.deployment.network ?? null,
+                        deploymentName:
+                            runtimeRunnerOptions?.runner === 'kubernetes'
+                                ? (runtimeRunnerOptions.kubernetes
+                                      ?.deploymentName ?? null)
+                                : null,
+                    })
+                )
+                const refusedDoor = [
+                    runtimeDoorOutcome.runtimeDoorProvision,
+                    runtimeDoorOutcome.runtimeDoorReconcile,
+                ].find((result) => result !== null && !result.ok)
+                if (refusedDoor !== undefined && refusedDoor !== null) {
+                    await this.appendLog(deploymentId, {
+                        level: 'warn',
+                        message: `Runtime-door provisioning refused (${refusedDoor.refusalCode ?? 'refused'}): ${refusedDoor.reason ?? 'no reason recorded'}`,
+                        phase: 'deploying',
+                        step: 'runtime_door',
+                        stage: 'container_lifecycle',
+                        correlationId:
+                            observability?.correlationId ?? deploymentId,
+                        traceId: observability?.traceId,
+                        spanId: observability?.spanId,
+                        metadata: {
+                            provider: runtimeDoorTarget.provider,
+                            refusalCode: refusedDoor.refusalCode,
+                            dependency: refusedDoor.dependency,
+                            manualPath: refusedDoor.manualPath,
+                            structured: true,
+                        },
+                    })
+                }
+            }
             rolloutStarted = true
             const runtimeResult =
                 await this.executeRuntimeWithDeployRetryPolicy(
@@ -2514,6 +2592,14 @@ export class DeploymentExecutionWorkflowImpl {
                     ? {}
                     : { routeTarget: runtimeResult.routeTarget }),
                 healthGate: runtimeResult.healthGate,
+                ...(runtimeDoorOutcome === null
+                    ? {}
+                    : {
+                          runtimeDoorProvisioning:
+                              summarizeDeploymentRuntimeDoorOutcome(
+                                  runtimeDoorOutcome
+                              ),
+                      }),
                 convergencePolicy: {
                     ...convergenceResolution.config,
                     source: convergenceResolution.source,

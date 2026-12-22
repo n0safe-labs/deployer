@@ -1,3 +1,5 @@
+import { Effect } from 'effect'
+
 import type { WorkloadAssertionClaims } from '@deployer/runtime-app-contracts'
 
 import {
@@ -6,6 +8,19 @@ import {
     type ProcessLogEntry,
     type ProcessTaskRunResult,
 } from './runtime-app.g04.engine'
+import {
+    type RuntimeAppCosignEnforcePortShape,
+    type RuntimeAppCosignEnforceProbeResult,
+} from './runtime-app.process-cosign.port'
+import {
+    type RuntimeAppEgressDefaultDenyPortShape,
+    type RuntimeAppEgressDefaultDenyResult,
+} from './runtime-app.process-egress.port'
+import {
+    type RuntimeAppProcessApprovalInput,
+    type RuntimeAppProcessApprovalPortShape,
+    type RuntimeAppProcessApprovalResult,
+} from './runtime-app.process-approval.port'
 import type { RuntimeAppG04RepositoryShape } from './runtime-app.g04.repository'
 import {
     RUNTIME_APP_PROCESS_DEFAULT_POLICY,
@@ -1016,4 +1031,76 @@ export function makeFakeEngine(): FakeEngine {
         },
     }
     return engine
+}
+
+export function makeFakeCosignEnforcePort(
+    result: RuntimeAppCosignEnforceProbeResult = {
+        available: true,
+        reason: null,
+    }
+): {
+    readonly shape: RuntimeAppCosignEnforcePortShape
+    readonly probeCalls: () => number
+} {
+    let calls = 0
+    return {
+        probeCalls: () => calls,
+        shape: {
+            probe: () => {
+                calls += 1
+                return Effect.succeed(result)
+            },
+        },
+    }
+}
+
+const DEFAULT_FAKE_EGRESS_RESULT: RuntimeAppEgressDefaultDenyResult = {
+    enforced: true,
+    chain: 'DEPLOYER-EG-00000000',
+    mode: 'none',
+    serviceName: 'runtime-app-wl_1',
+    nodeId: 'node_a',
+    detail: 'default-deny egress chain enforced',
+}
+
+export function makeFakeEgressDefaultDenyPort(
+    result: RuntimeAppEgressDefaultDenyResult = DEFAULT_FAKE_EGRESS_RESULT
+): {
+    readonly shape: RuntimeAppEgressDefaultDenyPortShape
+    readonly calls: WorkloadAssertionClaims[]
+} {
+    const calls: WorkloadAssertionClaims[] = []
+    return {
+        calls,
+        shape: {
+            enforce: (claims) => {
+                calls.push(claims)
+                return Effect.succeed(result)
+            },
+        },
+    }
+}
+
+export function makeFakeProcessApprovalPort(
+    result:
+        | RuntimeAppProcessApprovalResult
+        | ((
+              input: RuntimeAppProcessApprovalInput
+          ) => RuntimeAppProcessApprovalResult) = { allowed: true }
+): {
+    readonly shape: RuntimeAppProcessApprovalPortShape
+    readonly calls: RuntimeAppProcessApprovalInput[]
+} {
+    const calls: RuntimeAppProcessApprovalInput[] = []
+    return {
+        calls,
+        shape: {
+            requireAction: (input) => {
+                calls.push(input)
+                const outcome =
+                    typeof result === 'function' ? result(input) : result
+                return Effect.succeed(outcome)
+            },
+        },
+    }
 }

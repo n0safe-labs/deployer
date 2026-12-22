@@ -131,9 +131,10 @@ function nodeAgentRuntimeOptions(): {
     runtimeSocketPath?: string
     runtimeVolume?: string
 } {
-    const runtimeEnabled = ['true', '1'].includes(
-        (process.env.NODE_AGENT_RUNTIME_ENABLED ?? '').trim().toLowerCase()
-    )
+    const raw = (process.env.NODE_AGENT_RUNTIME_ENABLED ?? '')
+        .trim()
+        .toLowerCase()
+    const runtimeEnabled = raw === '' || raw === 'true' || raw === '1'
     const runtimeSocketPath =
         process.env.NODE_AGENT_RUNTIME_SOCKET?.trim() ?? undefined
     const runtimeVolume =

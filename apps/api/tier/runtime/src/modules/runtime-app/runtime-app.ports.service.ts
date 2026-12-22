@@ -23,8 +23,12 @@ import {
     RuntimeAppPortExposurePort,
     RUNTIME_APP_PORT_EXPOSURE_DEPENDENCY,
     RUNTIME_APP_PORT_EXPOSURE_MANUAL_PATH,
+    type RuntimeAppPortExposureOutcome,
     type RuntimeAppPortExposurePortShape,
     type RuntimeAppPortExposureRefusal,
+    type RuntimeAppPortExposureRequirements,
+    type RuntimeAppPortExposureResult,
+    type RuntimeAppPortRevokeResult,
 } from './runtime-app.ports.exposure'
 import {
     RuntimeAppPortsRepository,
@@ -49,6 +53,7 @@ export type RuntimeAppPortsRequirements =
     | RuntimeAppPortsRepository
     | RuntimeAppPortLeasesService
     | RuntimeAppPortExposurePort
+    | RuntimeAppPortExposureRequirements
     | RuntimeAppPortLeasesRequirements
 
 export type RuntimeAppPortsServiceOptions = {
@@ -282,45 +287,112 @@ export class RuntimeAppPortsService extends Context.Service<
             claims: WorkloadAssertionClaims,
             publication: RuntimePortPublicationRecord,
             publicHost: string
-        ): Promise<
-            | {
-                  readonly ok: true
-                  readonly provider: string
-                  readonly routeId: string
-                  readonly routeName: string
-              }
-            | {
-                  readonly ok: false
-                  readonly refusal: RuntimeAppPortExposureRefusal
-              }
+        ): Effect.Effect<
+            RuntimeAppPortExposureResult,
+            never,
+            RuntimeAppPortExposureRequirements
         > {
-            return port
-                .expose({ claims, publication, publicHost })
-                .catch(() => ({
-                    ok: false as const,
-                    refusal: exposureRefusal(
-                        'Ingress provider call failed while exposing the public port'
-                    ),
-                }))
+            const failed = (message: string): RuntimeAppPortExposureResult => ({
+                ok: false,
+                refusal: exposureRefusal(message),
+            })
+            return Effect.suspend(() => {
+                let outcome: RuntimeAppPortExposureOutcome<RuntimeAppPortExposureResult>
+                try {
+                    outcome = port.expose({ claims, publication, publicHost })
+                } catch {
+                    return Effect.succeed(
+                        failed(
+                            'Ingress provider call failed while exposing the public port'
+                        )
+                    )
+                }
+                if (Effect.isEffect(outcome)) {
+                    return (
+                        outcome as Effect.Effect<
+                            RuntimeAppPortExposureResult,
+                            never,
+                            RuntimeAppPortExposureRequirements
+                        >
+                    ).pipe(
+                        Effect.catch(() =>
+                            Effect.succeed(
+                                failed(
+                                    'Ingress provider call failed while exposing the public port'
+                                )
+                            )
+                        )
+                    )
+                }
+                return Effect.tryPromise({
+                    try: () => outcome as Promise<RuntimeAppPortExposureResult>,
+                    catch: () => 'ingress_provider_call_failed' as const,
+                }).pipe(
+                    Effect.catch(() =>
+                        Effect.succeed(
+                            failed(
+                                'Ingress provider call failed while exposing the public port'
+                            )
+                        )
+                    )
+                )
+            })
         }
 
         private callRevoke(
             port: RuntimeAppPortExposurePortShape,
             claims: WorkloadAssertionClaims,
             publication: RuntimePortPublicationRecord
-        ): Promise<
-            | { readonly ok: true }
-            | {
-                  readonly ok: false
-                  readonly refusal: RuntimeAppPortExposureRefusal
-              }
+        ): Effect.Effect<
+            RuntimeAppPortRevokeResult,
+            never,
+            RuntimeAppPortExposureRequirements
         > {
-            return port.revoke({ claims, publication }).catch(() => ({
-                ok: false as const,
-                refusal: exposureRefusal(
-                    'Ingress provider call failed while revoking the public port route'
-                ),
-            }))
+            const failed = (message: string): RuntimeAppPortRevokeResult => ({
+                ok: false,
+                refusal: exposureRefusal(message),
+            })
+            return Effect.suspend(() => {
+                let outcome: RuntimeAppPortExposureOutcome<RuntimeAppPortRevokeResult>
+                try {
+                    outcome = port.revoke({ claims, publication })
+                } catch {
+                    return Effect.succeed(
+                        failed(
+                            'Ingress provider call failed while revoking the public port route'
+                        )
+                    )
+                }
+                if (Effect.isEffect(outcome)) {
+                    return (
+                        outcome as Effect.Effect<
+                            RuntimeAppPortRevokeResult,
+                            never,
+                            RuntimeAppPortExposureRequirements
+                        >
+                    ).pipe(
+                        Effect.catch(() =>
+                            Effect.succeed(
+                                failed(
+                                    'Ingress provider call failed while revoking the public port route'
+                                )
+                            )
+                        )
+                    )
+                }
+                return Effect.tryPromise({
+                    try: () => outcome as Promise<RuntimeAppPortRevokeResult>,
+                    catch: () => 'ingress_provider_call_failed' as const,
+                }).pipe(
+                    Effect.catch(() =>
+                        Effect.succeed(
+                            failed(
+                                'Ingress provider call failed while revoking the public port route'
+                            )
+                        )
+                    )
+                )
+            })
         }
 
         listPorts(
@@ -838,8 +910,11 @@ export class RuntimeAppPortsService extends Context.Service<
                                   publicPort: row.publicPort,
                               }),
                           }
-                const result = yield* Effect.promise(() =>
-                    this.callExpose(exposure, claims, effectiveRow, publicHost)
+                const result = yield* this.callExpose(
+                    exposure,
+                    claims,
+                    effectiveRow,
+                    publicHost
                 )
                 if (!result.ok) {
                     const refusal = result.refusal
@@ -981,8 +1056,10 @@ export class RuntimeAppPortsService extends Context.Service<
                 }
                 let routeRevokedAt: Date | null = null
                 if (row.status === 'exposed') {
-                    const revoked = yield* Effect.promise(() =>
-                        this.callRevoke(exposure, claims, row)
+                    const revoked = yield* this.callRevoke(
+                        exposure,
+                        claims,
+                        row
                     )
                     if (!revoked.ok) {
                         const refusal = revoked.refusal
@@ -1114,8 +1191,10 @@ export class RuntimeAppPortsService extends Context.Service<
                     let revokeRefusal: RuntimeAppPortExposureRefusal | null =
                         null
                     if (row.status === 'exposed') {
-                        const result = yield* Effect.promise(() =>
-                            this.callRevoke(exposure, claims, row)
+                        const result = yield* this.callRevoke(
+                            exposure,
+                            claims,
+                            row
                         )
                         if (result.ok) {
                             revoked += 1

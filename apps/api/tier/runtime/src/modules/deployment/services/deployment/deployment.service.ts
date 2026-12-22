@@ -217,6 +217,10 @@ import {
     type PreviewRunPlan,
 } from '../preview-run/preview-run.plan'
 import { PreviewTeardownService } from '../preview-teardown/preview-teardown.service'
+import {
+    deleteDeploymentRuntimeDoor,
+    resolveDeploymentRuntimeDoorTarget,
+} from '../runtime-door-provisioning/deployment-runtime-door.lifecycle'
 import { decidePromotion } from '../promotion-decision/promotion-decision'
 import { resolveSecretEnvironment } from '../secret-environment/secret-environment'
 import { resolveSecretReferencesInEnvironment } from '../secret-environment/secret-reference-resolution'
@@ -6111,6 +6115,33 @@ export class DeploymentServiceImpl {
                     return yield* teardown.teardownResources(id)
                 })
             )
+            const runtimeDoorTarget = resolveDeploymentRuntimeDoorTarget({
+                releaseManifest: isRecord(deployment.releaseManifest)
+                    ? deployment.releaseManifest
+                    : null,
+            })
+            if (runtimeDoorTarget !== null) {
+                const projectId =
+                    await this.deploymentRepository.getServiceProjectId(
+                        deployment.serviceId
+                    )
+                await this.host.runUnwrapped(
+                    deleteDeploymentRuntimeDoor({
+                        target: runtimeDoorTarget,
+                        organizationId:
+                            (
+                                deployment as {
+                                    organizationId?: string | null
+                                }
+                            ).organizationId ?? null,
+                        projectId,
+                        serviceId: deployment.serviceId,
+                        deploymentId: id,
+                        environment: deployment.environment,
+                        actorId: requesterId,
+                    })
+                )
+            }
             await this.deploymentRepository.delete(id)
         })
     }

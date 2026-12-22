@@ -30,6 +30,12 @@ import {
 } from '@deployer/node-agent-container'
 import { EnvService } from '@deployer/shared/config/env/env.module'
 
+import {
+    planTierReplicas,
+    planTierRollingUpdate,
+    tierReplicaFlags,
+} from '../replica-policy/tier-replica-policy'
+
 /**
  * The tier apps that perform operator actions on their node's agent over the admin door — direct evidence only:
  * `fleet` performs operator door calls (via `MeshCoreModule`) and reads/writes `ClusterSettings` (via
@@ -67,7 +73,9 @@ export function tierRuntimeDoorProvisioning(
     env: NodeJS.ProcessEnv = process.env
 ): TierRuntimeDoorProvisioning {
     const raw = env.NODE_AGENT_RUNTIME_ENABLED?.trim().toLowerCase()
-    if (raw !== 'true' && raw !== '1') return { enabled: false }
+    const enabled =
+        raw === undefined || raw === '' || raw === 'true' || raw === '1'
+    if (!enabled) return { enabled: false }
     const socketPath =
         env.NODE_AGENT_RUNTIME_SOCKET?.trim() ?? NODE_AGENT_RUNTIME_SOCKET_PATH
     if (
@@ -191,79 +199,14 @@ export interface ScheduledApp {
     port: number
 }
 
-/**
- * How the tier is allowed to scale, read from the deployment environment.
- *
- * These flags are not in the shared `apiEnvSchema` yet (B05 integration note): the provisioner only forwards them,
- * and the apps read their own copy. Defaults describe a single-node install: no HA, and `local` SSE fan-out.
- */
-export type TierReplicaFlags = {
-    readonly ha: boolean
-    readonly statelessReplicas: number
-    readonly statefulReplicas: number
-    readonly sseFanout: 'local' | 'redis'
-}
-
-/** Apps whose request handling holds no stream: safe to replicate whenever HA is on. */
-const STATELESS_TIER_APPS: ReadonlySet<string> = new Set([
-    'health',
-    'identity',
-    'project',
-])
-
-/** Read the HA flags from an environment record (the process's own, by default). Pure, so a spec can drive it. */
-export function tierReplicaFlags(
-    env: NodeJS.ProcessEnv = process.env
-): TierReplicaFlags {
-    const count = (raw: string | undefined, fallback: number): number => {
-        if (raw === undefined || raw.trim() === '') return fallback
-        const parsed = Number(raw)
-        return Number.isFinite(parsed) && parsed >= 1
-            ? Math.trunc(parsed)
-            : fallback
-    }
-    const flag = (raw: string | undefined): boolean =>
-        raw !== undefined &&
-        ['1', 'true', 'yes', 'on'].includes(raw.trim().toLowerCase())
-
-    return {
-        ha: flag(env.DEPLOYER_TIER_HA),
-        statelessReplicas: count(env.DEPLOYER_TIER_STATELESS_REPLICAS, 2),
-        statefulReplicas: count(env.DEPLOYER_TIER_STATEFUL_REPLICAS, 2),
-        sseFanout:
-            env.DEPLOYER_SSE_FANOUT?.trim().toLowerCase() === 'redis'
-                ? 'redis'
-                : 'local',
-    }
-}
-
-/**
- * How many replicas one tier app gets.
- *
- * ── WHY STATELESS APPS SCALE FIRST ──────────────────────────────────────────
- * `health`, `identity` and `project` answer request/response calls and keep no per-client stream, so HA means simply
- * running `statelessReplicas` of them behind the service VIP. Their singleton duties (migrations, the default admin,
- * supervisor convergence) are already leader-gated by `ControlPlaneLeaderService`, so extra replicas cannot double-run
- * them.
- *
- * ── WHY SSE APPS STAY AT ONE UNTIL FAN-OUT EXISTS ───────────────────────────
- * `bff`, `fleet` and `runtime` hold SSE streams and an in-memory event bus. A second replica without a shared bus
- * splits events: a subscriber connected to replica A never sees an event published on replica B, and a streaming
- * response started on a task that is then rolled disappears. `DEPLOYER_SSE_FANOUT=redis` is the operator's statement
- * that the shared fan-out is wired, and only then do these apps take `statefulReplicas`. The singleton duties inside
- * them are leader-gated either way, so this is about event delivery, not about double execution.
- *
- * An app outside the catalog is treated as stateful: the conservative answer for a name this file does not know.
- */
-export function planTierReplicas(app: string, flags: TierReplicaFlags): number {
-    if (!flags.ha) return 1
-    if (STATELESS_TIER_APPS.has(app))
-        return Math.max(1, Math.trunc(flags.statelessReplicas))
-    // `bff`, `fleet`, `runtime` — and any name this file does not know, the conservative answer.
-    if (flags.sseFanout === 'redis')
-        return Math.max(1, Math.trunc(flags.statefulReplicas))
-    return 1
-}
+export {
+    planTierReplicas,
+    tierReplicaFlags,
+} from '../replica-policy/tier-replica-policy'
+export type {
+    TierReplicaFlags,
+    TierSseFanout,
+} from '../replica-policy/tier-replica-policy'
 
 /**
  * Schedules the BFF + the five services as SWARM SERVICES.
@@ -488,15 +431,20 @@ class ServicesTierProvisionerImpl {
             )
         }
 
+        const flags = tierReplicaFlags()
+        const replicas = planTierReplicas(app.bareName, flags)
+        const rolling = planTierRollingUpdate(replicas, {
+            sseFanout: flags.sseFanout,
+        })
         const spec: SwarmServiceSpecInput = {
             name: app.name,
             image,
             mode: 'replicated',
             // HA is opt-in and stateful-aware: `planTierReplicas` keeps an SSE app at ONE
-            // unless the operator has wired the Redis fan-out that makes a second replica
-            // correct. Singleton duties are leader-gated either way, so the decision here
-            // is about event delivery, not about double execution.
-            replicas: planTierReplicas(app.bareName, tierReplicaFlags()),
+            // unless the operator has wired a shared fan-out (redis or postgres) that makes a
+            // second replica correct. Singleton duties are leader-gated either way, so the
+            // decision here is about event delivery, not about double execution.
+            replicas,
             env: this.appEnvironment(app, managedWeb, version),
             // ── ROOT, FOR THE ENGINE SOCKET ─────────────────────────────────
             // THE ENGINE SOCKET IS `root:docker`, and a SWARM SERVICE CANNOT be
@@ -533,21 +481,16 @@ class ServicesTierProvisionerImpl {
                     '--spider',
                     `http://127.0.0.1:${String(app.port)}/health`,
                 ],
-                intervalMs: 10_000,
-                timeoutMs: 5_000,
-                retries: 3,
-                startPeriodMs: 30_000,
+                intervalMs: rolling.health.intervalMs,
+                timeoutMs: rolling.health.timeoutMs,
+                retries: rolling.health.retries,
+                startPeriodMs: rolling.health.startPeriodMs,
             },
-            // start-first + rollback: the replacement starts before the old task stops, and the engine restores the
-            // previous task when the new one does not come up. `parallelism: 1` keeps the tier convergent one app at a
-            // time instead of rolling every failed image at once.
-            updateConfig: {
-                parallelism: 1,
-                delayMs: 0,
-                order: 'start-first',
-                failureAction: 'rollback',
-            },
-            stopGracePeriodSeconds: 10,
+            // The pure rolling policy bounds parallelism and adds a delay/drain window for multi-replica apps,
+            // while keeping the single-replica converged config unchanged. Rollback restores the previous task
+            // when a replacement does not come up.
+            updateConfig: rolling.updateConfig,
+            stopGracePeriodSeconds: rolling.drain.stopGracePeriodSeconds,
             // `vip`: the BFF dials one stable address per service and the swarm
             // balances across replicas. State is per-service and reached through the
             // database, never through a specific task, so no task affinity is needed.

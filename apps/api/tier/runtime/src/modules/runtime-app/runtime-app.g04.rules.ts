@@ -399,10 +399,16 @@ export type RuntimeAppG04AuditEvent = {
 }
 
 export type RuntimeAppG04ConfigShape = {
+    /**
+     * @deprecated Legacy env toggle kept for sidecar hardening compatibility.
+     * Runtime-app process gates use the real capability ports instead.
+     */
     readonly cosignEnforceAvailable: boolean
+    /** @deprecated Legacy env toggle kept for sidecar hardening compatibility. */
     readonly egressDefaultDenyAvailable: boolean
     readonly imagePolicyAvailable: boolean
-    readonly approvalWorkflowAvailable: boolean
+    /** @deprecated Dead toggle; approval workflow availability is enforced by the real approval port. */
+    readonly approvalWorkflowAvailable?: boolean
     readonly workloadNetworkPrefix: string
     readonly eventRetentionHours: number
     readonly now?: () => Date
@@ -412,7 +418,6 @@ export const DEFAULT_G04_CONFIG: RuntimeAppG04ConfigShape = {
     cosignEnforceAvailable: false,
     egressDefaultDenyAvailable: false,
     imagePolicyAvailable: true,
-    approvalWorkflowAvailable: false,
     workloadNetworkPrefix: 'deployer-svc-',
     eventRetentionHours: RUNTIME_APP_EVENT_RETENTION_HOURS,
 }
@@ -427,8 +432,6 @@ export function resolveG04Config(
             env.RUNTIME_APP_EGRESS_DEFAULT_DENY_AVAILABLE === 'true',
         imagePolicyAvailable:
             env.RUNTIME_APP_IMAGE_POLICY_AVAILABLE !== 'false',
-        approvalWorkflowAvailable:
-            env.RUNTIME_APP_APPROVAL_WORKFLOW_AVAILABLE === 'true',
         workloadNetworkPrefix:
             env.RUNTIME_APP_WORKLOAD_NETWORK_PREFIX ?? 'deployer-svc-',
         eventRetentionHours:

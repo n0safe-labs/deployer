@@ -8,10 +8,10 @@ rbac:
     create: true
 
 runtime:
-    # Explicit workload runtime socket door switch, off by default so the
-    # operator opts in. The runner also requires an explicit hostPath
+    # Explicit workload runtime socket door switch, enabled by default; set
+    # false to opt out. The runner also requires an explicit hostPath
     # (KUBERNETES_RUNTIME_DOOR_HOST_PATH) when enabled.
-    enabled: false
+    enabled: true
     socketPath: /run/deployer-runtime/runtime.sock
     tokenPath: /run/deployer-runtime-token/token
     volumeName: deployer-node-runtime

@@ -34,6 +34,7 @@ import {
     HostnameDnsResolver,
     RuntimeAppHostnameRoutePort,
     type HostnameRouteRefusal,
+    type RuntimeAppHostnameRouteRequirements,
 } from './runtime-app.network.hostname-port'
 import {
     RuntimeAppNetworkRepository,
@@ -75,6 +76,7 @@ export type RuntimeAppNetworkServiceRequirements =
     | RuntimeAppNetworkRepository
     | HostnameDnsResolver
     | RuntimeAppHostnameRoutePort
+    | RuntimeAppHostnameRouteRequirements
 
 export type RuntimeAppNetworkServiceShape = {
     readonly listUrls: (

@@ -326,7 +326,7 @@ services:
             # Workload runtime door: explicit, off by default. When enabled the
             # agent publishes the socket/token in the dedicated named volume and
             # workloads mount it at /run/deployer-runtime.
-            NODE_AGENT_RUNTIME_ENABLED: ${NODE_AGENT_RUNTIME_ENABLED:-false}
+            NODE_AGENT_RUNTIME_ENABLED: ${NODE_AGENT_RUNTIME_ENABLED:-true}
             NODE_AGENT_RUNTIME_SOCKET: ${NODE_AGENT_RUNTIME_SOCKET:-/run/deployer-runtime/runtime.sock}
             NODE_AGENT_RUNTIME_VOLUME: ${NODE_AGENT_RUNTIME_VOLUME:-deployer-node-runtime}
             NODE_AGENT_RUNTIME_TOKEN_PATH: ${NODE_AGENT_RUNTIME_TOKEN_PATH:-/run/deployer-runtime-token/token}

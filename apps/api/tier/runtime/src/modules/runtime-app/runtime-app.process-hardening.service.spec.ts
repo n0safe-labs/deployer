@@ -21,7 +21,10 @@ import {
 } from './runtime-app.g04.rules'
 import {
     G04_TEST_IMAGE,
+    makeFakeCosignEnforcePort,
+    makeFakeEgressDefaultDenyPort,
     makeFakeEngine,
+    makeFakeProcessApprovalPort,
     makeMemoryG04Repository,
     testClaims,
     type FakeEngine,
@@ -34,6 +37,9 @@ import {
     type MemoryProcessPolicyRepository,
     type RuntimeAppProcessPolicyRecord,
 } from './runtime-app.process-policy.repository'
+import { RuntimeAppCosignEnforcePort } from './runtime-app.process-cosign.port'
+import { RuntimeAppEgressDefaultDenyPort } from './runtime-app.process-egress.port'
+import { RuntimeAppProcessApprovalPort } from './runtime-app.process-approval.port'
 import { RuntimeAppProcessesService } from './runtime-app.processes.service'
 
 const NOW = new Date('2026-01-05T00:00:00.000Z')
@@ -60,7 +66,19 @@ function makeHarness(options: { readonly withPolicyRepo?: boolean } = {}) {
     let context = Context.empty().pipe(
         Context.add(RuntimeAppG04Repository, repo),
         Context.add(ProcessEnginePort, engine),
-        Context.add(RuntimeAppG04Config, config)
+        Context.add(RuntimeAppG04Config, config),
+        Context.add(
+            RuntimeAppCosignEnforcePort,
+            makeFakeCosignEnforcePort().shape
+        ),
+        Context.add(
+            RuntimeAppEgressDefaultDenyPort,
+            makeFakeEgressDefaultDenyPort().shape
+        ),
+        Context.add(
+            RuntimeAppProcessApprovalPort,
+            makeFakeProcessApprovalPort().shape
+        )
     )
     if (policyRepo !== undefined) {
         context = context.pipe(
