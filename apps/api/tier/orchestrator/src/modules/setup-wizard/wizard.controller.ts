@@ -8,7 +8,7 @@ import type {
     SetupPostSetupVerification,
     SetupProbeDbResult,
 } from '@deployer/contracts-entities'
-import { procedure } from '@deployer/nest-effect'
+import { accessPublic, procedure } from '@deployer/nest-effect'
 import { EnvService } from '@deployer/shared/config/env/env.module'
 import {
     resolveSetupClaimToken,
@@ -153,16 +153,24 @@ export class WizardController {
 
     @Implement(setupAppContract.getState)
     getState() {
-        return procedure(setupAppContract.getState).handler(() =>
-            this.state.getState()
-        )
+        return procedure(setupAppContract.getState)
+            .use(
+                accessPublic(
+                    'pre-account setup wizard; the setup claim token gates the setup host'
+                )
+            )
+            .handler(() => this.state.getState())
     }
 
     @Implement(setupAppContract.getNodeStatus)
     getNodeStatus() {
-        return procedure(setupAppContract.getNodeStatus).handler(() =>
-            this.state.getNodeStatus()
-        )
+        return procedure(setupAppContract.getNodeStatus)
+            .use(
+                accessPublic(
+                    'pre-account setup wizard; the setup claim token gates the setup host'
+                )
+            )
+            .handler(() => this.state.getNodeStatus())
     }
 
     /**
@@ -174,15 +182,19 @@ export class WizardController {
      */
     @Implement(setupAppContract.getPreflight)
     getPreflight() {
-        return procedure(setupAppContract.getPreflight).handler(
-            async ({ context }) => {
+        return procedure(setupAppContract.getPreflight)
+            .use(
+                accessPublic(
+                    'pre-account setup wizard; the setup claim token gates the setup host'
+                )
+            )
+            .handler(async ({ context }) => {
                 // Claim only: a bookmarked setup host must still be able to SHOW
                 // the `already-installed` row (and its fix), which a 409 would
                 // replace with a bare error.
                 this.assertClaim(Reflect.get(context, 'request'))
                 return await this.preflight.run()
-            }
-        )
+            })
     }
 
     // ─── Mesh onboarding (answered LOCALLY, through the node door) ──────────
@@ -190,41 +202,58 @@ export class WizardController {
     /** This node's mesh state. The agent's socket is local, so the API is not involved. */
     @Implement(setupAppContract.getMeshStatus)
     getMeshStatus() {
-        return procedure(setupAppContract.getMeshStatus).handler(() =>
-            this.mesh.getStatus()
-        )
+        return procedure(setupAppContract.getMeshStatus)
+            .use(
+                accessPublic(
+                    'pre-account setup wizard; the setup claim token gates the setup host'
+                )
+            )
+            .handler(() => this.mesh.getStatus())
     }
 
     /** Redeem an invite token. A refusal is an answer, not an error. */
     @Implement(setupAppContract.joinMesh)
     joinMesh() {
-        return procedure(setupAppContract.joinMesh).handler(
-            async ({ input }) => ({
+        return procedure(setupAppContract.joinMesh)
+            .use(
+                accessPublic(
+                    'pre-account setup wizard; the setup claim token gates the setup host'
+                )
+            )
+            .handler(async ({ input }) => ({
                 status: 201 as const,
                 headers: {},
                 body: await this.mesh.join(input),
-            })
-        )
+            }))
     }
 
     /** Issue a one-time invite for another node. */
     @Implement(setupAppContract.issueMeshToken)
     issueMeshToken() {
-        return procedure(setupAppContract.issueMeshToken).handler(
-            async ({ input }) => ({
+        return procedure(setupAppContract.issueMeshToken)
+            .use(
+                accessPublic(
+                    'pre-account setup wizard; the setup claim token gates the setup host'
+                )
+            )
+            .handler(async ({ input }) => ({
                 status: 201 as const,
                 headers: {},
                 body: await this.mesh.issueToken(input),
-            })
-        )
+            }))
     }
 
     // ─── Probes (forwarded — they need the API) ─────────────────────────────
 
     @Implement(setupAppContract.probeDatabase)
     probeDatabase() {
-        return procedure(setupAppContract.probeDatabase).handler(
-            async ({ input }) => ({
+        return procedure(setupAppContract.probeDatabase)
+            .use(
+                accessPublic(
+                    'pre-account setup wizard; the setup claim token gates the setup host'
+                )
+            )
+            .handler(async ({ input }) => ({
                 status: 201 as const,
                 headers: {},
                 body: await this.forwardJson<ProbeDbBody>(
@@ -232,8 +261,7 @@ export class WizardController {
                     'POST',
                     input
                 ),
-            })
-        )
+            }))
     }
 
     // ─── Trigger (OPENS THE GATE, then forwards) ────────────────────────────
@@ -274,8 +302,13 @@ export class WizardController {
      */
     @Implement(setupAppContract.triggerInitialize)
     triggerInitialize() {
-        return procedure(setupAppContract.triggerInitialize).handler(
-            async ({ input, context }) => {
+        return procedure(setupAppContract.triggerInitialize)
+            .use(
+                accessPublic(
+                    'pre-account setup wizard; the setup claim token gates the setup host'
+                )
+            )
+            .handler(async ({ input, context }) => {
                 // SEC-012 / SETUP-002 — this surface is anonymous, so it must stop
                 // being a mutation surface once the node has a platform. The API
                 // refuses the forwarded trigger too, but that is too late for the
@@ -315,8 +348,7 @@ export class WizardController {
                     headers: {},
                     body: { accepted: true, delivered },
                 }
-            }
-        )
+            })
     }
 
     /**
@@ -414,24 +446,39 @@ export class WizardController {
      */
     @Implement(setupAppContract.getInitializeStream)
     getInitializeStream() {
-        return procedure(setupAppContract.getInitializeStream).handler(() =>
-            this.stream.orchestratedStream(this.orchestration)
-        )
+        return procedure(setupAppContract.getInitializeStream)
+            .use(
+                accessPublic(
+                    'pre-account setup wizard; the setup claim token gates the setup host'
+                )
+            )
+            .handler(() => this.stream.orchestratedStream(this.orchestration))
     }
 
     // ─── Post-setup hints (forwarded) ───────────────────────────────────────
 
     @Implement(setupAppContract.listPostSetupHints)
     listPostSetupHints() {
-        return procedure(setupAppContract.listPostSetupHints).handler(() =>
-            this.forwardJson('/setup/post-setup/hints', 'GET', undefined)
-        )
+        return procedure(setupAppContract.listPostSetupHints)
+            .use(
+                accessPublic(
+                    'pre-account setup wizard; the setup claim token gates the setup host'
+                )
+            )
+            .handler(() =>
+                this.forwardJson('/setup/post-setup/hints', 'GET', undefined)
+            )
     }
 
     @Implement(setupAppContract.dismissPostSetupHint)
     dismissPostSetupHint() {
-        return procedure(setupAppContract.dismissPostSetupHint).handler(
-            async ({ input }) => ({
+        return procedure(setupAppContract.dismissPostSetupHint)
+            .use(
+                accessPublic(
+                    'pre-account setup wizard; the setup claim token gates the setup host'
+                )
+            )
+            .handler(async ({ input }) => ({
                 status: 201 as const,
                 headers: {},
                 body: await this.forwardJson<{ ok: boolean }>(
@@ -439,8 +486,7 @@ export class WizardController {
                     'POST',
                     input
                 ),
-            })
-        )
+            }))
     }
 
     // ─── Where the operator goes next (forwarded) ───────────────────────────
@@ -459,8 +505,13 @@ export class WizardController {
      */
     @Implement(setupAppContract.getPostSetupDestination)
     getPostSetupDestination() {
-        return procedure(setupAppContract.getPostSetupDestination).handler(
-            async () => {
+        return procedure(setupAppContract.getPostSetupDestination)
+            .use(
+                accessPublic(
+                    'pre-account setup wizard; the setup claim token gates the setup host'
+                )
+            )
+            .handler(async () => {
                 try {
                     return await this.forwardJson<SetupPostSetupDestination>(
                         '/setup/post-setup/destination',
@@ -479,8 +530,7 @@ export class WizardController {
                         managedWebEnabled: false,
                     }
                 }
-            }
-        )
+            })
     }
 
     // ─── Proof that the platform really answers (forwarded) ─────────────────
@@ -498,14 +548,20 @@ export class WizardController {
      */
     @Implement(setupAppContract.getPostSetupVerification)
     getPostSetupVerification() {
-        return procedure(setupAppContract.getPostSetupVerification).handler(
-            async () =>
-                await this.forwardJson<SetupPostSetupVerification>(
-                    '/setup/post-setup/verification',
-                    'GET',
-                    undefined
+        return procedure(setupAppContract.getPostSetupVerification)
+            .use(
+                accessPublic(
+                    'pre-account setup wizard; the setup claim token gates the setup host'
                 )
-        )
+            )
+            .handler(
+                async () =>
+                    await this.forwardJson<SetupPostSetupVerification>(
+                        '/setup/post-setup/verification',
+                        'GET',
+                        undefined
+                    )
+            )
     }
 
     // ─── Recovery ───────────────────────────────────────────────────────────
@@ -523,55 +579,61 @@ export class WizardController {
      */
     @Implement(setupAppContract.retryHandover)
     retryHandover() {
-        return procedure(setupAppContract.retryHandover).handler(async () => {
-            const current = this.phase.current()
-            if (current.phase !== 'failed') {
-                return {
-                    status: 201 as const,
-                    headers: {},
-                    body: { accepted: false },
-                }
-            }
-
-            const failedPhase = current.failedPhase
-            this.logger.log(
-                `Operator asked to retry failed setup (failed phase: ${failedPhase ?? 'unknown'})`
+        return procedure(setupAppContract.retryHandover)
+            .use(
+                accessPublic(
+                    'pre-account setup wizard; the setup claim token gates the setup host'
+                )
             )
-            this.orchestration.clearFailure()
-            this.phase.reset()
+            .handler(async () => {
+                const current = this.phase.current()
+                if (current.phase !== 'failed') {
+                    return {
+                        status: 201 as const,
+                        headers: {},
+                        body: { accepted: false },
+                    }
+                }
 
-            // ── PHASE-AWARE RETRY ────────────────────────────────────────
-            // A failure before the gate belongs to the cluster bootstrap:
-            // re-entering `launching` there would start a handover for a
-            // swarm that was never founded. Re-open the gate instead, which
-            // re-runs the same cluster branch the first apply used.
-            if (
-                failedPhase === null ||
-                failedPhase === 'clustering' ||
-                failedPhase === 'collecting' ||
-                failedPhase === 'awaiting'
-            ) {
-                await this.gate.open(this.gate.triggerPayload())
+                const failedPhase = current.failedPhase
+                this.logger.log(
+                    `Operator asked to retry failed setup (failed phase: ${failedPhase ?? 'unknown'})`
+                )
+                this.orchestration.clearFailure()
+                this.phase.reset()
+
+                // ── PHASE-AWARE RETRY ────────────────────────────────────────
+                // A failure before the gate belongs to the cluster bootstrap:
+                // re-entering `launching` there would start a handover for a
+                // swarm that was never founded. Re-open the gate instead, which
+                // re-runs the same cluster branch the first apply used.
+                if (
+                    failedPhase === null ||
+                    failedPhase === 'clustering' ||
+                    failedPhase === 'collecting' ||
+                    failedPhase === 'awaiting'
+                ) {
+                    await this.gate.open(this.gate.triggerPayload())
+                    return {
+                        status: 201 as const,
+                        headers: {},
+                        body: { accepted: true },
+                    }
+                }
+
+                // Everything after the gate re-enters the handover pipeline. It
+                // records `provisioning`/`handover` itself; `launching` is the
+                // edge it subscribes to, so retrying is ONE way to run it.
+                this.phase.record(
+                    'launching',
+                    `Retrying setup after the ${failedPhase} phase failed`
+                )
                 return {
                     status: 201 as const,
                     headers: {},
                     body: { accepted: true },
                 }
-            }
-
-            // Everything after the gate re-enters the handover pipeline. It
-            // records `provisioning`/`handover` itself; `launching` is the
-            // edge it subscribes to, so retrying is ONE way to run it.
-            this.phase.record(
-                'launching',
-                `Retrying setup after the ${failedPhase} phase failed`
-            )
-            return {
-                status: 201 as const,
-                headers: {},
-                body: { accepted: true },
-            }
-        })
+            })
     }
 
     // ─── Forwarding helper ──────────────────────────────────────────────────
