@@ -495,7 +495,7 @@ describe('KubernetesApiClient pods and metrics', () => {
         const urls: string[] = []
         const fetchImpl = vi.fn((input: string) => {
             urls.push(input)
-            if (input.includes('metrics.k8s.io')) {
+            if (new URL(input).pathname.startsWith('/apis/metrics.k8s.io/')) {
                 return Promise.resolve(
                     jsonResponse({
                         items: [
@@ -551,7 +551,7 @@ describe('KubernetesApiClient pods and metrics', () => {
         const urls: string[] = []
         const fetchImpl = vi.fn((input: string) => {
             urls.push(input)
-            if (input.includes('metrics.k8s.io')) {
+            if (new URL(input).pathname.startsWith('/apis/metrics.k8s.io/')) {
                 return Promise.resolve(
                     new Response('not-json', { status: 200 })
                 )

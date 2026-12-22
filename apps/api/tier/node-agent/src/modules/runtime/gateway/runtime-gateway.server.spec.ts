@@ -7,6 +7,7 @@ import {
     type ServerResponse,
 } from 'node:http'
 import { request as httpsRequest } from 'node:https'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { Effect } from 'effect'
@@ -106,7 +107,7 @@ afterEach(async () => {
 })
 
 const freshDir = (prefix = 'runtime-gateway-server-') => {
-    const dir = mkdtempSync(join('/private/tmp', prefix))
+    const dir = mkdtempSync(join(tmpdir(), prefix))
     dirs.push(dir)
     return dir
 }
@@ -913,7 +914,7 @@ describe('RuntimeGatewayServer proxy', () => {
 
     it('maps a missing upstream socket to a typed 503 and non-stream timeouts to 504', async () => {
         const missing = await startGateway({
-            upstreamSocketPath: '/private/tmp/does-not-exist-runtime.sock',
+            upstreamSocketPath: join(tmpdir(), 'does-not-exist-runtime.sock'),
         })
         if (!missing.started.ok) throw new Error('expected listener')
         const session = await missing.run(

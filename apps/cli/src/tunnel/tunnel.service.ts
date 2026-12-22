@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from 'node:crypto'
+import { randomBytes, randomInt, randomUUID } from 'node:crypto'
 
 import { createORPCClient } from '@orpc/client'
 import { OpenAPILink } from '@orpc/openapi/fetch'
@@ -293,10 +293,9 @@ export function assertTunnelUrl(tunnelUrl: string): string {
 /** 12-char Crockford base32, grouped for the terminal. */
 export function mintPairingCode(): string {
     const alphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
-    const bytes = randomBytes(12)
     let code = ''
-    for (const byte of bytes) {
-        const character = alphabet[byte % alphabet.length] ?? '0'
+    for (let index = 0; index < 12; index += 1) {
+        const character = alphabet[randomInt(alphabet.length)] ?? '0'
         code += character
     }
     return code
