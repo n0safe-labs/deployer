@@ -31,7 +31,7 @@ PRODUCT_DIR=$(cd -- "${SCRIPT_DIR}/.." && pwd)
 COMPOSE_FILE="${PRODUCT_DIR}/infra/docker/compose/docker-compose.prod.yml"
 ENV_FILE="${PRODUCT_DIR}/.env"
 BACKUP_DIR="${PRODUCT_DIR}/backups"
-MIGRATIONS_DIR="${PRODUCT_DIR}/packages/nest/schema/migrations/global"
+MIGRATIONS_DIR="${PRODUCT_DIR}/packages/schema/migrations/global"
 
 PROJECT_NAME=""
 DRY_RUN=0
