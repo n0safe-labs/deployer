@@ -35,12 +35,12 @@ jobs:
     timeout-minutes: 15
     continue-on-error: true
     outputs:
-      execution_started: ${{ steps.task.outputs.execution-started || 'false' }}
+      execution_started: ${{ steps.task.outputs.execution_started || 'false' }}
       execution_result: ${{ steps.task.outputs.result || 'unknown' }}
     steps:
       - name: Infrastructure / Validate Compose and scripts
         id: task
-        uses: n0safe-labs/.github/actions/run-ci-command@025eba1dd8ec088c4931d8965f7e834539c8755a
+        uses: n0safe-labs/.github/actions/run-ci-command@994a45b70bbb5d5b9311f3206b9819b244f8efbb
         with:
           runner-kind: blacksmith
           command: |
@@ -76,7 +76,7 @@ jobs:
       - name: Fallback / Compose and scripts on GitHub-hosted
         id: fallback_compose
         if: ${{ needs.compose.outputs.execution_started != 'true' }}
-        uses: n0safe-labs/.github/actions/run-ci-command@025eba1dd8ec088c4931d8965f7e834539c8755a
+        uses: n0safe-labs/.github/actions/run-ci-command@994a45b70bbb5d5b9311f3206b9819b244f8efbb
         with:
           runner-kind: github
           command: |
