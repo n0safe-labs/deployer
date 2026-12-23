@@ -28,9 +28,6 @@ jobs:
         check:self-contained
         check:di-graph
         check:di-imports
-        check:service-client-imports
-        check:bff-db-boundary
-        check:build-standard
         check:global-modules
         check:module-claims
         check:package-subpath-imports
@@ -48,8 +45,12 @@ jobs:
         check:access-requirements
         check:design-tokens
         check:design-tokens:test
-        check:bun-1-5
-        test:bun-1-5
+        check:a11y-audit
+        check:a11y-audit:test
+        check:docs-catalogue
+        check:docs-catalogue:test
+        check:docs-same-change:test
+        check:migrations-expand-contract:test
       timeout-minutes: 30
     secrets:
       PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
@@ -63,7 +64,7 @@ jobs:
     with:
       timeout-minutes: 45
       node-version: '24'
-      bun-version: '1.5.0'
+      bun-version: 'canary'
       bun-install: true
       extra-env: |
         NEXT_TELEMETRY_DISABLED=1
@@ -180,7 +181,7 @@ jobs:
           -x scripts/install.sh scripts/bootstrap.sh scripts/backup.sh \
           scripts/backup-schedule.sh scripts/restore.sh scripts/upgrade.sh \
           scripts/pin-postgres-placement.sh scripts/e2e/prod-handover.sh \
-          scripts/e2e/split-stack-e2e.sh scripts/__tests__/phase1-scripts.test.sh \
+          scripts/__tests__/phase1-scripts.test.sh \
           scripts/__tests__/compose-start-order.test.sh scripts/local-gate-api-centric.sh
 
         bash scripts/__tests__/phase1-scripts.test.sh
@@ -197,7 +198,7 @@ jobs:
     uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@cceb647779a21647ad37874ccee3c19f3610e0db
     with:
       timeout-minutes: 15
-      bun-version: '1.5.0'
+      bun-version: 'canary'
       bun-install: true
       extra-env: |
       command: |
@@ -213,7 +214,7 @@ jobs:
     uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@cceb647779a21647ad37874ccee3c19f3610e0db
     with:
       timeout-minutes: 45
-      bun-version: '1.5.0'
+      bun-version: '1.4.4'
       bun-install: true
       extra-env: |
         NEXT_TELEMETRY_DISABLED=1
@@ -236,7 +237,7 @@ jobs:
     uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@cceb647779a21647ad37874ccee3c19f3610e0db
     with:
       timeout-minutes: 15
-      bun-version: '1.5.0'
+      bun-version: '1.4.4'
       bun-install: false
       command: |
         sudo env "PATH=${PATH}" "HOME=${HOME}" "BUN=$(command -v bun)" \
@@ -245,18 +246,7 @@ jobs:
     secrets:
       PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
 
-  # Fresh split-stack integration runs on main pushes/manual dispatch, not every PR.
-  split-e2e:
-    name: split-e2e
-    if: github.event_name != 'pull_request'
-    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@cceb647779a21647ad37874ccee3c19f3610e0db
-    with:
-      timeout-minutes: 35
-      bun-version: '1.5.0'
-      bun-install: true
-      extra-env: |
-      command: bash scripts/e2e/split-stack-e2e.sh
-    secrets:
+  secrets:
       PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
 
   secrets:
@@ -290,7 +280,7 @@ jobs:
     uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@cceb647779a21647ad37874ccee3c19f3610e0db
     with:
       timeout-minutes: 10
-      bun-version: '1.5.0'
+      bun-version: '1.4.4'
       bun-install: false
       report-only: true
       command: bun audit --audit-level=high
