@@ -1,0 +1,114 @@
+name: ci-infrastructure
+on:
+  workflow_call:
+    secrets:
+      PACKAGES_TOKEN:
+        required: false
+      TURBO_TOKEN:
+        required: false
+      TURBO_TEAM:
+        required: false
+permissions:
+  contents: read
+  packages: read
+jobs:
+  terraform:
+    name: Terraform provider
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: packages/terraform-provider/go.mod
+          cache-dependency-path: packages/terraform-provider/go.sum
+      - name: Go test
+        working-directory: packages/terraform-provider
+        run: go test ./...
+      - name: Go vet
+        working-directory: packages/terraform-provider
+        run: go vet ./...
+
+  compose:
+    name: Compose and scripts
+    runs-on: blacksmith-2vcpu-ubuntu-2604
+    timeout-minutes: 15
+    continue-on-error: true
+    outputs:
+      execution_started: ${{ steps.task.outputs.execution_started || 'false' }}
+      execution_result: ${{ steps.task.outputs.result || 'unknown' }}
+    steps:
+      - name: Infrastructure / Validate Compose and scripts
+        id: task
+        uses: n0safe-labs/.github/actions/run-ci-command@994a45b70bbb5d5b9311f3206b9819b244f8efbb
+        with:
+          runner-kind: blacksmith
+          command: |
+            ci_group "Compose / Production stack" docker compose -f infra/docker/compose/docker-compose.prod.yml --profile all config -q
+            ci_group "Compose / Services development stack" docker compose -f infra/docker/compose/docker-compose.services.dev.yml --profile all config -q
+            ci_group "Quality / ShellCheck" docker run --rm -v "${PWD}:/repo" -w /repo koalaman/shellcheck:stable \
+              -x scripts/install.sh scripts/bootstrap.sh scripts/backup.sh \
+              scripts/backup-schedule.sh scripts/restore.sh scripts/upgrade.sh \
+              scripts/pin-postgres-placement.sh scripts/e2e/prod-handover.sh \
+              scripts/__tests__/phase1-scripts.test.sh \
+              scripts/__tests__/compose-start-order.test.sh scripts/local-gate-api-centric.sh
+            ci_group "Tests / Phase-1 script self-test" bash scripts/__tests__/phase1-scripts.test.sh
+            ci_group "Tests / Compose start order" bash scripts/__tests__/compose-start-order.test.sh
+            ci_group "Quality / GitHub Actions workflow lint" docker run --rm -v "${PWD}:/repo" -w /repo rhysd/actionlint:1.7.10 \
+              -color .github/workflows/ci.yml .github/workflows/ci-verification.yml \
+              .github/workflows/ci-build.yml .github/workflows/ci-infrastructure.yml \
+              .github/workflows/ci-security.yml .github/workflows/ci-e2e.yml \
+              .github/workflows-disabled/deploy.yml.disabled
+          working-directory: .
+          fetch-depth: 1
+          packages-token: ${{ secrets.PACKAGES_TOKEN || github.token }}
+          turbo-token: ${{ secrets.TURBO_TOKEN }}
+          turbo-team: ${{ secrets.TURBO_TEAM }}
+        continue-on-error: true
+
+  runner_finalize:
+    name: Runner / Startup fallback and final status
+    needs: [terraform, compose]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Fallback / Compose and scripts on GitHub-hosted
+        id: fallback_compose
+        if: ${{ needs.compose.outputs.execution_started != 'true' }}
+        uses: n0safe-labs/.github/actions/run-ci-command@994a45b70bbb5d5b9311f3206b9819b244f8efbb
+        with:
+          runner-kind: github
+          command: |
+            ci_group "Compose / Production stack" docker compose -f infra/docker/compose/docker-compose.prod.yml --profile all config -q
+            ci_group "Compose / Services development stack" docker compose -f infra/docker/compose/docker-compose.services.dev.yml --profile all config -q
+            ci_group "Quality / ShellCheck" docker run --rm -v "${PWD}:/repo" -w /repo koalaman/shellcheck:stable \
+              -x scripts/install.sh scripts/bootstrap.sh scripts/backup.sh \
+              scripts/backup-schedule.sh scripts/restore.sh scripts/upgrade.sh \
+              scripts/pin-postgres-placement.sh scripts/e2e/prod-handover.sh \
+              scripts/__tests__/phase1-scripts.test.sh \
+              scripts/__tests__/compose-start-order.test.sh scripts/local-gate-api-centric.sh
+            ci_group "Tests / Phase-1 script self-test" bash scripts/__tests__/phase1-scripts.test.sh
+            ci_group "Tests / Compose start order" bash scripts/__tests__/compose-start-order.test.sh
+            ci_group "Quality / GitHub Actions workflow lint" docker run --rm -v "${PWD}:/repo" -w /repo rhysd/actionlint:1.7.10 \
+              -color .github/workflows/ci.yml .github/workflows/ci-verification.yml \
+              .github/workflows/ci-build.yml .github/workflows/ci-infrastructure.yml \
+              .github/workflows/ci-security.yml .github/workflows/ci-e2e.yml \
+              .github/workflows-disabled/deploy.yml.disabled
+          working-directory: .
+          fetch-depth: 1
+          packages-token: ${{ secrets.PACKAGES_TOKEN || github.token }}
+          turbo-token: ${{ secrets.TURBO_TOKEN }}
+          turbo-team: ${{ secrets.TURBO_TEAM }}
+        continue-on-error: true
+      - name: Result / Validate Compose and scripts
+        env:
+          COMPOSE_STARTED: ${{ needs.compose.outputs.execution_started || 'false' }}
+          COMPOSE_RESULT: ${{ needs.compose.outputs.execution_result || 'unknown' }}
+          COMPOSE_FALLBACK: ${{ steps.fallback_compose.outputs.result || 'not-run' }}
+        run: |
+          set -euo pipefail
+          if [ "$COMPOSE_STARTED" = "true" ] && [ "$COMPOSE_RESULT" = "success" ]; then exit 0; fi
+          if [ "$COMPOSE_STARTED" != "true" ] && [ "$COMPOSE_FALLBACK" = "success" ]; then exit 0; fi
+          echo "::error::Infrastructure / Compose and scripts did not complete successfully"
+          exit 1
