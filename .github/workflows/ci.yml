@@ -1,4 +1,6 @@
-# Deployer CI: verification only. It never deploys, pushes images or publishes packages.
+# Deployer CI: one runner job for the full suite, plus startup-only failover.
+# Keeping checks as native steps makes the Actions graph compact without hiding
+# individual check names, durations, or failures in a composite action.
 name: ci
 
 on:
@@ -19,237 +21,711 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Shared verification slices. The org wrapper tries Blacksmith first and
-  # falls back to GitHub-hosted Ubuntu only when no Blacksmith step starts.
-  checks:
-    name: Verification / Static checks
-    uses: n0safe-labs/.github/.github/workflows/bun-ci-failover.yml@e0c79d4d75a014664c431675f9b381ab348614ef
-    with:
-      scripts: |
-        check:self-contained
-        check:di-graph
-        check:di-imports
-        check:global-modules
-        check:module-claims
-        check:package-subpath-imports
-        check:contract-errors
-        check:contract-implementations
-        check:repo-scope
-        check:service-surface-parity
-        check:swarm:cli-lock
-        check:effect-runtime
-        check-env
-        check:quality-ratchet
-        check:abort-signal
-        check:dashboard-polling
-        check:dashboard-polling:test
-        check:access-requirements
-        check:design-tokens
-        check:design-tokens:test
-        check:a11y-audit
-        check:a11y-audit:test
-        check:docs-catalogue
-        check:docs-catalogue:test
-        check:docs-same-change:test
-        check:migrations-expand-contract:test
-      timeout-minutes: 30
-    secrets:
-      PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
+  primary:
+    name: CI / Full suite / Blacksmith
+    runs-on: blacksmith-2vcpu-ubuntu-2604
+    timeout-minutes: 180
+    continue-on-error: true
+    outputs:
+      execution_started: ${{ steps.started.outputs.value || 'false' }}
+      execution_result: ${{ steps.summary.outputs.value || 'unknown' }}
+    env:
+      CI_RUNNER_KIND: blacksmith
+      NEXT_TELEMETRY_DISABLED: '1'
+      TURBO_TELEMETRY_DISABLED: '1'
+      DO_NOT_TRACK: '1'
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
       TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
+      TURBO_CACHE_DIR: ${{ github.workspace }}/.turbo-cache
+      GITHUB_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || 'origin/rewrite-v3' }}
+      GITHUB_BASE_REF: ${{ github.base_ref }}
+    steps: &ci_steps
+      - name: Runner / Mark started
+        id: started
+        run: echo "value=true" >> "$GITHUB_OUTPUT"
 
-  build:
-    name: Build / Applications and documentation
-    needs: checks
-    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@e0c79d4d75a014664c431675f9b381ab348614ef
-    with:
-      timeout-minutes: 45
-      command-title: Build packages, runtime checks and documentation
-      node-version: '24'
-      bun-version: 'canary'
-      bun-install: true
-      extra-env: |
-        NEXT_TELEMETRY_DISABLED=1
-        GITHUB_BASE_SHA=${{ github.event.pull_request.base.sha || github.event.before || 'origin/rewrite-v3' }}
-        GITHUB_BASE_REF=${{ github.base_ref }}
-      command: |
-        ci_group "Build / Workspace packages" bun run test:build
-        ci_group "Verification / Runtime protocol" bash -euo pipefail -c '
+      - name: Source / Checkout (Blacksmith)
+        id: checkout_blacksmith
+        if: ${{ env.CI_RUNNER_KIND == 'blacksmith' }}
+        uses: useblacksmith/checkout@v1
+        with:
+          fetch-depth: 0
+        continue-on-error: true
+
+      - name: Source / Checkout (GitHub-hosted)
+        id: checkout_github
+        if: ${{ env.CI_RUNNER_KIND == 'github' }}
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+        continue-on-error: true
+
+      - name: Toolchain / Setup Node.js 24
+        id: setup_node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+        continue-on-error: true
+
+      - name: Toolchain / Setup Bun and install dependencies
+        id: setup_bun
+        uses: n0safe-labs/.github/actions/setup-bun@main
+        with:
+          bun-version: canary
+          working-directory: .
+          frozen-lockfile: true
+          node-auth-token: ${{ secrets.PACKAGES_TOKEN || github.token }}
+        continue-on-error: true
+
+      - name: Cache / Restore Turborepo
+        id: restore_turbo
+        if: ${{ steps.setup_bun.outcome == 'success' }}
+        uses: n0safe-labs/.github/actions/cache-restore@main
+        with:
+          prefix: turbo
+          paths: .turbo-cache
+        continue-on-error: true
+
+      - name: Cache / Restore Next.js
+        id: restore_next
+        if: ${{ steps.setup_bun.outcome == 'success' }}
+        uses: n0safe-labs/.github/actions/cache-restore@main
+        with:
+          prefix: next
+          paths: apps/*/.next/cache
+        continue-on-error: true
+
+      - name: Verification / check:self-contained
+        id: check_self_contained
+        if: ${{ steps.setup_bun.outcome == 'success' }}
+        run: |
+          bun run check:self-contained
+        timeout-minutes: 10
+        continue-on-error: true
+
+      - name: Verification / check:di-graph
+        id: check_di_graph
+        if: ${{ steps.setup_bun.outcome == 'success' }}
+        run: |
+          bun run check:di-graph
+        timeout-minutes: 10
+        continue-on-error: true
+
+      - name: Verification / check:di-imports
+        id: check_di_imports
+        if: ${{ steps.setup_bun.outcome == 'success' }}
+        run: |
+          bun run check:di-imports
+        timeout-minutes: 10
+        continue-on-error: true
+
+      - name: Verification / check:global-modules
+        id: check_global_modules
+        if: ${{ steps.setup_bun.outcome == 'success' }}
+        run: |
+          bun run check:global-modules
+        timeout-minutes: 10
+        continue-on-error: true
+
+      - name: Verification / check:module-claims
+        id: check_module_claims
+        if: ${{ steps.setup_bun.outcome == 'success' }}
+        run: |
+          bun run check:module-claims
+        timeout-minutes: 10
+        continue-on-error: true
+
+      - name: Verification / check:package-subpath-imports
+        id: check_package_subpath_imports
+        if: ${{ steps.setup_bun.outcome == 'success' }}
+        run: |
+          bun run check:package-subpath-imports
+        timeout-minutes: 10
+        continue-on-error: true
+
+      - name: Verification / check:contract-errors
+        id: check_contract_errors
+        if: ${{ steps.setup_bun.outcome == 'success' }}
+        run: |
+          bun run check:contract-errors
+        timeout-minutes: 10
+        continue-on-error: true
+
+      - name: Verification / check:contract-implementations
+        id: check_contract_implementations
+        if: ${{ steps.setup_bun.outcome == 'success' }}
+        run: |
+          bun run check:contract-implementations
+        timeout-minutes: 10
+        continue-on-error: true
+
+      - name: Verification / check:repo-scope
+        id: check_repo_scope
+        if: ${{ steps.setup_bun.outcome == 'success' }}
+        run: |
+          bun run check:repo-scope
+        timeout-minutes: 10
+        continue-on-error: true
+
+      - name: Verification / check:service-surface-parity
+        id: check_service_surface_parity
+        if: ${{ steps.setup_bun.outcome == 'success' }}
+        run: |
+          bun run check:service-surface-parity
+        timeout-minutes: 10
+        continue-on-error: true
+
+      - name: Verification / check:swarm:cli-lock
+        id: check_swarm_cli_lock
+        if: ${{ steps.setup_bun.outcome == 'success' }}
+        run: |
+          bun run check:swarm:cli-lock
+        timeout-minutes: 10
+        continue-on-error: true
+
+      - name: Verification / check:effect-runtime
+        id: check_effect_runtime
+        if: ${{ steps.setup_bun.outcome == 'success' }}
+        run: |
+          bun run check:effect-runtime
+        timeout-minutes: 10
+        continue-on-error: true
+
+      - name: Verification / check-env
+        id: check_env
+        if: ${{ steps.setup_bun.outcome == 'success' }}
+        run: |
+          bun run check-env
+        timeout-minutes: 10
+        continue-on-error: true
+
+      - name: Verification / check:quality-ratchet
+        id: check_quality_ratchet
+        if: ${{ steps.setup_bun.outcome == 'success' }}
+        run: |
+          bun run check:quality-ratchet
+        timeout-minutes: 10
+        continue-on-error: true
+
+      - name: Verification / check:abort-signal
+        id: check_abort_signal
+        if: ${{ steps.setup_bun.outcome == 'success' }}
+        run: |
+          bun run check:abort-signal
+        timeout-minutes: 10
+        continue-on-error: true
+
+      - name: Verification / check:dashboard-polling
+        id: check_dashboard_polling
+        if: ${{ steps.setup_bun.outcome == 'success' }}
+        run: |
+          bun run check:dashboard-polling
+        timeout-minutes: 10
+        continue-on-error: true
+
+      - name: Verification / check:dashboard-polling:test
+        id: check_dashboard_polling_test
+        if: ${{ steps.setup_bun.outcome == 'success' }}
+        run: |
+          bun run check:dashboard-polling:test
+        timeout-minutes: 20
+        continue-on-error: true
+
+      - name: Verification / check:access-requirements
+        id: check_access_requirements
+        if: ${{ steps.setup_bun.outcome == 'success' }}
+        run: |
+          bun run check:access-requirements
+        timeout-minutes: 10
+        continue-on-error: true
+
+      - name: Verification / check:design-tokens
+        id: check_design_tokens
+        if: ${{ steps.setup_bun.outcome == 'success' }}
+        run: |
+          bun run check:design-tokens
+        timeout-minutes: 10
+        continue-on-error: true
+
+      - name: Verification / check:design-tokens:test
+        id: check_design_tokens_test
+        if: ${{ steps.setup_bun.outcome == 'success' }}
+        run: |
+          bun run check:design-tokens:test
+        timeout-minutes: 20
+        continue-on-error: true
+
+      - name: Verification / check:a11y-audit
+        id: check_a11y_audit
+        if: ${{ steps.setup_bun.outcome == 'success' }}
+        run: |
+          bun run check:a11y-audit
+        timeout-minutes: 10
+        continue-on-error: true
+
+      - name: Verification / check:a11y-audit:test
+        id: check_a11y_audit_test
+        if: ${{ steps.setup_bun.outcome == 'success' }}
+        run: |
+          bun run check:a11y-audit:test
+        timeout-minutes: 20
+        continue-on-error: true
+
+      - name: Verification / check:docs-catalogue
+        id: check_docs_catalogue
+        if: ${{ steps.setup_bun.outcome == 'success' }}
+        run: |
+          bun run check:docs-catalogue
+        timeout-minutes: 10
+        continue-on-error: true
+
+      - name: Verification / check:docs-catalogue:test
+        id: check_docs_catalogue_test
+        if: ${{ steps.setup_bun.outcome == 'success' }}
+        run: |
+          bun run check:docs-catalogue:test
+        timeout-minutes: 20
+        continue-on-error: true
+
+      - name: Verification / check:docs-same-change:test
+        id: check_docs_same_change_test
+        if: ${{ steps.setup_bun.outcome == 'success' }}
+        run: |
+          bun run check:docs-same-change:test
+        timeout-minutes: 20
+        continue-on-error: true
+
+      - name: Verification / check:migrations-expand-contract:test
+        id: check_migrations_expand_contract_test
+        if: ${{ steps.setup_bun.outcome == 'success' }}
+        run: |
+          bun run check:migrations-expand-contract:test
+        timeout-minutes: 20
+        continue-on-error: true
+
+      - name: Build / Workspace packages
+        id: workspace_build
+        if: ${{ steps.setup_bun.outcome == 'success' }}
+        run: |
+          bun run test:build
+        timeout-minutes: 45
+        continue-on-error: true
+
+      - name: Verification / check:protocol-drift
+        id: protocol_drift
+        if: ${{ steps.setup_bun.outcome == 'success' }}
+        run: |
           bun run check:protocol-drift
+        timeout-minutes: 20
+        continue-on-error: true
+
+      - name: Verification / test:runtime-protocol
+        id: runtime_protocol
+        if: ${{ steps.setup_bun.outcome == 'success' }}
+        run: |
           bun run test:runtime-protocol
+        timeout-minutes: 20
+        continue-on-error: true
+
+      - name: Verification / test:runtime-conformance
+        id: runtime_conformance
+        if: ${{ steps.setup_bun.outcome == 'success' }}
+        run: |
           bun run test:runtime-conformance
+        timeout-minutes: 20
+        continue-on-error: true
+
+      - name: Verification / check:runtime-raw-protocol
+        id: runtime_raw_protocol
+        if: ${{ steps.setup_bun.outcome == 'success' }}
+        run: |
           bun run check:runtime-raw-protocol
+        timeout-minutes: 20
+        continue-on-error: true
+
+      - name: Verification / docs:api:check:runtime
+        id: runtime_api_docs
+        if: ${{ steps.setup_bun.outcome == 'success' }}
+        run: |
           bun run docs:api:check:runtime
-        '
-        ci_group "Verification / Database migration contract" bun --bun scripts/g05/check-migrations-expand-contract.ts --base origin/rewrite-v3
-        ci_group "Verification / Documentation same-change guard" bun run check:docs-same-change -- --base "$GITHUB_BASE_SHA"
-        ci_group "Build / Documentation site" bash -euo pipefail -c '
-          cd apps/doc
+        timeout-minutes: 20
+        continue-on-error: true
+
+      - name: Verification / Database migration expand-contract
+        id: migration_expand_contract
+        if: ${{ steps.setup_bun.outcome == 'success' }}
+        run: |
+          bun run check:migrations-expand-contract -- --base origin/rewrite-v3
+        timeout-minutes: 10
+        continue-on-error: true
+
+      - name: Verification / Documentation same-change guard
+        id: docs_same_change
+        if: ${{ steps.setup_bun.outcome == 'success' }}
+        run: |
+          bun run check:docs-same-change -- --base "$GITHUB_BASE_SHA"
+        timeout-minutes: 10
+        continue-on-error: true
+
+      - name: Build / Documentation site
+        id: documentation_build
+        if: ${{ steps.setup_bun.outcome == 'success' }}
+        working-directory: apps/doc
+        run: |
           DOC_WEBPACK=1 NODE_ENV=production node node_modules/next/dist/bin/next build --webpack
-        '
-    secrets:
-      PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
-      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
-      TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
+        timeout-minutes: 45
+        continue-on-error: true
 
-  tests:
-    name: Verification / Tests and formatting
-    uses: n0safe-labs/.github/.github/workflows/bun-ci-failover.yml@e0c79d4d75a014664c431675f9b381ab348614ef
-    needs: checks
-    with:
-      scripts: |
-        format:check
-        check:test-ratchet
-      timeout-minutes: 45
-    secrets:
-      PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
-      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
-      TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
+      - name: Verification / Formatting
+        id: format_check
+        if: ${{ steps.setup_bun.outcome == 'success' }}
+        run: |
+          bun run format:check
+        timeout-minutes: 30
+        continue-on-error: true
 
-  architecture:
-    name: Verification / Architecture boundaries
-    uses: n0safe-labs/.github/.github/workflows/bun-ci-failover.yml@e0c79d4d75a014664c431675f9b381ab348614ef
-    needs: checks
-    with:
-      scripts: |
-        lint:architecture
-      timeout-minutes: 30
-    secrets:
-      PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
-      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
-      TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
+      - name: Verification / Test ratchet
+        id: test_ratchet
+        if: ${{ steps.setup_bun.outcome == 'success' }}
+        run: |
+          bun run check:test-ratchet
+        timeout-minutes: 15
+        continue-on-error: true
 
-  terraform:
-    name: Infrastructure / Terraform provider
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - name: Verification / Architecture boundaries
+        id: architecture
+        if: ${{ steps.setup_bun.outcome == 'success' }}
+        run: |
+          bun run lint:architecture
+        timeout-minutes: 30
+        continue-on-error: true
+
+      - name: Toolchain / Setup Go from provider go.mod
+        id: setup_go
+        uses: actions/setup-go@v5
         with:
           go-version-file: packages/terraform-provider/go.mod
           cache-dependency-path: packages/terraform-provider/go.sum
-      - name: Go test
+        continue-on-error: true
+
+      - name: Infrastructure / Terraform provider tests
+        id: go_test
+        if: ${{ steps.setup_go.outcome == 'success' }}
         working-directory: packages/terraform-provider
-        run: go test ./...
-      - name: Go vet
+        run: |
+          go test ./...
+        timeout-minutes: 15
+        continue-on-error: true
+
+      - name: Infrastructure / Terraform provider vet
+        id: go_vet
+        if: ${{ steps.setup_go.outcome == 'success' }}
         working-directory: packages/terraform-provider
-        run: go vet ./...
+        run: |
+          go vet ./...
+        timeout-minutes: 15
+        continue-on-error: true
 
-  infra:
-    name: Infrastructure / Compose and scripts
-    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@e0c79d4d75a014664c431675f9b381ab348614ef
-    with:
-      timeout-minutes: 15
-      command-title: Validate Compose, shell scripts and GitHub workflows
-      command: |
-        ci_group "Compose / Production stack" docker compose -f infra/docker/compose/docker-compose.prod.yml --profile all config -q
-        ci_group "Compose / Services development stack" docker compose -f infra/docker/compose/docker-compose.services.dev.yml --profile all config -q
-        ci_group "Quality / ShellCheck" docker run --rm -v "${PWD}:/repo" -w /repo koalaman/shellcheck:stable \
-          -x scripts/install.sh scripts/bootstrap.sh scripts/backup.sh \
-          scripts/backup-schedule.sh scripts/restore.sh scripts/upgrade.sh \
-          scripts/pin-postgres-placement.sh scripts/e2e/prod-handover.sh \
-          scripts/__tests__/phase1-scripts.test.sh \
-          scripts/__tests__/compose-start-order.test.sh scripts/local-gate-api-centric.sh
-        ci_group "Tests / Phase-1 script self-test" bash scripts/__tests__/phase1-scripts.test.sh
-        ci_group "Tests / Compose start order" bash scripts/__tests__/compose-start-order.test.sh
-        ci_group "Quality / GitHub Actions workflow lint" docker run --rm -v "${PWD}:/repo" -w /repo rhysd/actionlint:1.7.7 \
-          -color .github/workflows/ci.yml .github/workflows-disabled/deploy.yml.disabled
-    secrets:
-      PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
+      - name: Infrastructure / Production Compose configuration
+        id: compose_prod
+        run: |
+          docker compose -f infra/docker/compose/docker-compose.prod.yml --profile all config -q
+        timeout-minutes: 10
+        continue-on-error: true
 
-  hosted-setup-e2e:
-    name: E2E / Hosted setup
-    needs: build
-    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@e0c79d4d75a014664c431675f9b381ab348614ef
-    with:
-      timeout-minutes: 15
-      command-title: Hosted setup browser test
-      bun-version: 'canary'
-      bun-install: true
-      extra-env: |
-      command: |
-        ci_group "Browser / Install Chromium" bunx playwright install --with-deps chromium
-        ci_group "E2E / Run hosted setup tests" bun --cwd packages/e2e-hosted run test
-    secrets:
-      PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
+      - name: Infrastructure / Services development Compose configuration
+        id: compose_services
+        run: |
+          docker compose -f infra/docker/compose/docker-compose.services.dev.yml --profile all config -q
+        timeout-minutes: 10
+        continue-on-error: true
 
-  # Opt-in dashboard browser suite and performance budgets.
-  dashboard-e2e:
-    name: E2E / Dashboard
-    if: github.event_name == 'workflow_dispatch' && vars.DEPLOYER_E2E_DASHBOARD == 'true'
-    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@e0c79d4d75a014664c431675f9b381ab348614ef
-    with:
-      timeout-minutes: 45
-      command-title: Dashboard build, browser tests and performance budgets
-      bun-version: '1.4.4'
-      bun-install: true
-      extra-env: |
-        NEXT_TELEMETRY_DISABLED=1
-        API_URL=http://127.0.0.1:43107
-        NEXT_PUBLIC_API_URL=http://127.0.0.1:43107
-      command: |
-        ci_group "Build / Dashboard" bun --cwd apps/dashboard run build
-        ci_group "Budget / Client bundle" bun apps/dashboard/perf/check-bundle-budget.ts
-        ci_group "Browser / Install Chromium" bunx playwright install --with-deps chromium
-        ci_group "E2E / Dashboard browser suite" env DASHBOARD_E2E_COMMAND='bun run start' DASHBOARD_E2E_PERF=1 bun --cwd packages/e2e-dashboard run test:e2e
-        ci_group "Budget / Web vitals" bun apps/dashboard/perf/check-web-vitals.ts
-    secrets:
-      PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
+      - name: Infrastructure / ShellCheck
+        id: shellcheck
+        run: |
+          docker run --rm -v "${PWD}:/repo" -w /repo koalaman/shellcheck:stable -x \
+            scripts/install.sh scripts/bootstrap.sh scripts/backup.sh \
+            scripts/backup-schedule.sh scripts/restore.sh scripts/upgrade.sh \
+            scripts/pin-postgres-placement.sh scripts/e2e/prod-handover.sh \
+            scripts/__tests__/phase1-scripts.test.sh \
+            scripts/__tests__/compose-start-order.test.sh scripts/local-gate-api-centric.sh
+        timeout-minutes: 10
+        continue-on-error: true
 
-  # NET-099: privileged NAT traversal is not part of every PR.
-  nat-e2e:
-    name: E2E / NAT traversal
-    if: github.event_name != 'pull_request'
-    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@e0c79d4d75a014664c431675f9b381ab348614ef
-    with:
-      timeout-minutes: 15
-      command-title: NAT traversal profiles
-      bun-version: '1.4.4'
-      bun-install: false
-      command: |
-        ci_group "NAT / Cone, restricted and symmetric profiles" sudo env "PATH=${PATH}" "HOME=${HOME}" "BUN=$(command -v bun)" \
-          NAT_E2E_REQUIRE_ROOT=1 NAT_PROFILE=all \
-          bash apps/api/tier/node-agent/scripts/nat-e2e.sh
-    secrets:
-      PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
+      - name: Infrastructure / Phase-1 script self-test
+        id: phase1_scripts
+        run: |
+          bash scripts/__tests__/phase1-scripts.test.sh
+        timeout-minutes: 10
+        continue-on-error: true
 
-  secrets:
-    name: Security / Secret scan
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - name: gitleaks
+      - name: Infrastructure / Compose start-order tests
+        id: compose_start_order
+        run: |
+          bash scripts/__tests__/compose-start-order.test.sh
+        timeout-minutes: 10
+        continue-on-error: true
+
+      - name: Infrastructure / GitHub Actions workflow lint
+        id: actionlint
+        run: |
+          docker run --rm -v "${PWD}:/repo" -w /repo rhysd/actionlint:1.7.10 \
+            -color .github/workflows/ci.yml .github/workflows-disabled/deploy.yml.disabled
+        timeout-minutes: 10
+        continue-on-error: true
+
+      - name: Security / Gitleaks secret scan
+        id: gitleaks
         run: |
           docker run --rm -v "${PWD}:/repo" \
             ghcr.io/gitleaks/gitleaks:v8.28.0 \
             detect --source=/repo --no-git --redact -v \
             --max-target-megabytes 2 \
             -c /repo/.github/gitleaks.toml
+        timeout-minutes: 10
+        continue-on-error: true
 
-  # Opt-in prod handover E2E.
-  e2e-prod:
-    name: E2E / Production handover
-    if: github.event_name == 'workflow_dispatch' && vars.DEPLOYER_E2E_PROD == 'true'
-    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@e0c79d4d75a014664c431675f9b381ab348614ef
-    with:
-      timeout-minutes: 60
-      command-title: Production handover E2E
-      command: ci_group "E2E / Production handover" bash scripts/e2e/prod-handover.sh --require --build
-    secrets:
-      PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
+      - name: E2E / Install hosted setup Chromium
+        id: hosted_chromium
+        if: ${{ steps.setup_bun.outcome == 'success' }}
+        run: |
+          bunx playwright install --with-deps chromium
+        timeout-minutes: 20
+        continue-on-error: true
 
-  # Advisory only until the dependency backlog is cleared.
-  audit:
-    name: Security / Dependency audit
-    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@e0c79d4d75a014664c431675f9b381ab348614ef
-    with:
-      timeout-minutes: 10
-      command-title: Dependency vulnerability audit
-      bun-version: '1.4.4'
-      bun-install: false
-      report-only: true
-      command: ci_group "Security / Bun dependency audit" bun audit --audit-level=high
-    secrets:
-      PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
+      - name: E2E / Hosted setup browser suite
+        id: hosted_setup_e2e
+        if: ${{ steps.setup_bun.outcome == 'success' }}
+        run: |
+          bun --cwd packages/e2e-hosted run test
+        timeout-minutes: 30
+        continue-on-error: true
+
+      - name: E2E / Dashboard build
+        id: dashboard_build
+        if: ${{ github.event_name == 'workflow_dispatch' && vars.DEPLOYER_E2E_DASHBOARD == 'true' && steps.setup_bun.outcome == 'success' }}
+        run: |
+          bun --cwd apps/dashboard run build
+        timeout-minutes: 45
+        continue-on-error: true
+
+      - name: E2E / Dashboard client bundle budget
+        id: dashboard_bundle_budget
+        if: ${{ github.event_name == 'workflow_dispatch' && vars.DEPLOYER_E2E_DASHBOARD == 'true' && steps.setup_bun.outcome == 'success' }}
+        run: |
+          bun apps/dashboard/perf/check-bundle-budget.ts
+        timeout-minutes: 10
+        continue-on-error: true
+
+      - name: E2E / Install dashboard Chromium
+        id: dashboard_chromium
+        if: ${{ github.event_name == 'workflow_dispatch' && vars.DEPLOYER_E2E_DASHBOARD == 'true' && steps.setup_bun.outcome == 'success' }}
+        run: |
+          bunx playwright install --with-deps chromium
+        timeout-minutes: 20
+        continue-on-error: true
+
+      - name: E2E / Dashboard browser suite
+        id: dashboard_e2e
+        if: ${{ github.event_name == 'workflow_dispatch' && vars.DEPLOYER_E2E_DASHBOARD == 'true' && steps.setup_bun.outcome == 'success' }}
+        env:
+          DASHBOARD_E2E_COMMAND: bun run start
+          DASHBOARD_E2E_PERF: 1
+        run: |
+          bun --cwd packages/e2e-dashboard run test:e2e
+        timeout-minutes: 45
+        continue-on-error: true
+
+      - name: E2E / Dashboard Web Vitals budget
+        id: dashboard_web_vitals
+        if: ${{ github.event_name == 'workflow_dispatch' && vars.DEPLOYER_E2E_DASHBOARD == 'true' && steps.setup_bun.outcome == 'success' }}
+        run: |
+          bun apps/dashboard/perf/check-web-vitals.ts
+        timeout-minutes: 10
+        continue-on-error: true
+
+      - name: E2E / NAT traversal profiles
+        id: nat_e2e
+        if: ${{ github.event_name != 'pull_request' && steps.setup_bun.outcome == 'success' }}
+        run: |
+          sudo env "PATH=${PATH}" "HOME=${HOME}" "BUN=$(command -v bun)" \
+            NAT_E2E_REQUIRE_ROOT=1 NAT_PROFILE=all \
+            bash apps/api/tier/node-agent/scripts/nat-e2e.sh
+        timeout-minutes: 20
+        continue-on-error: true
+
+      - name: E2E / Production handover
+        id: production_handover
+        if: ${{ github.event_name == 'workflow_dispatch' && vars.DEPLOYER_E2E_PROD == 'true' }}
+        run: |
+          bash scripts/e2e/prod-handover.sh --require --build
+        timeout-minutes: 60
+        continue-on-error: true
+
+      - name: Toolchain / Setup Bun 1.4.4 for advisory audit
+        id: setup_bun_audit
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+        continue-on-error: true
+
+      - name: Security / Dependency audit (advisory)
+        id: dependency_audit
+        if: ${{ steps.setup_bun_audit.outcome == 'success' }}
+        run: |
+          bun audit --audit-level=high
+        timeout-minutes: 10
+        continue-on-error: true
+
+      - name: Cache / Save Turborepo
+        id: save_turbo
+        if: ${{ always() && steps.setup_bun.outcome == 'success' }}
+        uses: n0safe-labs/.github/actions/save-cache@main
+        with:
+          prefix: turbo
+          paths: .turbo-cache
+        continue-on-error: true
+
+      - name: Cache / Save Next.js
+        id: save_next
+        if: ${{ always() && steps.setup_bun.outcome == 'success' }}
+        uses: n0safe-labs/.github/actions/save-cache@main
+        with:
+          prefix: next
+          paths: apps/*/.next/cache
+        continue-on-error: true
+
+      - name: Result / Export execution outcome
+        id: summary
+        if: always()
+        env:
+          REQUIRED_STEP_OUTCOMES: >-
+            ${{ steps.checkout_blacksmith.outcome }},
+            ${{ steps.checkout_github.outcome }},
+            ${{ steps.setup_node.outcome }},
+            ${{ steps.setup_bun.outcome }},
+            ${{ steps.restore_turbo.outcome }},
+            ${{ steps.restore_next.outcome }},
+            ${{ steps.check_self_contained.outcome }},
+            ${{ steps.check_di_graph.outcome }},
+            ${{ steps.check_di_imports.outcome }},
+            ${{ steps.check_global_modules.outcome }},
+            ${{ steps.check_module_claims.outcome }},
+            ${{ steps.check_package_subpath_imports.outcome }},
+            ${{ steps.check_contract_errors.outcome }},
+            ${{ steps.check_contract_implementations.outcome }},
+            ${{ steps.check_repo_scope.outcome }},
+            ${{ steps.check_service_surface_parity.outcome }},
+            ${{ steps.check_swarm_cli_lock.outcome }},
+            ${{ steps.check_effect_runtime.outcome }},
+            ${{ steps.check_env.outcome }},
+            ${{ steps.check_quality_ratchet.outcome }},
+            ${{ steps.check_abort_signal.outcome }},
+            ${{ steps.check_dashboard_polling.outcome }},
+            ${{ steps.check_dashboard_polling_test.outcome }},
+            ${{ steps.check_access_requirements.outcome }},
+            ${{ steps.check_design_tokens.outcome }},
+            ${{ steps.check_design_tokens_test.outcome }},
+            ${{ steps.check_a11y_audit.outcome }},
+            ${{ steps.check_a11y_audit_test.outcome }},
+            ${{ steps.check_docs_catalogue.outcome }},
+            ${{ steps.check_docs_catalogue_test.outcome }},
+            ${{ steps.check_docs_same_change_test.outcome }},
+            ${{ steps.check_migrations_expand_contract_test.outcome }},
+            ${{ steps.workspace_build.outcome }},
+            ${{ steps.protocol_drift.outcome }},
+            ${{ steps.runtime_protocol.outcome }},
+            ${{ steps.runtime_conformance.outcome }},
+            ${{ steps.runtime_raw_protocol.outcome }},
+            ${{ steps.runtime_api_docs.outcome }},
+            ${{ steps.migration_expand_contract.outcome }},
+            ${{ steps.docs_same_change.outcome }},
+            ${{ steps.documentation_build.outcome }},
+            ${{ steps.format_check.outcome }},
+            ${{ steps.test_ratchet.outcome }},
+            ${{ steps.architecture.outcome }},
+            ${{ steps.setup_go.outcome }},
+            ${{ steps.go_test.outcome }},
+            ${{ steps.go_vet.outcome }},
+            ${{ steps.compose_prod.outcome }},
+            ${{ steps.compose_services.outcome }},
+            ${{ steps.shellcheck.outcome }},
+            ${{ steps.phase1_scripts.outcome }},
+            ${{ steps.compose_start_order.outcome }},
+            ${{ steps.actionlint.outcome }},
+            ${{ steps.gitleaks.outcome }},
+            ${{ steps.hosted_chromium.outcome }},
+            ${{ steps.hosted_setup_e2e.outcome }},
+            ${{ steps.dashboard_build.outcome }},
+            ${{ steps.dashboard_bundle_budget.outcome }},
+            ${{ steps.dashboard_chromium.outcome }},
+            ${{ steps.dashboard_e2e.outcome }},
+            ${{ steps.dashboard_web_vitals.outcome }},
+            ${{ steps.nat_e2e.outcome }},
+            ${{ steps.production_handover.outcome }},
+            ${{ steps.save_turbo.outcome }},
+            ${{ steps.save_next.outcome }}
+          AUDIT_STEP_OUTCOMES: >-
+            ${{ steps.setup_bun_audit.outcome }},${{ steps.dependency_audit.outcome }}
+        run: |
+          set -euo pipefail
+          if [[ "$AUDIT_STEP_OUTCOMES" == *"failure"* ]]; then
+            echo "::warning::The advisory dependency audit did not complete successfully."
+          fi
+          if [[ "$REQUIRED_STEP_OUTCOMES" == *"failure"* ]]; then
+            echo "value=failure" >> "$GITHUB_OUTPUT"
+            echo "::error::One or more required CI steps failed."
+          else
+            echo "value=success" >> "$GITHUB_OUTPUT"
+            echo "All required CI steps completed successfully."
+          fi
+
+  fallback:
+    name: CI / Full suite / GitHub-hosted fallback
+    needs: primary
+    if: always() && needs.primary.outputs.execution_started != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    continue-on-error: true
+    outputs:
+      execution_started: ${{ steps.started.outputs.value || 'false' }}
+      execution_result: ${{ steps.summary.outputs.value || 'unknown' }}
+    env:
+      CI_RUNNER_KIND: github
+      NEXT_TELEMETRY_DISABLED: '1'
+      TURBO_TELEMETRY_DISABLED: '1'
+      DO_NOT_TRACK: '1'
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+      TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
+      TURBO_CACHE_DIR: ${{ github.workspace }}/.turbo-cache
+      GITHUB_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || 'origin/rewrite-v3' }}
+      GITHUB_BASE_REF: ${{ github.base_ref }}
+    steps: *ci_steps
+
+  result:
+    name: CI / Final result
+    needs: [primary, fallback]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Result / Accept successful execution
+        env:
+          PRIMARY_STARTED: ${{ needs.primary.outputs.execution_started || 'false' }}
+          PRIMARY_RESULT: ${{ needs.primary.outputs.execution_result || 'unknown' }}
+          FALLBACK_STARTED: ${{ needs.fallback.outputs.execution_started || 'false' }}
+          FALLBACK_RESULT: ${{ needs.fallback.outputs.execution_result || 'unknown' }}
+        run: |
+          set -euo pipefail
+          if [ "$PRIMARY_STARTED" = "true" ] && [ "$PRIMARY_RESULT" = "success" ]; then
+            echo "Blacksmith completed the full CI suite successfully."
+            exit 0
+          fi
+          if [ "$PRIMARY_STARTED" != "true" ] && [ "$FALLBACK_STARTED" = "true" ] && [ "$FALLBACK_RESULT" = "success" ]; then
+            echo "Blacksmith did not start; GitHub-hosted fallback completed the full suite successfully."
+            exit 0
+          fi
+          echo "::error::The full CI suite did not complete successfully on the primary or eligible fallback runner."
+          echo "Blacksmith: started=$PRIMARY_STARTED result=$PRIMARY_RESULT"
+          echo "GitHub fallback: started=$FALLBACK_STARTED result=$FALLBACK_RESULT"
+          exit 1
