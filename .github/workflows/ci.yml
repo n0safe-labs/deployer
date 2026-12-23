@@ -22,6 +22,7 @@ jobs:
   # Shared verification slices. The org wrapper tries Blacksmith first and
   # falls back to GitHub-hosted Ubuntu only when no Blacksmith step starts.
   checks:
+    name: Verification / Static checks
     uses: n0safe-labs/.github/.github/workflows/bun-ci-failover.yml@cceb647779a21647ad37874ccee3c19f3610e0db
     with:
       scripts: |
@@ -58,11 +59,12 @@ jobs:
       TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
 
   build:
-    name: build
+    name: Build / Applications and documentation
     needs: checks
     uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@cceb647779a21647ad37874ccee3c19f3610e0db
     with:
       timeout-minutes: 45
+      command-title: Build packages, runtime checks and documentation
       node-version: '24'
       bun-version: 'canary'
       bun-install: true
@@ -71,23 +73,27 @@ jobs:
         GITHUB_BASE_SHA=${{ github.event.pull_request.base.sha || github.event.before || 'origin/rewrite-v3' }}
         GITHUB_BASE_REF=${{ github.base_ref }}
       command: |
-        set -euo pipefail
-        bun run test:build
-        bun run check:protocol-drift
-        bun run test:runtime-protocol
-        bun run test:runtime-conformance
-        bun run check:runtime-raw-protocol
-        bun run docs:api:check:runtime
-        bun --bun scripts/g05/check-migrations-expand-contract.ts --base origin/rewrite-v3
-        bun run check:docs-same-change -- --base "$GITHUB_BASE_SHA"
-        cd apps/doc
-        DOC_WEBPACK=1 NODE_ENV=production node node_modules/next/dist/bin/next build --webpack
+        ci_group "Build / Workspace packages" bun run test:build
+        ci_group "Verification / Runtime protocol" bash -euo pipefail -c '
+          bun run check:protocol-drift
+          bun run test:runtime-protocol
+          bun run test:runtime-conformance
+          bun run check:runtime-raw-protocol
+          bun run docs:api:check:runtime
+        '
+        ci_group "Verification / Database migration contract" bun --bun scripts/g05/check-migrations-expand-contract.ts --base origin/rewrite-v3
+        ci_group "Verification / Documentation same-change guard" bun run check:docs-same-change -- --base "$GITHUB_BASE_SHA"
+        ci_group "Build / Documentation site" bash -euo pipefail -c '
+          cd apps/doc
+          DOC_WEBPACK=1 NODE_ENV=production node node_modules/next/dist/bin/next build --webpack
+        '
     secrets:
       PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
       TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
 
   tests:
+    name: Verification / Tests and formatting
     uses: n0safe-labs/.github/.github/workflows/bun-ci-failover.yml@cceb647779a21647ad37874ccee3c19f3610e0db
     needs: checks
     with:
@@ -101,6 +107,7 @@ jobs:
       TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
 
   architecture:
+    name: Verification / Architecture boundaries
     uses: n0safe-labs/.github/.github/workflows/bun-ci-failover.yml@cceb647779a21647ad37874ccee3c19f3610e0db
     needs: checks
     with:
@@ -113,7 +120,7 @@ jobs:
       TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
 
   terraform:
-    name: terraform-provider
+    name: Infrastructure / Terraform provider
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -130,57 +137,51 @@ jobs:
         run: go vet ./...
 
   infra:
-    name: infra
+    name: Infrastructure / Compose and scripts
     uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@cceb647779a21647ad37874ccee3c19f3610e0db
     with:
       timeout-minutes: 15
+      command-title: Validate Compose, shell scripts and GitHub workflows
       command: |
-        set -euo pipefail
-        for file in \
-          infra/docker/compose/docker-compose.prod.yml \
-          infra/docker/compose/docker-compose.services.dev.yml; do
-          echo "::group::docker compose config -q ${file}"
-          docker compose -f "${file}" --profile all config -q
-          echo "::endgroup::"
-        done
-
-        docker run --rm -v "${PWD}:/repo" -w /repo koalaman/shellcheck:stable \
+        ci_group "Compose / Production stack" docker compose -f infra/docker/compose/docker-compose.prod.yml --profile all config -q
+        ci_group "Compose / Services development stack" docker compose -f infra/docker/compose/docker-compose.services.dev.yml --profile all config -q
+        ci_group "Quality / ShellCheck" docker run --rm -v "${PWD}:/repo" -w /repo koalaman/shellcheck:stable \
           -x scripts/install.sh scripts/bootstrap.sh scripts/backup.sh \
           scripts/backup-schedule.sh scripts/restore.sh scripts/upgrade.sh \
           scripts/pin-postgres-placement.sh scripts/e2e/prod-handover.sh \
           scripts/__tests__/phase1-scripts.test.sh \
           scripts/__tests__/compose-start-order.test.sh scripts/local-gate-api-centric.sh
-
-        bash scripts/__tests__/phase1-scripts.test.sh
-        bash scripts/__tests__/compose-start-order.test.sh
-
-        docker run --rm -v "${PWD}:/repo" -w /repo rhysd/actionlint:1.7.7 \
+        ci_group "Tests / Phase-1 script self-test" bash scripts/__tests__/phase1-scripts.test.sh
+        ci_group "Tests / Compose start order" bash scripts/__tests__/compose-start-order.test.sh
+        ci_group "Quality / GitHub Actions workflow lint" docker run --rm -v "${PWD}:/repo" -w /repo rhysd/actionlint:1.7.7 \
           -color .github/workflows/ci.yml .github/workflows-disabled/deploy.yml.disabled
     secrets:
       PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
 
   hosted-setup-e2e:
-    name: hosted-setup-e2e
+    name: E2E / Hosted setup
     needs: build
     uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@cceb647779a21647ad37874ccee3c19f3610e0db
     with:
       timeout-minutes: 15
+      command-title: Hosted setup browser test
       bun-version: 'canary'
       bun-install: true
       extra-env: |
       command: |
-        bunx playwright install --with-deps chromium
-        bun --cwd packages/e2e-hosted run test
+        ci_group "Browser / Install Chromium" bunx playwright install --with-deps chromium
+        ci_group "E2E / Run hosted setup tests" bun --cwd packages/e2e-hosted run test
     secrets:
       PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
 
   # Opt-in dashboard browser suite and performance budgets.
   dashboard-e2e:
-    name: dashboard-e2e
+    name: E2E / Dashboard
     if: github.event_name == 'workflow_dispatch' && vars.DEPLOYER_E2E_DASHBOARD == 'true'
     uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@cceb647779a21647ad37874ccee3c19f3610e0db
     with:
       timeout-minutes: 45
+      command-title: Dashboard build, browser tests and performance budgets
       bun-version: '1.4.4'
       bun-install: true
       extra-env: |
@@ -188,33 +189,33 @@ jobs:
         API_URL=http://127.0.0.1:43107
         NEXT_PUBLIC_API_URL=http://127.0.0.1:43107
       command: |
-        bun --cwd apps/dashboard run build
-        bun apps/dashboard/perf/check-bundle-budget.ts
-        bunx playwright install --with-deps chromium
-        DASHBOARD_E2E_COMMAND='bun run start' DASHBOARD_E2E_PERF=1 \
-          bun --cwd packages/e2e-dashboard run test:e2e
-        bun apps/dashboard/perf/check-web-vitals.ts
+        ci_group "Build / Dashboard" bun --cwd apps/dashboard run build
+        ci_group "Budget / Client bundle" bun apps/dashboard/perf/check-bundle-budget.ts
+        ci_group "Browser / Install Chromium" bunx playwright install --with-deps chromium
+        ci_group "E2E / Dashboard browser suite" env DASHBOARD_E2E_COMMAND='bun run start' DASHBOARD_E2E_PERF=1 bun --cwd packages/e2e-dashboard run test:e2e
+        ci_group "Budget / Web vitals" bun apps/dashboard/perf/check-web-vitals.ts
     secrets:
       PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
 
   # NET-099: privileged NAT traversal is not part of every PR.
   nat-e2e:
-    name: nat-e2e
+    name: E2E / NAT traversal
     if: github.event_name != 'pull_request'
     uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@cceb647779a21647ad37874ccee3c19f3610e0db
     with:
       timeout-minutes: 15
+      command-title: NAT traversal profiles
       bun-version: '1.4.4'
       bun-install: false
       command: |
-        sudo env "PATH=${PATH}" "HOME=${HOME}" "BUN=$(command -v bun)" \
+        ci_group "NAT / Cone, restricted and symmetric profiles" sudo env "PATH=${PATH}" "HOME=${HOME}" "BUN=$(command -v bun)" \
           NAT_E2E_REQUIRE_ROOT=1 NAT_PROFILE=all \
           bash apps/api/tier/node-agent/scripts/nat-e2e.sh
     secrets:
       PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
 
   secrets:
-    name: secrets
+    name: Security / Secret scan
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -229,24 +230,26 @@ jobs:
 
   # Opt-in prod handover E2E.
   e2e-prod:
-    name: e2e-prod
+    name: E2E / Production handover
     if: github.event_name == 'workflow_dispatch' && vars.DEPLOYER_E2E_PROD == 'true'
     uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@cceb647779a21647ad37874ccee3c19f3610e0db
     with:
       timeout-minutes: 60
-      command: scripts/e2e/prod-handover.sh --require --build
+      command-title: Production handover E2E
+      command: ci_group "E2E / Production handover" bash scripts/e2e/prod-handover.sh --require --build
     secrets:
       PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
 
   # Advisory only until the dependency backlog is cleared.
   audit:
-    name: audit
+    name: Security / Dependency audit
     uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@cceb647779a21647ad37874ccee3c19f3610e0db
     with:
       timeout-minutes: 10
+      command-title: Dependency vulnerability audit
       bun-version: '1.4.4'
       bun-install: false
       report-only: true
-      command: bun audit --audit-level=high
+      command: ci_group "Security / Bun dependency audit" bun audit --audit-level=high
     secrets:
       PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
