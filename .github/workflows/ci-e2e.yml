@@ -57,7 +57,7 @@ jobs:
         with:
           runner-kind: github
           command: |
-            ci_group "Build / Dashboard" bun --cwd apps/dashboard run build
+            ci_group "Build / Dashboard and workspace dependencies" bun run build --filter=@deployer/dashboard
             ci_group "Budget / Client bundle" bun apps/dashboard/perf/check-bundle-budget.ts
             ci_group "Browser / Install Chromium" bunx playwright install --with-deps chromium
             ci_group "E2E / Dashboard browser suite" env DASHBOARD_E2E_COMMAND='bun run start' DASHBOARD_E2E_PERF=1 bun --cwd packages/e2e-dashboard run test:e2e
