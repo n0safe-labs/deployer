@@ -18,12 +18,12 @@ jobs:
     timeout-minutes: 15
     continue-on-error: true
     outputs:
-      execution_started: ${{ steps.task.outputs.execution-started || 'false' }}
+      execution_started: ${{ steps.task.outputs.execution_started || 'false' }}
       execution_result: ${{ steps.task.outputs.result || 'unknown' }}
     steps:
       - name: E2E / Execute suite
         id: task
-        uses: n0safe-labs/.github/actions/run-ci-command@025eba1dd8ec088c4931d8965f7e834539c8755a
+        uses: n0safe-labs/.github/actions/run-ci-command@994a45b70bbb5d5b9311f3206b9819b244f8efbb
         with:
           runner-kind: blacksmith
           command: |
@@ -45,12 +45,12 @@ jobs:
     timeout-minutes: 45
     continue-on-error: true
     outputs:
-      execution_started: ${{ steps.task.outputs.execution-started || 'false' }}
+      execution_started: ${{ steps.task.outputs.execution_started || 'false' }}
       execution_result: ${{ steps.task.outputs.result || 'unknown' }}
     steps:
       - name: E2E / Execute suite
         id: task
-        uses: n0safe-labs/.github/actions/run-ci-command@025eba1dd8ec088c4931d8965f7e834539c8755a
+        uses: n0safe-labs/.github/actions/run-ci-command@994a45b70bbb5d5b9311f3206b9819b244f8efbb
         with:
           runner-kind: blacksmith
           command: |
@@ -79,12 +79,12 @@ jobs:
     timeout-minutes: 15
     continue-on-error: true
     outputs:
-      execution_started: ${{ steps.task.outputs.execution-started || 'false' }}
+      execution_started: ${{ steps.task.outputs.execution_started || 'false' }}
       execution_result: ${{ steps.task.outputs.result || 'unknown' }}
     steps:
       - name: E2E / Execute suite
         id: task
-        uses: n0safe-labs/.github/actions/run-ci-command@025eba1dd8ec088c4931d8965f7e834539c8755a
+        uses: n0safe-labs/.github/actions/run-ci-command@994a45b70bbb5d5b9311f3206b9819b244f8efbb
         with:
           runner-kind: blacksmith
           command: |
@@ -107,12 +107,12 @@ jobs:
     timeout-minutes: 60
     continue-on-error: true
     outputs:
-      execution_started: ${{ steps.task.outputs.execution-started || 'false' }}
+      execution_started: ${{ steps.task.outputs.execution_started || 'false' }}
       execution_result: ${{ steps.task.outputs.result || 'unknown' }}
     steps:
       - name: E2E / Execute suite
         id: task
-        uses: n0safe-labs/.github/actions/run-ci-command@025eba1dd8ec088c4931d8965f7e834539c8755a
+        uses: n0safe-labs/.github/actions/run-ci-command@994a45b70bbb5d5b9311f3206b9819b244f8efbb
         with:
           runner-kind: blacksmith
           command: |
@@ -134,7 +134,7 @@ jobs:
       - name: Fallback / Hosted setup on GitHub-hosted
         id: fallback_hosted_setup
         if: ${{ needs.hosted_setup.outputs.execution_started != 'true' }}
-        uses: n0safe-labs/.github/actions/run-ci-command@025eba1dd8ec088c4931d8965f7e834539c8755a
+        uses: n0safe-labs/.github/actions/run-ci-command@994a45b70bbb5d5b9311f3206b9819b244f8efbb
         with:
           runner-kind: github
           command: |
@@ -152,7 +152,7 @@ jobs:
       - name: Fallback / Dashboard on GitHub-hosted
         id: fallback_dashboard
         if: ${{ github.event_name == 'workflow_dispatch' && vars.DEPLOYER_E2E_DASHBOARD == 'true' && needs.dashboard.outputs.execution_started != 'true' }}
-        uses: n0safe-labs/.github/actions/run-ci-command@025eba1dd8ec088c4931d8965f7e834539c8755a
+        uses: n0safe-labs/.github/actions/run-ci-command@994a45b70bbb5d5b9311f3206b9819b244f8efbb
         with:
           runner-kind: github
           command: |
@@ -177,7 +177,7 @@ jobs:
       - name: Fallback / NAT traversal on GitHub-hosted
         id: fallback_nat
         if: ${{ github.event_name != 'pull_request' && needs.nat.outputs.execution_started != 'true' }}
-        uses: n0safe-labs/.github/actions/run-ci-command@025eba1dd8ec088c4931d8965f7e834539c8755a
+        uses: n0safe-labs/.github/actions/run-ci-command@994a45b70bbb5d5b9311f3206b9819b244f8efbb
         with:
           runner-kind: github
           command: |
@@ -196,7 +196,7 @@ jobs:
       - name: Fallback / Production handover on GitHub-hosted
         id: fallback_production_handover
         if: ${{ github.event_name == 'workflow_dispatch' && vars.DEPLOYER_E2E_PROD == 'true' && needs.production_handover.outputs.execution_started != 'true' }}
-        uses: n0safe-labs/.github/actions/run-ci-command@025eba1dd8ec088c4931d8965f7e834539c8755a
+        uses: n0safe-labs/.github/actions/run-ci-command@994a45b70bbb5d5b9311f3206b9819b244f8efbb
         with:
           runner-kind: github
           command: |
