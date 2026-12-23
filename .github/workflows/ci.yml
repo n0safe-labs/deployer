@@ -22,7 +22,7 @@ jobs:
   # Shared verification slices. The org wrapper tries Blacksmith first and
   # falls back to GitHub-hosted Ubuntu only when no Blacksmith step starts.
   checks:
-    uses: n0safe-labs/.github/.github/workflows/bun-ci-failover.yml@8e08ecdbf1c9d8cf7abf52cb3968e97a0c925f88
+    uses: n0safe-labs/.github/.github/workflows/bun-ci-failover.yml@809e0a855c6937200ab55dab31269b75b4b1dffb
     with:
       scripts: |
         check:self-contained
@@ -59,14 +59,13 @@ jobs:
   build:
     name: build
     needs: checks
-    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@8e08ecdbf1c9d8cf7abf52cb3968e97a0c925f88
+    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@809e0a855c6937200ab55dab31269b75b4b1dffb
     with:
       timeout-minutes: 45
       node-version: '24'
       bun-version: '1.5.0'
       bun-install: true
       extra-env: |
-        NODE_AUTH_TOKEN=\${{ secrets.PACKAGES_TOKEN || github.token }}
         TURBO_TOKEN=\${{ secrets.TURBO_TOKEN }}
         TURBO_TEAM=\${{ secrets.TURBO_TEAM }}
         NEXT_TELEMETRY_DISABLED=1
@@ -88,7 +87,7 @@ jobs:
       PACKAGES_TOKEN: \${{ secrets.PACKAGES_TOKEN }}
 
   tests:
-    uses: n0safe-labs/.github/.github/workflows/bun-ci-failover.yml@8e08ecdbf1c9d8cf7abf52cb3968e97a0c925f88
+    uses: n0safe-labs/.github/.github/workflows/bun-ci-failover.yml@809e0a855c6937200ab55dab31269b75b4b1dffb
     needs: checks
     with:
       scripts: |
@@ -101,7 +100,7 @@ jobs:
       TURBO_TEAM: \${{ secrets.TURBO_TEAM }}
 
   architecture:
-    uses: n0safe-labs/.github/.github/workflows/bun-ci-failover.yml@8e08ecdbf1c9d8cf7abf52cb3968e97a0c925f88
+    uses: n0safe-labs/.github/.github/workflows/bun-ci-failover.yml@809e0a855c6937200ab55dab31269b75b4b1dffb
     needs: checks
     with:
       scripts: |
@@ -159,7 +158,7 @@ jobs:
 
   infra:
     name: infra
-    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@8e08ecdbf1c9d8cf7abf52cb3968e97a0c925f88
+    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@809e0a855c6937200ab55dab31269b75b4b1dffb
     with:
       timeout-minutes: 15
       command: |
@@ -190,13 +189,12 @@ jobs:
   hosted-setup-e2e:
     name: hosted-setup-e2e
     needs: build
-    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@8e08ecdbf1c9d8cf7abf52cb3968e97a0c925f88
+    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@809e0a855c6937200ab55dab31269b75b4b1dffb
     with:
       timeout-minutes: 15
       bun-version: '1.5.0'
       bun-install: true
       extra-env: |
-        NODE_AUTH_TOKEN=\${{ secrets.PACKAGES_TOKEN || github.token }}
       command: |
         bunx playwright install --with-deps chromium
         bun --cwd packages/e2e-hosted run test
@@ -207,13 +205,12 @@ jobs:
   dashboard-e2e:
     name: dashboard-e2e
     if: github.event_name == 'workflow_dispatch' && vars.DEPLOYER_E2E_DASHBOARD == 'true'
-    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@8e08ecdbf1c9d8cf7abf52cb3968e97a0c925f88
+    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@809e0a855c6937200ab55dab31269b75b4b1dffb
     with:
       timeout-minutes: 45
       bun-version: '1.5.0'
       bun-install: true
       extra-env: |
-        NODE_AUTH_TOKEN=\${{ secrets.PACKAGES_TOKEN || github.token }}
         NEXT_TELEMETRY_DISABLED=1
         API_URL=http://127.0.0.1:43107
         NEXT_PUBLIC_API_URL=http://127.0.0.1:43107
@@ -231,7 +228,7 @@ jobs:
   nat-e2e:
     name: nat-e2e
     if: github.event_name != 'pull_request'
-    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@8e08ecdbf1c9d8cf7abf52cb3968e97a0c925f88
+    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@809e0a855c6937200ab55dab31269b75b4b1dffb
     with:
       timeout-minutes: 15
       bun-version: '1.5.0'
@@ -247,13 +244,12 @@ jobs:
   split-e2e:
     name: split-e2e
     if: github.event_name != 'pull_request'
-    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@8e08ecdbf1c9d8cf7abf52cb3968e97a0c925f88
+    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@809e0a855c6937200ab55dab31269b75b4b1dffb
     with:
       timeout-minutes: 35
       bun-version: '1.5.0'
       bun-install: true
       extra-env: |
-        NODE_AUTH_TOKEN=\${{ secrets.PACKAGES_TOKEN || github.token }}
       command: bash scripts/e2e/split-stack-e2e.sh
     secrets:
       PACKAGES_TOKEN: \${{ secrets.PACKAGES_TOKEN }}
@@ -276,7 +272,7 @@ jobs:
   e2e-prod:
     name: e2e-prod
     if: github.event_name == 'workflow_dispatch' && vars.DEPLOYER_E2E_PROD == 'true'
-    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@8e08ecdbf1c9d8cf7abf52cb3968e97a0c925f88
+    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@809e0a855c6937200ab55dab31269b75b4b1dffb
     with:
       timeout-minutes: 60
       command: scripts/e2e/prod-handover.sh --require --build
@@ -286,7 +282,7 @@ jobs:
   # Advisory only until the dependency backlog is cleared.
   audit:
     name: audit
-    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@8e08ecdbf1c9d8cf7abf52cb3968e97a0c925f88
+    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@809e0a855c6937200ab55dab31269b75b4b1dffb
     with:
       timeout-minutes: 10
       bun-version: '1.5.0'
