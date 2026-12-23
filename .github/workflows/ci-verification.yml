@@ -137,7 +137,7 @@ jobs:
     needs: [checks, tests, architecture]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - name: Fallback / Static checks on GitHub-hosted
         id: fallback_checks
@@ -176,7 +176,7 @@ jobs:
           frozen-lockfile: true
           bun-version: canary
           if-present: false
-          turbo-cache: true
+          turbo-cache: false
           base-ref: main
           packages-token: ${{ secrets.PACKAGES_TOKEN || github.token }}
           turbo-token: ${{ secrets.TURBO_TOKEN }}
@@ -196,7 +196,7 @@ jobs:
           frozen-lockfile: true
           bun-version: canary
           if-present: false
-          turbo-cache: true
+          turbo-cache: false
           base-ref: main
           packages-token: ${{ secrets.PACKAGES_TOKEN || github.token }}
           turbo-token: ${{ secrets.TURBO_TOKEN }}
@@ -215,7 +215,7 @@ jobs:
           frozen-lockfile: true
           bun-version: canary
           if-present: false
-          turbo-cache: true
+          turbo-cache: false
           base-ref: main
           packages-token: ${{ secrets.PACKAGES_TOKEN || github.token }}
           turbo-token: ${{ secrets.TURBO_TOKEN }}
