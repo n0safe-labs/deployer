@@ -17,7 +17,7 @@ permissions:
 jobs:
   checks:
     name: Static checks
-    uses: n0safe-labs/.github/.github/workflows/bun-ci-failover.yml@e0c79d4d75a014664c431675f9b381ab348614ef
+    uses: n0safe-labs/.github/.github/workflows/bun-ci-failover.yml@4cdecfd959c25ff18e1c1bcf4143275d3037d8b2
     with:
       scripts: |
         check:self-contained
@@ -55,7 +55,7 @@ jobs:
   tests:
     name: Tests and formatting
     needs: checks
-    uses: n0safe-labs/.github/.github/workflows/bun-ci-failover.yml@e0c79d4d75a014664c431675f9b381ab348614ef
+    uses: n0safe-labs/.github/.github/workflows/bun-ci-failover.yml@4cdecfd959c25ff18e1c1bcf4143275d3037d8b2
     with:
       scripts: |
         format:check
@@ -69,7 +69,7 @@ jobs:
   architecture:
     name: Architecture boundaries
     needs: checks
-    uses: n0safe-labs/.github/.github/workflows/bun-ci-failover.yml@e0c79d4d75a014664c431675f9b381ab348614ef
+    uses: n0safe-labs/.github/.github/workflows/bun-ci-failover.yml@4cdecfd959c25ff18e1c1bcf4143275d3037d8b2
     with:
       scripts: |
         lint:architecture
