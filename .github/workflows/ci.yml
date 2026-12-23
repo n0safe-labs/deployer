@@ -66,6 +66,12 @@ jobs:
                 check:docs-catalogue
                 check:docs-catalogue:test
                 check:docs-same-change:test
+                check:runbook-links
+                check:readme-env
+                check:query-cost
+                check:pagination-limits
+                check:contract-surface-coverage
+                check:ci-workflow-docs
                 check:migrations-expand-contract:test
             timeout-minutes: 30
         secrets:
