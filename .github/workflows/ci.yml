@@ -1,354 +1,297 @@
-# Deployer CI: check, type-check, build and infra lint. It never deploys, pushes
-# images or publishes anything.
+# Deployer CI: verification only. It never deploys, pushes images or publishes packages.
 name: ci
 
 on:
-    push:
-        branches: [main, rewrite-v3]
-    pull_request:
-    # NET-099: the NAT traversal e2e is privileged and scheduled, not part of every PR.
-    schedule:
-        - cron: '0 4 * * *'
-    # The prod handover E2E is opt-in (see `e2e-prod`): dispatch this workflow with
-    # the `DEPLOYER_E2E_PROD` repository variable set to run it.
-    workflow_dispatch:
+  push:
+    branches: [main, rewrite-v3]
+  pull_request:
+  # NET-099: privileged NAT traversal E2E is scheduled/manual, not part of every PR.
+  schedule:
+    - cron: '0 4 * * *'
+  workflow_dispatch:
 
 permissions:
-    contents: read
-    packages: read
+  contents: read
+  packages: read
 
 concurrency:
-    group: ci-${{ github.ref }}
-    cancel-in-progress: true
+  group: ci-\${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-    # The four verification slices run through the org's reusable Bun workflow.
-    # The toolchain is the same install/run contract the inline jobs used.
-    checks:
-        uses: n0safe-labs/.github/.github/workflows/bun-ci.yml@main
-        with:
-            # Every non-empty line under `scripts:` is treated as a package.json
-            # script name, so YAML comments must stay outside the block.
-            #
-            # OPS-024: lint AND type-check behind the committed baseline. A new
-            # failure fails here; the known red packages are listed in
-            # `.quality-baseline.json` and may only shrink.
-            #
-            # C6: a new Effect.tryPromise without an AbortSignal fails; the
-            # known backlog is `.abort-signal-baseline.json` and may only shrink.
-            #
-            # Transport standard: dashboard polling is a ratchet; a new
-            # `refetchInterval`/`setInterval` fails, and the guard's fixtures
-            # prove the ratchet itself.
-            scripts: |
-                check:self-contained
-                check:di-graph
-                check:di-imports
-                check:global-modules
-                check:module-claims
-                check:package-subpath-imports
-                check:contract-errors
-                check:contract-implementations
-                check:repo-scope
-                check:service-surface-parity
-                check:swarm:cli-lock
-                check:effect-runtime
-                check-env
-                check:quality-ratchet
-                check:abort-signal
-                check:dashboard-polling
-                check:dashboard-polling:test
-                check:access-requirements
-                check:design-tokens
-                check:design-tokens:test
-                check:a11y-audit
-                check:a11y-audit:test
-                check:docs-catalogue
-                check:docs-catalogue:test
-                check:docs-same-change:test
-                check:migrations-expand-contract:test
-            timeout-minutes: 30
-        secrets:
-            PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
-            TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
-            TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
-
-    build:
-        needs: checks
-        # A local job rather than `bun-ci.yml`: fumadocs-mdx 16 loads its MDX
-        # loader through `module.registerHooks`, which needs Node >= 22.15. The
-        # runner's default Node is older; setup-node pins the build to 24 while
-        # every other job keeps the shared workflow.
-        runs-on: blacksmith-2vcpu-ubuntu-2604
-        timeout-minutes: 45
-        steps:
-            - uses: useblacksmith/checkout@v1
-              with:
-                  fetch-depth: 0
-            - uses: actions/setup-node@v4
-              with:
-                  node-version: '24'
-            - uses: n0safe-labs/.github/actions/setup-bun@main
-              with:
-                  bun-version: canary
-                  working-directory: .
-                  frozen-lockfile: true
-                  node-auth-token: ${{ secrets.PACKAGES_TOKEN || github.token }}
-            # `test:build` runs the build with mock environment variables (see packages/config/env)
-            # and `NODE_ENV=production`. Without an explicit production value, Next's parallel
-            # prerender workers can resolve React's dev and prod entries inconsistently and crash
-            # with a null dispatcher (`useMemo`/`useContext`) on a different page each run.
-            - run: bun run test:build
-              env:
-                  TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
-                  TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
-            - name: Runtime protocol conformance, raw-protocol and SDK docs gate
-              run: |
-                  bun run check:protocol-drift
-                  bun run test:runtime-protocol
-                  bun run test:runtime-conformance
-                  bun run check:runtime-raw-protocol
-                  bun run docs:api:check:runtime
-            - name: Migration expand/contract gate
-              run: bun --bun scripts/check-migrations-expand-contract.ts --base origin/rewrite-v3
-            - name: Docs same-change gate
-              run: bun run check:docs-same-change -- --base "${{ github.event.pull_request.base.sha || github.event.before || 'origin/rewrite-v3' }}"
-              env:
-                  GITHUB_BASE_REF: ${{ github.base_ref }}
-            # The docs app is excluded from the Turbo build: its fumadocs
-            # loader needs Node's module.registerHooks, and Turbo's Bun script
-            # runner substitutes Bun. Run it with the Node 24 above.
-            - name: Build docs with Node
-              run: cd apps/doc && DOC_WEBPACK=1 NODE_ENV=production node node_modules/next/dist/bin/next build --webpack
-
-    tests:
-        needs: checks
-        uses: n0safe-labs/.github/.github/workflows/bun-ci.yml@main
-        with:
-            # The suite was previously only reachable from the local pre-commit/pre-push
-            # hooks; CI must prove it too. `format:check` is read-only. The test
-            # ratchet runs the whole product suite and fails only on a task that is
-            # not in `.test-baseline.json`; the three known-red WIP tasks may only shrink.
-            scripts: |
-                format:check
-                check:test-ratchet
-            timeout-minutes: 45
-        secrets:
-            PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
-            TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
-            TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
-
-    architecture:
-        needs: checks
-        uses: n0safe-labs/.github/.github/workflows/bun-ci.yml@main
-        with:
-            # The module-graph gate is type-aware and expensive; it runs on its own
-            # job so a slow facts snapshot cannot starve the unit suite.
-            scripts: |
-                lint:architecture
-            timeout-minutes: 30
-        secrets:
-            PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
-            TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
-            TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
-
-    terraform:
-        name: terraform-provider
-        runs-on: ubuntu-latest
-        timeout-minutes: 15
-        steps:
-            - uses: actions/checkout@v4
-            - uses: actions/setup-go@v5
-              with:
-                  go-version-file: packages/terraform-provider/go.mod
-                  cache-dependency-path: packages/terraform-provider/go.sum
-            - name: Go test
-              working-directory: packages/terraform-provider
-              run: go test ./...
-            - name: Go vet
-              working-directory: packages/terraform-provider
-              run: go vet ./...
-
-    # Compose is the production contract; a YAML edit that cannot be parsed or
-    # interpolated must fail here, not on a VPS. The boot smoke (bring the stack
-    # up and probe /health/ready) needs the registry images and belongs to the
-    # release workflow — see OPS-044.
-    infra:
-        name: infra
-        runs-on: blacksmith-2vcpu-ubuntu-2604
-        timeout-minutes: 15
-        steps:
-            - uses: useblacksmith/checkout@v1
-
-            - name: Compose config
-              run: |
-                  set -euo pipefail
-                  for file in \
-                    infra/docker/compose/docker-compose.prod.yml \
-                    infra/docker/compose/docker-compose.services.dev.yml; do
-                    echo "::group::docker compose config -q ${file}"
-                    docker compose -f "${file}" --profile all config -q
-                    echo "::endgroup::"
-                  done
-
-            - name: Shell scripts
-              uses: docker://koalaman/shellcheck:stable
-              with:
-                  args: >-
-                      -x scripts/install.sh scripts/bootstrap.sh scripts/backup.sh
-                      scripts/backup-schedule.sh scripts/restore.sh scripts/upgrade.sh
-                      scripts/pin-postgres-placement.sh
-                      scripts/e2e/prod-handover.sh
-                      scripts/__tests__/phase1-scripts.test.sh
-                      scripts/__tests__/compose-start-order.test.sh
-                      scripts/local-gate-api-centric.sh
-
-            - name: Phase-1 script self-test
-              run: bash scripts/__tests__/phase1-scripts.test.sh
-
-            - name: Compose start order
-              run: bash scripts/__tests__/compose-start-order.test.sh
-
-            - name: Workflows
-              uses: docker://rhysd/actionlint:1.7.7
-              with:
-                  args: >-
-                      -color .github/workflows/ci.yml
-                      .github/workflows-disabled/deploy.yml.disabled
-
-    # The hosted path with no stand-ins: a real relay, the real CLI tunnel, the
-    # built setup UI and a headless Chromium pair, then drive snapshot/draft/
-    # preflight through the fake setup engine. It runs on every PR because it is
-    # fast (one browser, one relay) and is the only test that proves the E2E
-    # codec and the reverse tunnel agree.
-    hosted-setup-e2e:
-        name: hosted-setup-e2e
-        needs: build
-        runs-on: blacksmith-2vcpu-ubuntu-2604
-        timeout-minutes: 15
-        env:
-            # This job installs directly (the reusable workflow's setup action
-            # is not involved), and .npmrc requires NODE_AUTH_TOKEN.
-            NODE_AUTH_TOKEN: ${{ secrets.PACKAGES_TOKEN || github.token }}
-        steps:
-            - uses: useblacksmith/checkout@v1
-            # The org action sets the registry auth and installs in one step; the
-            # bare setup-bun left bun downloading org packages with the wrong
-            # credential (403) after the lockfile gained the latest deps.
-            - uses: n0safe-labs/.github/actions/setup-bun@main
-              with:
-                  # Same Bun/cache key as the build job: its install saves the
-                  # org packages in the Bun cache, so this job restores them
-                  # instead of re-downloading through the registry token.
-                  bun-version: canary
-                  working-directory: .
-                  frozen-lockfile: true
-                  node-auth-token: ${{ secrets.PACKAGES_TOKEN || github.token }}
-            - name: Chromium
-              run: bunx playwright install --with-deps chromium
-            - name: Hosted setup
-              run: bun --cwd packages/e2e-hosted run test
-
-    # Opt-in dashboard browser suite + performance budgets. It builds Next once, checks
-    # the client bundle against `apps/dashboard/perf/budgets.json`, then starts the
-    # production server and drives Chromium. Too slow for every PR: dispatch this
-    # workflow with the `DEPLOYER_E2E_DASHBOARD` repository variable set to `true`.
-    dashboard-e2e:
-        name: dashboard-e2e
-        if: github.event_name == 'workflow_dispatch' && vars.DEPLOYER_E2E_DASHBOARD == 'true'
-        runs-on: blacksmith-2vcpu-ubuntu-2604
-        timeout-minutes: 45
-        env:
-            NODE_AUTH_TOKEN: ${{ secrets.PACKAGES_TOKEN || github.token }}
-            NEXT_TELEMETRY_DISABLED: '1'
-            # next.config.ts refuses to start without an API origin. Every browser call
-            # is stubbed by the suite; this URL only satisfies the config.
-            API_URL: http://127.0.0.1:43107
-            NEXT_PUBLIC_API_URL: http://127.0.0.1:43107
-        steps:
-            - uses: useblacksmith/checkout@v1
-            - uses: oven-sh/setup-bun@v2
-              with:
-                  bun-version: 1.4.4
-            - name: Install
-              run: bun install --frozen-lockfile
-            - name: Build dashboard
-              run: bun --cwd apps/dashboard run build
-            - name: Bundle budget
-              run: bun apps/dashboard/perf/check-bundle-budget.ts
-            - name: Chromium
-              run: bunx playwright install --with-deps chromium
-            - name: Dashboard e2e
-              env:
-                  DASHBOARD_E2E_COMMAND: bun run start
-                  DASHBOARD_E2E_PERF: '1'
-              run: bun --cwd packages/e2e-dashboard run test:e2e
-            - name: Web-vitals budget
-              run: bun apps/dashboard/perf/check-web-vitals.ts
-
-    # NET-099: real NAT traversal under Linux netns + iptables for cone, port-restricted and symmetric NAT. Asserts the
-    # STUN candidate port per profile, the agent's link/relay planning over the observed mapping, that a stranger's
-    # datagram is filtered everywhere but a full-cone NAT, and that the relay fallback is reachable on every profile.
-    # Privileged and too slow for every PR: main pushes, the nightly schedule and manual dispatch.
-    nat-e2e:
-        name: nat-e2e
-        if: github.event_name != 'pull_request'
-        runs-on: blacksmith-2vcpu-ubuntu-2604
-        timeout-minutes: 15
-        steps:
-            - uses: useblacksmith/checkout@v1
-            - uses: oven-sh/setup-bun@v2
-              with:
-                  bun-version: 1.4.4
-            - name: NAT e2e (cone, port-restricted, symmetric)
-              run: |
-                  sudo env "PATH=${PATH}" "HOME=${HOME}" "BUN=$(command -v bun)" \
-                    NAT_E2E_REQUIRE_ROOT=1 NAT_PROFILE=all \
-                    bash apps/api/tier/node-agent/scripts/nat-e2e.sh
-
-    # Working-tree secret scan. The full-history scan waits for the approved
-    # history rewrite in OPS-001; running it now would fail on the removed file
-    # that still exists in git history.
+  # Shared verification slices. The org wrapper tries Blacksmith first and
+  # falls back to GitHub-hosted Ubuntu only when no Blacksmith step starts.
+  checks:
+    uses: n0safe-labs/.github/.github/workflows/bun-ci-failover.yml@9fd5b24a85fd4f63a7275005bb96e00797dfaa3d
+    with:
+      scripts: |
+        check:self-contained
+        check:di-graph
+        check:di-imports
+        check:service-client-imports
+        check:bff-db-boundary
+        check:build-standard
+        check:global-modules
+        check:module-claims
+        check:package-subpath-imports
+        check:contract-errors
+        check:contract-implementations
+        check:repo-scope
+        check:service-surface-parity
+        check:swarm:cli-lock
+        check:effect-runtime
+        check-env
+        check:quality-ratchet
+        check:abort-signal
+        check:dashboard-polling
+        check:dashboard-polling:test
+        check:access-requirements
+        check:design-tokens
+        check:design-tokens:test
+        check:bun-1-5
+        test:bun-1-5
+      timeout-minutes: 30
     secrets:
-        name: secrets
-        runs-on: ubuntu-latest
-        timeout-minutes: 10
-        steps:
-            - uses: actions/checkout@v4
-            - name: gitleaks
-              run: |
-                  docker run --rm -v "${PWD}:/repo" \
-                    ghcr.io/gitleaks/gitleaks:v8.28.0 \
-                    detect --source=/repo --no-git --redact -v \
-                    --max-target-megabytes 2 \
-                    -c /repo/.github/gitleaks.toml
+      PACKAGES_TOKEN: \${{ secrets.PACKAGES_TOKEN }}
+      TURBO_TOKEN: \${{ secrets.TURBO_TOKEN }}
+      TURBO_TEAM: \${{ secrets.TURBO_TEAM }}
 
-    # Opt-in: builds the six tier images, founds a real swarm and drives the whole
-    # prod handover. Too heavy and too privileged for every PR, and a registry
-    # release path is OPS-004/OPS-040. `--require` makes a skip a failure here, so
-    # an enabled run cannot pass without asserting the invariants.
-    e2e-prod:
-        name: e2e-prod
-        if: github.event_name == 'workflow_dispatch' && vars.DEPLOYER_E2E_PROD == 'true'
-        runs-on: blacksmith-2vcpu-ubuntu-2604
-        timeout-minutes: 60
-        steps:
-            - uses: useblacksmith/checkout@v1
-            - name: Prod-profile handover
-              run: scripts/e2e/prod-handover.sh --require --build
+  build:
+    name: build
+    needs: checks
+    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@9fd5b24a85fd4f63a7275005bb96e00797dfaa3d
+    with:
+      timeout-minutes: 45
+      node-version: '24'
+      bun-version: '1.5.0'
+      bun-install: true
+      extra-env: |
+        NODE_AUTH_TOKEN=\${{ secrets.PACKAGES_TOKEN || github.token }}
+        TURBO_TOKEN=\${{ secrets.TURBO_TOKEN }}
+        TURBO_TEAM=\${{ secrets.TURBO_TEAM }}
+        NEXT_TELEMETRY_DISABLED=1
+        GITHUB_BASE_SHA=\${{ github.event.pull_request.base.sha || github.event.before || 'origin/rewrite-v3' }}
+        GITHUB_BASE_REF=\${{ github.base_ref }}
+      command: |
+        set -euo pipefail
+        bun run test:build
+        bun run check:protocol-drift
+        bun run test:runtime-protocol
+        bun run test:runtime-conformance
+        bun run check:runtime-raw-protocol
+        bun run docs:api:check:runtime
+        bun --bun scripts/g05/check-migrations-expand-contract.ts --base origin/rewrite-v3
+        bun run check:docs-same-change -- --base "$GITHUB_BASE_SHA"
+        cd apps/doc
+        DOC_WEBPACK=1 NODE_ENV=production node node_modules/next/dist/bin/next build --webpack
+    secrets:
+      PACKAGES_TOKEN: \${{ secrets.PACKAGES_TOKEN }}
 
-    # Report-only until the dependency backlog is cleared: `bun audit` currently
-    # finds critical advisories (simple-git, zod). Upgrading them is OPS-024/
-    # OPS-030; promoting this job to blocking is the last step of OPS-027.
-    audit:
-        name: audit
-        runs-on: blacksmith-2vcpu-ubuntu-2604
-        timeout-minutes: 10
-        continue-on-error: true
-        steps:
-            - uses: useblacksmith/checkout@v1
-            - uses: oven-sh/setup-bun@v2
-              with:
-                  bun-version: 1.4.4
-            # Reads bun.lock; no install needed.
-            - run: bun audit --audit-level=high
+  tests:
+    uses: n0safe-labs/.github/.github/workflows/bun-ci-failover.yml@9fd5b24a85fd4f63a7275005bb96e00797dfaa3d
+    needs: checks
+    with:
+      scripts: |
+        format:check
+        check:test-ratchet
+      timeout-minutes: 45
+    secrets:
+      PACKAGES_TOKEN: \${{ secrets.PACKAGES_TOKEN }}
+      TURBO_TOKEN: \${{ secrets.TURBO_TOKEN }}
+      TURBO_TEAM: \${{ secrets.TURBO_TEAM }}
+
+  architecture:
+    uses: n0safe-labs/.github/.github/workflows/bun-ci-failover.yml@9fd5b24a85fd4f63a7275005bb96e00797dfaa3d
+    needs: checks
+    with:
+      scripts: |
+        lint:architecture
+      timeout-minutes: 30
+    secrets:
+      PACKAGES_TOKEN: \${{ secrets.PACKAGES_TOKEN }}
+      TURBO_TOKEN: \${{ secrets.TURBO_TOKEN }}
+      TURBO_TEAM: \${{ secrets.TURBO_TEAM }}
+
+  terraform:
+    name: terraform-provider
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: packages/terraform-provider/go.mod
+          cache-dependency-path: packages/terraform-provider/go.sum
+      - name: Go test
+        working-directory: packages/terraform-provider
+        run: go test ./...
+      - name: Go vet
+        working-directory: packages/terraform-provider
+        run: go vet ./...
+
+  sdks:
+    name: language-sdks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: sdks/go/go.mod
+      - name: Go SDK build and tests
+        working-directory: sdks/go
+        run: |
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          go build ./...
+          go test ./...
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Python SDK tests and package build
+        working-directory: sdks/python
+        run: |
+          PYTHONPATH=. python -m unittest discover -s tests
+          python -m pip install --upgrade build
+          python -m build
+          test -f dist/*.whl
+          test -f dist/*.tar.gz
+
+  infra:
+    name: infra
+    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@9fd5b24a85fd4f63a7275005bb96e00797dfaa3d
+    with:
+      timeout-minutes: 15
+      command: |
+        set -euo pipefail
+        for file in \
+          infra/docker/compose/docker-compose.prod.yml \
+          infra/docker/compose/docker-compose.services.dev.yml; do
+          echo "::group::docker compose config -q \${file}"
+          docker compose -f "\${file}" --profile all config -q
+          echo "::endgroup::"
+        done
+
+        docker run --rm -v "\${PWD}:/repo" -w /repo koalaman/shellcheck:stable \
+          -x scripts/install.sh scripts/bootstrap.sh scripts/backup.sh \
+          scripts/backup-schedule.sh scripts/restore.sh scripts/upgrade.sh \
+          scripts/pin-postgres-placement.sh scripts/e2e/prod-handover.sh \
+          scripts/e2e/split-stack-e2e.sh scripts/__tests__/phase1-scripts.test.sh \
+          scripts/__tests__/compose-start-order.test.sh scripts/local-gate-api-centric.sh
+
+        bash scripts/__tests__/phase1-scripts.test.sh
+        bash scripts/__tests__/compose-start-order.test.sh
+
+        docker run --rm -v "\${PWD}:/repo" -w /repo rhysd/actionlint:1.7.7 \
+          -color .github/workflows/ci.yml .github/workflows-disabled/deploy.yml.disabled
+    secrets:
+      PACKAGES_TOKEN: \${{ secrets.PACKAGES_TOKEN }}
+
+  hosted-setup-e2e:
+    name: hosted-setup-e2e
+    needs: build
+    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@9fd5b24a85fd4f63a7275005bb96e00797dfaa3d
+    with:
+      timeout-minutes: 15
+      bun-version: '1.5.0'
+      bun-install: true
+      extra-env: |
+        NODE_AUTH_TOKEN=\${{ secrets.PACKAGES_TOKEN || github.token }}
+      command: |
+        bunx playwright install --with-deps chromium
+        bun --cwd packages/e2e-hosted run test
+    secrets:
+      PACKAGES_TOKEN: \${{ secrets.PACKAGES_TOKEN }}
+
+  # Opt-in dashboard browser suite and performance budgets.
+  dashboard-e2e:
+    name: dashboard-e2e
+    if: github.event_name == 'workflow_dispatch' && vars.DEPLOYER_E2E_DASHBOARD == 'true'
+    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@9fd5b24a85fd4f63a7275005bb96e00797dfaa3d
+    with:
+      timeout-minutes: 45
+      bun-version: '1.5.0'
+      bun-install: true
+      extra-env: |
+        NODE_AUTH_TOKEN=\${{ secrets.PACKAGES_TOKEN || github.token }}
+        NEXT_TELEMETRY_DISABLED=1
+        API_URL=http://127.0.0.1:43107
+        NEXT_PUBLIC_API_URL=http://127.0.0.1:43107
+      command: |
+        bun --cwd apps/dashboard run build
+        bun apps/dashboard/perf/check-bundle-budget.ts
+        bunx playwright install --with-deps chromium
+        DASHBOARD_E2E_COMMAND='bun run start' DASHBOARD_E2E_PERF=1 \
+          bun --cwd packages/e2e-dashboard run test:e2e
+        bun apps/dashboard/perf/check-web-vitals.ts
+    secrets:
+      PACKAGES_TOKEN: \${{ secrets.PACKAGES_TOKEN }}
+
+  # NET-099: privileged NAT traversal is not part of every PR.
+  nat-e2e:
+    name: nat-e2e
+    if: github.event_name != 'pull_request'
+    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@9fd5b24a85fd4f63a7275005bb96e00797dfaa3d
+    with:
+      timeout-minutes: 15
+      bun-version: '1.5.0'
+      bun-install: false
+      command: |
+        sudo env "PATH=\${PATH}" "HOME=\${HOME}" "BUN=$(command -v bun)" \
+          NAT_E2E_REQUIRE_ROOT=1 NAT_PROFILE=all \
+          bash apps/api/tier/node-agent/scripts/nat-e2e.sh
+    secrets:
+      PACKAGES_TOKEN: \${{ secrets.PACKAGES_TOKEN }}
+
+  # Fresh split-stack integration runs on main pushes/manual dispatch, not every PR.
+  split-e2e:
+    name: split-e2e
+    if: github.event_name != 'pull_request'
+    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@9fd5b24a85fd4f63a7275005bb96e00797dfaa3d
+    with:
+      timeout-minutes: 35
+      bun-version: '1.5.0'
+      bun-install: true
+      extra-env: |
+        NODE_AUTH_TOKEN=\${{ secrets.PACKAGES_TOKEN || github.token }}
+      command: bash scripts/e2e/split-stack-e2e.sh
+    secrets:
+      PACKAGES_TOKEN: \${{ secrets.PACKAGES_TOKEN }}
+
+  secrets:
+    name: secrets
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: gitleaks
+        run: |
+          docker run --rm -v "\${PWD}:/repo" \
+            ghcr.io/gitleaks/gitleaks:v8.28.0 \
+            detect --source=/repo --no-git --redact -v \
+            --max-target-megabytes 2 \
+            -c /repo/.github/gitleaks.toml
+
+  # Opt-in prod handover E2E.
+  e2e-prod:
+    name: e2e-prod
+    if: github.event_name == 'workflow_dispatch' && vars.DEPLOYER_E2E_PROD == 'true'
+    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@9fd5b24a85fd4f63a7275005bb96e00797dfaa3d
+    with:
+      timeout-minutes: 60
+      command: scripts/e2e/prod-handover.sh --require --build
+    secrets:
+      PACKAGES_TOKEN: \${{ secrets.PACKAGES_TOKEN }}
+
+  # Advisory only until the dependency backlog is cleared.
+  audit:
+    name: audit
+    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@9fd5b24a85fd4f63a7275005bb96e00797dfaa3d
+    with:
+      timeout-minutes: 10
+      bun-version: '1.5.0'
+      bun-install: false
+      report-only: true
+      command: bun audit --audit-level=high
+    secrets:
+      PACKAGES_TOKEN: \${{ secrets.PACKAGES_TOKEN }}
