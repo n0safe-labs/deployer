@@ -17,7 +17,7 @@ permissions:
 jobs:
   hosted-setup:
     name: Hosted setup
-    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@e0c79d4d75a014664c431675f9b381ab348614ef
+    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@4cdecfd959c25ff18e1c1bcf4143275d3037d8b2
     with:
       timeout-minutes: 15
       command-title: Hosted setup browser test
@@ -34,7 +34,7 @@ jobs:
   dashboard:
     name: Dashboard
     if: github.event_name == 'workflow_dispatch' && vars.DEPLOYER_E2E_DASHBOARD == 'true'
-    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@e0c79d4d75a014664c431675f9b381ab348614ef
+    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@4cdecfd959c25ff18e1c1bcf4143275d3037d8b2
     with:
       timeout-minutes: 45
       command-title: Dashboard build, browser tests and performance budgets
@@ -58,7 +58,7 @@ jobs:
   nat:
     name: NAT traversal
     if: github.event_name != 'pull_request'
-    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@e0c79d4d75a014664c431675f9b381ab348614ef
+    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@4cdecfd959c25ff18e1c1bcf4143275d3037d8b2
     with:
       timeout-minutes: 15
       command-title: NAT traversal profiles
@@ -76,7 +76,7 @@ jobs:
   production-handover:
     name: Production handover
     if: github.event_name == 'workflow_dispatch' && vars.DEPLOYER_E2E_PROD == 'true'
-    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@e0c79d4d75a014664c431675f9b381ab348614ef
+    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@4cdecfd959c25ff18e1c1bcf4143275d3037d8b2
     with:
       timeout-minutes: 60
       command-title: Production handover E2E
