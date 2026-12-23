@@ -32,15 +32,12 @@ jobs:
     timeout-minutes: 10
     continue-on-error: true
     outputs:
-      execution_started: ${{ steps.started.outputs.value || 'false' }}
+      execution_started: ${{ steps.task.outputs.execution-started || 'false' }}
       execution_result: ${{ steps.task.outputs.result || 'unknown' }}
     steps:
-      - name: Runner / Mark started
-        id: started
-        run: echo "value=true" >> "$GITHUB_OUTPUT"
       - name: Security / Run dependency audit
         id: task
-        uses: n0safe-labs/.github/actions/run-ci-command@c11276721bf2240002d846e81c7d04cd77c55493
+        uses: n0safe-labs/.github/actions/run-ci-command@025eba1dd8ec088c4931d8965f7e834539c8755a
         with:
           runner-kind: blacksmith
           command: ci_group "Security / Bun dependency audit" bun audit --audit-level=high
@@ -63,7 +60,7 @@ jobs:
       - name: Fallback / Dependency audit on GitHub-hosted
         id: fallback_audit
         if: ${{ needs.audit.outputs.execution_started != 'true' }}
-        uses: n0safe-labs/.github/actions/run-ci-command@c11276721bf2240002d846e81c7d04cd77c55493
+        uses: n0safe-labs/.github/actions/run-ci-command@025eba1dd8ec088c4931d8965f7e834539c8755a
         with:
           runner-kind: github
           command: ci_group "Security / Bun dependency audit" bun audit --audit-level=high
