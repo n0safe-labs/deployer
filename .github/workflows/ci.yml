@@ -247,9 +247,6 @@ jobs:
       PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
 
   secrets:
-      PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
-
-  secrets:
     name: secrets
     runs-on: ubuntu-latest
     timeout-minutes: 10
