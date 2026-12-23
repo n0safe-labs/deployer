@@ -5,6 +5,8 @@ import type { EffectHostShape } from '@deployer/nest-effect'
 import { ControlPlaneLeaderService } from '@deployer/shared/core/modules/database/services/control-plane-leader.service'
 import { describeFailure, recover } from '@deployer/shared/core/utils/effects'
 
+import { DRIFT_MAX_SCHEDULER_MS } from './drift-reconciliation.rules'
+import { DriftReconciliationBoundsError } from './drift-reconciliation.errors'
 import { DriftReconcileService } from './drift-reconcile.service'
 
 /** How often the leader scans every organization/environment scope with desired state. */
@@ -41,6 +43,33 @@ export function driftReconcileSweep(): Effect.Effect<void, unknown, unknown> {
     })
 }
 
+function assertSchedulerMs(
+    field: 'intervalMs' | 'initialDelayMs',
+    value: number,
+    min: number
+): number {
+    if (
+        typeof value !== 'number' ||
+        !Number.isFinite(value) ||
+        !Number.isInteger(value) ||
+        value < min ||
+        value > DRIFT_MAX_SCHEDULER_MS
+    ) {
+        throw new DriftReconciliationBoundsError({
+            code:
+                field === 'intervalMs'
+                    ? 'drift_scheduler_interval_out_of_bounds'
+                    : 'drift_scheduler_initial_delay_out_of_bounds',
+            field,
+            reason:
+                field === 'intervalMs'
+                    ? `Drift reconcile interval must be a finite integer between 1 and ${String(DRIFT_MAX_SCHEDULER_MS)} ms.`
+                    : `Drift reconcile startup delay must be a finite integer between 0 and ${String(DRIFT_MAX_SCHEDULER_MS)} ms.`,
+        })
+    }
+    return value
+}
+
 export class DriftReconcileScheduler {
     static readonly live = class DriftReconcileSchedulerImpl {
         private stop: (() => Promise<void>) | null = null
@@ -51,6 +80,8 @@ export class DriftReconcileScheduler {
             private readonly initialDelayMs: number = STARTUP_DELAY_MS,
             private readonly run: DriftReconcileSchedulerRun = driftReconcileSweep
         ) {
+            assertSchedulerMs('intervalMs', intervalMs, 1)
+            assertSchedulerMs('initialDelayMs', initialDelayMs, 0)
             this.start()
         }
 

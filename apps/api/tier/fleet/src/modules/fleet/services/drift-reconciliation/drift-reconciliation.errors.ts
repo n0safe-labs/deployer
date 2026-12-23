@@ -39,14 +39,44 @@ export class DriftReconciliationConflictError extends domainError(
     }
 }
 
+/**
+ * A drift policy/scheduler bound or persisted time window is outside the
+ * supported range (non-finite, non-integer, negative where forbidden, too large
+ * or overflowing the Date range). Callers surface the typed code/reason instead
+ * of clamping silently or scheduling an invalid timer.
+ */
+export class DriftReconciliationBoundsError extends domainError(
+    'DriftReconciliationBoundsError',
+    'validation'
+)<{
+    readonly code: string
+    readonly reason: string
+    readonly field?: string
+}>() {
+    override publicMessage() {
+        return this.reason
+    }
+
+    override publicData(): Record<string, unknown> {
+        return {
+            code: this.code,
+            reason: this.reason,
+            ...(this.field === undefined ? {} : { field: this.field }),
+        }
+    }
+}
+
 export type DriftReconciliationDomainError =
-    DriftReconciliationRefusedError | DriftReconciliationConflictError
+    | DriftReconciliationRefusedError
+    | DriftReconciliationConflictError
+    | DriftReconciliationBoundsError
 
 export function isDriftReconciliationDomainError(
     error: unknown
 ): error is DriftReconciliationDomainError {
     return (
         error instanceof DriftReconciliationRefusedError ||
-        error instanceof DriftReconciliationConflictError
+        error instanceof DriftReconciliationConflictError ||
+        error instanceof DriftReconciliationBoundsError
     )
 }

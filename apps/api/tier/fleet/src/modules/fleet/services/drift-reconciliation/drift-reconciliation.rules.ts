@@ -10,6 +10,7 @@ import type {
     DriftRefusal,
 } from '@deployer/fleet-contracts/modules/drift-reconciliation/schemas'
 
+import { DriftReconciliationBoundsError } from './drift-reconciliation.errors'
 import type {
     ServiceActualState,
     ServiceDesiredState,
@@ -33,7 +34,63 @@ export const DRIFT_TRIGGER_UNAVAILABLE = DRIFT_TRIGGER_UNAVAILABLE_CODE
 export const DEFAULT_DRIFT_POLICY_MODE: DriftPolicyMode = 'alert'
 export const DEFAULT_DRIFT_COOLDOWN_SECONDS = 300
 export const DEFAULT_DRIFT_PAUSE_SECONDS = 900
+export const DRIFT_MAX_COOLDOWN_SECONDS = 86_400
+export const DRIFT_MIN_PAUSE_SECONDS = 1
+export const DRIFT_MAX_PAUSE_SECONDS = 604_800
 export const DRIFT_SCHEDULER_ACTOR_ID = 'system:drift-reconcile-scheduler'
+export const DRIFT_MAX_SCHEDULER_MS = 24 * 60 * 60 * 1000
+const MAX_DATE_MS = 8_640_000_000_000_000
+
+function boundsError(
+    code: string,
+    field: string,
+    reason: string
+): DriftReconciliationBoundsError {
+    return new DriftReconciliationBoundsError({ code, field, reason })
+}
+
+/** Validate a drift policy cooldown window (0..86400 integer seconds). */
+export function assertDriftCooldownSeconds(value: unknown): number {
+    if (
+        typeof value !== 'number' ||
+        !Number.isFinite(value) ||
+        !Number.isInteger(value) ||
+        value < 0 ||
+        value > DRIFT_MAX_COOLDOWN_SECONDS
+    ) {
+        throw boundsError(
+            'drift_policy_cooldown_out_of_bounds',
+            'cooldownSeconds',
+            `Cooldown must be a finite integer between 0 and ${String(DRIFT_MAX_COOLDOWN_SECONDS)} seconds.`
+        )
+    }
+    return value
+}
+
+/** Validate a drift pause window (1..604800 integer seconds). */
+export function assertDriftPauseSeconds(value: unknown): number {
+    if (
+        typeof value !== 'number' ||
+        !Number.isFinite(value) ||
+        !Number.isInteger(value) ||
+        value < DRIFT_MIN_PAUSE_SECONDS ||
+        value > DRIFT_MAX_PAUSE_SECONDS
+    ) {
+        throw boundsError(
+            'drift_policy_pause_out_of_bounds',
+            'durationSeconds',
+            `Pause duration must be a finite integer between ${String(DRIFT_MIN_PAUSE_SECONDS)} and ${String(DRIFT_MAX_PAUSE_SECONDS)} seconds.`
+        )
+    }
+    return value
+}
+
+function finiteDateMs(value: unknown): number | null {
+    if (!(value instanceof Date)) return null
+    const ms = value.getTime()
+    if (!Number.isFinite(ms) || Math.abs(ms) > MAX_DATE_MS) return null
+    return ms
+}
 
 export type DriftObservedWorkload = {
     readonly serviceId: string
@@ -188,11 +245,10 @@ export function isPauseActive(
     pausedUntil: Date | null | undefined,
     now: Date
 ): boolean {
-    return (
-        pausedUntil !== null &&
-        pausedUntil !== undefined &&
-        pausedUntil.getTime() > now.getTime()
-    )
+    const pausedMs = finiteDateMs(pausedUntil)
+    const nowMs = finiteDateMs(now)
+    if (pausedMs === null || nowMs === null) return false
+    return pausedMs > nowMs
 }
 
 export function policyDecisionOf(input: {
@@ -203,19 +259,49 @@ export function policyDecisionOf(input: {
 }): DriftPolicyDecision {
     if (input.mode === 'ignore') return 'ignored'
     if (input.mode === 'alert') return 'alert'
-    if (isPauseActive(input.pausedUntil, input.now)) return 'skipped_paused'
-    if (
-        input.cooldownUntil !== null &&
-        input.cooldownUntil !== undefined &&
-        input.cooldownUntil.getTime() > input.now.getTime()
-    ) {
-        return 'skipped_cooldown'
+    const nowMs = finiteDateMs(input.now)
+    // An invalid observation clock can never prove it is safe to reconcile.
+    if (nowMs === null) return 'skipped_paused'
+    if (input.pausedUntil !== null && input.pausedUntil !== undefined) {
+        const pausedMs = finiteDateMs(input.pausedUntil)
+        // A corrupt/non-finite pause window is treated conservatively as paused.
+        if (pausedMs === null || pausedMs > nowMs) return 'skipped_paused'
+    }
+    if (input.cooldownUntil !== null && input.cooldownUntil !== undefined) {
+        const cooldownMs = finiteDateMs(input.cooldownUntil)
+        // A corrupt/non-finite cooldown window is treated conservatively as active.
+        if (cooldownMs === null || cooldownMs > nowMs) {
+            return 'skipped_cooldown'
+        }
     }
     return 'reconcile'
 }
 
 export function addSeconds(date: Date, seconds: number): Date {
-    return new Date(date.getTime() + seconds * 1000)
+    const baseMs = finiteDateMs(date)
+    if (baseMs === null) {
+        throw boundsError(
+            'drift_time_invalid_date',
+            'date',
+            'Cannot add seconds to an invalid or non-finite date.'
+        )
+    }
+    if (typeof seconds !== 'number' || !Number.isFinite(seconds)) {
+        throw boundsError(
+            'drift_time_invalid_seconds',
+            'seconds',
+            'The seconds offset must be a finite number.'
+        )
+    }
+    const targetMs = baseMs + seconds * 1000
+    if (!Number.isFinite(targetMs) || Math.abs(targetMs) > MAX_DATE_MS) {
+        throw boundsError(
+            'drift_time_overflow',
+            'seconds',
+            'The resulting timestamp overflows the supported Date range.'
+        )
+    }
+    return new Date(targetMs)
 }
 
 export function reportStatusForOutcomes(input: {

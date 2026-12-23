@@ -228,9 +228,15 @@ function setup(
     } = {}
 ) {
     let state: unknown = null
+    let writeCalls = 0
+    let failWriteOnCall: number | null = null
     const store = {
         read: vi.fn((_id: string, _schema: unknown) => Effect.succeed(state)),
         write: vi.fn((_id: string, _schema: unknown, value: unknown) => {
+            writeCalls += 1
+            if (failWriteOnCall === writeCalls) {
+                return Effect.fail(new Error('state write failed'))
+            }
             state = value
             return Effect.succeed(value)
         }),
@@ -278,6 +284,9 @@ function setup(
         routes,
         store,
         getState: () => state,
+        failNextWrite: () => {
+            failWriteOnCall = writeCalls + 1
+        },
     }
 }
 
@@ -616,6 +625,93 @@ describe('MeshGatewayEdge', () => {
             'old.example.com',
             'new.example.com',
         ])
+    })
+
+    it('rolls back DNS and clears state when route publish fails after DNS', async () => {
+        const { edge, dns, routes, getState } = setup()
+        routes.failure = new Error('route publish failed')
+        const error = await refusalOf(edge.publish(ctx()))
+        expect(error).toMatchObject({
+            code: 'route_source_unavailable',
+            dependency: 'route-source',
+        })
+        expect(error.manualPath).toBe(MESH_GATEWAY_MANUAL_PATHS.route)
+        expect(error.reason).toContain('route publish failed')
+        expect(dns.records.has(`*.${LANE_DOMAIN}`)).toBe(false)
+        expect(dns.removeCalls).toEqual([
+            { name: `*.${LANE_DOMAIN}`, domain: LANE_DOMAIN },
+        ])
+        expect(routes.active.size).toBe(0)
+        expect(getState()).toBeNull()
+    })
+
+    it('restores the previous DNS set and state when a later route publish fails', async () => {
+        const { edge, members, dns, routes, getState, store } = setup()
+        await Effect.runPromise(edge.publish(ctx()))
+        const publishedState = getState()
+        expect([...(dns.records.get(`*.${LANE_DOMAIN}`) ?? [])].sort()).toEqual(
+            ['203.0.113.10', '203.0.113.11']
+        )
+
+        members.members = [gatewayA]
+        routes.failure = new Error('route publish failed')
+        const error = await refusalOf(edge.publish(ctx()))
+        expect(error).toMatchObject({
+            code: 'route_source_unavailable',
+            dependency: 'route-source',
+        })
+        expect([...(dns.records.get(`*.${LANE_DOMAIN}`) ?? [])].sort()).toEqual(
+            ['203.0.113.10', '203.0.113.11']
+        )
+        expect(getState()).toEqual(publishedState)
+        expect(store.clear).not.toHaveBeenCalled()
+    })
+
+    it('keeps old DNS and state when a domain change fails after publishing the new DNS', async () => {
+        const { edge, dns, routes, getState } = setup()
+        await Effect.runPromise(edge.publish(ctx('old.example.com')))
+        const oldState = getState()
+        const oldRecords = [
+            ...(dns.records.get('*.old.example.com') ?? []),
+        ].sort()
+
+        routes.failure = new Error('route publish failed')
+        const error = await refusalOf(edge.publish(ctx('new.example.com')))
+        expect(error).toMatchObject({
+            code: 'route_source_unavailable',
+            dependency: 'route-source',
+        })
+        expect(dns.records.has('*.new.example.com')).toBe(false)
+        expect(
+            [...(dns.records.get('*.old.example.com') ?? [])].sort()
+        ).toEqual(oldRecords)
+        expect(getState()).toEqual(oldState)
+        expect(dns.removeCalls).toContainEqual({
+            name: '*.new.example.com',
+            domain: 'new.example.com',
+        })
+    })
+
+    it('keeps old DNS and state when a domain change fails writing state after DNS publish', async () => {
+        const { edge, dns, getState, failNextWrite } = setup()
+        await Effect.runPromise(edge.publish(ctx('old.example.com')))
+        const oldState = getState()
+        const oldRecords = [
+            ...(dns.records.get('*.old.example.com') ?? []),
+        ].sort()
+
+        failNextWrite()
+        const error = await refusalOf(edge.publish(ctx('new.example.com')))
+        expect(error).toMatchObject({
+            code: 'state_unavailable',
+            dependency: 'state',
+        })
+        expect(error.manualPath.length).toBeGreaterThan(0)
+        expect(dns.records.has('*.new.example.com')).toBe(false)
+        expect(
+            [...(dns.records.get('*.old.example.com') ?? [])].sort()
+        ).toEqual(oldRecords)
+        expect(getState()).toEqual(oldState)
     })
 
     it('exposes the same behavior through the EdgeProvider adapter with host context', async () => {

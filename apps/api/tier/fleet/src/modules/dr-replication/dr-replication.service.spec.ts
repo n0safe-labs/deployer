@@ -18,6 +18,7 @@ import {
     DrSecretSealUnavailable,
     DrShardChecksumMismatch,
     DrShardMissing,
+    DrShardPlacementRefused,
 } from './dr-replication.errors'
 import {
     DrClockPort,
@@ -722,6 +723,56 @@ describe('DrReplication service — manifest publish', () => {
         )
         expect(corrupt[0]?.status).toBe('corrupt')
     })
+
+    it('maps shard placement refusal from bad peers or replication factor to typed errors', async () => {
+        const env = makeEnv()
+        let caught: unknown = null
+        try {
+            await run(
+                service.publishSignedManifest({
+                    ...publishInput(),
+                    replicationFactor: 3,
+                }),
+                env
+            )
+        } catch (error) {
+            caught = error
+        }
+        expect(caught).toBeInstanceOf(DrShardPlacementRefused)
+        expect(caught).toMatchObject({ code: 'insufficient_peers' })
+
+        const env2 = makeEnv()
+        let caught2: unknown = null
+        try {
+            await run(
+                service.publishSignedManifest({
+                    ...publishInput(),
+                    replicationFactor: 256,
+                }),
+                env2
+            )
+        } catch (error) {
+            caught2 = error
+        }
+        expect(caught2).toBeInstanceOf(DrShardPlacementRefused)
+        expect(caught2).toMatchObject({ code: 'invalid_replication_factor' })
+
+        const env3 = makeEnv()
+        let caught3: unknown = null
+        try {
+            await run(
+                service.publishSignedManifest({
+                    ...publishInput(),
+                    peerNodeIds: ['node-b', ' '],
+                }),
+                env3
+            )
+        } catch (error) {
+            caught3 = error
+        }
+        expect(caught3).toBeInstanceOf(DrShardPlacementRefused)
+        expect(caught3).toMatchObject({ code: 'invalid_peers' })
+    })
 })
 
 describe('DrReplication service — shard repair', () => {
@@ -1086,6 +1137,140 @@ describe('DrReplication service — recovery kits', () => {
         })
         expect(env.repo.kits.size).toBe(0)
         expect(env.repo.shares.size).toBe(0)
+    })
+
+    it('rejects invalid custodians, bounds and share counts without persisting anything', async () => {
+        const env = makeEnv()
+        const invalidInputs = [
+            {
+                kitId: 'kit-dup',
+                threshold: 2,
+                totalShares: 3,
+                secret: secretBytes,
+                custodians: ['alice', ' alice ', 'bob'],
+            },
+            {
+                kitId: 'kit-blank',
+                threshold: 2,
+                totalShares: 3,
+                secret: secretBytes,
+                custodians: ['alice', '   ', 'bob'],
+            },
+            {
+                kitId: 'kit-nonstring',
+                threshold: 2,
+                totalShares: 3,
+                secret: secretBytes,
+                custodians: ['alice', 42 as never, 'bob'],
+            },
+            {
+                kitId: 'kit-oversized',
+                threshold: 2,
+                totalShares: 3,
+                secret: secretBytes,
+                custodians: ['alice', 'b'.repeat(201), 'carol'],
+            },
+            {
+                kitId: 'kit-count',
+                threshold: 2,
+                totalShares: 3,
+                secret: secretBytes,
+                custodians: ['alice', 'bob'],
+            },
+            {
+                kitId: 'kit-threshold-frac',
+                threshold: 2.5,
+                totalShares: 3,
+                secret: secretBytes,
+                custodians: ['alice', 'bob', 'carol'],
+            },
+            {
+                kitId: 'kit-total-over',
+                threshold: 2,
+                totalShares: 256,
+                secret: secretBytes,
+                custodians: [],
+            },
+        ]
+        for (const input of invalidInputs) {
+            await expect(
+                run(service.createRecoveryKit(input), env)
+            ).rejects.toBeInstanceOf(DrRecoveryKitInvalid)
+        }
+        expect(env.repo.kits.size).toBe(0)
+        expect(env.repo.shares.size).toBe(0)
+        expect(env.seal.sealCalls).toBe(0)
+        expect(env.seal.openCalls).toBe(0)
+    })
+
+    it('validates requested share indexes and excludes revoked shares', async () => {
+        const env = makeEnv()
+        await run(
+            service.createRecoveryKit({
+                kitId: 'kit-1',
+                threshold: 2,
+                totalShares: 3,
+                secret: secretBytes,
+                custodians: ['alice', 'bob', 'carol'],
+            }),
+            env
+        )
+        const badRequests: readonly (readonly number[] | readonly unknown[])[] =
+            [[0, 0], [0, 7], [-1], [0, 1.5], [0, 255], [0, Number.NaN], ['0']]
+        for (const shareIndexes of badRequests) {
+            await expect(
+                run(
+                    service.recoverFromKit({
+                        kitId: 'kit-1',
+                        shareIndexes: shareIndexes as readonly number[],
+                    }),
+                    env
+                )
+            ).rejects.toBeInstanceOf(DrRecoveryShareInvalid)
+        }
+        await expect(
+            run(
+                service.recoverFromKit({
+                    kitId: 'kit-1',
+                    shareIndexes: 'bad' as never,
+                }),
+                env
+            )
+        ).rejects.toBeInstanceOf(DrRecoveryShareInvalid)
+        expect(env.seal.openCalls).toBe(0)
+        expect(
+            [...env.repo.shares.values()].every(
+                (share) =>
+                    share.status === 'active' && share.collectedAt === null
+            )
+        ).toBe(true)
+
+        await expect(
+            run(
+                service.recoverFromKit({
+                    kitId: 'kit-1',
+                    shareIndexes: [0],
+                }),
+                env
+            )
+        ).rejects.toBeInstanceOf(DrRecoveryThresholdNotMet)
+
+        for (const [id, share] of env.repo.shares) {
+            if (share.shareIndex === 1) {
+                env.repo.shares.set(id, { ...share, status: 'revoked' })
+            }
+        }
+        const recovered = await run(
+            service.recoverFromKit({ kitId: 'kit-1' }),
+            env
+        )
+        expect(recovered.collectedShareIndexes).toEqual([0, 2])
+        expect(
+            [...env.repo.shares.values()]
+                .filter((share) => share.status === 'collected')
+                .map((share) => share.shareIndex)
+                .sort()
+        ).toEqual([0, 2])
     })
 })
 

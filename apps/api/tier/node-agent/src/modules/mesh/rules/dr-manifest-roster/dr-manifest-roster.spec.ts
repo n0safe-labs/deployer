@@ -6,6 +6,7 @@ import { canonicalJson } from '@deployer/shared-utils/canonical-json'
 import { sha256Hex } from '@deployer/shared-utils/hash-node'
 
 import {
+    DR_MANIFEST_ROSTER_MAX_CLOCK_SKEW_MS,
     DR_MANIFEST_ROSTER_MAX_PAYLOAD_BYTES,
     DR_MANIFEST_SETTING_PREFIX,
     drManifestSettingKey,
@@ -40,13 +41,17 @@ const NOW = '2026-12-22T12:00:00.000Z'
 const keys = keyPair()
 const otherKeys = keyPair()
 
-function manifestBody(
-    over: { readonly expiresAt?: string; readonly padding?: string } = {}
-) {
+type ManifestOverrides = {
+    readonly createdAt?: string
+    readonly expiresAt?: string
+    readonly padding?: string
+}
+
+function manifestBody(over: ManifestOverrides = {}) {
     return {
         snapshotId: 'snap-1',
         sourceNodeId: 'node-a',
-        createdAt: NOW,
+        createdAt: over.createdAt ?? NOW,
         ...(over.expiresAt === undefined ? {} : { expiresAt: over.expiresAt }),
         encryption: {
             algorithm: 'aes-256-gcm',
@@ -67,7 +72,7 @@ function manifestBody(
 }
 
 function signedManifest(
-    over: { readonly expiresAt?: string; readonly padding?: string } = {},
+    over: ManifestOverrides = {},
     pair: { readonly privateKey: string; readonly publicKey: string } = keys
 ) {
     const body = manifestBody(over)
@@ -322,5 +327,173 @@ describe('DR manifest roster setting', () => {
                 now: NOW,
             })
         ).toMatchObject({ ok: false, reason: 'malformed_manifest' })
+    })
+
+    it('rejects invalid clock and clock skew inputs with typed failures', () => {
+        const setting = encodedSetting()
+        const cases: { readonly label: string; readonly skew: number }[] = [
+            { label: 'NaN', skew: Number.NaN },
+            { label: 'Infinity', skew: Number.POSITIVE_INFINITY },
+            { label: '-Infinity', skew: Number.NEGATIVE_INFINITY },
+            { label: 'negative', skew: -1 },
+            {
+                label: 'over bound',
+                skew: DR_MANIFEST_ROSTER_MAX_CLOCK_SKEW_MS + 1,
+            },
+        ]
+        for (const { skew } of cases) {
+            expect(
+                verifyDrManifestRosterSetting({
+                    key: setting.key,
+                    value: setting.value,
+                    now: NOW,
+                    clockSkewMs: skew,
+                })
+            ).toMatchObject({ ok: false, reason: 'invalid_clock_skew' })
+        }
+        expect(
+            verifyDrManifestRosterSetting({
+                key: setting.key,
+                value: setting.value,
+                now: NOW,
+                clockSkewMs: 'bad' as never,
+            })
+        ).toMatchObject({ ok: false, reason: 'invalid_clock_skew' })
+        expect(
+            verifyDrManifestRosterSetting({
+                key: setting.key,
+                value: setting.value,
+                now: NOW,
+                clockSkewMs: DR_MANIFEST_ROSTER_MAX_CLOCK_SKEW_MS,
+            }).ok
+        ).toBe(true)
+
+        expect(
+            verifyDrManifestRosterSetting({
+                key: setting.key,
+                value: setting.value,
+                now: new Date(Number.NaN),
+            })
+        ).toMatchObject({ ok: false, reason: 'malformed_manifest' })
+        expect(
+            verifyDrManifestRosterSetting({
+                key: setting.key,
+                value: setting.value,
+                now: 'not-a-date',
+            })
+        ).toMatchObject({ ok: false, reason: 'malformed_manifest' })
+        expect(
+            verifyDrManifestRosterSetting({
+                key: setting.key,
+                value: setting.value,
+                now: 12345 as never,
+            })
+        ).toMatchObject({ ok: false, reason: 'malformed_manifest' })
+    })
+
+    it('enforces exact expiry boundaries and skew limits', () => {
+        const expiring = encodedSetting(
+            signedManifest({ expiresAt: '2026-12-22T13:00:00.000Z' })
+        )
+        expect(
+            verifyDrManifestRosterSetting({
+                key: expiring.key,
+                value: expiring.value,
+                now: '2026-12-22T13:00:00.000Z',
+            }).ok
+        ).toBe(true)
+        expect(
+            verifyDrManifestRosterSetting({
+                key: expiring.key,
+                value: expiring.value,
+                now: '2026-12-22T13:00:00.001Z',
+            })
+        ).toMatchObject({ ok: false, reason: 'expired' })
+        expect(
+            verifyDrManifestRosterSetting({
+                key: expiring.key,
+                value: expiring.value,
+                now: '2026-12-22T13:00:05.000Z',
+                clockSkewMs: 5000,
+            }).ok
+        ).toBe(true)
+        expect(
+            verifyDrManifestRosterSetting({
+                key: expiring.key,
+                value: expiring.value,
+                now: '2026-12-22T13:00:05.001Z',
+                clockSkewMs: 5000,
+            })
+        ).toMatchObject({ ok: false, reason: 'expired' })
+
+        const expired = encodedSetting(
+            signedManifest({ expiresAt: '2026-12-22T12:01:00.000Z' })
+        )
+        expect(
+            verifyDrManifestRosterSetting({
+                key: expired.key,
+                value: expired.value,
+                now: '2026-12-22T12:02:00.000Z',
+                clockSkewMs: 24 * 60 * 60 * 1000,
+            })
+        ).toMatchObject({ ok: false, reason: 'invalid_clock_skew' })
+        expect(
+            verifyDrManifestRosterSetting({
+                key: expired.key,
+                value: expired.value,
+                now: '2026-12-22T12:02:00.000Z',
+                clockSkewMs: Number.MAX_SAFE_INTEGER,
+            })
+        ).toMatchObject({ ok: false, reason: 'invalid_clock_skew' })
+    })
+
+    it('rejects malformed expiry and future createdAt beyond skew', () => {
+        for (const expiresAt of ['', '   ', 'not-a-date']) {
+            const malformed = encodedSetting(signedManifest({ expiresAt }))
+            expect(
+                verifyDrManifestRosterSetting({
+                    key: malformed.key,
+                    value: malformed.value,
+                    now: NOW,
+                })
+            ).toMatchObject({ ok: false, reason: 'malformed_manifest' })
+        }
+        for (const expiresAt of [NOW, '2026-12-22T11:59:00.000Z']) {
+            const notAfter = encodedSetting(signedManifest({ expiresAt }))
+            expect(
+                verifyDrManifestRosterSetting({
+                    key: notAfter.key,
+                    value: notAfter.value,
+                    now: NOW,
+                })
+            ).toMatchObject({ ok: false, reason: 'malformed_manifest' })
+        }
+
+        const future = encodedSetting(
+            signedManifest({ createdAt: '2026-12-22T12:05:00.000Z' })
+        )
+        expect(
+            verifyDrManifestRosterSetting({
+                key: future.key,
+                value: future.value,
+                now: NOW,
+            })
+        ).toMatchObject({ ok: false, reason: 'not_yet_valid' })
+        expect(
+            verifyDrManifestRosterSetting({
+                key: future.key,
+                value: future.value,
+                now: NOW,
+                clockSkewMs: 5 * 60 * 1000 - 1,
+            })
+        ).toMatchObject({ ok: false, reason: 'not_yet_valid' })
+        expect(
+            verifyDrManifestRosterSetting({
+                key: future.key,
+                value: future.value,
+                now: NOW,
+                clockSkewMs: 5 * 60 * 1000,
+            }).ok
+        ).toBe(true)
     })
 })

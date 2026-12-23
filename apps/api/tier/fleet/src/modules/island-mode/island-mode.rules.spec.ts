@@ -14,7 +14,10 @@ import {
     detectIslandState,
     islandIngressContentHash,
     lastGoodIngressFreshness,
+    peerIdsOf,
     refusalSummaryForState,
+    resolveQuorum,
+    toEpochMs,
 } from './island-mode.rules'
 
 const NOW = Date.parse('2026-12-16T12:00:00.000Z')
@@ -195,6 +198,167 @@ describe('detectIslandState', () => {
                 peerLastSeen: {},
             })
         ).toBe('unknown')
+    })
+
+    it('never throws on corrupt roster/reachable/quorum inputs and degrades safely', () => {
+        for (const corruptRoster of [
+            null,
+            undefined,
+            'node-1,node-2',
+            42,
+            { 0: 'node-1' },
+        ] as unknown[]) {
+            const result = detectIslandState({
+                rosterPeerIds: corruptRoster as readonly string[],
+                reachablePeerIds: ROSTER,
+                now: NOW,
+                peerLastSeen: freshPeers(),
+            })
+            expect(result.state).toBe('unknown')
+            expect(result.rosterCount).toBe(0)
+            expect(result.reachableCount).toBe(0)
+            expect(result.quorumRequired).toBe(0)
+        }
+
+        expect(
+            peerIdsOf([
+                ' node-1 ',
+                'node-1',
+                '',
+                '   ',
+                42,
+                null,
+                undefined,
+                'node-2',
+            ])
+        ).toEqual(['node-1', 'node-2'])
+        expect(peerIdsOf('not-an-array')).toEqual([])
+
+        const corruptEntries = detectIslandState({
+            rosterPeerIds: ['node-1', 7, '', '  ', null, 'node-1'] as never,
+            reachablePeerIds: ['node-1', 7, ''] as never,
+            now: NOW,
+            peerLastSeen: { 'node-1': NOW },
+        })
+        expect(corruptEntries).toMatchObject({
+            state: 'connected',
+            rosterCount: 1,
+            reachableCount: 1,
+            quorumRequired: 1,
+        })
+
+        const corruptReachable = detectIslandState({
+            rosterPeerIds: ROSTER,
+            reachablePeerIds: 'node-1,node-2' as never,
+            now: NOW,
+            peerLastSeen: freshPeers(),
+        })
+        expect(corruptReachable.state).toBe('islanded')
+        expect(corruptReachable.reachableCount).toBe(0)
+    })
+
+    it('falls back to strict majority quorum for invalid quorumRequired values', () => {
+        expect(resolveQuorum(0, 2)).toBe(0)
+        expect(resolveQuorum(-1, 2)).toBe(0)
+        expect(resolveQuorum(3, 2)).toBe(2)
+        expect(resolveQuorum(3, 0)).toBe(0)
+        for (const corrupt of [
+            Number.NaN,
+            Number.POSITIVE_INFINITY,
+            Number.NEGATIVE_INFINITY,
+            -1,
+            1.5,
+            '2',
+            null,
+            undefined,
+        ]) {
+            expect(resolveQuorum(3, corrupt)).toBe(2)
+            const result = detectIslandState({
+                rosterPeerIds: ROSTER,
+                reachablePeerIds: ['node-1', 'node-2'],
+                quorumRequired: corrupt as never,
+                now: NOW,
+                peerLastSeen: freshPeers(),
+            })
+            expect(result.quorumRequired).toBe(2)
+            expect(result.state).toBe('degraded')
+        }
+    })
+
+    it('treats corrupt peerLastSeen maps conservatively without throwing', () => {
+        const corruptMaps: unknown[] = [
+            null,
+            undefined,
+            'corrupt',
+            42,
+            ['node-1', 'node-2', 'node-3'],
+            { 'node-1': 'not-a-date', 'node-2': Number.NaN, 'node-3': -1 },
+            { 'node-1': new Date(Number.NaN), 'node-2': Infinity },
+        ]
+        for (const peerLastSeen of corruptMaps) {
+            const result = detectIslandState({
+                rosterPeerIds: ROSTER,
+                reachablePeerIds: ROSTER,
+                now: NOW,
+                peerLastSeen: peerLastSeen as never,
+            })
+            expect(result.state).toBe('islanded')
+            expect(result.reachableCount).toBe(0)
+            expect(result.stalePeers).toEqual([...ROSTER])
+        }
+
+        const throwingSeen: Record<string, unknown> = {}
+        Object.defineProperty(throwingSeen, 'node-1', {
+            get() {
+                throw new Error('corrupt getter')
+            },
+        })
+        const thrown = detectIslandState({
+            rosterPeerIds: ['node-1'],
+            reachablePeerIds: ['node-1'],
+            now: NOW,
+            peerLastSeen: throwingSeen as never,
+        })
+        expect(thrown.state).toBe('islanded')
+        expect(thrown.reachableCount).toBe(0)
+
+        const inherited = Object.create({ 'node-1': NOW }) as Record<
+            string,
+            unknown
+        >
+        const inheritedResult = detectIslandState({
+            rosterPeerIds: ['node-1'],
+            reachablePeerIds: ['node-1'],
+            now: NOW,
+            peerLastSeen: inherited as never,
+        })
+        expect(inheritedResult.state).toBe('islanded')
+    })
+
+    it('rejects out-of-range timestamps and invalid clocks without throwing', () => {
+        expect(toEpochMs(new Date(Number.NaN))).toBeNull()
+        expect(toEpochMs(1e20)).toBeNull()
+        expect(toEpochMs(-1e20)).toBeNull()
+        expect(toEpochMs(Number.POSITIVE_INFINITY)).toBeNull()
+        expect(toEpochMs('not-a-date')).toBeNull()
+
+        const result = detectIslandState({
+            rosterPeerIds: ROSTER,
+            reachablePeerIds: ROSTER,
+            now: 1e20,
+            peerLastSeen: freshPeers(),
+        })
+        expect(result.state).toBe('unknown')
+        expect(result.reason).toContain('clock')
+        expect(result.observedAt).toBe('1970-01-01T00:00:00.000Z')
+
+        const invalidClock = detectIslandState({
+            rosterPeerIds: ROSTER,
+            reachablePeerIds: ROSTER,
+            now: new Date(Number.NaN),
+            peerLastSeen: freshPeers(),
+        })
+        expect(invalidClock.state).toBe('unknown')
     })
 })
 

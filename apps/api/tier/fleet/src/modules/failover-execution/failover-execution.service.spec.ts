@@ -306,6 +306,53 @@ describe('failover execution preflight refusals', () => {
         expect(facts.quorum.available).toBe(false)
         expect(facts.replication.available).toBe(false)
     })
+
+    it('persists a typed blocked preflight when runtime facts are malformed instead of throwing', async () => {
+        const env = makeEnv({
+            facts: new FakeFactsPort({
+                ...goodFacts(),
+                targetRegion: {
+                    available: true,
+                    source: 'broken-inventory',
+                    value: { available: 'yes', ready: true },
+                },
+            } as never),
+        })
+        await expect(
+            run(
+                service.create({
+                    ...CREATE_INPUT,
+                    idempotencyKey: 'create-malformed-facts',
+                }),
+                env
+            )
+        ).rejects.toMatchObject({
+            code: 'target_region_facts_unavailable',
+            dependency: 'target-region-facts',
+            manualPath: expect.stringContaining(
+                'docs/feature-wave/B05-dr-runbook.md'
+            ),
+        })
+        const row = [...env.repo.executions.values()][0]
+        expect(row).toMatchObject({
+            status: 'refused',
+            preflightStatus: 'refused',
+            refusalCode: 'target_region_facts_unavailable',
+            refusalDependency: 'target-region-facts',
+        })
+        const preflight = row?.preflight as {
+            steps: { key: string; status: string; refusal?: { code: string } }[]
+        }
+        expect(
+            preflight.steps.find((step) => step.key === 'target-region')
+        ).toMatchObject({
+            status: 'blocked',
+            refusal: expect.objectContaining({
+                code: 'target_region_facts_unavailable',
+                dependency: 'target-region-facts',
+            }),
+        })
+    })
 })
 
 describe('failover execution steps, checkpoints and idempotency', () => {

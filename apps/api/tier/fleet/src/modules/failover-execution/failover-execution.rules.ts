@@ -161,6 +161,383 @@ function refusalOf(
     return { code, dependency, reason, manualPath }
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function textOf(value: unknown): string | null {
+    if (typeof value !== 'string') return null
+    const trimmed = value.trim()
+    return trimmed.length > 0 ? trimmed : null
+}
+
+type FactEnvelope =
+    | {
+          readonly ok: true
+          readonly available: true
+          readonly source: string
+          readonly value: Record<string, unknown>
+      }
+    | {
+          readonly ok: true
+          readonly available: false
+          readonly source: string
+          readonly dependency: string
+          readonly reason: string
+      }
+    | { readonly ok: false; readonly refusal: FailoverRefusal }
+
+function factEnvelopeOf(
+    raw: unknown,
+    code: string,
+    fallbackDependency: string,
+    label: string
+): FactEnvelope {
+    if (!isRecord(raw)) {
+        return {
+            ok: false,
+            refusal: refusalOf(
+                code,
+                fallbackDependency,
+                `The ${label} fact source is missing or malformed.`
+            ),
+        }
+    }
+    if (raw.available === false) {
+        return {
+            ok: true,
+            available: false,
+            source: textOf(raw.source) ?? 'unknown',
+            dependency: textOf(raw.dependency) ?? fallbackDependency,
+            reason:
+                textOf(raw.reason) ??
+                `The ${label} fact source is unavailable.`,
+        }
+    }
+    if (raw.available !== true) {
+        return {
+            ok: false,
+            refusal: refusalOf(
+                code,
+                fallbackDependency,
+                `The ${label} fact source is malformed: availability flag is invalid.`
+            ),
+        }
+    }
+    if (!isRecord(raw.value)) {
+        return {
+            ok: false,
+            refusal: refusalOf(
+                code,
+                fallbackDependency,
+                `The ${label} fact source is malformed: value is missing.`
+            ),
+        }
+    }
+    return {
+        ok: true,
+        available: true,
+        source: textOf(raw.source) ?? 'unknown',
+        value: raw.value,
+    }
+}
+
+type FactAssessment =
+    | { readonly ok: true; readonly detail: string }
+    | {
+          readonly ok: false
+          readonly status: 'failed' | 'blocked'
+          readonly refusal: FailoverRefusal
+      }
+
+function malformedFact(
+    code: string,
+    dependency: string,
+    label: string,
+    field: string
+): FactAssessment {
+    return {
+        ok: false,
+        status: 'blocked',
+        refusal: refusalOf(
+            code,
+            dependency,
+            `The ${label} fact source is malformed: ${field} is invalid.`
+        ),
+    }
+}
+
+function assessTargetRegionFact(
+    raw: unknown,
+    toRegion: string,
+    notReadyFallback: string
+): FactAssessment {
+    const envelope = factEnvelopeOf(
+        raw,
+        'target_region_facts_unavailable',
+        'target-region-facts',
+        'target-region'
+    )
+    if (!envelope.ok) {
+        return { ok: false, status: 'blocked', refusal: envelope.refusal }
+    }
+    if (!envelope.available) {
+        return {
+            ok: false,
+            status: 'blocked',
+            refusal: refusalOf(
+                'target_region_facts_unavailable',
+                envelope.dependency,
+                envelope.reason
+            ),
+        }
+    }
+    const value = envelope.value
+    if (
+        typeof value.available !== 'boolean' ||
+        typeof value.ready !== 'boolean'
+    ) {
+        return malformedFact(
+            'target_region_facts_unavailable',
+            'target-region-facts',
+            'target-region',
+            'available/ready'
+        )
+    }
+    const detail = textOf(value.detail)
+    const regionDependency =
+        toRegion === '' ? 'target-region' : `region:${toRegion}`
+    if (!value.available) {
+        return {
+            ok: false,
+            status: 'failed',
+            refusal: refusalOf(
+                'target_region_unavailable',
+                regionDependency,
+                detail ?? `Target region '${toRegion}' has no available nodes.`
+            ),
+        }
+    }
+    if (!value.ready) {
+        return {
+            ok: false,
+            status: 'failed',
+            refusal: refusalOf(
+                'target_region_not_ready',
+                regionDependency,
+                detail ?? notReadyFallback
+            ),
+        }
+    }
+    return {
+        ok: true,
+        detail:
+            detail ??
+            `Target region '${toRegion}' is available and ready (source: ${envelope.source}).`,
+    }
+}
+
+function assessSourcePrimaryFact(
+    raw: unknown,
+    fromRegion: string
+): FactAssessment {
+    const envelope = factEnvelopeOf(
+        raw,
+        'source_primary_facts_unavailable',
+        'source-primary-facts',
+        'source-primary'
+    )
+    if (!envelope.ok) {
+        return { ok: false, status: 'blocked', refusal: envelope.refusal }
+    }
+    if (!envelope.available) {
+        return {
+            ok: false,
+            status: 'blocked',
+            refusal: refusalOf(
+                'source_primary_facts_unavailable',
+                envelope.dependency,
+                envelope.reason
+            ),
+        }
+    }
+    const value = envelope.value
+    if (
+        typeof value.alive !== 'boolean' ||
+        (value.leaseHeld !== null && typeof value.leaseHeld !== 'boolean')
+    ) {
+        return malformedFact(
+            'source_primary_facts_unavailable',
+            'source-primary-facts',
+            'source-primary',
+            'alive/leaseHeld'
+        )
+    }
+    const detail = textOf(value.detail)
+    return {
+        ok: true,
+        detail:
+            detail ??
+            `Source region '${fromRegion}' primary alive=${String(value.alive)}, leaseHeld=${String(value.leaseHeld)} (source: ${envelope.source}).`,
+    }
+}
+
+function assessQuorumFact(
+    raw: unknown,
+    unhealthyFallback: string
+): FactAssessment {
+    const envelope = factEnvelopeOf(
+        raw,
+        'quorum_facts_unavailable',
+        'quorum-facts',
+        'quorum'
+    )
+    if (!envelope.ok) {
+        return { ok: false, status: 'blocked', refusal: envelope.refusal }
+    }
+    if (!envelope.available) {
+        return {
+            ok: false,
+            status: 'blocked',
+            refusal: refusalOf(
+                'quorum_facts_unavailable',
+                envelope.dependency,
+                envelope.reason
+            ),
+        }
+    }
+    const value = envelope.value
+    const managerCount = value.managerCount
+    if (
+        typeof value.healthy !== 'boolean' ||
+        !(
+            managerCount === null ||
+            (typeof managerCount === 'number' &&
+                Number.isFinite(managerCount) &&
+                Number.isInteger(managerCount) &&
+                managerCount >= 0)
+        )
+    ) {
+        return malformedFact(
+            'quorum_facts_unavailable',
+            'quorum-facts',
+            'quorum',
+            'healthy/managerCount'
+        )
+    }
+    const detail = textOf(value.detail)
+    if (!value.healthy) {
+        return {
+            ok: false,
+            status: 'failed',
+            refusal: refusalOf(
+                'quorum_unhealthy',
+                'swarm-quorum',
+                detail ?? unhealthyFallback
+            ),
+        }
+    }
+    return {
+        ok: true,
+        detail:
+            detail ??
+            `Swarm quorum healthy (managers: ${String(managerCount ?? 'unknown')}, source: ${envelope.source}).`,
+    }
+}
+
+function assessReplicationFact(
+    raw: unknown,
+    maxReplicationLagSeconds: number | undefined
+): FactAssessment {
+    const envelope = factEnvelopeOf(
+        raw,
+        'replication_facts_unavailable',
+        'replication-facts',
+        'replication'
+    )
+    if (!envelope.ok) {
+        return { ok: false, status: 'blocked', refusal: envelope.refusal }
+    }
+    if (!envelope.available) {
+        return {
+            ok: false,
+            status: 'blocked',
+            refusal: refusalOf(
+                'replication_facts_unavailable',
+                envelope.dependency,
+                envelope.reason
+            ),
+        }
+    }
+    const value = envelope.value
+    if (
+        typeof value.dependentResourcesReady !== 'boolean' ||
+        typeof value.lagSeconds !== 'number' ||
+        !Number.isFinite(value.lagSeconds) ||
+        value.lagSeconds < 0
+    ) {
+        return malformedFact(
+            'replication_facts_unavailable',
+            'replication-facts',
+            'replication',
+            'lagSeconds/dependentResourcesReady'
+        )
+    }
+    if (
+        maxReplicationLagSeconds !== undefined &&
+        (typeof maxReplicationLagSeconds !== 'number' ||
+            !Number.isFinite(maxReplicationLagSeconds) ||
+            maxReplicationLagSeconds < 0)
+    ) {
+        return {
+            ok: false,
+            status: 'blocked',
+            refusal: refusalOf(
+                'replication_lag_limit_invalid',
+                'replication-lag',
+                'The failover replication lag limit is invalid.'
+            ),
+        }
+    }
+    const detail = textOf(value.detail)
+    if (!value.dependentResourcesReady) {
+        return {
+            ok: false,
+            status: 'failed',
+            refusal: refusalOf(
+                'dependent_resources_not_ready',
+                'dependent-resources',
+                detail ??
+                    'Dependent resources in the target region are not ready.'
+            ),
+        }
+    }
+    if (
+        maxReplicationLagSeconds !== undefined &&
+        value.lagSeconds > maxReplicationLagSeconds
+    ) {
+        return {
+            ok: false,
+            status: 'failed',
+            refusal: refusalOf(
+                'replication_lag_exceeded',
+                'replication-lag',
+                `Replication lag ${String(value.lagSeconds)}s exceeds the plan limit ${String(maxReplicationLagSeconds)}s.`
+            ),
+        }
+    }
+    return {
+        ok: true,
+        detail:
+            detail ??
+            `Replication lag ${String(value.lagSeconds)}s${
+                maxReplicationLagSeconds === undefined
+                    ? ''
+                    : ` is within the ${String(maxReplicationLagSeconds)}s limit`
+            } and dependent resources are ready (source: ${envelope.source}).`,
+    }
+}
+
 /**
  * Health gate for the live traffic switch adapter.
  *
@@ -176,79 +553,28 @@ export function switchHealthRefusal(
     toRegion: string,
     maxReplicationLagSeconds?: number
 ): FailoverRefusal | null {
-    const target = facts.targetRegion
-    if (!target.available) {
-        return refusalOf(
-            'target_region_facts_unavailable',
-            target.dependency,
-            target.reason
-        )
-    }
-    if (!target.value.available) {
-        return refusalOf(
-            'target_region_unavailable',
-            `region:${toRegion}`,
-            target.value.detail ??
-                `Target region '${toRegion}' has no available nodes.`
-        )
-    }
-    if (!target.value.ready) {
-        return refusalOf(
-            'target_region_not_ready',
-            `region:${toRegion}`,
-            target.value.detail ?? `Target region '${toRegion}' is not ready.`
-        )
-    }
-    const source = facts.sourcePrimary
-    if (!source.available) {
-        return refusalOf(
-            'source_primary_facts_unavailable',
-            source.dependency,
-            source.reason
-        )
-    }
-    const quorum = facts.quorum
-    if (!quorum.available) {
-        return refusalOf(
-            'quorum_facts_unavailable',
-            quorum.dependency,
-            quorum.reason
-        )
-    }
-    if (!quorum.value.healthy) {
-        return refusalOf(
-            'quorum_unhealthy',
-            'swarm-quorum',
-            quorum.value.detail ??
-                `Swarm manager quorum/control plane for '${fromRegion}' is not healthy.`
-        )
-    }
-    const replication = facts.replication
-    if (!replication.available) {
-        return refusalOf(
-            'replication_facts_unavailable',
-            replication.dependency,
-            replication.reason
-        )
-    }
-    if (!replication.value.dependentResourcesReady) {
-        return refusalOf(
-            'dependent_resources_not_ready',
-            'dependent-resources',
-            replication.value.detail ??
-                'Dependent resources in the target region are not ready.'
-        )
-    }
-    if (
-        maxReplicationLagSeconds !== undefined &&
-        replication.value.lagSeconds > maxReplicationLagSeconds
-    ) {
-        return refusalOf(
-            'replication_lag_exceeded',
-            'replication-lag',
-            `Replication lag ${String(replication.value.lagSeconds)}s exceeds the plan limit ${String(maxReplicationLagSeconds)}s.`
-        )
-    }
+    const record: Record<string, unknown> = isRecord(facts) ? facts : {}
+    const target = assessTargetRegionFact(
+        readProperty(record, 'targetRegion'),
+        toRegion,
+        `Target region '${toRegion}' is not ready.`
+    )
+    if (!target.ok) return target.refusal
+    const source = assessSourcePrimaryFact(
+        readProperty(record, 'sourcePrimary'),
+        fromRegion
+    )
+    if (!source.ok) return source.refusal
+    const quorum = assessQuorumFact(
+        readProperty(record, 'quorum'),
+        `Swarm manager quorum/control plane for '${fromRegion}' is not healthy.`
+    )
+    if (!quorum.ok) return quorum.refusal
+    const replication = assessReplicationFact(
+        readProperty(record, 'replication'),
+        maxReplicationLagSeconds
+    )
+    if (!replication.ok) return replication.refusal
     return null
 }
 
@@ -280,208 +606,99 @@ export function evaluatePreflight(input: {
             dependency: null,
             refusal: null,
         })
-    } else if (!input.switchAvailability?.available) {
-        const unavailable = input.switchAvailability
-        const refusal = refusalOf(
-            unavailable?.code ?? FAILOVER_DNS_SWITCH_UNAVAILABLE_CODE,
-            unavailable?.dependency ?? FAILOVER_DNS_SWITCH_DEPENDENCY,
-            unavailable?.reason ??
-                'No real global DNS/entry traffic switch capability is configured.',
-            unavailable?.manualPath ?? FAILOVER_DNS_SWITCH_MANUAL_PATH
-        )
-        push({
-            key: 'dns-switch',
-            status: 'blocked',
-            detail: refusal.reason,
-            dependency: refusal.dependency,
-            refusal,
-        })
     } else {
+        const rawSwitch: unknown = input.switchAvailability
+        if (
+            isRecord(rawSwitch) &&
+            rawSwitch.available === true &&
+            textOf(rawSwitch.dependency) !== null
+        ) {
+            const dependency = textOf(rawSwitch.dependency) ?? ''
+            push({
+                key: 'dns-switch',
+                status: 'passed',
+                detail:
+                    textOf(rawSwitch.detail) ??
+                    `Traffic switch capability '${dependency}' is available.`,
+                dependency,
+                refusal: null,
+            })
+        } else {
+            const unavailable = isRecord(rawSwitch) ? rawSwitch : {}
+            const refusal = refusalOf(
+                textOf(unavailable.code) ??
+                    FAILOVER_DNS_SWITCH_UNAVAILABLE_CODE,
+                textOf(unavailable.dependency) ??
+                    FAILOVER_DNS_SWITCH_DEPENDENCY,
+                textOf(unavailable.reason) ??
+                    (rawSwitch === null || rawSwitch === undefined
+                        ? 'No real global DNS/entry traffic switch capability is configured.'
+                        : 'The DNS/entry traffic switch availability response is malformed.'),
+                textOf(unavailable.manualPath) ??
+                    FAILOVER_DNS_SWITCH_MANUAL_PATH
+            )
+            push({
+                key: 'dns-switch',
+                status: 'blocked',
+                detail: refusal.reason,
+                dependency: refusal.dependency,
+                refusal,
+            })
+        }
+    }
+
+    const factsRecord: Record<string, unknown> = isRecord(input.facts)
+        ? input.facts
+        : {}
+    const pushAssessment = (key: string, assessment: FactAssessment): void => {
+        if (assessment.ok) {
+            push({
+                key,
+                status: 'passed',
+                detail: assessment.detail,
+                dependency: null,
+                refusal: null,
+            })
+            return
+        }
         push({
-            key: 'dns-switch',
-            status: 'passed',
-            detail:
-                input.switchAvailability.detail ??
-                `Traffic switch capability '${input.switchAvailability.dependency}' is available.`,
-            dependency: input.switchAvailability.dependency,
-            refusal: null,
+            key,
+            status: assessment.status,
+            detail: assessment.refusal.reason,
+            dependency: assessment.refusal.dependency,
+            refusal: assessment.refusal,
         })
     }
 
-    const target = input.facts.targetRegion
-    if (!target.available) {
-        const refusal = refusalOf(
-            'target_region_facts_unavailable',
-            target.dependency,
-            target.reason
+    pushAssessment(
+        'target-region',
+        assessTargetRegionFact(
+            readProperty(factsRecord, 'targetRegion'),
+            input.toRegion,
+            `Target region '${input.toRegion}' has nodes but none are active and schedulable.`
         )
-        push({
-            key: 'target-region',
-            status: 'blocked',
-            detail: refusal.reason,
-            dependency: refusal.dependency,
-            refusal,
-        })
-    } else if (!target.value.available) {
-        const refusal = refusalOf(
-            'target_region_unavailable',
-            input.toRegion === ''
-                ? 'target-region'
-                : `region:${input.toRegion}`,
-            target.value.detail ??
-                `Target region '${input.toRegion}' has no available nodes.`
+    )
+    pushAssessment(
+        'source-primary',
+        assessSourcePrimaryFact(
+            readProperty(factsRecord, 'sourcePrimary'),
+            input.fromRegion
         )
-        push({
-            key: 'target-region',
-            status: 'failed',
-            detail: refusal.reason,
-            dependency: refusal.dependency,
-            refusal,
-        })
-    } else if (!target.value.ready) {
-        const refusal = refusalOf(
-            'target_region_not_ready',
-            `region:${input.toRegion}`,
-            target.value.detail ??
-                `Target region '${input.toRegion}' has nodes but none are active and schedulable.`
+    )
+    pushAssessment(
+        'quorum-health',
+        assessQuorumFact(
+            readProperty(factsRecord, 'quorum'),
+            'Swarm manager quorum/control plane is not healthy.'
         )
-        push({
-            key: 'target-region',
-            status: 'failed',
-            detail: refusal.reason,
-            dependency: refusal.dependency,
-            refusal,
-        })
-    } else {
-        push({
-            key: 'target-region',
-            status: 'passed',
-            detail:
-                target.value.detail ??
-                `Target region '${input.toRegion}' is available and ready (source: ${target.source}).`,
-            dependency: null,
-            refusal: null,
-        })
-    }
-
-    const source = input.facts.sourcePrimary
-    if (!source.available) {
-        const refusal = refusalOf(
-            'source_primary_facts_unavailable',
-            source.dependency,
-            source.reason
+    )
+    pushAssessment(
+        'replication-lag',
+        assessReplicationFact(
+            readProperty(factsRecord, 'replication'),
+            input.maxReplicationLagSeconds
         )
-        push({
-            key: 'source-primary',
-            status: 'blocked',
-            detail: refusal.reason,
-            dependency: refusal.dependency,
-            refusal,
-        })
-    } else {
-        push({
-            key: 'source-primary',
-            status: 'passed',
-            detail:
-                source.value.detail ??
-                `Source region '${input.fromRegion}' primary alive=${String(source.value.alive)}, leaseHeld=${String(source.value.leaseHeld)} (source: ${source.source}).`,
-            dependency: null,
-            refusal: null,
-        })
-    }
-
-    const quorum = input.facts.quorum
-    if (!quorum.available) {
-        const refusal = refusalOf(
-            'quorum_facts_unavailable',
-            quorum.dependency,
-            quorum.reason
-        )
-        push({
-            key: 'quorum-health',
-            status: 'blocked',
-            detail: refusal.reason,
-            dependency: refusal.dependency,
-            refusal,
-        })
-    } else if (!quorum.value.healthy) {
-        const refusal = refusalOf(
-            'quorum_unhealthy',
-            'swarm-quorum',
-            quorum.value.detail ??
-                'Swarm manager quorum/control plane is not healthy.'
-        )
-        push({
-            key: 'quorum-health',
-            status: 'failed',
-            detail: refusal.reason,
-            dependency: refusal.dependency,
-            refusal,
-        })
-    } else {
-        push({
-            key: 'quorum-health',
-            status: 'passed',
-            detail:
-                quorum.value.detail ??
-                `Swarm quorum healthy (managers: ${String(quorum.value.managerCount ?? 'unknown')}, source: ${quorum.source}).`,
-            dependency: null,
-            refusal: null,
-        })
-    }
-
-    const replication = input.facts.replication
-    if (!replication.available) {
-        const refusal = refusalOf(
-            'replication_facts_unavailable',
-            replication.dependency,
-            replication.reason
-        )
-        push({
-            key: 'replication-lag',
-            status: 'blocked',
-            detail: refusal.reason,
-            dependency: refusal.dependency,
-            refusal,
-        })
-    } else if (!replication.value.dependentResourcesReady) {
-        const refusal = refusalOf(
-            'dependent_resources_not_ready',
-            'dependent-resources',
-            replication.value.detail ??
-                'Dependent resources in the target region are not ready.'
-        )
-        push({
-            key: 'replication-lag',
-            status: 'failed',
-            detail: refusal.reason,
-            dependency: refusal.dependency,
-            refusal,
-        })
-    } else if (replication.value.lagSeconds > input.maxReplicationLagSeconds) {
-        const refusal = refusalOf(
-            'replication_lag_exceeded',
-            'replication-lag',
-            `Replication lag ${String(replication.value.lagSeconds)}s exceeds the plan limit ${String(input.maxReplicationLagSeconds)}s.`
-        )
-        push({
-            key: 'replication-lag',
-            status: 'failed',
-            detail: refusal.reason,
-            dependency: refusal.dependency,
-            refusal,
-        })
-    } else {
-        push({
-            key: 'replication-lag',
-            status: 'passed',
-            detail:
-                replication.value.detail ??
-                `Replication lag ${String(replication.value.lagSeconds)}s is within the ${String(input.maxReplicationLagSeconds)}s limit and dependent resources are ready (source: ${replication.source}).`,
-            dependency: null,
-            refusal: null,
-        })
-    }
+    )
 
     const failed = steps.find(
         (step) => step.status === 'failed' || step.status === 'blocked'
@@ -494,51 +711,83 @@ export function evaluatePreflight(input: {
     }
 }
 
+function readProperty(record: Record<string, unknown>, key: string): unknown {
+    try {
+        return record[key]
+    } catch {
+        return undefined
+    }
+}
+
 export function refusalFromError(
     error: unknown,
     fallback: { code: string; dependency: string; reason: string }
 ): FailoverRefusal {
-    if (error !== null && typeof error === 'object') {
-        const record = error as Record<string, unknown>
-        if (
-            typeof record.code === 'string' &&
-            typeof record.dependency === 'string' &&
-            typeof record.reason === 'string'
-        ) {
-            return {
-                code: record.code,
-                dependency: record.dependency,
-                reason: record.reason,
-                manualPath:
-                    typeof record.manualPath === 'string'
-                        ? record.manualPath
-                        : FAILOVER_RUNBOOK,
-            }
-        }
-        if (typeof record.publicMessage === 'function') {
-            const message = (record.publicMessage as () => unknown)()
-            if (typeof message === 'string' && message !== '') {
+    const fallbackCode = textOf(fallback.code) ?? 'failover_refused'
+    const fallbackDependency =
+        textOf(fallback.dependency) ?? 'failover-execution'
+    const fallbackReason =
+        textOf(fallback.reason) ?? 'The failover capability refused.'
+    try {
+        if (error !== null && typeof error === 'object') {
+            const record = error as Record<string, unknown>
+            const code = textOf(readProperty(record, 'code'))
+            const dependency = textOf(readProperty(record, 'dependency'))
+            const reason = textOf(readProperty(record, 'reason'))
+            if (code !== null && dependency !== null && reason !== null) {
                 return {
-                    code: fallback.code,
-                    dependency: fallback.dependency,
-                    reason: message,
+                    code,
+                    dependency,
+                    reason,
+                    manualPath:
+                        textOf(readProperty(record, 'manualPath')) ??
+                        FAILOVER_RUNBOOK,
+                }
+            }
+            const publicMessage = readProperty(record, 'publicMessage')
+            if (typeof publicMessage === 'function') {
+                let message: unknown
+                try {
+                    message = (publicMessage as () => unknown).call(error)
+                } catch {
+                    message = undefined
+                }
+                const publicText = textOf(message)
+                if (publicText !== null) {
+                    return {
+                        code: fallbackCode,
+                        dependency: fallbackDependency,
+                        reason: publicText,
+                        manualPath: FAILOVER_RUNBOOK,
+                    }
+                }
+            }
+            const plainMessage = textOf(readProperty(record, 'message'))
+            if (plainMessage !== null) {
+                return {
+                    code: fallbackCode,
+                    dependency: fallbackDependency,
+                    reason: plainMessage,
                     manualPath: FAILOVER_RUNBOOK,
                 }
             }
         }
-        if (typeof record.message === 'string' && record.message !== '') {
+        const stringMessage = textOf(error)
+        if (stringMessage !== null) {
             return {
-                code: fallback.code,
-                dependency: fallback.dependency,
-                reason: record.message,
+                code: fallbackCode,
+                dependency: fallbackDependency,
+                reason: stringMessage,
                 manualPath: FAILOVER_RUNBOOK,
             }
         }
+    } catch {
+        // A hostile/corrupt error object is mapped to the safe fallback below.
     }
     return {
-        code: fallback.code,
-        dependency: fallback.dependency,
-        reason: fallback.reason,
+        code: fallbackCode,
+        dependency: fallbackDependency,
+        reason: fallbackReason,
         manualPath: FAILOVER_RUNBOOK,
     }
 }

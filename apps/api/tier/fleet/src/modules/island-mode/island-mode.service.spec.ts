@@ -4,6 +4,7 @@ import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import {
+    ISLAND_LAST_GOOD_MANUAL_PATH,
     ISLAND_MODE_DEFAULT_LANE,
     type IslandLastGoodIngressDocument,
     type IslandLastGoodIngressStatus,
@@ -44,6 +45,9 @@ type World = {
     recordCalls: number
     failRecord: boolean
     failRoster: boolean
+    failLastGoodRead: boolean
+    failLastGoodStatus: boolean
+    rawStatus: Map<string, unknown>
     corruptLanes: Set<string>
     lastGood: Map<string, IslandLastGoodIngressDocument>
     nowMs: number
@@ -106,6 +110,9 @@ function makeWorld(options: Partial<World> = {}) {
         recordCalls: 0,
         failRecord: false,
         failRoster: false,
+        failLastGoodRead: false,
+        failLastGoodStatus: false,
+        rawStatus: new Map(),
         corruptLanes: new Set(),
         lastGood: new Map(),
         nowMs: NOW,
@@ -171,36 +178,55 @@ function makeWorld(options: Partial<World> = {}) {
 
     const lastGoodPort: IslandLastGoodIngressPortShape = {
         read: (lane): Effect.Effect<IslandLastGoodIngressReadResult> =>
-            Effect.sync(() => {
-                if (world.corruptLanes.has(lane)) {
-                    return {
-                        status: corruptStatus(lane),
-                        document: null,
+            Effect.suspend(() => {
+                if (world.failLastGoodRead) {
+                    return Effect.fail(
+                        new Error('last-good ingress store unreachable')
+                    )
+                }
+                return Effect.sync((): IslandLastGoodIngressReadResult => {
+                    if (world.corruptLanes.has(lane)) {
+                        return {
+                            status: corruptStatus(lane),
+                            document: null,
+                        }
                     }
-                }
-                const document = world.lastGood.get(lane)
-                if (document === undefined) {
-                    return {
-                        status: absentStatus(lane),
-                        document: null,
+                    const document = world.lastGood.get(lane)
+                    if (document === undefined) {
+                        return {
+                            status: absentStatus(lane),
+                            document: null,
+                        }
                     }
-                }
-                return {
-                    status: presentStatus(document),
-                    document,
-                }
+                    return {
+                        status: presentStatus(document),
+                        document,
+                    }
+                })
             }),
         write: (document) =>
             Effect.sync(() => {
                 world.lastGood.set(document.lane, document)
             }),
         status: (lane) =>
-            Effect.sync((): IslandLastGoodIngressStatus => {
-                if (world.corruptLanes.has(lane)) return corruptStatus(lane)
-                const document = world.lastGood.get(lane)
-                return document === undefined
-                    ? absentStatus(lane)
-                    : presentStatus(document)
+            Effect.suspend(() => {
+                if (world.failLastGoodStatus) {
+                    return Effect.fail(
+                        new Error('last-good ingress status store unreachable')
+                    )
+                }
+                return Effect.sync((): IslandLastGoodIngressStatus => {
+                    if (world.rawStatus.has(lane)) {
+                        return world.rawStatus.get(
+                            lane
+                        ) as IslandLastGoodIngressStatus
+                    }
+                    if (world.corruptLanes.has(lane)) return corruptStatus(lane)
+                    const document = world.lastGood.get(lane)
+                    return document === undefined
+                        ? absentStatus(lane)
+                        : presentStatus(document)
+                })
             }),
     }
 
@@ -593,6 +619,174 @@ describe('IslandMode service', () => {
         const corruptView = await run(service.statusView(input))
         expect(corruptView.lastGoodIngress).toMatchObject({
             presence: 'corrupt',
+            freshness: 'unknown',
+        })
+    })
+
+    it('degrades corrupt roster snapshots to unknown or typed unavailable without throwing', async () => {
+        const { world, service, run, fail } = makeWorld()
+        const input = { organizationId: ORG, nodeId: NODE }
+
+        world.roster = {
+            peerIds: 'corrupt',
+            peerLastSeen: 'corrupt',
+            quorumRequired: Number.NaN,
+        } as never
+        const unknown = await run(service.status(input))
+        expect(unknown).toMatchObject({
+            state: 'unknown',
+            rosterCount: 0,
+            reachableCount: 0,
+            persistedTransition: false,
+        })
+        expect(world.rows).toHaveLength(0)
+        const view = await run(service.statusView(input))
+        expect(view.state).toBe('unknown')
+        expect(view.reachablePeerCount).toBe(0)
+        expect(view.refusalSummary).toMatchObject({
+            dependency: 'swarm-roster',
+        })
+
+        world.roster = {
+            peerIds: [' node-1 ', 'node-1', '', 42, 'node-2'],
+            peerLastSeen: { 'node-1': NOW, 'node-2': NOW },
+            quorumRequired: Number.NaN,
+        } as never
+        world.reachable = ['node-1', 'node-2']
+        const sanitized = await run(service.status(input))
+        expect(sanitized).toMatchObject({
+            state: 'connected',
+            rosterCount: 2,
+            reachableCount: 2,
+            quorumRequired: 2,
+        })
+
+        world.roster = null as never
+        const unavailable = await fail(service.status(input))
+        expect(unavailable).toBeInstanceOf(IslandStatusUnavailable)
+        expect(unavailable).toMatchObject({ dependency: 'swarm-roster' })
+        expect((unavailable as IslandStatusUnavailable).reason).toContain(
+            'malformed'
+        )
+    })
+
+    it('maps every last-good ingress refusal case exactly with lane and manualPath', async () => {
+        const { world, service, run, fail } = makeWorld()
+        const expectRefusal = async (
+            lane: string | undefined,
+            detailKind: IslandLastGoodIngressUnavailable['detailKind'],
+            expectedLane?: string
+        ) => {
+            const error = await fail(
+                lane === undefined
+                    ? service.lastGoodIngress()
+                    : service.lastGoodIngress(lane)
+            )
+            expect(error).toBeInstanceOf(IslandLastGoodIngressUnavailable)
+            expect(error).toMatchObject({
+                lane: expectedLane ?? lane,
+                detailKind,
+                manualPath: ISLAND_LAST_GOOD_MANUAL_PATH,
+            })
+            expect(
+                (error as IslandLastGoodIngressUnavailable).reason.length
+            ).toBeGreaterThan(0)
+            return error
+        }
+
+        await expectRefusal('BAD LANE', 'invalid')
+        const nonString = await fail(service.lastGoodIngress(123 as never))
+        expect(nonString).toBeInstanceOf(IslandLastGoodIngressUnavailable)
+        expect(nonString).toMatchObject({
+            lane: ISLAND_MODE_DEFAULT_LANE,
+            detailKind: 'invalid',
+            manualPath: ISLAND_LAST_GOOD_MANUAL_PATH,
+        })
+
+        await expectRefusal('missing-lane', 'missing')
+
+        world.corruptLanes.add('corrupt-lane')
+        await expectRefusal('corrupt-lane', 'corrupt')
+
+        const cached = await run(
+            service.cacheLastGoodIngress({
+                lane: 'bad-doc',
+                content: { routes: [] },
+            })
+        )
+        world.lastGood.set('bad-doc', {
+            ...cached.document,
+            content: {},
+        } as never)
+        await expectRefusal('bad-doc', 'corrupt')
+
+        world.lastGood.set('bad-hash', {
+            ...cached.document,
+            lane: 'bad-hash',
+            contentHash: 'c'.repeat(64),
+        })
+        await expectRefusal('bad-hash', 'corrupt')
+
+        world.failLastGoodRead = true
+        await expectRefusal('unreachable-lane', 'unavailable')
+    })
+
+    it('never fabricates present/fresh statusView last-good across corrupt, absent, unavailable and invalid metadata', async () => {
+        const { world, service, run } = makeWorld()
+        const input = { organizationId: ORG, nodeId: NODE }
+
+        const absent = await run(service.statusView(input))
+        expect(absent.lastGoodIngress).toMatchObject({
+            presence: 'absent',
+            freshness: 'unknown',
+            savedAt: null,
+            contentHash: null,
+        })
+
+        world.corruptLanes.add(ISLAND_MODE_DEFAULT_LANE)
+        const corrupt = await run(service.statusView(input))
+        expect(corrupt.lastGoodIngress).toMatchObject({
+            presence: 'corrupt',
+            freshness: 'unknown',
+            savedAt: null,
+            contentHash: null,
+        })
+        world.corruptLanes.delete(ISLAND_MODE_DEFAULT_LANE)
+
+        world.failLastGoodStatus = true
+        const unavailable = await run(service.statusView(input))
+        expect(unavailable.lastGoodIngress.presence).not.toBe('present')
+        expect(unavailable.lastGoodIngress.freshness).toBe('unknown')
+        expect(unavailable.lastGoodIngress.reason).toContain('unavailable')
+        world.failLastGoodStatus = false
+
+        world.rawStatus.set(ISLAND_MODE_DEFAULT_LANE, {
+            lane: ISLAND_MODE_DEFAULT_LANE,
+            presence: 'present',
+            freshness: 'fresh',
+            savedAt: Number.NaN,
+            contentHash: 'a'.repeat(64),
+            source: 'runtime-ingress',
+            generation: 1,
+            reason: null,
+        })
+        const malformed = await run(service.statusView(input))
+        expect(malformed.lastGoodIngress.presence).not.toBe('present')
+        expect(malformed.lastGoodIngress.freshness).toBe('unknown')
+
+        world.rawStatus.set(ISLAND_MODE_DEFAULT_LANE, {
+            lane: ISLAND_MODE_DEFAULT_LANE,
+            presence: 'present',
+            freshness: 'fresh',
+            savedAt: NOW + 60_000,
+            contentHash: 'a'.repeat(64),
+            source: 'runtime-ingress',
+            generation: 1,
+            reason: null,
+        })
+        const future = await run(service.statusView(input))
+        expect(future.lastGoodIngress).toMatchObject({
+            presence: 'present',
             freshness: 'unknown',
         })
     })

@@ -9,6 +9,7 @@ import {
     compareSchemaVersions,
     compareSemverLoose,
     evaluateSchemaCompatibility,
+    parseMigrationVersion,
 } from './schema-compatibility.rules'
 
 const MIGRATION_0384 = '20261216022500_0384_audit_org_attribution'
@@ -34,6 +35,158 @@ describe('schema version ordering', () => {
         expect(
             compareSchemaVersions('not-a-version', 'not-a-version')
         ).toBeNull()
+    })
+
+    it('requires exactly 14 ASCII digits followed by an underscore', () => {
+        const invalid = [
+            '2026121602340_short',
+            '202612160234000_long',
+            '20261216023400x_extra',
+            '2026121602340_extra',
+            'abcd1216023400_letters',
+            '2026121602340a_digit',
+            '２０２６１２１６０２３４００_fullwidth',
+            '20261216023400-no-underscore',
+            '_20261216023400_leading',
+        ]
+        for (const value of invalid) {
+            expect(parseMigrationVersion(value)).toBeNull()
+            expect(compareSchemaVersions(value, MIGRATION_0393)).toBeNull()
+            expect(compareSchemaVersions(MIGRATION_0393, value)).toBeNull()
+        }
+    })
+
+    it('rejects impossible calendar components and all-zero timestamps', () => {
+        const impossible = [
+            '00000000000000_zero',
+            '20261301000000_month_13',
+            '20260001000000_month_00',
+            '20261232000000_day_32',
+            '20261200000000_day_00',
+            '20260230000000_feb_30',
+            '20260229000000_non_leap_2026',
+            '19000229000000_century_non_leap',
+            '20261216250000_hour_25',
+            '20261216026000_minute_60',
+            '20261216023460_second_60',
+        ]
+        for (const value of impossible) {
+            expect(parseMigrationVersion(value)).toBeNull()
+            expect(compareSchemaVersions(value, MIGRATION_0393)).toBeNull()
+        }
+    })
+
+    it('accepts boundary valid UTC timestamps and leap days', () => {
+        const valid = [
+            '00010101000000_year_1',
+            '20240229000000_leap_2024',
+            '20000229000000_century_leap_2000',
+            '20261216023400_valid',
+            '99991231235959_max',
+        ]
+        for (const value of valid) {
+            expect(parseMigrationVersion(value)).not.toBeNull()
+            expect(compareSchemaVersions(value, value)).toBe(0)
+        }
+        expect(
+            compareSchemaVersions(
+                '20240229000000_first',
+                '20240229000000_second'
+            )
+        ).toBe(-1)
+        expect(
+            compareSchemaVersions(
+                '20240229000000_second',
+                '20240229000000_first'
+            )
+        ).toBe(1)
+        expect(
+            compareSchemaVersions(
+                '20240229000000_alpha',
+                '20240229000000_alpha'
+            )
+        ).toBe(0)
+    })
+
+    it('maps strict parser failures to compatibility refusals and matrix unavailability', () => {
+        const base = {
+            localSchemaVersion: MIGRATION_0393,
+            clusterSchemaVersion: MIGRATION_0393,
+            appVersion: '1.2.0',
+            requiredAppVersion: '1.0.0',
+            mode: 'join' as const,
+        }
+        expect(
+            evaluateSchemaCompatibility({
+                ...base,
+                localSchemaVersion: '20261301999999_bad_local',
+            })
+        ).toMatchObject({
+            compatible: false,
+            code: SCHEMA_INCOMPATIBLE,
+            dependency: 'schema-version-writer',
+        })
+        expect(
+            evaluateSchemaCompatibility({
+                ...base,
+                clusterSchemaVersion: '20261232000000_bad_cluster',
+            })
+        ).toMatchObject({
+            compatible: false,
+            code: SCHEMA_STATE_UNKNOWN,
+            dependency: 'cluster-migration-state',
+        })
+        expect(
+            evaluateSchemaCompatibility({
+                ...base,
+                mode: 'upgrade',
+                targetSchemaVersion: '2026121602340_short',
+                currentVersion: '1.0.0',
+                targetVersion: '1.1.0',
+            })
+        ).toMatchObject({
+            compatible: false,
+            code: SCHEMA_INCOMPATIBLE,
+        })
+        expect(
+            buildCompatibilityMatrix({
+                clusterState: {
+                    clusterSchemaVersion: '20261301999999_bad_cluster',
+                    requiredAppVersion: '1.0.0',
+                },
+                nodes: [
+                    {
+                        nodeId: 'node-a',
+                        schemaVersion: MIGRATION_0393,
+                        appVersion: '1.0.0',
+                    },
+                ],
+            })
+        ).toMatchObject({
+            available: false,
+            reason: 'cluster_migration_state_invalid',
+            dependency: 'cluster-migration-state',
+        })
+        const matrix = buildCompatibilityMatrix({
+            clusterState: {
+                clusterSchemaVersion: MIGRATION_0393,
+                requiredAppVersion: '1.0.0',
+            },
+            nodes: [
+                {
+                    nodeId: 'node-impossible',
+                    schemaVersion: '20260000000000_zero',
+                    appVersion: '1.0.0',
+                },
+            ],
+        })
+        expect(matrix.available).toBe(true)
+        if (matrix.available) {
+            expect(matrix.rows[0]).toMatchObject({
+                status: 'unknown',
+                code: SCHEMA_INCOMPATIBLE,
+            })
+        }
     })
 })
 

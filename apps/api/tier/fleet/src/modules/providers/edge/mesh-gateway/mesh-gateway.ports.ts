@@ -320,72 +320,148 @@ export class MeshGatewayDnsPort extends Context.Service<
                         input
                     )
                 }
-                const existing = (yield* registry.listRecords(
-                    zone.account,
-                    zone.zoneId
-                )).filter(
-                    (record) =>
-                        record.name.toLowerCase() ===
-                            input.name.toLowerCase() &&
-                        DNS_OWNED_TYPES.has(record.type)
-                )
-                const present = new Set<string>()
-                for (const record of existing) {
-                    const keep =
-                        record.type === 'A' &&
-                        input.addresses.includes(record.content) &&
-                        !record.proxied
-                    if (!keep) {
-                        yield* registry.deleteRecord(
-                            zone.account,
-                            zone.zoneId,
-                            record.id
-                        )
-                        continue
+                const created: {
+                    readonly id: string
+                    readonly content: string
+                }[] = []
+                const attempt = Effect.gen(function* () {
+                    const existing = (yield* registry.listRecords(
+                        zone.account,
+                        zone.zoneId
+                    )).filter(
+                        (record) =>
+                            record.name.toLowerCase() ===
+                                input.name.toLowerCase() &&
+                            DNS_OWNED_TYPES.has(record.type)
+                    )
+                    const present = new Set<string>()
+                    for (const record of existing) {
+                        const keep =
+                            record.type === 'A' &&
+                            input.addresses.includes(record.content) &&
+                            !record.proxied
+                        if (!keep) {
+                            yield* registry.deleteRecord(
+                                zone.account,
+                                zone.zoneId,
+                                record.id
+                            )
+                            continue
+                        }
+                        present.add(record.content)
                     }
-                    present.add(record.content)
-                }
-                for (const content of input.addresses) {
-                    if (present.has(content)) continue
-                    const created = yield* registry.createRecord(zone.account, {
-                        zoneId: zone.zoneId,
-                        type: 'A',
-                        name: input.name,
-                        content,
-                        ttl: 1,
-                        proxied: false,
-                        comment: DEPLOYER_DNS_COMMENT,
-                    })
-                    if (!created.id) {
+                    for (const content of input.addresses) {
+                        if (present.has(content)) continue
+                        const record = yield* registry.createRecord(
+                            zone.account,
+                            {
+                                zoneId: zone.zoneId,
+                                type: 'A',
+                                name: input.name,
+                                content,
+                                ttl: 1,
+                                proxied: false,
+                                comment: DEPLOYER_DNS_COMMENT,
+                            }
+                        )
+                        if (!record.id) {
+                            return yield* dnsRefusal(
+                                'dns_unavailable',
+                                `The DNS provider accepted A ${input.name} → ${content} but returned no record.`,
+                                input
+                            )
+                        }
+                        created.push({ id: record.id, content })
+                        present.add(content)
+                    }
+                    const after = (yield* registry.listRecords(
+                        zone.account,
+                        zone.zoneId
+                    )).filter(
+                        (record) =>
+                            record.name.toLowerCase() ===
+                                input.name.toLowerCase() &&
+                            DNS_OWNED_TYPES.has(record.type)
+                    )
+                    const settled = new Set(
+                        after
+                            .filter(
+                                (record) =>
+                                    record.type === 'A' &&
+                                    !record.proxied &&
+                                    input.addresses.includes(record.content)
+                            )
+                            .map((record) => record.content)
+                    )
+                    const missing = input.addresses.filter(
+                        (content) => !settled.has(content)
+                    )
+                    const conflicting = after.filter(
+                        (record) =>
+                            !(
+                                record.type === 'A' &&
+                                !record.proxied &&
+                                input.addresses.includes(record.content)
+                            )
+                    )
+                    if (missing.length > 0 || conflicting.length > 0) {
+                        const details: string[] = []
+                        if (missing.length > 0) {
+                            details.push(
+                                `does not serve A ${input.name} → ${missing.join(', ')}`
+                            )
+                        }
+                        if (conflicting.length > 0) {
+                            details.push(
+                                `${String(conflicting.length)} conflicting record(s) remain at ${input.name}`
+                            )
+                        }
                         return yield* dnsRefusal(
                             'dns_unavailable',
-                            `The DNS provider accepted A ${input.name} → ${content} but returned no record.`,
+                            `The DNS provider ${details.join('; ')} after the write.`,
                             input
                         )
                     }
-                    present.add(content)
-                }
-                const settled = new Set(
-                    (yield* registry.listRecords(zone.account, zone.zoneId))
-                        .filter(
-                            (record) =>
-                                record.name.toLowerCase() ===
-                                    input.name.toLowerCase() &&
-                                record.type === 'A' &&
-                                !record.proxied
-                        )
-                        .map((record) => record.content)
-                )
-                const missing = input.addresses.filter(
-                    (content) => !settled.has(content)
-                )
-                if (missing.length > 0) {
-                    return yield* dnsRefusal(
-                        'dns_unavailable',
-                        `The DNS provider does not serve A ${input.name} → ${missing.join(', ')} after the write.`,
-                        input
+                })
+                const rollback = Effect.gen(function* () {
+                    const failures: string[] = []
+                    for (const record of created.splice(0)) {
+                        yield* registry
+                            .deleteRecord(zone.account, zone.zoneId, record.id)
+                            .pipe(
+                                Effect.catch((cause) => {
+                                    failures.push(
+                                        `${record.content} (${record.id}): ${describe(cause)}`
+                                    )
+                                    return Effect.void
+                                })
+                            )
+                    }
+                    return failures
+                })
+                yield* attempt.pipe(
+                    Effect.catch((cause) =>
+                        Effect.gen(function* () {
+                            const cleanupFailures = yield* rollback
+                            const base = asDnsRefusal(
+                                cause,
+                                'dns_unavailable',
+                                input
+                            )
+                            if (cleanupFailures.length === 0) {
+                                return yield* Effect.fail(base)
+                            }
+                            return yield* Effect.fail(
+                                new MeshGatewayRefused({
+                                    code: base.code,
+                                    dependency: base.dependency,
+                                    reason: `${base.reason} Cleanup failed for the records created in this attempt: ${cleanupFailures.join('; ')}.`,
+                                    manualPath: base.manualPath,
+                                })
+                            )
+                        })
                     )
-                }
+                )
             }).pipe(
                 Effect.catch((cause) =>
                     Effect.fail(asDnsRefusal(cause, 'dns_unavailable', input))

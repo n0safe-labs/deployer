@@ -32,6 +32,7 @@ import { FleetInvalid, FleetNotFound } from '../../../../core/fleet.errors'
 import { NodeEventPort } from '../../../cluster/cluster.ports'
 
 import {
+    DriftReconciliationBoundsError,
     DriftReconciliationConflictError,
     DriftReconciliationRefusedError,
 } from './drift-reconciliation.errors'
@@ -51,6 +52,8 @@ import {
     DRIFT_MANUAL_PATH,
     DRIFT_SCHEDULER_ACTOR_ID,
     addSeconds,
+    assertDriftCooldownSeconds,
+    assertDriftPauseSeconds,
     describeDriftError,
     driftScopeKeyOf,
     isPauseActive,
@@ -379,15 +382,17 @@ class DriftReconcileServiceImpl implements DriftReconcileServiceShape {
                     })
                 )
             }
-            if (
-                input.cooldownSeconds !== undefined &&
-                (input.cooldownSeconds < 0 || input.cooldownSeconds > 86_400)
-            ) {
-                return yield* Effect.fail(
-                    new FleetInvalid({
-                        reason: 'Cooldown must be between 0 and 86400 seconds.',
-                    })
-                )
+            if (input.cooldownSeconds !== undefined) {
+                try {
+                    assertDriftCooldownSeconds(input.cooldownSeconds)
+                } catch (error) {
+                    if (!(error instanceof DriftReconciliationBoundsError)) {
+                        throw error
+                    }
+                    return yield* Effect.fail(
+                        new FleetInvalid({ reason: error.reason })
+                    )
+                }
             }
             const repository = yield* DriftReconciliationRepository
             const now = this.now()
@@ -494,11 +499,14 @@ class DriftReconcileServiceImpl implements DriftReconcileServiceShape {
             }
             const durationSeconds =
                 input.durationSeconds ?? DEFAULT_DRIFT_PAUSE_SECONDS
-            if (durationSeconds < 1 || durationSeconds > 7 * 24 * 60 * 60) {
+            try {
+                assertDriftPauseSeconds(durationSeconds)
+            } catch (error) {
+                if (!(error instanceof DriftReconciliationBoundsError)) {
+                    throw error
+                }
                 return yield* Effect.fail(
-                    new FleetInvalid({
-                        reason: 'Pause duration must be between 1 and 604800 seconds.',
-                    })
+                    new FleetInvalid({ reason: error.reason })
                 )
             }
             const reason = input.reason?.trim()

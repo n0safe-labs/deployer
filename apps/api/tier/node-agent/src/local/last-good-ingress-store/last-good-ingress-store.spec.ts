@@ -1,7 +1,12 @@
 import {
     chmodSync,
+    closeSync,
+    fsyncSync,
     mkdtempSync,
+    openSync,
     readFileSync,
+    readdirSync,
+    renameSync,
     rmSync,
     statSync,
     writeFileSync,
@@ -16,6 +21,7 @@ import {
     LastGoodIngressStore,
     LastGoodIngressStoreError,
     lastGoodIngressContentHash,
+    type LastGoodIngressFsOps,
 } from './last-good-ingress-store'
 
 const dirs: string[] = []
@@ -225,5 +231,164 @@ describe('LastGoodIngressStore', () => {
             lastGoodIngressContentHash({ a: 1, b: 2 })
         )
         expect(lastGoodIngressContentHash(CONTENT)).toMatch(/^[0-9a-f]{64}$/)
+    })
+
+    it('fsyncs the temp file before close, renames, then fsyncs the parent directory with no temp leftovers', async () => {
+        const dir = freshDir()
+        const events: string[] = []
+        let dirFd: number | null = null
+        let fileFd: number | null = null
+        const ops: Partial<LastGoodIngressFsOps> = {
+            openSync: (path, flags, mode) => {
+                const fd = openSync(
+                    path,
+                    flags as Parameters<typeof openSync>[1],
+                    mode
+                )
+                if (path === dir) {
+                    dirFd = fd
+                    events.push('open-dir')
+                } else {
+                    fileFd = fd
+                    events.push(`open-temp:${String(flags)}`)
+                }
+                return fd
+            },
+            writeFileSync: (fd, data, options) => {
+                events.push('write-temp')
+                writeFileSync(fd, data, options)
+            },
+            chmodSync: (path, mode) => {
+                events.push(path === dir ? 'chmod-dir' : 'chmod-temp')
+                chmodSync(path, mode)
+            },
+            fsyncSync: (fd) => {
+                if (dirFd === fd) events.push('fsync-dir')
+                else if (fileFd === fd) events.push('fsync-file')
+                else events.push('fsync-unknown')
+                fsyncSync(fd)
+            },
+            closeSync: (fd) => {
+                if (dirFd === fd) events.push('close-dir')
+                else if (fileFd === fd) events.push('close-file')
+                closeSync(fd)
+            },
+            renameSync: (from, to) => {
+                events.push('rename')
+                renameSync(from, to)
+            },
+        }
+        const store = new LastGoodIngressStore.live(dir, ops)
+        await run(store.save({ content: CONTENT, savedAt: NOW }))
+
+        expect(events).toEqual([
+            'chmod-dir',
+            'open-temp:wx',
+            'write-temp',
+            'chmod-temp',
+            'fsync-file',
+            'close-file',
+            'rename',
+            'open-dir',
+            'fsync-dir',
+            'close-dir',
+        ])
+        expect(readdirSync(dir)).toEqual(['default.json'])
+        expect(statSync(join(dir, 'default.json')).mode & 0o777).toBe(0o600)
+    })
+
+    it('keeps the previous file intact and removes the temp file when file fsync fails', async () => {
+        const dir = freshDir()
+        const store = new LastGoodIngressStore.live(dir)
+        const saved = await run(store.save({ content: CONTENT, savedAt: NOW }))
+        const path = join(dir, 'default.json')
+        const before = readFileSync(path, 'utf8')
+        const events: string[] = []
+        const failing = new LastGoodIngressStore.live(dir, {
+            fsyncSync: () => {
+                events.push('fsync')
+                throw new Error('fsync boom')
+            },
+            closeSync: (fd) => {
+                events.push('close')
+                closeSync(fd)
+            },
+            rmSync: (target, options) => {
+                events.push('rm')
+                rmSync(target, options)
+            },
+        })
+
+        const error = await fail(
+            failing.save({ content: { routes: [] }, savedAt: NOW + 1 })
+        )
+        expect(error).toBeInstanceOf(LastGoodIngressStoreError)
+        expect(error).toMatchObject({
+            operation: 'save',
+            lane: 'default',
+            detailKind: 'io',
+        })
+        expect(error.reason).toContain('fsync boom')
+        expect(events).toEqual(['fsync', 'close', 'rm'])
+        expect(readFileSync(path, 'utf8')).toBe(before)
+        expect(readdirSync(dir)).toEqual(['default.json'])
+        expect(await run(store.read())).toEqual(saved)
+    })
+
+    it('keeps the previous file intact and removes the temp file when rename fails', async () => {
+        const dir = freshDir()
+        const store = new LastGoodIngressStore.live(dir)
+        const saved = await run(store.save({ content: CONTENT, savedAt: NOW }))
+        const path = join(dir, 'default.json')
+        const before = readFileSync(path, 'utf8')
+        let renameCalls = 0
+        const failing = new LastGoodIngressStore.live(dir, {
+            renameSync: () => {
+                renameCalls += 1
+                throw new Error('rename boom')
+            },
+        })
+
+        const error = await fail(
+            failing.save({ content: { routes: [] }, savedAt: NOW + 1 })
+        )
+        expect(error).toBeInstanceOf(LastGoodIngressStoreError)
+        expect(error).toMatchObject({ detailKind: 'io' })
+        expect(error.reason).toContain('rename boom')
+        expect(renameCalls).toBe(1)
+        expect(readFileSync(path, 'utf8')).toBe(before)
+        expect(readdirSync(dir)).toEqual(['default.json'])
+        expect(await run(store.read())).toEqual(saved)
+    })
+
+    it('ignores an unsupported parent-directory fsync error but persists the new file', async () => {
+        const dir = freshDir()
+        let tempFd: number | null = null
+        const store = new LastGoodIngressStore.live(dir, {
+            openSync: (path, flags, mode) => {
+                const fd = openSync(
+                    path,
+                    flags as Parameters<typeof openSync>[1],
+                    mode
+                )
+                if (path !== dir) tempFd = fd
+                return fd
+            },
+            fsyncSync: (fd) => {
+                if (fd === tempFd) {
+                    fsyncSync(fd)
+                    return
+                }
+                throw Object.assign(new Error('dir fsync unsupported'), {
+                    code: 'EINVAL',
+                })
+            },
+        })
+
+        await expect(
+            run(store.save({ content: CONTENT, savedAt: NOW }))
+        ).resolves.toMatchObject({ lane: 'default' })
+        expect(readdirSync(dir)).toEqual(['default.json'])
+        expect(statSync(join(dir, 'default.json')).mode & 0o777).toBe(0o600)
     })
 })
