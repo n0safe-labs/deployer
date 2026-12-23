@@ -1,5 +1,4 @@
 name: ci-verification
-
 on:
   workflow_call:
     secrets:
@@ -9,72 +8,241 @@ on:
         required: false
       TURBO_TEAM:
         required: false
-
 permissions:
   contents: read
   packages: read
-
 jobs:
   checks:
     name: Static checks
-    uses: n0safe-labs/.github/.github/workflows/bun-ci-failover.yml@4cdecfd959c25ff18e1c1bcf4143275d3037d8b2
-    with:
-      scripts: |
-        check:self-contained
-        check:di-graph
-        check:di-imports
-        check:global-modules
-        check:module-claims
-        check:package-subpath-imports
-        check:contract-errors
-        check:contract-implementations
-        check:repo-scope
-        check:service-surface-parity
-        check:swarm:cli-lock
-        check:effect-runtime
-        check-env
-        check:quality-ratchet
-        check:abort-signal
-        check:dashboard-polling
-        check:dashboard-polling:test
-        check:access-requirements
-        check:design-tokens
-        check:design-tokens:test
-        check:a11y-audit
-        check:a11y-audit:test
-        check:docs-catalogue
-        check:docs-catalogue:test
-        check:docs-same-change:test
-        check:migrations-expand-contract:test
-      timeout-minutes: 30
-    secrets:
-      PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
-      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
-      TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
+    runs-on: blacksmith-2vcpu-ubuntu-2604
+    timeout-minutes: 30
+    continue-on-error: true
+    outputs:
+      execution_started: ${{ steps.started.outputs.value || 'false' }}
+      execution_result: ${{ steps.task.outputs.result || 'unknown' }}
+    steps:
+      - name: Runner / Mark started
+        id: started
+        run: echo "value=true" >> "$GITHUB_OUTPUT"
+      - name: Verification / Execute Bun scripts
+        id: task
+        uses: n0safe-labs/.github/actions/run-bun-ci@8e840473349497372188b4b3ba8aa56906d71474
+        with:
+          runner-kind: blacksmith
+          scripts: |
+            check:self-contained
+            check:di-graph
+            check:di-imports
+            check:global-modules
+            check:module-claims
+            check:package-subpath-imports
+            check:contract-errors
+            check:contract-implementations
+            check:repo-scope
+            check:service-surface-parity
+            check:swarm:cli-lock
+            check:effect-runtime
+            check-env
+            check:quality-ratchet
+            check:abort-signal
+            check:dashboard-polling
+            check:dashboard-polling:test
+            check:access-requirements
+            check:design-tokens
+            check:design-tokens:test
+            check:a11y-audit
+            check:a11y-audit:test
+            check:docs-catalogue
+            check:docs-catalogue:test
+            check:docs-same-change:test
+            check:migrations-expand-contract:test
+          working-directory: .
+          frozen-lockfile: true
+          bun-version: canary
+          if-present: false
+          turbo-cache: true
+          base-ref: main
+          packages-token: ${{ secrets.PACKAGES_TOKEN || github.token }}
+          turbo-token: ${{ secrets.TURBO_TOKEN }}
+          turbo-team: ${{ secrets.TURBO_TEAM }}
+        continue-on-error: true
 
   tests:
     name: Tests and formatting
     needs: checks
-    uses: n0safe-labs/.github/.github/workflows/bun-ci-failover.yml@4cdecfd959c25ff18e1c1bcf4143275d3037d8b2
-    with:
-      scripts: |
-        format:check
-        check:test-ratchet
-      timeout-minutes: 45
-    secrets:
-      PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
-      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
-      TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
+    if: ${{ !cancelled() }}
+    runs-on: blacksmith-2vcpu-ubuntu-2604
+    timeout-minutes: 45
+    continue-on-error: true
+    outputs:
+      execution_started: ${{ steps.started.outputs.value || 'false' }}
+      execution_result: ${{ steps.task.outputs.result || 'unknown' }}
+    steps:
+      - name: Runner / Mark started
+        id: started
+        run: echo "value=true" >> "$GITHUB_OUTPUT"
+      - name: Verification / Execute Bun scripts
+        id: task
+        uses: n0safe-labs/.github/actions/run-bun-ci@8e840473349497372188b4b3ba8aa56906d71474
+        with:
+          runner-kind: blacksmith
+          scripts: |
+            format:check
+            check:test-ratchet
+          working-directory: .
+          frozen-lockfile: true
+          bun-version: canary
+          if-present: false
+          turbo-cache: true
+          base-ref: main
+          packages-token: ${{ secrets.PACKAGES_TOKEN || github.token }}
+          turbo-token: ${{ secrets.TURBO_TOKEN }}
+          turbo-team: ${{ secrets.TURBO_TEAM }}
+        continue-on-error: true
 
   architecture:
     name: Architecture boundaries
     needs: checks
-    uses: n0safe-labs/.github/.github/workflows/bun-ci-failover.yml@4cdecfd959c25ff18e1c1bcf4143275d3037d8b2
-    with:
-      scripts: |
-        lint:architecture
-      timeout-minutes: 30
-    secrets:
-      PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
-      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
-      TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
+    if: ${{ !cancelled() }}
+    runs-on: blacksmith-2vcpu-ubuntu-2604
+    timeout-minutes: 30
+    continue-on-error: true
+    outputs:
+      execution_started: ${{ steps.started.outputs.value || 'false' }}
+      execution_result: ${{ steps.task.outputs.result || 'unknown' }}
+    steps:
+      - name: Runner / Mark started
+        id: started
+        run: echo "value=true" >> "$GITHUB_OUTPUT"
+      - name: Verification / Execute Bun scripts
+        id: task
+        uses: n0safe-labs/.github/actions/run-bun-ci@8e840473349497372188b4b3ba8aa56906d71474
+        with:
+          runner-kind: blacksmith
+          scripts: |
+            lint:architecture
+          working-directory: .
+          frozen-lockfile: true
+          bun-version: canary
+          if-present: false
+          turbo-cache: true
+          base-ref: main
+          packages-token: ${{ secrets.PACKAGES_TOKEN || github.token }}
+          turbo-token: ${{ secrets.TURBO_TOKEN }}
+          turbo-team: ${{ secrets.TURBO_TEAM }}
+        continue-on-error: true
+
+  runner_finalize:
+    name: Runner / Startup fallback and final status
+    needs: [checks, tests, architecture]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Fallback / Static checks on GitHub-hosted
+        id: fallback_checks
+        if: ${{ needs.checks.outputs.execution_started != 'true' }}
+        uses: n0safe-labs/.github/actions/run-bun-ci@8e840473349497372188b4b3ba8aa56906d71474
+        with:
+          runner-kind: github
+          scripts: |
+            check:self-contained
+            check:di-graph
+            check:di-imports
+            check:global-modules
+            check:module-claims
+            check:package-subpath-imports
+            check:contract-errors
+            check:contract-implementations
+            check:repo-scope
+            check:service-surface-parity
+            check:swarm:cli-lock
+            check:effect-runtime
+            check-env
+            check:quality-ratchet
+            check:abort-signal
+            check:dashboard-polling
+            check:dashboard-polling:test
+            check:access-requirements
+            check:design-tokens
+            check:design-tokens:test
+            check:a11y-audit
+            check:a11y-audit:test
+            check:docs-catalogue
+            check:docs-catalogue:test
+            check:docs-same-change:test
+            check:migrations-expand-contract:test
+          working-directory: .
+          frozen-lockfile: true
+          bun-version: canary
+          if-present: false
+          turbo-cache: true
+          base-ref: main
+          packages-token: ${{ secrets.PACKAGES_TOKEN || github.token }}
+          turbo-token: ${{ secrets.TURBO_TOKEN }}
+          turbo-team: ${{ secrets.TURBO_TEAM }}
+        continue-on-error: true
+
+      - name: Fallback / Tests and formatting on GitHub-hosted
+        id: fallback_tests
+        if: ${{ needs.tests.outputs.execution_started != 'true' }}
+        uses: n0safe-labs/.github/actions/run-bun-ci@8e840473349497372188b4b3ba8aa56906d71474
+        with:
+          runner-kind: github
+          scripts: |
+            format:check
+            check:test-ratchet
+          working-directory: .
+          frozen-lockfile: true
+          bun-version: canary
+          if-present: false
+          turbo-cache: true
+          base-ref: main
+          packages-token: ${{ secrets.PACKAGES_TOKEN || github.token }}
+          turbo-token: ${{ secrets.TURBO_TOKEN }}
+          turbo-team: ${{ secrets.TURBO_TEAM }}
+        continue-on-error: true
+
+      - name: Fallback / Architecture boundaries on GitHub-hosted
+        id: fallback_architecture
+        if: ${{ needs.architecture.outputs.execution_started != 'true' }}
+        uses: n0safe-labs/.github/actions/run-bun-ci@8e840473349497372188b4b3ba8aa56906d71474
+        with:
+          runner-kind: github
+          scripts: |
+            lint:architecture
+          working-directory: .
+          frozen-lockfile: true
+          bun-version: canary
+          if-present: false
+          turbo-cache: true
+          base-ref: main
+          packages-token: ${{ secrets.PACKAGES_TOKEN || github.token }}
+          turbo-token: ${{ secrets.TURBO_TOKEN }}
+          turbo-team: ${{ secrets.TURBO_TEAM }}
+        continue-on-error: true
+      - name: Result / Validate Verification tasks
+        env:
+          CHECKS_STARTED: ${{ needs.checks.outputs.execution_started || 'false' }}
+          CHECKS_RESULT: ${{ needs.checks.outputs.execution_result || 'unknown' }}
+          CHECKS_FALLBACK: ${{ steps.fallback_checks.outputs.result || 'not-run' }}
+          TESTS_STARTED: ${{ needs.tests.outputs.execution_started || 'false' }}
+          TESTS_RESULT: ${{ needs.tests.outputs.execution_result || 'unknown' }}
+          TESTS_FALLBACK: ${{ steps.fallback_tests.outputs.result || 'not-run' }}
+          ARCHITECTURE_STARTED: ${{ needs.architecture.outputs.execution_started || 'false' }}
+          ARCHITECTURE_RESULT: ${{ needs.architecture.outputs.execution_result || 'unknown' }}
+          ARCHITECTURE_FALLBACK: ${{ steps.fallback_architecture.outputs.result || 'not-run' }}
+        run: |
+          set -euo pipefail
+          FAILED=0
+          check_task() {
+            local label="$1" started="$2" result="$3" fallback="$4"
+            if [ "$started" = "true" ] && [ "$result" = "success" ]; then echo "$label: passed on Blacksmith"; return 0; fi
+            if [ "$started" != "true" ] && [ "$fallback" = "success" ]; then echo "$label: passed on GitHub-hosted fallback"; return 0; fi
+            echo "::error::$label did not complete successfully (Blacksmith started=$started result=$result; fallback=$fallback)"
+            FAILED=1
+          }
+          check_task "Static checks" "$CHECKS_STARTED" "$CHECKS_RESULT" "$CHECKS_FALLBACK" || true
+          check_task "Tests and formatting" "$TESTS_STARTED" "$TESTS_RESULT" "$TESTS_FALLBACK" || true
+          check_task "Architecture boundaries" "$ARCHITECTURE_STARTED" "$ARCHITECTURE_RESULT" "$ARCHITECTURE_FALLBACK" || true
+          exit "$FAILED"
