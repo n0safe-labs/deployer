@@ -31,7 +31,7 @@ jobs:
 
   audit:
     name: Dependency audit
-    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@e0c79d4d75a014664c431675f9b381ab348614ef
+    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@4cdecfd959c25ff18e1c1bcf4143275d3037d8b2
     with:
       timeout-minutes: 10
       command-title: Dependency vulnerability audit
