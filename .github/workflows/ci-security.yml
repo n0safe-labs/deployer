@@ -1,0 +1,45 @@
+name: ci-security
+
+on:
+  workflow_call:
+    secrets:
+      PACKAGES_TOKEN:
+        required: false
+      TURBO_TOKEN:
+        required: false
+      TURBO_TEAM:
+        required: false
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Gitleaks
+        run: |
+          docker run --rm -v "${PWD}:/repo" \
+            ghcr.io/gitleaks/gitleaks:v8.28.0 \
+            detect --source=/repo --no-git --redact -v \
+            --max-target-megabytes 2 \
+            -c /repo/.github/gitleaks.toml
+
+  audit:
+    name: Dependency audit
+    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@e0c79d4d75a014664c431675f9b381ab348614ef
+    with:
+      timeout-minutes: 10
+      command-title: Dependency vulnerability audit
+      bun-version: '1.4.4'
+      bun-install: false
+      report-only: true
+      command: ci_group "Security / Bun dependency audit" bun audit --audit-level=high
+    secrets:
+      PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+      TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
