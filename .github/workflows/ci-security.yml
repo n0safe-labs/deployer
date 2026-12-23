@@ -1,5 +1,4 @@
 name: ci-security
-
 on:
   workflow_call:
     secrets:
@@ -9,11 +8,9 @@ on:
         required: false
       TURBO_TEAM:
         required: false
-
 permissions:
   contents: read
   packages: read
-
 jobs:
   secrets:
     name: Secret scan
@@ -31,15 +28,67 @@ jobs:
 
   audit:
     name: Dependency audit
-    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@4cdecfd959c25ff18e1c1bcf4143275d3037d8b2
-    with:
-      timeout-minutes: 10
-      command-title: Dependency vulnerability audit
-      bun-version: '1.4.4'
-      bun-install: false
-      report-only: true
-      command: ci_group "Security / Bun dependency audit" bun audit --audit-level=high
-    secrets:
-      PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
-      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
-      TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
+    runs-on: blacksmith-2vcpu-ubuntu-2604
+    timeout-minutes: 10
+    continue-on-error: true
+    outputs:
+      execution_started: ${{ steps.started.outputs.value || 'false' }}
+      execution_result: ${{ steps.task.outputs.result || 'unknown' }}
+    steps:
+      - name: Runner / Mark started
+        id: started
+        run: echo "value=true" >> "$GITHUB_OUTPUT"
+      - name: Security / Run dependency audit
+        id: task
+        uses: n0safe-labs/.github/actions/run-ci-command@c11276721bf2240002d846e81c7d04cd77c55493
+        with:
+          runner-kind: blacksmith
+          command: ci_group "Security / Bun dependency audit" bun audit --audit-level=high
+          working-directory: .
+          fetch-depth: 1
+          bun-version: '1.4.4'
+          bun-install: false
+          packages-token: ${{ secrets.PACKAGES_TOKEN || github.token }}
+          turbo-token: ${{ secrets.TURBO_TOKEN }}
+          turbo-team: ${{ secrets.TURBO_TEAM }}
+        continue-on-error: true
+
+  runner_finalize:
+    name: Runner / Startup fallback and advisory result
+    needs: [secrets, audit]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Fallback / Dependency audit on GitHub-hosted
+        id: fallback_audit
+        if: ${{ needs.audit.outputs.execution_started != 'true' }}
+        uses: n0safe-labs/.github/actions/run-ci-command@c11276721bf2240002d846e81c7d04cd77c55493
+        with:
+          runner-kind: github
+          command: ci_group "Security / Bun dependency audit" bun audit --audit-level=high
+          working-directory: .
+          fetch-depth: 1
+          bun-version: '1.4.4'
+          bun-install: false
+          packages-token: ${{ secrets.PACKAGES_TOKEN || github.token }}
+          turbo-token: ${{ secrets.TURBO_TOKEN }}
+          turbo-team: ${{ secrets.TURBO_TEAM }}
+        continue-on-error: true
+      - name: Result / Preserve advisory audit behavior
+        env:
+          AUDIT_STARTED: ${{ needs.audit.outputs.execution_started || 'false' }}
+          AUDIT_RESULT: ${{ needs.audit.outputs.execution_result || 'unknown' }}
+          AUDIT_FALLBACK: ${{ steps.fallback_audit.outputs.result || 'not-run' }}
+        run: |
+          set -euo pipefail
+          if [ "$AUDIT_STARTED" = "true" ] && [ "$AUDIT_RESULT" = "success" ]; then
+            echo "Dependency audit completed successfully."
+          elif [ "$AUDIT_STARTED" != "true" ] && [ "$AUDIT_FALLBACK" = "success" ]; then
+            echo "Dependency audit completed on GitHub-hosted fallback."
+          else
+            echo "::warning::Advisory dependency audit did not complete successfully."
+            echo "Blacksmith: started=$AUDIT_STARTED result=$AUDIT_RESULT"
+            echo "GitHub fallback: result=$AUDIT_FALLBACK"
+          fi
+          echo "Advisory audit does not block CI."
