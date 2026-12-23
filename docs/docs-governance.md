@@ -132,6 +132,29 @@ are included in `scripts/vitest.config.mts` and run together via
 `bun run check:migrations-expand-contract:test` (targeted with
 `bun --bun vitest run --config scripts/vitest.config.mts <spec>`).
 
+## J10 docs/DX guards
+
+The J-wave docs/DX bundle adds these root checks and their specs (all specs
+live in `scripts/__tests__/` and are included in `scripts/vitest.config.mts`,
+so `check:dashboard-polling:test` and the per-check `:test` scripts run them):
+
+| Script / command                             | What it proves                                                                                                                                                                                                                                              |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `scripts/check-runbook-links.ts`             | `docs/runbooks/*.md` relative links and `docs/feature-wave/*.md` / `docs/runbooks/*.md` manual-path literals resolve to an existing file and heading/anchor; the `docs/runbooks/disaster-recovery.md` alias links the canonical B05 runbook and I07 anchor. |
+| `scripts/check-readme-env.ts`                | `README.md` quickstart `bun run <script>` commands exist in root `package.json`; the README env table keys exist in `.env.example` with no duplicates and covers the core local variables.                                                                  |
+| `scripts/pr-conflict-triage.ts`              | Offline/`gh`-fed PR overlap triage for the multi-worktree PR wave: deterministic pair/hot-file report plus `--json`; pure evaluator covered by specs.                                                                                                       |
+| `scripts/check-query-cost.ts`                | Paginated runtime/database list contracts keep bounded `maxLimit`/inline `limit` (<= 500) and default <= max, and the shared filter builder still clamps to `PAGINATION_MAX_LIMIT`.                                                                         |
+| `scripts/audit-pagination-limits.ts`         | Ratchet audit of contract `batchSize`/`cursor` fields: every unbounded legacy field is named with a reason in the baseline; a new unbounded field fails.                                                                                                    |
+| `scripts/check-contract-surface-coverage.ts` | Every contract in the runtime/fleet/project root routers is composed by that service's `contract-surface.spec.ts`, and the BFF HTTP surface spec still walks `appContract`.                                                                                 |
+| `scripts/check-ci-workflow-docs.ts`          | Every `.github/workflows/ci.yml` `checks.scripts` entry and `bun run` reference exists in root `package.json`, and the multi-worktree PR wave runbook exists with its required links/terms.                                                                 |
+| `packages/shared-utils/src/testing/clock.ts` | Deterministic `TestClock` helper for new specs (`now`, `nowMs`, `iso`, `advance`, `set`, `reset`); no wall-clock reads.                                                                                                                                     |
+
+`docs/runbooks/upgrade.md#schema-compatibility-gate` documents the pre-pull
+schema gate in `scripts/upgrade.sh` (including the three env vars that enable
+it and the skip-warning path); `scripts/__tests__/upgrade-runbook-truth.spec.ts`
+pins that truth. `docs/runbooks/multi-worktree-pr-wave.md` documents the wave
+workflow itself and is checked by `check:ci-workflow-docs`.
+
 ## Archived superseded docs
 
 Superseded docs/checklists/prompts move under

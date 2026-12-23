@@ -224,6 +224,7 @@ Source: [docs/feature-wave/J00-roadmap.md](<feature-wave/J00-roadmap.md>)
 | `I08` | I08 integration — Operator surfaces A (H08/H09 API-only features) | [docs/feature-wave/I08-integration.md](<feature-wave/I08-integration.md>) |
 | `I09` | I09 integration — Operator surfaces B (reliability, streaming, scale) | [docs/feature-wave/I09-integration.md](<feature-wave/I09-integration.md>) |
 | `I10` | I10 integration — DX, docs & accessibility | [docs/feature-wave/I10-integration.md](<feature-wave/I10-integration.md>) |
+| `J10` | J10 — Docs, DX, performance & testing: integration record | [docs/feature-wave/J10-integration.md](<feature-wave/J10-integration.md>) |
 
 ## Dashboard routes
 

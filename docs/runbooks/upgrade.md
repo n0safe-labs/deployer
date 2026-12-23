@@ -98,6 +98,55 @@ With no `DEPLOYER_RELEASE_MANIFEST_URL`, the `.env` behavior above is unchanged
 for existing installs. `scripts/resolve-release.ts --check` prints the same
 resolution without touching Docker, and `--json` is available for automation.
 
+## Schema compatibility gate
+
+`scripts/upgrade.sh` runs `schema_compatibility_gate()` in both `--dry-run` and
+the real upgrade, after `take_verified_backup` and `report_pending_migrations`
+and before `pull_compose_images` (pulls and setup retagging) or any image
+replacement. A refusal exits 1 and aborts the upgrade with no image pulled.
+
+The gate is only active in manifest mode or when
+`DEPLOYER_RELEASE_MANIFEST_FILE` is set. Without a manifest-resolved release
+(`DEPLOYER_RESOLVED_RELEASE=1`) or `DEPLOYER_RELEASE_MANIFEST_FILE`, the gate
+returns early silently. If `DEPLOYER_RELEASE_MANIFEST_FILE` (read from the
+process environment or `.env`), `DEPLOYER_INSTALLED_VERSION`, or
+`DEPLOYER_INSTALLED_SCHEMA_GLOBAL` is missing, the gate skips with a warning and
+the upgrade continues without enforcement. Enforcement therefore needs all
+three required variables set; existing `.env` upgrades are unchanged and are
+not checked by this gate while it is skipped.
+
+When active, the gate needs `bun` on `PATH`; if `bun` is missing it dies naming
+it before any pull. With all inputs present it runs:
+
+```bash
+bun --bun scripts/check-schema-compatibility.ts \
+  --current-version "$DEPLOYER_INSTALLED_VERSION" \
+  --current-schema "$DEPLOYER_INSTALLED_SCHEMA_GLOBAL" \
+  --manifest "$DEPLOYER_RELEASE_MANIFEST_FILE" \
+  ${DEPLOYER_CLUSTER_SCHEMA_GLOBAL:+--cluster-schema "$DEPLOYER_CLUSTER_SCHEMA_GLOBAL"}
+```
+
+`--cluster-schema` is passed only when `DEPLOYER_CLUSTER_SCHEMA_GLOBAL` is set;
+otherwise it is omitted. The manifest is expected to have the shape
+`{release:{version,schema:{global,minAppVersion}}}` (`release.version`,
+`release.schema.global`, `release.schema.minAppVersion`). Explicit flags
+override manifest fields (`--target-version`, `--target-schema`,
+`--required-app-version` / `--min-app-version`). An unreadable (or malformed)
+manifest is refused as `SCHEMA_STATE_UNKNOWN`.
+
+Refusals are typed JSON on stderr with codes `SCHEMA_BEHIND`,
+`SCHEMA_INCOMPATIBLE`, or `SCHEMA_STATE_UNKNOWN`; `SCHEMA_AHEAD` is a fleet
+service verdict and is not emitted by this gate. The refusal carries
+`manualPath` `docs/feature-wave/I06-integration.md#migration-compatibility` and
+exits 1, aborting the upgrade before any image is pulled.
+
+| Variable                           | Purpose                                                                                                                                                                    |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DEPLOYER_RELEASE_MANIFEST_FILE`   | Release manifest path for the gate; read from the process environment or `.env`. Required to enforce the gate (with the next two), and activates it outside manifest mode. |
+| `DEPLOYER_INSTALLED_VERSION`       | Currently installed release version; passed as `--current-version`. Required to enforce the gate.                                                                          |
+| `DEPLOYER_INSTALLED_SCHEMA_GLOBAL` | Currently installed global schema migration id; passed as `--current-schema`. Required to enforce the gate.                                                                |
+| `DEPLOYER_CLUSTER_SCHEMA_GLOBAL`   | Optional cluster schema consensus; passed as `--cluster-schema` only when set.                                                                                             |
+
 ## When it fails
 
 The script exits non-zero after rolling back the services it touched and prints

@@ -28,6 +28,27 @@ In the compose dev stack, the first boot opens the setup flow at
 `http://web.deployer.localhost`. Everything is served through a loopback-only
 Traefik, so no app port is exposed to the LAN.
 
+## Environment
+
+`.env.example` is the committed template for these local quickstart variables;
+keep secrets out of it. `bun run init` generates `.env` from `.env.template`,
+and runtime configuration (database URL, auth secrets, mesh settings) lives in
+the database after bootstrap rather than in env vars.
+
+| Variable               | Purpose                                                                       |
+| ---------------------- | ----------------------------------------------------------------------------- |
+| `COMPOSE_PROJECT_NAME` | Compose project name used to isolate containers.                              |
+| `COMPOSE_PROFILES`     | Compose profile(s) to start: `all`, `api`, `web`, `setup`, `doc`, `services`. |
+| `DEPLOYER_PREFIX`      | Optional tenant prefix for `api.<prefix>deployer.localhost` hostnames.        |
+| `AUTH_BASE_DOMAIN`     | Parent domain shared by the API and web session cookie.                       |
+| `NEXT_PUBLIC_API_URL`  | URL where the platform API answers.                                           |
+| `API_PORT`             | Port the platform API listens on.                                             |
+| `NEXT_PUBLIC_APP_URL`  | URL where the dashboard answers.                                              |
+| `NEXT_PUBLIC_APP_PORT` | Port the dashboard listens on.                                                |
+| `SETUP_DATABASE_URL`   | PostgreSQL URL written to `node_config` on first boot (optional).             |
+| `ADMIN_BOOTSTRAP`      | Unattended default admin mode: `auto`, `true`, or `false`.                    |
+| `NODE_ENV`             | Environment mode; `development` for the local quickstart.                     |
+
 ## Validate
 
 ```bash
