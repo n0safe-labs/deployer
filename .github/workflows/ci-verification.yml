@@ -18,15 +18,12 @@ jobs:
     timeout-minutes: 30
     continue-on-error: true
     outputs:
-      execution_started: ${{ steps.started.outputs.value || 'false' }}
+      execution_started: ${{ steps.task.outputs.execution-started || 'false' }}
       execution_result: ${{ steps.task.outputs.result || 'unknown' }}
     steps:
-      - name: Runner / Mark started
-        id: started
-        run: echo "value=true" >> "$GITHUB_OUTPUT"
       - name: Verification / Execute Bun scripts
         id: task
-        uses: n0safe-labs/.github/actions/run-bun-ci@8e840473349497372188b4b3ba8aa56906d71474
+        uses: n0safe-labs/.github/actions/run-bun-ci@6ba16160b0b274d6ba336a71880245e7ee082c04
         with:
           runner-kind: blacksmith
           scripts: |
@@ -75,15 +72,12 @@ jobs:
     timeout-minutes: 45
     continue-on-error: true
     outputs:
-      execution_started: ${{ steps.started.outputs.value || 'false' }}
+      execution_started: ${{ steps.task.outputs.execution-started || 'false' }}
       execution_result: ${{ steps.task.outputs.result || 'unknown' }}
     steps:
-      - name: Runner / Mark started
-        id: started
-        run: echo "value=true" >> "$GITHUB_OUTPUT"
       - name: Verification / Execute Bun scripts
         id: task
-        uses: n0safe-labs/.github/actions/run-bun-ci@8e840473349497372188b4b3ba8aa56906d71474
+        uses: n0safe-labs/.github/actions/run-bun-ci@6ba16160b0b274d6ba336a71880245e7ee082c04
         with:
           runner-kind: blacksmith
           scripts: |
@@ -108,15 +102,12 @@ jobs:
     timeout-minutes: 30
     continue-on-error: true
     outputs:
-      execution_started: ${{ steps.started.outputs.value || 'false' }}
+      execution_started: ${{ steps.task.outputs.execution-started || 'false' }}
       execution_result: ${{ steps.task.outputs.result || 'unknown' }}
     steps:
-      - name: Runner / Mark started
-        id: started
-        run: echo "value=true" >> "$GITHUB_OUTPUT"
       - name: Verification / Execute Bun scripts
         id: task
-        uses: n0safe-labs/.github/actions/run-bun-ci@8e840473349497372188b4b3ba8aa56906d71474
+        uses: n0safe-labs/.github/actions/run-bun-ci@6ba16160b0b274d6ba336a71880245e7ee082c04
         with:
           runner-kind: blacksmith
           scripts: |
@@ -142,7 +133,7 @@ jobs:
       - name: Fallback / Static checks on GitHub-hosted
         id: fallback_checks
         if: ${{ needs.checks.outputs.execution_started != 'true' }}
-        uses: n0safe-labs/.github/actions/run-bun-ci@8e840473349497372188b4b3ba8aa56906d71474
+        uses: n0safe-labs/.github/actions/run-bun-ci@6ba16160b0b274d6ba336a71880245e7ee082c04
         with:
           runner-kind: github
           scripts: |
@@ -186,7 +177,7 @@ jobs:
       - name: Fallback / Tests and formatting on GitHub-hosted
         id: fallback_tests
         if: ${{ needs.tests.outputs.execution_started != 'true' }}
-        uses: n0safe-labs/.github/actions/run-bun-ci@8e840473349497372188b4b3ba8aa56906d71474
+        uses: n0safe-labs/.github/actions/run-bun-ci@6ba16160b0b274d6ba336a71880245e7ee082c04
         with:
           runner-kind: github
           scripts: |
@@ -206,7 +197,7 @@ jobs:
       - name: Fallback / Architecture boundaries on GitHub-hosted
         id: fallback_architecture
         if: ${{ needs.architecture.outputs.execution_started != 'true' }}
-        uses: n0safe-labs/.github/actions/run-bun-ci@8e840473349497372188b4b3ba8aa56906d71474
+        uses: n0safe-labs/.github/actions/run-bun-ci@6ba16160b0b274d6ba336a71880245e7ee082c04
         with:
           runner-kind: github
           scripts: |
