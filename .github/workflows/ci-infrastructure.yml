@@ -1,0 +1,60 @@
+name: ci-infrastructure
+
+on:
+  workflow_call:
+    secrets:
+      PACKAGES_TOKEN:
+        required: false
+      TURBO_TOKEN:
+        required: false
+      TURBO_TEAM:
+        required: false
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  terraform:
+    name: Terraform provider
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: packages/terraform-provider/go.mod
+          cache-dependency-path: packages/terraform-provider/go.sum
+      - name: Go test
+        working-directory: packages/terraform-provider
+        run: go test ./...
+      - name: Go vet
+        working-directory: packages/terraform-provider
+        run: go vet ./...
+
+  compose:
+    name: Compose and scripts
+    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@e0c79d4d75a014664c431675f9b381ab348614ef
+    with:
+      timeout-minutes: 15
+      command-title: Validate Compose, shell scripts and GitHub workflows
+      command: |
+        ci_group "Compose / Production stack" docker compose -f infra/docker/compose/docker-compose.prod.yml --profile all config -q
+        ci_group "Compose / Services development stack" docker compose -f infra/docker/compose/docker-compose.services.dev.yml --profile all config -q
+        ci_group "Quality / ShellCheck" docker run --rm -v "${PWD}:/repo" -w /repo koalaman/shellcheck:stable \
+          -x scripts/install.sh scripts/bootstrap.sh scripts/backup.sh \
+          scripts/backup-schedule.sh scripts/restore.sh scripts/upgrade.sh \
+          scripts/pin-postgres-placement.sh scripts/e2e/prod-handover.sh \
+          scripts/__tests__/phase1-scripts.test.sh \
+          scripts/__tests__/compose-start-order.test.sh scripts/local-gate-api-centric.sh
+        ci_group "Tests / Phase-1 script self-test" bash scripts/__tests__/phase1-scripts.test.sh
+        ci_group "Tests / Compose start order" bash scripts/__tests__/compose-start-order.test.sh
+        ci_group "Quality / GitHub Actions workflow lint" docker run --rm -v "${PWD}:/repo" -w /repo rhysd/actionlint:1.7.10 \
+          -color .github/workflows/ci.yml .github/workflows/ci-verification.yml \
+          .github/workflows/ci-build.yml .github/workflows/ci-infrastructure.yml \
+          .github/workflows/ci-security.yml .github/workflows/ci-e2e.yml \
+          .github/workflows-disabled/deploy.yml.disabled
+    secrets:
+      PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+      TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
