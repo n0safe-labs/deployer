@@ -1,0 +1,80 @@
+name: ci-verification
+
+on:
+  workflow_call:
+    secrets:
+      PACKAGES_TOKEN:
+        required: false
+      TURBO_TOKEN:
+        required: false
+      TURBO_TEAM:
+        required: false
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  checks:
+    name: Static checks
+    uses: n0safe-labs/.github/.github/workflows/bun-ci-failover.yml@e0c79d4d75a014664c431675f9b381ab348614ef
+    with:
+      scripts: |
+        check:self-contained
+        check:di-graph
+        check:di-imports
+        check:global-modules
+        check:module-claims
+        check:package-subpath-imports
+        check:contract-errors
+        check:contract-implementations
+        check:repo-scope
+        check:service-surface-parity
+        check:swarm:cli-lock
+        check:effect-runtime
+        check-env
+        check:quality-ratchet
+        check:abort-signal
+        check:dashboard-polling
+        check:dashboard-polling:test
+        check:access-requirements
+        check:design-tokens
+        check:design-tokens:test
+        check:a11y-audit
+        check:a11y-audit:test
+        check:docs-catalogue
+        check:docs-catalogue:test
+        check:docs-same-change:test
+        check:migrations-expand-contract:test
+      timeout-minutes: 30
+    secrets:
+      PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+      TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
+
+  tests:
+    name: Tests and formatting
+    needs: checks
+    uses: n0safe-labs/.github/.github/workflows/bun-ci-failover.yml@e0c79d4d75a014664c431675f9b381ab348614ef
+    with:
+      scripts: |
+        format:check
+        check:test-ratchet
+      timeout-minutes: 45
+    secrets:
+      PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+      TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
+
+  architecture:
+    name: Architecture boundaries
+    needs: checks
+    uses: n0safe-labs/.github/.github/workflows/bun-ci-failover.yml@e0c79d4d75a014664c431675f9b381ab348614ef
+    with:
+      scripts: |
+        lint:architecture
+      timeout-minutes: 30
+    secrets:
+      PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+      TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
