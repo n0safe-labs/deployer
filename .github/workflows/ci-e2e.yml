@@ -14,18 +14,14 @@ permissions:
 jobs:
   hosted_setup:
     name: Hosted setup
-    runs-on: blacksmith-2vcpu-ubuntu-2604
+    runs-on: ubuntu-latest
     timeout-minutes: 15
-    continue-on-error: true
-    outputs:
-      execution_started: ${{ steps.task.outputs.execution_started || 'false' }}
-      execution_result: ${{ steps.task.outputs.result || 'unknown' }}
     steps:
       - name: E2E / Execute suite
         id: task
         uses: n0safe-labs/.github/actions/run-ci-command@994a45b70bbb5d5b9311f3206b9819b244f8efbb
         with:
-          runner-kind: blacksmith
+          runner-kind: github
           command: |
             ci_group "Browser / Install Chromium" bunx playwright install --with-deps chromium
             ci_group "E2E / Run hosted setup tests" bun --cwd packages/e2e-hosted run test
@@ -37,22 +33,29 @@ jobs:
           turbo-token: ${{ secrets.TURBO_TOKEN }}
           turbo-team: ${{ secrets.TURBO_TEAM }}
         continue-on-error: true
+      - name: Result / Check E2E outcome
+        if: always()
+        env:
+          TASK_RESULT: ${{ steps.task.outputs.result || 'unknown' }}
+        run: |
+          set -euo pipefail
+          if [ "$TASK_RESULT" != "success" ]; then
+            echo "::error::Hosted setup failed or did not complete successfully (result=$TASK_RESULT)"
+            exit 1
+          fi
+          echo "Hosted setup completed successfully."
 
   dashboard:
     name: Dashboard
     if: ${{ github.event_name == 'workflow_dispatch' && vars.DEPLOYER_E2E_DASHBOARD == 'true' }}
-    runs-on: blacksmith-2vcpu-ubuntu-2604
+    runs-on: ubuntu-latest
     timeout-minutes: 45
-    continue-on-error: true
-    outputs:
-      execution_started: ${{ steps.task.outputs.execution_started || 'false' }}
-      execution_result: ${{ steps.task.outputs.result || 'unknown' }}
     steps:
       - name: E2E / Execute suite
         id: task
         uses: n0safe-labs/.github/actions/run-ci-command@994a45b70bbb5d5b9311f3206b9819b244f8efbb
         with:
-          runner-kind: blacksmith
+          runner-kind: github
           command: |
             ci_group "Build / Dashboard" bun --cwd apps/dashboard run build
             ci_group "Budget / Client bundle" bun apps/dashboard/perf/check-bundle-budget.ts
@@ -71,22 +74,29 @@ jobs:
           turbo-token: ${{ secrets.TURBO_TOKEN }}
           turbo-team: ${{ secrets.TURBO_TEAM }}
         continue-on-error: true
+      - name: Result / Check E2E outcome
+        if: always()
+        env:
+          TASK_RESULT: ${{ steps.task.outputs.result || 'unknown' }}
+        run: |
+          set -euo pipefail
+          if [ "$TASK_RESULT" != "success" ]; then
+            echo "::error::Dashboard failed or did not complete successfully (result=$TASK_RESULT)"
+            exit 1
+          fi
+          echo "Dashboard completed successfully."
 
   nat:
     name: NAT traversal
     if: ${{ github.event_name != 'pull_request' }}
-    runs-on: blacksmith-2vcpu-ubuntu-2604
+    runs-on: ubuntu-latest
     timeout-minutes: 15
-    continue-on-error: true
-    outputs:
-      execution_started: ${{ steps.task.outputs.execution_started || 'false' }}
-      execution_result: ${{ steps.task.outputs.result || 'unknown' }}
     steps:
       - name: E2E / Execute suite
         id: task
         uses: n0safe-labs/.github/actions/run-ci-command@994a45b70bbb5d5b9311f3206b9819b244f8efbb
         with:
-          runner-kind: blacksmith
+          runner-kind: github
           command: |
             ci_group "NAT / Cone, restricted and symmetric profiles" sudo env "PATH=${PATH}" "HOME=${HOME}" "BUN=$(command -v bun)" \
               NAT_E2E_REQUIRE_ROOT=1 NAT_PROFILE=all \
@@ -99,105 +109,28 @@ jobs:
           turbo-token: ${{ secrets.TURBO_TOKEN }}
           turbo-team: ${{ secrets.TURBO_TEAM }}
         continue-on-error: true
+      - name: Result / Check E2E outcome
+        if: always()
+        env:
+          TASK_RESULT: ${{ steps.task.outputs.result || 'unknown' }}
+        run: |
+          set -euo pipefail
+          if [ "$TASK_RESULT" != "success" ]; then
+            echo "::error::NAT traversal failed or did not complete successfully (result=$TASK_RESULT)"
+            exit 1
+          fi
+          echo "NAT traversal completed successfully."
 
   production_handover:
     name: Production handover
     if: ${{ github.event_name == 'workflow_dispatch' && vars.DEPLOYER_E2E_PROD == 'true' }}
-    runs-on: blacksmith-2vcpu-ubuntu-2604
+    runs-on: ubuntu-latest
     timeout-minutes: 60
-    continue-on-error: true
-    outputs:
-      execution_started: ${{ steps.task.outputs.execution_started || 'false' }}
-      execution_result: ${{ steps.task.outputs.result || 'unknown' }}
     steps:
       - name: E2E / Execute suite
         id: task
         uses: n0safe-labs/.github/actions/run-ci-command@994a45b70bbb5d5b9311f3206b9819b244f8efbb
         with:
-          runner-kind: blacksmith
-          command: |
-            ci_group "E2E / Production handover" bash scripts/e2e/prod-handover.sh --require --build
-          working-directory: .
-          fetch-depth: 1
-          packages-token: ${{ secrets.PACKAGES_TOKEN || github.token }}
-          turbo-token: ${{ secrets.TURBO_TOKEN }}
-          turbo-team: ${{ secrets.TURBO_TEAM }}
-        continue-on-error: true
-
-  runner_finalize:
-    name: Runner / Startup fallback and final status
-    needs: [hosted_setup, dashboard, nat, production_handover]
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 150
-    steps:
-      - name: Fallback / Hosted setup on GitHub-hosted
-        id: fallback_hosted_setup
-        if: ${{ needs.hosted_setup.outputs.execution_started != 'true' }}
-        uses: n0safe-labs/.github/actions/run-ci-command@994a45b70bbb5d5b9311f3206b9819b244f8efbb
-        with:
-          runner-kind: github
-          command: |
-            ci_group "Browser / Install Chromium" bunx playwright install --with-deps chromium
-            ci_group "E2E / Run hosted setup tests" bun --cwd packages/e2e-hosted run test
-          working-directory: .
-          fetch-depth: 1
-          bun-version: 'canary'
-          bun-install: true
-          packages-token: ${{ secrets.PACKAGES_TOKEN || github.token }}
-          turbo-token: ${{ secrets.TURBO_TOKEN }}
-          turbo-team: ${{ secrets.TURBO_TEAM }}
-        continue-on-error: true
-
-      - name: Fallback / Dashboard on GitHub-hosted
-        id: fallback_dashboard
-        if: ${{ github.event_name == 'workflow_dispatch' && vars.DEPLOYER_E2E_DASHBOARD == 'true' && needs.dashboard.outputs.execution_started != 'true' }}
-        uses: n0safe-labs/.github/actions/run-ci-command@994a45b70bbb5d5b9311f3206b9819b244f8efbb
-        with:
-          runner-kind: github
-          command: |
-            ci_group "Build / Dashboard" bun --cwd apps/dashboard run build
-            ci_group "Budget / Client bundle" bun apps/dashboard/perf/check-bundle-budget.ts
-            ci_group "Browser / Install Chromium" bunx playwright install --with-deps chromium
-            ci_group "E2E / Dashboard browser suite" env DASHBOARD_E2E_COMMAND='bun run start' DASHBOARD_E2E_PERF=1 bun --cwd packages/e2e-dashboard run test:e2e
-            ci_group "Budget / Web vitals" bun apps/dashboard/perf/check-web-vitals.ts
-          working-directory: .
-          fetch-depth: 1
-          bun-version: '1.4.4'
-          bun-install: true
-          extra-env: |
-            NEXT_TELEMETRY_DISABLED=1
-            API_URL=http://127.0.0.1:43107
-            NEXT_PUBLIC_API_URL=http://127.0.0.1:43107
-          packages-token: ${{ secrets.PACKAGES_TOKEN || github.token }}
-          turbo-token: ${{ secrets.TURBO_TOKEN }}
-          turbo-team: ${{ secrets.TURBO_TEAM }}
-        continue-on-error: true
-
-      - name: Fallback / NAT traversal on GitHub-hosted
-        id: fallback_nat
-        if: ${{ github.event_name != 'pull_request' && needs.nat.outputs.execution_started != 'true' }}
-        uses: n0safe-labs/.github/actions/run-ci-command@994a45b70bbb5d5b9311f3206b9819b244f8efbb
-        with:
-          runner-kind: github
-          command: |
-            ci_group "NAT / Cone, restricted and symmetric profiles" sudo env "PATH=${PATH}" "HOME=${HOME}" "BUN=$(command -v bun)" \
-              NAT_E2E_REQUIRE_ROOT=1 NAT_PROFILE=all \
-              bash apps/api/tier/node-agent/scripts/nat-e2e.sh
-          working-directory: .
-          fetch-depth: 1
-          bun-version: '1.4.4'
-          bun-install: false
-          packages-token: ${{ secrets.PACKAGES_TOKEN || github.token }}
-          turbo-token: ${{ secrets.TURBO_TOKEN }}
-          turbo-team: ${{ secrets.TURBO_TEAM }}
-        continue-on-error: true
-
-      - name: Fallback / Production handover on GitHub-hosted
-        id: fallback_production_handover
-        if: ${{ github.event_name == 'workflow_dispatch' && vars.DEPLOYER_E2E_PROD == 'true' && needs.production_handover.outputs.execution_started != 'true' }}
-        uses: n0safe-labs/.github/actions/run-ci-command@994a45b70bbb5d5b9311f3206b9819b244f8efbb
-        with:
           runner-kind: github
           command: |
             ci_group "E2E / Production handover" bash scripts/e2e/prod-handover.sh --require --build
@@ -207,37 +140,14 @@ jobs:
           turbo-token: ${{ secrets.TURBO_TOKEN }}
           turbo-team: ${{ secrets.TURBO_TEAM }}
         continue-on-error: true
-      - name: Result / Validate enabled E2E suites
+      - name: Result / Check E2E outcome
+        if: always()
         env:
-          HOSTED_SETUP_ENABLED: 'true'
-          HOSTED_SETUP_STARTED: ${{ needs.hosted_setup.outputs.execution_started || 'false' }}
-          HOSTED_SETUP_RESULT: ${{ needs.hosted_setup.outputs.execution_result || 'unknown' }}
-          HOSTED_SETUP_FALLBACK: ${{ steps.fallback_hosted_setup.outputs.result || 'not-run' }}
-          DASHBOARD_ENABLED: ${{ github.event_name == 'workflow_dispatch' && vars.DEPLOYER_E2E_DASHBOARD == 'true' }}
-          DASHBOARD_STARTED: ${{ needs.dashboard.outputs.execution_started || 'false' }}
-          DASHBOARD_RESULT: ${{ needs.dashboard.outputs.execution_result || 'unknown' }}
-          DASHBOARD_FALLBACK: ${{ steps.fallback_dashboard.outputs.result || 'not-run' }}
-          NAT_ENABLED: ${{ github.event_name != 'pull_request' }}
-          NAT_STARTED: ${{ needs.nat.outputs.execution_started || 'false' }}
-          NAT_RESULT: ${{ needs.nat.outputs.execution_result || 'unknown' }}
-          NAT_FALLBACK: ${{ steps.fallback_nat.outputs.result || 'not-run' }}
-          PRODUCTION_HANDOVER_ENABLED: ${{ github.event_name == 'workflow_dispatch' && vars.DEPLOYER_E2E_PROD == 'true' }}
-          PRODUCTION_HANDOVER_STARTED: ${{ needs.production_handover.outputs.execution_started || 'false' }}
-          PRODUCTION_HANDOVER_RESULT: ${{ needs.production_handover.outputs.execution_result || 'unknown' }}
-          PRODUCTION_HANDOVER_FALLBACK: ${{ steps.fallback_production_handover.outputs.result || 'not-run' }}
+          TASK_RESULT: ${{ steps.task.outputs.result || 'unknown' }}
         run: |
           set -euo pipefail
-          FAILED=0
-          check_task() {
-            local label="$1" enabled="$2" started="$3" result="$4" fallback="$5"
-            if [ "$enabled" != "true" ]; then echo "$label: skipped by workflow condition"; return 0; fi
-            if [ "$started" = "true" ] && [ "$result" = "success" ]; then echo "$label: passed on Blacksmith"; return 0; fi
-            if [ "$started" != "true" ] && [ "$fallback" = "success" ]; then echo "$label: passed on GitHub-hosted fallback"; return 0; fi
-            echo "::error::$label did not complete successfully (Blacksmith started=$started result=$result; fallback=$fallback)"
-            FAILED=1
-          }
-          check_task "Hosted setup" "$HOSTED_SETUP_ENABLED" "$HOSTED_SETUP_STARTED" "$HOSTED_SETUP_RESULT" "$HOSTED_SETUP_FALLBACK" || true
-          check_task "Dashboard" "$DASHBOARD_ENABLED" "$DASHBOARD_STARTED" "$DASHBOARD_RESULT" "$DASHBOARD_FALLBACK" || true
-          check_task "NAT traversal" "$NAT_ENABLED" "$NAT_STARTED" "$NAT_RESULT" "$NAT_FALLBACK" || true
-          check_task "Production handover" "$PRODUCTION_HANDOVER_ENABLED" "$PRODUCTION_HANDOVER_STARTED" "$PRODUCTION_HANDOVER_RESULT" "$PRODUCTION_HANDOVER_FALLBACK" || true
-          exit "$FAILED"
+          if [ "$TASK_RESULT" != "success" ]; then
+            echo "::error::Production handover failed or did not complete successfully (result=$TASK_RESULT)"
+            exit 1
+          fi
+          echo "Production handover completed successfully."
