@@ -578,29 +578,59 @@ class ClusterSetupServiceImpl implements ClusterSetupServiceShape {
                     )
                 )
             }
+            const redeemNow = this.now()
+            const reverified = verifyJoinCode(input.code, { now: redeemNow })
+            if (!reverified.ok) {
+                return yield* Effect.fail(
+                    refusal(
+                        reverified.reasonCode,
+                        reverified.reasonCode === 'join_code_expired'
+                            ? capabilityFailureReason(
+                                  reverified.reasonCode,
+                                  redeemNow
+                              )
+                            : `That join code could not be redeemed (${reverified.reasonCode}).`,
+                        'cluster-join-code'
+                    )
+                )
+            }
+            const expiredCode = capabilityFailureCode(capability, redeemNow)
+            if (expiredCode !== null) {
+                return yield* Effect.fail(
+                    refusal(
+                        expiredCode,
+                        capabilityFailureReason(expiredCode, redeemNow),
+                        'cluster-join-code'
+                    )
+                )
+            }
             const consumed = yield* repo.markCapabilityUsed({
                 jti: capability.jti,
                 tokenHash,
                 nodeId: input.nodeId,
-                now,
+                now: redeemNow,
             })
             if (consumed === null) {
+                const racedNow = this.now()
                 const raced = yield* repo.findCapabilityByTokenHash(tokenHash)
                 if (raced === null) {
                     return yield* Effect.fail(
                         refusal(
                             'join_code_not_found',
-                            capabilityFailureReason('join_code_not_found', now),
+                            capabilityFailureReason(
+                                'join_code_not_found',
+                                racedNow
+                            ),
                             'cluster-join-code'
                         )
                     )
                 }
-                const racedCode = capabilityFailureCode(raced, now)
+                const racedCode = capabilityFailureCode(raced, racedNow)
                 if (racedCode !== null) {
                     return yield* Effect.fail(
                         refusal(
                             racedCode,
-                            capabilityFailureReason(racedCode, now),
+                            capabilityFailureReason(racedCode, racedNow),
                             'cluster-join-code'
                         )
                     )
@@ -608,7 +638,10 @@ class ClusterSetupServiceImpl implements ClusterSetupServiceShape {
                 return yield* Effect.fail(
                     refusal(
                         'join_code_not_found',
-                        capabilityFailureReason('join_code_not_found', now),
+                        capabilityFailureReason(
+                            'join_code_not_found',
+                            racedNow
+                        ),
                         'cluster-join-code'
                     )
                 )
@@ -628,11 +661,6 @@ class ClusterSetupServiceImpl implements ClusterSetupServiceShape {
         return Effect.gen({ self: this }, function* () {
             const repo = yield* ClusterSetupRepository
             const now = this.now()
-            const revoked = yield* repo.markCapabilityRevoked({
-                jti: input.jti,
-                now,
-            })
-            if (revoked !== null) return summaryOfRow(revoked)
             const existing = yield* repo.findCapabilityByJti(input.jti)
             if (existing === null) {
                 return yield* Effect.fail(
@@ -643,15 +671,58 @@ class ClusterSetupServiceImpl implements ClusterSetupServiceShape {
                     )
                 )
             }
+            const existingCode = capabilityFailureCode(existing, now)
+            if (existingCode !== null) {
+                return yield* Effect.fail(
+                    new ClusterSetupConflictError({
+                        code: existingCode,
+                        reason: capabilityFailureReason(existingCode, now),
+                        currentRevision: null,
+                    })
+                )
+            }
+            const revokeNow = this.now()
+            const boundaryCode = capabilityFailureCode(existing, revokeNow)
+            if (boundaryCode !== null) {
+                return yield* Effect.fail(
+                    new ClusterSetupConflictError({
+                        code: boundaryCode,
+                        reason: capabilityFailureReason(
+                            boundaryCode,
+                            revokeNow
+                        ),
+                        currentRevision: null,
+                    })
+                )
+            }
+            const revoked = yield* repo.markCapabilityRevoked({
+                jti: input.jti,
+                now: revokeNow,
+            })
+            if (revoked !== null) return summaryOfRow(revoked)
+            const racedNow = this.now()
+            const raced = yield* repo.findCapabilityByJti(input.jti)
+            if (raced === null) {
+                return yield* Effect.fail(
+                    refusal(
+                        'join_code_not_found',
+                        capabilityFailureReason(
+                            'join_code_not_found',
+                            racedNow
+                        ),
+                        'cluster-join-code'
+                    )
+                )
+            }
             const code =
-                capabilityFailureCode(existing, now) ??
-                (existing.status === 'issued'
+                capabilityFailureCode(raced, racedNow) ??
+                (raced.status === 'issued'
                     ? 'join_code_used'
                     : 'join_code_revoked')
             return yield* Effect.fail(
                 new ClusterSetupConflictError({
                     code,
-                    reason: capabilityFailureReason(code, now),
+                    reason: capabilityFailureReason(code, racedNow),
                     currentRevision: null,
                 })
             )

@@ -9,6 +9,7 @@ import {
     islandLastGoodIngressContentSchema,
     islandLastGoodIngressDocumentSchema,
     islandLastGoodIngressReadSchema,
+    islandLastGoodIngressStatusSchema,
     islandModeStatusViewSchema,
     type IslandLastGoodIngressCacheInput,
     type IslandLastGoodIngressDocument,
@@ -90,9 +91,25 @@ function firstIssue(error: {
     return `The last-good ingress document is invalid${path === '' ? '' : ` at ${path}`}: ${issue.message}`
 }
 
-function normalizeLane(lane: string | undefined): string | null {
-    const value = (lane ?? ISLAND_MODE_DEFAULT_LANE).trim()
-    return LANE.test(value) ? value : null
+function normalizeLane(lane: unknown): string | null {
+    const value = lane === undefined ? ISLAND_MODE_DEFAULT_LANE : lane
+    if (typeof value !== 'string') return null
+    const trimmed = value.trim()
+    return LANE.test(trimmed) ? trimmed : null
+}
+
+function laneLabelOf(lane: unknown): string {
+    return typeof lane === 'string' ? lane : ISLAND_MODE_DEFAULT_LANE
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function nonEmptyString(value: unknown): string | null {
+    if (typeof value !== 'string') return null
+    const trimmed = value.trim()
+    return trimmed.length > 0 ? trimmed : null
 }
 
 function laneRefusal(
@@ -239,7 +256,7 @@ export class IslandMode extends Context.Service<IslandMode, IslandModeShape>()(
                 const repository = yield* IslandTransitionRepository
                 const clock = yield* IslandClockPort
 
-                const roster = yield* rosterPort.roster().pipe(
+                const rosterRaw: unknown = yield* rosterPort.roster().pipe(
                     Effect.mapError(
                         (cause) =>
                             new IslandStatusUnavailable({
@@ -248,7 +265,14 @@ export class IslandMode extends Context.Service<IslandMode, IslandModeShape>()(
                             })
                     )
                 )
-                const reachablePeerIds = yield* reachabilityPort
+                if (!isPlainRecord(rosterRaw)) {
+                    return yield* new IslandStatusUnavailable({
+                        dependency: ISLAND_MODE_ROSTER_DEPENDENCY,
+                        reason: 'The swarm roster snapshot is missing or malformed; island state is unknown.',
+                    })
+                }
+                const roster = rosterRaw
+                const reachableRaw: unknown = yield* reachabilityPort
                     .reachablePeerIds()
                     .pipe(
                         Effect.mapError(
@@ -260,18 +284,19 @@ export class IslandMode extends Context.Service<IslandMode, IslandModeShape>()(
                         )
                     )
                 const now = yield* clock.now()
-                if (!Number.isFinite(now.getTime())) {
+                if (!(now instanceof Date) || !Number.isFinite(now.getTime())) {
                     return yield* new IslandStatusUnavailable({
                         dependency: 'island-clock',
                         reason: 'The island mode observation clock returned an invalid time.',
                     })
                 }
                 const detection = detectIslandState({
-                    rosterPeerIds: roster.peerIds,
-                    reachablePeerIds,
-                    quorumRequired: roster.quorumRequired,
+                    rosterPeerIds: roster.peerIds as readonly string[],
+                    reachablePeerIds: reachableRaw as readonly string[],
+                    quorumRequired: roster.quorumRequired as
+                        number | null | undefined,
                     now,
-                    peerLastSeen: roster.peerLastSeen,
+                    peerLastSeen: roster.peerLastSeen as never,
                     staleAfterMs: this.staleAfterMs,
                 })
                 const latest = yield* repository
@@ -374,13 +399,16 @@ export class IslandMode extends Context.Service<IslandMode, IslandModeShape>()(
             input: IslandLastGoodIngressCacheInput
         ): ReturnType<IslandModeShape['cacheLastGoodIngress']> {
             return Effect.gen({ self: this }, function* () {
+                const rawInput: unknown = input
+                const rawLane = isPlainRecord(rawInput)
+                    ? rawInput.lane
+                    : undefined
                 const parsedInput =
                     islandLastGoodIngressCacheInputSchema.safeParse(input)
                 if (!parsedInput.success) {
                     return yield* Effect.fail(
                         laneRefusal(
-                            normalizeLane(input.lane) ??
-                                ISLAND_MODE_DEFAULT_LANE,
+                            normalizeLane(rawLane) ?? laneLabelOf(rawLane),
                             'invalid',
                             firstIssue(parsedInput.error)
                         )
@@ -391,7 +419,7 @@ export class IslandMode extends Context.Service<IslandMode, IslandModeShape>()(
                 if (lane === null) {
                     return yield* Effect.fail(
                         laneRefusal(
-                            value.lane ?? ISLAND_MODE_DEFAULT_LANE,
+                            laneLabelOf(value.lane),
                             'invalid',
                             'The last-good ingress lane is invalid.'
                         )
@@ -423,7 +451,7 @@ export class IslandMode extends Context.Service<IslandMode, IslandModeShape>()(
                 }
                 const clock = yield* IslandClockPort
                 const now = yield* clock.now()
-                const nowMs = now.getTime()
+                const nowMs = now instanceof Date ? now.getTime() : Number.NaN
                 if (!Number.isFinite(nowMs) || nowMs < 0) {
                     return yield* Effect.fail(
                         laneRefusal(
@@ -507,7 +535,7 @@ export class IslandMode extends Context.Service<IslandMode, IslandModeShape>()(
                 if (lane === null) {
                     return yield* Effect.fail(
                         laneRefusal(
-                            laneInput ?? ISLAND_MODE_DEFAULT_LANE,
+                            laneLabelOf(laneInput),
                             'invalid',
                             'The last-good ingress lane is invalid.'
                         )
@@ -515,7 +543,7 @@ export class IslandMode extends Context.Service<IslandMode, IslandModeShape>()(
                 }
                 const port = yield* IslandLastGoodIngressPort
                 const clock = yield* IslandClockPort
-                const read = yield* port
+                const rawRead: unknown = yield* port
                     .read(lane)
                     .pipe(
                         Effect.mapError((cause) =>
@@ -526,27 +554,91 @@ export class IslandMode extends Context.Service<IslandMode, IslandModeShape>()(
                             )
                         )
                     )
-                if (read.status.presence === 'corrupt') {
+                if (!isPlainRecord(rawRead)) {
                     return yield* Effect.fail(
                         laneRefusal(
                             lane,
                             'corrupt',
-                            read.status.reason ??
-                                'The cached last-good ingress configuration is corrupt.'
+                            'The last-good ingress read result is missing or malformed.'
                         )
                     )
                 }
-                if (read.status.presence === 'absent') {
+                const rawStatus = rawRead.status
+                if (!isPlainRecord(rawStatus)) {
+                    return yield* Effect.fail(
+                        laneRefusal(
+                            lane,
+                            'corrupt',
+                            'The last-good ingress status is missing or malformed.'
+                        )
+                    )
+                }
+                const presence = rawStatus.presence
+                if (presence === 'absent') {
+                    if (
+                        rawRead.document !== null &&
+                        rawRead.document !== undefined
+                    ) {
+                        return yield* Effect.fail(
+                            laneRefusal(
+                                lane,
+                                'corrupt',
+                                'The last-good ingress status is absent but a cached document was returned.'
+                            )
+                        )
+                    }
                     return yield* Effect.fail(
                         laneRefusal(
                             lane,
                             'missing',
-                            read.status.reason ??
+                            nonEmptyString(rawStatus.reason) ??
                                 `No last-good ingress configuration is cached for lane '${lane}'.`
                         )
                     )
                 }
-                if (read.document === null) {
+                if (presence === 'corrupt') {
+                    return yield* Effect.fail(
+                        laneRefusal(
+                            lane,
+                            'corrupt',
+                            nonEmptyString(rawStatus.reason) ??
+                                'The cached last-good ingress configuration is corrupt.'
+                        )
+                    )
+                }
+                if (presence !== 'present') {
+                    return yield* Effect.fail(
+                        laneRefusal(
+                            lane,
+                            'corrupt',
+                            'The last-good ingress status presence is invalid.'
+                        )
+                    )
+                }
+                const parsedStatus =
+                    islandLastGoodIngressStatusSchema.safeParse(rawStatus)
+                if (!parsedStatus.success) {
+                    return yield* Effect.fail(
+                        laneRefusal(
+                            lane,
+                            'corrupt',
+                            `The cached last-good ingress status is invalid: ${firstIssue(parsedStatus.error)}`
+                        )
+                    )
+                }
+                if (parsedStatus.data.lane !== lane) {
+                    return yield* Effect.fail(
+                        laneRefusal(
+                            lane,
+                            'corrupt',
+                            'The cached last-good ingress status lane does not match the requested lane.'
+                        )
+                    )
+                }
+                if (
+                    rawRead.document === null ||
+                    rawRead.document === undefined
+                ) {
                     return yield* Effect.fail(
                         laneRefusal(
                             lane,
@@ -555,9 +647,10 @@ export class IslandMode extends Context.Service<IslandMode, IslandModeShape>()(
                         )
                     )
                 }
-                const document = read.document
                 const parsedDocument =
-                    islandLastGoodIngressDocumentSchema.safeParse(document)
+                    islandLastGoodIngressDocumentSchema.safeParse(
+                        rawRead.document
+                    )
                 if (!parsedDocument.success) {
                     return yield* Effect.fail(
                         laneRefusal(
@@ -567,10 +660,18 @@ export class IslandMode extends Context.Service<IslandMode, IslandModeShape>()(
                         )
                     )
                 }
-                const computedHash = islandIngressContentHash(
-                    parsedDocument.data.content
-                )
-                if (computedHash !== parsedDocument.data.contentHash) {
+                const document = parsedDocument.data
+                if (document.lane !== lane) {
+                    return yield* Effect.fail(
+                        laneRefusal(
+                            lane,
+                            'corrupt',
+                            'The cached last-good ingress document lane does not match the requested lane.'
+                        )
+                    )
+                }
+                const computedHash = islandIngressContentHash(document.content)
+                if (computedHash !== document.contentHash) {
                     return yield* Effect.fail(
                         laneRefusal(
                             lane,
@@ -579,9 +680,25 @@ export class IslandMode extends Context.Service<IslandMode, IslandModeShape>()(
                         )
                     )
                 }
+                if (
+                    parsedStatus.data.contentHash !== document.contentHash ||
+                    parsedStatus.data.savedAt !== document.savedAt ||
+                    (parsedStatus.data.source !== null &&
+                        parsedStatus.data.source !== document.source) ||
+                    (parsedStatus.data.generation !== null &&
+                        parsedStatus.data.generation !== document.generation)
+                ) {
+                    return yield* Effect.fail(
+                        laneRefusal(
+                            lane,
+                            'corrupt',
+                            'The cached last-good ingress status metadata does not match the stored document.'
+                        )
+                    )
+                }
                 const now = yield* clock.now()
                 const freshness = lastGoodIngressFreshness(
-                    parsedDocument.data.savedAt,
+                    document.savedAt,
                     now,
                     this.lastGoodMaxAgeMs
                 )
@@ -589,15 +706,15 @@ export class IslandMode extends Context.Service<IslandMode, IslandModeShape>()(
                     lane,
                     presence: 'present',
                     freshness,
-                    savedAt: parsedDocument.data.savedAt,
-                    contentHash: parsedDocument.data.contentHash,
-                    source: parsedDocument.data.source,
-                    generation: parsedDocument.data.generation,
+                    savedAt: document.savedAt,
+                    contentHash: document.contentHash,
+                    source: document.source,
+                    generation: document.generation,
                     reason: null,
                 }
                 const readResult: IslandLastGoodIngressRead = {
                     status,
-                    document: parsedDocument.data,
+                    document,
                     freshness,
                 }
                 const parsedRead =
@@ -636,25 +753,34 @@ export class IslandMode extends Context.Service<IslandMode, IslandModeShape>()(
                 const rawLastGood = yield* port.status(lane).pipe(
                     Effect.match({
                         onFailure: (cause) => ({
-                            lane,
-                            presence: 'absent' as const,
-                            freshness: 'unknown' as const,
-                            savedAt: null,
-                            contentHash: null,
-                            source: null,
-                            generation: null,
+                            kind: 'unavailable' as const,
                             reason: `Last-good ingress status unavailable: ${errorText(cause)}`,
                         }),
-                        onSuccess: (value) => value,
+                        onSuccess: (value) => ({
+                            kind: 'value' as const,
+                            value,
+                        }),
                     })
                 )
 
                 let lastGood: IslandLastGoodIngressStatus
-                if (rawLastGood.presence === 'present') {
-                    if (
-                        rawLastGood.savedAt === null ||
-                        rawLastGood.contentHash === null
-                    ) {
+                if (rawLastGood.kind === 'unavailable') {
+                    lastGood = {
+                        lane,
+                        presence: 'corrupt',
+                        freshness: 'unknown',
+                        savedAt: null,
+                        contentHash: null,
+                        source: null,
+                        generation: null,
+                        reason: rawLastGood.reason,
+                    }
+                } else {
+                    const parsedStatus =
+                        islandLastGoodIngressStatusSchema.safeParse(
+                            rawLastGood.value
+                        )
+                    if (!parsedStatus.success) {
                         lastGood = {
                             lane,
                             presence: 'corrupt',
@@ -663,11 +789,22 @@ export class IslandMode extends Context.Service<IslandMode, IslandModeShape>()(
                             contentHash: null,
                             source: null,
                             generation: null,
-                            reason: 'Stored last-good ingress metadata is incomplete.',
+                            reason: `The stored last-good ingress status is invalid: ${firstIssue(parsedStatus.error)}`,
                         }
-                    } else {
+                    } else if (parsedStatus.data.lane !== lane) {
+                        lastGood = {
+                            lane,
+                            presence: 'corrupt',
+                            freshness: 'unknown',
+                            savedAt: null,
+                            contentHash: null,
+                            source: null,
+                            generation: null,
+                            reason: 'The stored last-good ingress status lane does not match the requested lane.',
+                        }
+                    } else if (parsedStatus.data.presence === 'present') {
                         const freshness = lastGoodIngressFreshness(
-                            rawLastGood.savedAt,
+                            parsedStatus.data.savedAt,
                             now,
                             this.lastGoodMaxAgeMs
                         )
@@ -675,30 +812,30 @@ export class IslandMode extends Context.Service<IslandMode, IslandModeShape>()(
                             lane,
                             presence: 'present',
                             freshness,
-                            savedAt: rawLastGood.savedAt,
-                            contentHash: rawLastGood.contentHash,
-                            source: rawLastGood.source,
-                            generation: rawLastGood.generation,
+                            savedAt: parsedStatus.data.savedAt,
+                            contentHash: parsedStatus.data.contentHash,
+                            source: parsedStatus.data.source,
+                            generation: parsedStatus.data.generation,
                             reason:
                                 freshness === 'unknown'
                                     ? 'The last-good ingress timestamp is invalid; freshness is unknown.'
                                     : null,
                         }
-                    }
-                } else {
-                    lastGood = {
-                        lane,
-                        presence: rawLastGood.presence,
-                        freshness: 'unknown',
-                        savedAt: null,
-                        contentHash: null,
-                        source: null,
-                        generation: null,
-                        reason:
-                            rawLastGood.reason ??
-                            (rawLastGood.presence === 'corrupt'
-                                ? 'The cached last-good ingress is corrupt.'
-                                : `No last-good ingress is cached for lane '${lane}'.`),
+                    } else {
+                        lastGood = {
+                            lane,
+                            presence: parsedStatus.data.presence,
+                            freshness: 'unknown',
+                            savedAt: null,
+                            contentHash: null,
+                            source: null,
+                            generation: null,
+                            reason:
+                                parsedStatus.data.reason ??
+                                (parsedStatus.data.presence === 'corrupt'
+                                    ? 'The cached last-good ingress is corrupt.'
+                                    : `No last-good ingress is cached for lane '${lane}'.`),
+                        }
                     }
                 }
 

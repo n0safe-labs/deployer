@@ -28,6 +28,7 @@ import { sha256Hex } from '@deployer/shared-utils/hash-node'
 export const DR_MANIFEST_SETTING_PREFIX = 'dr.manifest.' as const
 export const DR_MANIFEST_ROSTER_SCHEMA_VERSION = 1 as const
 export const DR_MANIFEST_ROSTER_MAX_PAYLOAD_BYTES = 64 * 1024
+export const DR_MANIFEST_ROSTER_MAX_CLOCK_SKEW_MS = 5 * 60 * 1000
 
 const HEX64 = /^[0-9a-f]{64}$/
 const MAX_SNAPSHOT_ID_LENGTH = 200
@@ -244,6 +245,8 @@ export type DrManifestRosterVerifyFailureReason =
     | 'wrong_signer'
     | 'bad_signature'
     | 'expired'
+    | 'not_yet_valid'
+    | 'invalid_clock_skew'
 
 export type DrManifestRosterVerifyResult =
     | {
@@ -395,12 +398,25 @@ export function verifyDrManifestRosterSetting(input: {
             detail: 'Roster manifest Ed25519 signature does not verify.',
         }
     }
+    const createdMs = Date.parse(bodyFields.createdAt)
+    if (
+        bodyFields.expiresAt !== null &&
+        Date.parse(bodyFields.expiresAt) <= createdMs
+    ) {
+        return {
+            ok: false,
+            reason: 'malformed_manifest',
+            detail: 'Signed manifest expiresAt must be after createdAt.',
+        }
+    }
     const nowMs =
-        input.now instanceof Date
-            ? input.now.getTime()
-            : input.now === undefined
-              ? Date.now()
-              : Date.parse(input.now)
+        input.now === undefined
+            ? Date.now()
+            : input.now instanceof Date
+              ? input.now.getTime()
+              : typeof input.now === 'string'
+                ? Date.parse(input.now)
+                : Number.NaN
     if (!Number.isFinite(nowMs)) {
         return {
             ok: false,
@@ -408,7 +424,27 @@ export function verifyDrManifestRosterSetting(input: {
             detail: 'Verification clock is not a valid date.',
         }
     }
-    const skew = Math.max(0, input.clockSkewMs ?? 0)
+    const rawSkew = input.clockSkewMs ?? 0
+    if (
+        typeof rawSkew !== 'number' ||
+        !Number.isFinite(rawSkew) ||
+        rawSkew < 0 ||
+        rawSkew > DR_MANIFEST_ROSTER_MAX_CLOCK_SKEW_MS
+    ) {
+        return {
+            ok: false,
+            reason: 'invalid_clock_skew',
+            detail: `clockSkewMs must be a finite number in 0..${String(DR_MANIFEST_ROSTER_MAX_CLOCK_SKEW_MS)}.`,
+        }
+    }
+    const skew = rawSkew
+    if (createdMs > nowMs + skew) {
+        return {
+            ok: false,
+            reason: 'not_yet_valid',
+            detail: 'Signed manifest createdAt is in the future.',
+        }
+    }
     if (bodyFields.expiresAt !== null) {
         if (nowMs > Date.parse(bodyFields.expiresAt) + skew) {
             return {

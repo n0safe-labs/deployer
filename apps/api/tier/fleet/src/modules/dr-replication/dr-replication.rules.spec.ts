@@ -293,16 +293,21 @@ describe('deterministic shard placement', () => {
         expect(first.placements[2]?.peers).toEqual(['node-c', 'node-a'])
     })
 
-    it('clamps replication to available peers and refuses no peers', () => {
-        const clamped = planShardPlacement({
-            shardIndexes: [0],
-            peers: ['node-a'],
-            replicationFactor: 3,
-        })
-        expect(clamped).toEqual({
-            ok: true,
-            placements: [{ shardIndex: 0, peers: ['node-a'] }],
-        })
+    it('refuses replication above available peers and no peers', () => {
+        expect(
+            planShardPlacement({
+                shardIndexes: [0],
+                peers: ['node-a'],
+                replicationFactor: 3,
+            })
+        ).toMatchObject({ ok: false, reason: 'insufficient_peers' })
+        expect(
+            planShardPlacement({
+                shardIndexes: [0],
+                peers: ['node-a', 'node-a'],
+                replicationFactor: 2,
+            })
+        ).toMatchObject({ ok: false, reason: 'insufficient_peers' })
         expect(
             planShardPlacement({
                 shardIndexes: [0],
@@ -327,6 +332,63 @@ describe('deterministic shard placement', () => {
                 replicationFactor: 1,
             })
         ).toMatchObject({ ok: false, reason: 'invalid_shards' })
+    })
+
+    it('rejects invalid replication factors outside 1..255', () => {
+        for (const replicationFactor of [-1, 0, 1.5, 256]) {
+            expect(
+                planShardPlacement({
+                    shardIndexes: [0],
+                    peers: ['node-a', 'node-b'],
+                    replicationFactor,
+                })
+            ).toMatchObject({
+                ok: false,
+                reason: 'invalid_replication_factor',
+            })
+        }
+        const manyPeers = Array.from(
+            { length: 255 },
+            (_, index) => `node-${String(index)}`
+        )
+        const edge = planShardPlacement({
+            shardIndexes: [0],
+            peers: manyPeers,
+            replicationFactor: 255,
+        })
+        expect(edge.ok).toBe(true)
+        if (!edge.ok) return
+        expect(edge.placements[0]?.peers).toHaveLength(255)
+    })
+
+    it('rejects blank, oversized, non-string or too many peers', () => {
+        const badPeerLists: readonly (readonly unknown[])[] = [
+            [''],
+            ['   '],
+            [' node-a'],
+            ['node-a '],
+            ['node-a', ''],
+            ['node-a', 42],
+            ['x'.repeat(201)],
+            Array.from({ length: 256 }, (_, index) => `node-${String(index)}`),
+        ]
+        for (const peers of badPeerLists) {
+            expect(
+                planShardPlacement({
+                    shardIndexes: [0],
+                    peers: peers as readonly string[],
+                    replicationFactor: 1,
+                })
+            ).toMatchObject({ ok: false, reason: 'invalid_peers' })
+        }
+        const maxPeer = planShardPlacement({
+            shardIndexes: [0],
+            peers: ['p'.repeat(200), 'node-b'],
+            replicationFactor: 1,
+        })
+        expect(maxPeer.ok).toBe(true)
+        if (!maxPeer.ok) return
+        expect(maxPeer.placements[0]?.peers).toEqual(['node-b'])
     })
 })
 

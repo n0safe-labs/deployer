@@ -639,9 +639,16 @@ export type ShardPlacementResult =
     | {
           readonly ok: false
           readonly reason:
-              'no_peers' | 'invalid_replication_factor' | 'invalid_shards'
+              | 'no_peers'
+              | 'invalid_peers'
+              | 'insufficient_peers'
+              | 'invalid_replication_factor'
+              | 'invalid_shards'
           readonly detail: string
       }
+
+const MAX_SHARD_PLACEMENT_PEERS = 255
+const MAX_PEER_ID_LENGTH = 200
 
 export function planShardPlacement(input: {
     readonly shardIndexes: readonly number[]
@@ -650,12 +657,13 @@ export function planShardPlacement(input: {
 }): ShardPlacementResult {
     if (
         !Number.isInteger(input.replicationFactor) ||
-        input.replicationFactor < 1
+        input.replicationFactor < 1 ||
+        input.replicationFactor > 255
     ) {
         return {
             ok: false,
             reason: 'invalid_replication_factor',
-            detail: 'replicationFactor must be an integer >= 1.',
+            detail: 'replicationFactor must be an integer in 1..255.',
         }
     }
     if (input.shardIndexes.length === 0) {
@@ -681,9 +689,33 @@ export function planShardPlacement(input: {
         }
         shardSet.add(shardIndex)
     }
-    const peers = [...new Set(input.peers)]
-        .filter((peer) => peer.length > 0)
-        .sort()
+    if (
+        !Array.isArray(input.peers) ||
+        input.peers.length > MAX_SHARD_PLACEMENT_PEERS
+    ) {
+        return {
+            ok: false,
+            reason: 'invalid_peers',
+            detail: `peers must be an array of at most ${String(MAX_SHARD_PLACEMENT_PEERS)} peer ids.`,
+        }
+    }
+    const uniquePeers = new Set<string>()
+    for (const peer of input.peers) {
+        if (
+            typeof peer !== 'string' ||
+            peer.length === 0 ||
+            peer.length > MAX_PEER_ID_LENGTH ||
+            peer !== peer.trim()
+        ) {
+            return {
+                ok: false,
+                reason: 'invalid_peers',
+                detail: `Peer ids must be trimmed 1..${String(MAX_PEER_ID_LENGTH)} character strings.`,
+            }
+        }
+        uniquePeers.add(peer)
+    }
+    const peers = [...uniquePeers].sort()
     if (peers.length === 0) {
         return {
             ok: false,
@@ -691,7 +723,14 @@ export function planShardPlacement(input: {
             detail: 'No mesh peer is available to receive shards.',
         }
     }
-    const replicas = Math.min(input.replicationFactor, peers.length)
+    if (input.replicationFactor > peers.length) {
+        return {
+            ok: false,
+            reason: 'insufficient_peers',
+            detail: `replicationFactor ${String(input.replicationFactor)} exceeds the ${String(peers.length)} available peers.`,
+        }
+    }
+    const replicas = input.replicationFactor
     const shards = [...shardSet].sort((left, right) => left - right)
     const placements = shards.map((shardIndex) => {
         const start = shardIndex % peers.length

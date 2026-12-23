@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EffectHostShape } from '@deployer/nest-effect'
 import { ControlPlaneLeaderService } from '@deployer/shared/core/modules/database/services/control-plane-leader.service'
 
+import { DriftReconciliationBoundsError } from './drift-reconciliation.errors'
 import {
     DRIFT_RECONCILE_SWEEP_LEASE,
     DriftReconcileScheduler,
@@ -136,5 +137,104 @@ describe('DriftReconcileScheduler', () => {
         })
         await runUntil(forks[0]?.effect, () => calls > 1)
         expect(calls).toBeGreaterThan(1)
+    })
+
+    it('rejects invalid interval and startup delay bounds with a typed error and never forks', () => {
+        const maxMs = 24 * 60 * 60 * 1000
+        const cases: [number, number, string, string][] = [
+            [0, 0, 'drift_scheduler_interval_out_of_bounds', 'intervalMs'],
+            [-5, 0, 'drift_scheduler_interval_out_of_bounds', 'intervalMs'],
+            [
+                Number.NaN,
+                0,
+                'drift_scheduler_interval_out_of_bounds',
+                'intervalMs',
+            ],
+            [
+                Number.POSITIVE_INFINITY,
+                0,
+                'drift_scheduler_interval_out_of_bounds',
+                'intervalMs',
+            ],
+            [1.5, 0, 'drift_scheduler_interval_out_of_bounds', 'intervalMs'],
+            [
+                maxMs + 1,
+                0,
+                'drift_scheduler_interval_out_of_bounds',
+                'intervalMs',
+            ],
+            [
+                5,
+                -1,
+                'drift_scheduler_initial_delay_out_of_bounds',
+                'initialDelayMs',
+            ],
+            [
+                5,
+                Number.NaN,
+                'drift_scheduler_initial_delay_out_of_bounds',
+                'initialDelayMs',
+            ],
+            [
+                5,
+                Number.POSITIVE_INFINITY,
+                'drift_scheduler_initial_delay_out_of_bounds',
+                'initialDelayMs',
+            ],
+            [
+                5,
+                1.5,
+                'drift_scheduler_initial_delay_out_of_bounds',
+                'initialDelayMs',
+            ],
+            [
+                5,
+                maxMs + 1,
+                'drift_scheduler_initial_delay_out_of_bounds',
+                'initialDelayMs',
+            ],
+        ]
+        for (const [intervalMs, initialDelayMs, code, field] of cases) {
+            const { host, forks } = fakeHost()
+            let caught: unknown = null
+            try {
+                new DriftReconcileScheduler.live(
+                    host,
+                    intervalMs,
+                    initialDelayMs,
+                    () => Effect.void
+                )
+            } catch (error) {
+                caught = error
+            }
+            expect(caught).toBeInstanceOf(DriftReconciliationBoundsError)
+            expect(caught).toMatchObject({
+                code,
+                field,
+                reason: expect.any(String),
+            })
+            expect(forks).toHaveLength(0)
+        }
+    })
+
+    it('accepts the boundary scheduler bounds including 5ms cadence and zero delay', () => {
+        const maxMs = 24 * 60 * 60 * 1000
+        for (const [intervalMs, initialDelayMs] of [
+            [1, 0],
+            [5, 0],
+            [maxMs, maxMs],
+        ] as const) {
+            const { host, forks } = fakeHost()
+            expect(
+                () =>
+                    new DriftReconcileScheduler.live(
+                        host,
+                        intervalMs,
+                        initialDelayMs,
+                        () => Effect.void
+                    )
+            ).not.toThrow()
+            expect(forks).toHaveLength(1)
+        }
     })
 })

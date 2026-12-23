@@ -1,8 +1,12 @@
 import { createHash, randomBytes } from 'node:crypto'
 import {
+    closeSync,
     chmodSync,
+    constants,
     existsSync,
+    fsyncSync,
     mkdirSync,
+    openSync,
     readFileSync,
     readdirSync,
     renameSync,
@@ -54,6 +58,64 @@ export class LastGoodIngressStoreError extends domainError(
             manualPath: this.manualPath ?? null,
         }
     }
+}
+
+/** Filesystem operations used by the durable save path; injectable for failure/ordering tests. */
+export type LastGoodIngressFsOps = {
+    readonly openSync: (
+        path: string,
+        flags: string | number,
+        mode?: number
+    ) => number
+    readonly writeFileSync: (
+        fd: number,
+        data: string,
+        options: { readonly encoding: 'utf8' }
+    ) => void
+    readonly fsyncSync: (fd: number) => void
+    readonly closeSync: (fd: number) => void
+    readonly chmodSync: (path: string, mode: number) => void
+    readonly renameSync: (from: string, to: string) => void
+    readonly rmSync: (
+        path: string,
+        options: { readonly force: boolean }
+    ) => void
+    readonly mkdirSync: (
+        path: string,
+        options: { readonly recursive: boolean; readonly mode: number }
+    ) => void
+}
+
+const DEFAULT_FS_OPS: LastGoodIngressFsOps = {
+    openSync: (path, flags, mode) => openSync(path, flags, mode),
+    writeFileSync: (fd, data, options) => {
+        writeFileSync(fd, data, options)
+    },
+    fsyncSync: (fd) => fsyncSync(fd),
+    closeSync: (fd) => closeSync(fd),
+    chmodSync: (path, mode) => chmodSync(path, mode),
+    renameSync: (from, to) => renameSync(from, to),
+    rmSync: (path, options) => rmSync(path, options),
+    mkdirSync: (path, options) => mkdirSync(path, options),
+}
+
+function isUnsupportedDirectoryFsync(cause: unknown): boolean {
+    const code =
+        typeof cause === 'object' && cause !== null && 'code' in cause
+            ? String((cause as { code?: unknown }).code ?? '')
+            : ''
+    if (
+        code === 'EINVAL' ||
+        code === 'ENOTSUP' ||
+        code === 'EOPNOTSUPP' ||
+        code === 'EBADF'
+    ) {
+        return true
+    }
+    return (
+        process.platform === 'win32' &&
+        (code === 'EISDIR' || code === 'EPERM' || code === 'EACCES')
+    )
 }
 
 export type LastGoodIngressSaveInput = {
@@ -180,11 +242,39 @@ export class LastGoodIngressStore extends Context.Service<
     LastGoodIngressStoreShape
 >()('node-agent/LastGoodIngressStore') {
     static readonly live = class LastGoodIngressStoreImpl implements LastGoodIngressStoreShape {
-        constructor(private readonly directory: string) {}
+        private readonly fsOps: LastGoodIngressFsOps
+
+        constructor(
+            private readonly directory: string,
+            fsOps: Partial<LastGoodIngressFsOps> = {}
+        ) {
+            this.fsOps = { ...DEFAULT_FS_OPS, ...fsOps }
+        }
 
         private ensureDirectory(): void {
-            mkdirSync(this.directory, { recursive: true, mode: 0o700 })
-            chmodSync(this.directory, 0o700)
+            this.fsOps.mkdirSync(this.directory, {
+                recursive: true,
+                mode: 0o700,
+            })
+            this.fsOps.chmodSync(this.directory, 0o700)
+        }
+
+        private fsyncDirectory(): void {
+            let fd: number | null = null
+            try {
+                fd = this.fsOps.openSync(this.directory, constants.O_RDONLY)
+                this.fsOps.fsyncSync(fd)
+            } catch (cause) {
+                if (!isUnsupportedDirectoryFsync(cause)) throw cause
+            } finally {
+                if (fd !== null) {
+                    try {
+                        this.fsOps.closeSync(fd)
+                    } catch {
+                        // Closing the directory handle must not mask the fsync outcome.
+                    }
+                }
+            }
         }
 
         private fileFor(lane: string): string {
@@ -352,24 +442,36 @@ export class LastGoodIngressStore extends Context.Service<
                         this.directory,
                         `.${lane}.${String(process.pid)}.${randomBytes(6).toString('hex')}.tmp`
                     )
+                    let fd: number | null = null
+                    let renamed = false
                     try {
-                        writeFileSync(
-                            tempPath,
+                        fd = this.fsOps.openSync(tempPath, 'wx', 0o600)
+                        this.fsOps.writeFileSync(
+                            fd,
                             `${JSON.stringify(entry, null, 2)}\n`,
-                            {
-                                encoding: 'utf8',
-                                mode: 0o600,
-                                flag: 'wx',
-                            }
+                            { encoding: 'utf8' }
                         )
-                        chmodSync(tempPath, 0o600)
-                        renameSync(tempPath, path)
-                        chmodSync(path, 0o600)
+                        this.fsOps.chmodSync(tempPath, 0o600)
+                        this.fsOps.fsyncSync(fd)
+                        this.fsOps.closeSync(fd)
+                        fd = null
+                        this.fsOps.renameSync(tempPath, path)
+                        renamed = true
+                        this.fsyncDirectory()
                     } catch (cause) {
-                        try {
-                            rmSync(tempPath, { force: true })
-                        } catch {
-                            // The original file is untouched; surface the write error.
+                        if (fd !== null) {
+                            try {
+                                this.fsOps.closeSync(fd)
+                            } catch {
+                                // Closing the temp handle must not mask the write error.
+                            }
+                        }
+                        if (!renamed) {
+                            try {
+                                this.fsOps.rmSync(tempPath, { force: true })
+                            } catch {
+                                // The original file is untouched; surface the write error.
+                            }
                         }
                         throw new LastGoodIngressStoreError({
                             operation: 'save',

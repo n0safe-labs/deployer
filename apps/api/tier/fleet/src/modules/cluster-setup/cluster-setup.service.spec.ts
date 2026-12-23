@@ -886,4 +886,150 @@ describe('ClusterSetupService', () => {
         expect(again).toBeInstanceOf(ClusterSetupConflictError)
         expect(again).toMatchObject({ code: 'join_code_revoked' })
     })
+
+    it('refuses preview, redeem and revoke at the exact expiry boundary without mutating state', async () => {
+        const h = makeHarness()
+        await run(h.service.reviseSpec(SPEC_INPUT), h.env)
+        const issued = await run(
+            h.service.issueJoinCode({ roleCap: 'worker', ttlMs: 60_000 }),
+            h.env
+        )
+        h.advance(60_000)
+
+        expect(
+            await run(h.service.previewJoinCode({ code: issued.code }), h.env)
+        ).toEqual({
+            valid: false,
+            reasonCode: 'join_code_expired',
+            preview: null,
+        })
+        const redeemError = await run(
+            h.service.redeemJoinCode({ code: issued.code, nodeId: 'node-1' }),
+            h.env
+        ).catch((caught: unknown) => caught)
+        expect(redeemError).toBeInstanceOf(ClusterSetupRefusedError)
+        expect(redeemError).toMatchObject({ code: 'join_code_expired' })
+
+        const revokeError = await run(
+            h.service.revokeJoinCode({ jti: issued.jti }),
+            h.env
+        ).catch((caught: unknown) => caught)
+        expect(revokeError).toBeInstanceOf(ClusterSetupConflictError)
+        expect(revokeError).toMatchObject({ code: 'join_code_expired' })
+
+        const row = [...h.repo.capabilities.values()][0]
+        expect(row).toMatchObject({
+            status: 'issued',
+            usedAt: null,
+            usedByNodeId: null,
+        })
+    })
+
+    it('re-checks expiry against the current clock during redeem even after token verification passed', async () => {
+        const h = makeHarness()
+        await run(h.service.reviseSpec(SPEC_INPUT), h.env)
+        const issued = await run(
+            h.service.issueJoinCode({ roleCap: 'worker', ttlMs: 60_000 }),
+            h.env
+        )
+        const originalFind = h.repo.findCapabilityByTokenHash.bind(h.repo)
+        h.repo.findCapabilityByTokenHash = (tokenHash) =>
+            originalFind(tokenHash).pipe(
+                Effect.map((row) => {
+                    h.advance(60_000)
+                    return row
+                })
+            )
+
+        const error = await run(
+            h.service.redeemJoinCode({ code: issued.code, nodeId: 'node-1' }),
+            h.env
+        ).catch((caught: unknown) => caught)
+        expect(error).toBeInstanceOf(ClusterSetupRefusedError)
+        expect(error).toMatchObject({ code: 'join_code_expired' })
+        const row = [...h.repo.capabilities.values()][0]
+        expect(row).toMatchObject({
+            status: 'issued',
+            usedAt: null,
+            usedByNodeId: null,
+        })
+    })
+
+    it('resolves concurrent redeem vs revoke with exactly one winner and consistent persisted state', async () => {
+        const race = async (usedDelayMs: number, revokedDelayMs: number) => {
+            const h = makeHarness()
+            await run(h.service.reviseSpec(SPEC_INPUT), h.env)
+            const issued = await run(
+                h.service.issueJoinCode({ roleCap: 'worker' }),
+                h.env
+            )
+            const originalUsed = h.repo.markCapabilityUsed.bind(h.repo)
+            const originalRevoked = h.repo.markCapabilityRevoked.bind(h.repo)
+            h.repo.markCapabilityUsed = (input) =>
+                Effect.sleep(usedDelayMs).pipe(
+                    Effect.flatMap(() => originalUsed(input))
+                )
+            h.repo.markCapabilityRevoked = (input) =>
+                Effect.sleep(revokedDelayMs).pipe(
+                    Effect.flatMap(() => originalRevoked(input))
+                )
+            const outcomes = await Promise.allSettled([
+                run(
+                    h.service.redeemJoinCode({
+                        code: issued.code,
+                        nodeId: 'node-1',
+                    }),
+                    h.env
+                ),
+                run(h.service.revokeJoinCode({ jti: issued.jti }), h.env),
+            ])
+            return { h, issued, outcomes }
+        }
+
+        const revokeWins = await race(10, 1)
+        expect(revokeWins.outcomes[0].status).toBe('rejected')
+        if (revokeWins.outcomes[0].status === 'rejected') {
+            expect(revokeWins.outcomes[0].reason).toBeInstanceOf(
+                ClusterSetupRefusedError
+            )
+            expect(revokeWins.outcomes[0].reason).toMatchObject({
+                code: 'join_code_revoked',
+            })
+        }
+        expect(revokeWins.outcomes[1].status).toBe('fulfilled')
+        if (revokeWins.outcomes[1].status === 'fulfilled') {
+            expect(revokeWins.outcomes[1].value).toMatchObject({
+                jti: revokeWins.issued.jti,
+                status: 'revoked',
+            })
+        }
+        const revokedRow = [...revokeWins.h.repo.capabilities.values()].find(
+            (row) => row.jti === revokeWins.issued.jti
+        )
+        expect(revokedRow).toMatchObject({
+            status: 'revoked',
+            usedAt: null,
+            usedByNodeId: null,
+        })
+
+        const redeemWins = await race(1, 10)
+        expect(redeemWins.outcomes[0].status).toBe('fulfilled')
+        expect(redeemWins.outcomes[1].status).toBe('rejected')
+        if (redeemWins.outcomes[1].status === 'rejected') {
+            expect(redeemWins.outcomes[1].reason).toBeInstanceOf(
+                ClusterSetupConflictError
+            )
+            expect(redeemWins.outcomes[1].reason).toMatchObject({
+                code: 'join_code_used',
+            })
+        }
+        const usedRow = [...redeemWins.h.repo.capabilities.values()].find(
+            (row) => row.jti === redeemWins.issued.jti
+        )
+        expect(usedRow).toMatchObject({
+            status: 'used',
+            usedByNodeId: 'node-1',
+        })
+        expect(usedRow?.usedAt?.toISOString()).toBe(START.toISOString())
+    })
 })

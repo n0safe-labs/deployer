@@ -155,6 +155,32 @@ const routeFailure = (cause: unknown): MeshGatewayRefused =>
               manualPath: MESH_GATEWAY_MANUAL_PATHS.route,
           })
 
+const STATE_MANUAL_PATH =
+    'Retry publishing the public lane; if it keeps failing, inspect the edge state store and the Traefik ingress supervisor logs.'
+
+const stateFailure = (cause: unknown): MeshGatewayRefused =>
+    cause instanceof MeshGatewayRefused
+        ? cause
+        : new MeshGatewayRefused({
+              code: 'state_unavailable',
+              dependency: 'state',
+              reason: `The mesh gateway edge state could not be persisted: ${describe(cause)}`,
+              manualPath: STATE_MANUAL_PATH,
+          })
+
+const withRollbackFailures = (
+    base: MeshGatewayRefused,
+    failures: readonly string[]
+): MeshGatewayRefused =>
+    failures.length === 0
+        ? base
+        : new MeshGatewayRefused({
+              code: base.code,
+              dependency: base.dependency,
+              reason: `${base.reason} Rollback incomplete: ${failures.join('; ')}.`,
+              manualPath: base.manualPath,
+          })
+
 const readMembers = (port: MeshGatewayMembersShape) =>
     port.list().pipe(
         Effect.mapError((cause) =>
@@ -400,26 +426,65 @@ export class MeshGatewayEdge extends Context.Service<
                 const routesPort = yield* MeshGatewayRoutesPort
                 const store = yield* EdgeStateStore
 
-                const current = yield* store.read(
-                    MESH_GATEWAY_EDGE_ID,
-                    stateSchema
-                )
-                if (current !== null && current.dnsName !== dnsName) {
+                const current = yield* store
+                    .read(MESH_GATEWAY_EDGE_ID, stateSchema)
+                    .pipe(Effect.mapError(stateFailure))
+                const previousAddresses =
+                    current === null
+                        ? []
+                        : current.gateways.map((gateway) => gateway.address)
+                const rollbackDns = Effect.gen(function* () {
+                    const failures: string[] = []
+                    if (current === null || current.dnsName !== dnsName) {
+                        yield* dnsPort.remove({ name: dnsName, domain }).pipe(
+                            Effect.catch((cause) => {
+                                failures.push(
+                                    `remove new DNS ${dnsName}: ${describe(cause)}`
+                                )
+                                return Effect.void
+                            })
+                        )
+                        return failures
+                    }
                     yield* dnsPort
-                        .remove({
+                        .publish({
                             name: current.dnsName,
                             domain: current.domain,
+                            addresses: previousAddresses,
                         })
                         .pipe(
-                            Effect.mapError((cause) =>
-                                dnsFailure(
-                                    cause,
-                                    current.dnsName,
-                                    current.gateways.map((g) => g.address)
+                            Effect.catch((cause) => {
+                                failures.push(
+                                    `restore DNS ${current.dnsName}: ${describe(cause)}`
                                 )
-                            )
+                                return Effect.void
+                            })
                         )
-                }
+                    return failures
+                })
+                const restoreState = Effect.gen(function* () {
+                    const failures: string[] = []
+                    if (current === null) {
+                        yield* store.clear(MESH_GATEWAY_EDGE_ID).pipe(
+                            Effect.catch((cause) => {
+                                failures.push(`clear state: ${describe(cause)}`)
+                                return Effect.void
+                            })
+                        )
+                        return failures
+                    }
+                    yield* store
+                        .write(MESH_GATEWAY_EDGE_ID, stateSchema, current)
+                        .pipe(
+                            Effect.catch((cause) => {
+                                failures.push(
+                                    `restore state: ${describe(cause)}`
+                                )
+                                return Effect.void
+                            })
+                        )
+                    return failures
+                })
 
                 yield* dnsPort
                     .publish({ name: dnsName, domain, addresses })
@@ -433,16 +498,102 @@ export class MeshGatewayEdge extends Context.Service<
                     dnsName,
                     gateways: healthy,
                 }
-                yield* store.write(MESH_GATEWAY_EDGE_ID, stateSchema, snapshot)
+                yield* store
+                    .write(MESH_GATEWAY_EDGE_ID, stateSchema, snapshot)
+                    .pipe(
+                        Effect.mapError(stateFailure),
+                        Effect.catch((cause) =>
+                            Effect.gen(function* () {
+                                const dnsFailures = yield* rollbackDns
+                                const stateFailures = yield* restoreState
+                                return yield* Effect.fail(
+                                    withRollbackFailures(cause, [
+                                        ...dnsFailures,
+                                        ...stateFailures,
+                                    ])
+                                )
+                            })
+                        )
+                    )
                 const plan: MeshGatewayRoutePlan = {
                     name: ctx.resourceName,
                     domain,
                     ingressTarget: ctx.ingressTarget,
                     gateways: healthy,
                 }
-                yield* routesPort
-                    .publish(plan)
-                    .pipe(Effect.mapError(routeFailure))
+                yield* routesPort.publish(plan).pipe(
+                    Effect.mapError(routeFailure),
+                    Effect.catch((cause) =>
+                        Effect.gen(function* () {
+                            const dnsFailures = yield* rollbackDns
+                            const stateFailures = yield* restoreState
+                            return yield* Effect.fail(
+                                withRollbackFailures(cause, [
+                                    ...dnsFailures,
+                                    ...stateFailures,
+                                ])
+                            )
+                        })
+                    )
+                )
+                if (current !== null && current.dnsName !== dnsName) {
+                    yield* dnsPort
+                        .remove({
+                            name: current.dnsName,
+                            domain: current.domain,
+                        })
+                        .pipe(
+                            Effect.mapError((cause) =>
+                                dnsFailure(
+                                    cause,
+                                    current.dnsName,
+                                    previousAddresses
+                                )
+                            ),
+                            Effect.catch((cause) =>
+                                Effect.gen(function* () {
+                                    const rollbackFailures: string[] = []
+                                    yield* dnsPort
+                                        .publish({
+                                            name: current.dnsName,
+                                            domain: current.domain,
+                                            addresses: previousAddresses,
+                                        })
+                                        .pipe(
+                                            Effect.catch((restoreCause) => {
+                                                rollbackFailures.push(
+                                                    `restore old DNS ${current.dnsName}: ${describe(restoreCause)}`
+                                                )
+                                                return Effect.void
+                                            })
+                                        )
+                                    const dnsFailures = yield* rollbackDns
+                                    const stateFailures = yield* restoreState
+                                    const oldPlan: MeshGatewayRoutePlan = {
+                                        name: ctx.resourceName,
+                                        domain: current.domain,
+                                        ingressTarget: ctx.ingressTarget,
+                                        gateways: current.gateways,
+                                    }
+                                    yield* routesPort.publish(oldPlan).pipe(
+                                        Effect.catch((restoreCause) => {
+                                            rollbackFailures.push(
+                                                `restore old routes: ${describe(restoreCause)}`
+                                            )
+                                            return Effect.void
+                                        })
+                                    )
+                                    return yield* Effect.fail(
+                                        withRollbackFailures(cause, [
+                                            ...rollbackFailures,
+                                            ...dnsFailures,
+                                            ...stateFailures,
+                                        ])
+                                    )
+                                })
+                            )
+                        )
+                }
             })
         }
 

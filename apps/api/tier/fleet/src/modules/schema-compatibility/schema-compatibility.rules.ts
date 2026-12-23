@@ -91,17 +91,70 @@ export type CompatibilityMatrixResult =
           readonly manualPath: string
       }
 
-const MIGRATION_PREFIX = /^(\d{14})_/
+const MIGRATION_PREFIX =
+    /^([0-9]{4})([0-9]{2})([0-9]{2})([0-9]{2})([0-9]{2})([0-9]{2})_/
+const MAX_DATE_MS = 8_640_000_000_000_000
 
-function parseMigrationVersion(
+function isLeapYear(year: number): boolean {
+    return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0)
+}
+
+function daysInMonth(year: number, month: number): number {
+    if (month === 2) return isLeapYear(year) ? 29 : 28
+    if (month === 4 || month === 6 || month === 9 || month === 11) return 30
+    return 31
+}
+
+/**
+ * Strict migration folder id parser: exactly 14 ASCII digits followed by `_`,
+ * and the digits must form a real UTC calendar timestamp (YYYYMMDDHHMMSS).
+ */
+export function parseMigrationVersion(
     value: string
 ): { readonly timestamp: number; readonly raw: string } | null {
     if (typeof value !== 'string') return null
     const raw = value.trim()
     const match = MIGRATION_PREFIX.exec(raw)
     if (match === null) return null
-    const timestamp = Number(match[1])
-    if (!Number.isSafeInteger(timestamp)) return null
+    const year = Number(match[1])
+    const month = Number(match[2])
+    const day = Number(match[3])
+    const hour = Number(match[4])
+    const minute = Number(match[5])
+    const second = Number(match[6])
+    if (
+        year < 1 ||
+        year > 9999 ||
+        month < 1 ||
+        month > 12 ||
+        day < 1 ||
+        day > daysInMonth(year, month) ||
+        hour < 0 ||
+        hour > 23 ||
+        minute < 0 ||
+        minute > 59 ||
+        second < 0 ||
+        second > 59
+    ) {
+        return null
+    }
+    const date = new Date(0)
+    date.setUTCFullYear(year, month - 1, day)
+    date.setUTCHours(hour, minute, second, 0)
+    const timestamp = date.getTime()
+    if (!Number.isFinite(timestamp) || Math.abs(timestamp) > MAX_DATE_MS) {
+        return null
+    }
+    if (
+        date.getUTCFullYear() !== year ||
+        date.getUTCMonth() !== month - 1 ||
+        date.getUTCDate() !== day ||
+        date.getUTCHours() !== hour ||
+        date.getUTCMinutes() !== minute ||
+        date.getUTCSeconds() !== second
+    ) {
+        return null
+    }
     return { timestamp, raw }
 }
 

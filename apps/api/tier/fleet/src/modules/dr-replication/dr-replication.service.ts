@@ -1293,14 +1293,49 @@ export class DrReplication extends Context.Service<
                         })
                     )
                 }
-                if (input.custodians.length !== input.totalShares) {
+                if (
+                    !Array.isArray(input.custodians) ||
+                    input.custodians.length !== input.totalShares
+                ) {
                     return yield* Effect.fail(
                         new DrRecoveryKitInvalid({
                             reason: 'One custodian must be supplied per recovery share.',
                         })
                     )
                 }
-                if (input.kitId.length === 0 || input.kitId.length > 200) {
+                const custodians: string[] = []
+                const seenCustodians = new Set<string>()
+                for (const rawCustodian of input.custodians) {
+                    if (typeof rawCustodian !== 'string') {
+                        return yield* Effect.fail(
+                            new DrRecoveryKitInvalid({
+                                reason: 'Recovery custodians must be non-empty strings.',
+                            })
+                        )
+                    }
+                    const custodian = rawCustodian.trim()
+                    if (custodian.length === 0 || custodian.length > 200) {
+                        return yield* Effect.fail(
+                            new DrRecoveryKitInvalid({
+                                reason: 'Recovery custodians must be non-empty 1..200 character strings.',
+                            })
+                        )
+                    }
+                    if (seenCustodians.has(custodian)) {
+                        return yield* Effect.fail(
+                            new DrRecoveryKitInvalid({
+                                reason: `Duplicate recovery custodian: ${custodian}.`,
+                            })
+                        )
+                    }
+                    seenCustodians.add(custodian)
+                    custodians.push(custodian)
+                }
+                if (
+                    typeof input.kitId !== 'string' ||
+                    input.kitId.length === 0 ||
+                    input.kitId.length > 200
+                ) {
                     return yield* Effect.fail(
                         new DrRecoveryKitInvalid({
                             reason: 'Recovery kit id must be a 1..200 character string.',
@@ -1354,7 +1389,8 @@ export class DrReplication extends Context.Service<
                         organizationId,
                         kitId: kitRecord.id,
                         shareIndex: share.index,
-                        custodian: input.custodians[index] ?? 'custodian',
+                        custodian:
+                            custodians[index] ?? custodians[0] ?? 'custodian',
                         shareSealed: sealed[index] ?? '',
                         shareChecksum: checksumHex(share.value),
                         status: 'active' as const,
@@ -1425,10 +1461,61 @@ export class DrReplication extends Context.Service<
                     organizationId,
                     kit.id
                 )
-                const requested =
-                    input.shareIndexes === undefined
-                        ? null
-                        : new Set(input.shareIndexes)
+                let requested: Set<number> | null = null
+                if (input.shareIndexes !== undefined) {
+                    if (!Array.isArray(input.shareIndexes)) {
+                        return yield* Effect.fail(
+                            new DrRecoveryShareInvalid({
+                                kitId: kit.kitId,
+                                shareIndex: 0,
+                                reason: 'Recovery shareIndexes must be an array.',
+                            })
+                        )
+                    }
+                    const knownShares = new Map(
+                        shares.map((share) => [share.shareIndex, share])
+                    )
+                    const requestedSet = new Set<number>()
+                    for (const rawIndex of input.shareIndexes) {
+                        if (
+                            typeof rawIndex !== 'number' ||
+                            !Number.isInteger(rawIndex) ||
+                            rawIndex < 0 ||
+                            rawIndex > 254
+                        ) {
+                            return yield* Effect.fail(
+                                new DrRecoveryShareInvalid({
+                                    kitId: kit.kitId,
+                                    shareIndex:
+                                        typeof rawIndex === 'number'
+                                            ? rawIndex
+                                            : 0,
+                                    reason: 'Recovery share index must be an integer in 0..254.',
+                                })
+                            )
+                        }
+                        if (requestedSet.has(rawIndex)) {
+                            return yield* Effect.fail(
+                                new DrRecoveryShareInvalid({
+                                    kitId: kit.kitId,
+                                    shareIndex: rawIndex,
+                                    reason: 'Recovery share indexes must be unique.',
+                                })
+                            )
+                        }
+                        if (!knownShares.has(rawIndex)) {
+                            return yield* Effect.fail(
+                                new DrRecoveryShareInvalid({
+                                    kitId: kit.kitId,
+                                    shareIndex: rawIndex,
+                                    reason: 'Recovery share index is not part of this kit.',
+                                })
+                            )
+                        }
+                        requestedSet.add(rawIndex)
+                    }
+                    requested = requestedSet
+                }
                 const selected = shares
                     .filter(
                         (share) =>

@@ -53,20 +53,24 @@ export type SwarmMutationDecision =
     | { readonly allowed: true }
     | { readonly allowed: false; readonly refusal: IslandModeRefusal }
 
+const MAX_DATE_MS = 8_640_000_000_000_000
+
 /** Epoch millis from a Date, number, ISO string or null/undefined; null when invalid or missing. */
 export function toEpochMs(value: unknown): number | null {
     if (value instanceof Date) {
         const ms = value.getTime()
-        return Number.isFinite(ms) ? ms : null
+        return Number.isFinite(ms) && Math.abs(ms) <= MAX_DATE_MS ? ms : null
     }
     if (typeof value === 'number') {
-        return Number.isFinite(value) ? value : null
+        return Number.isFinite(value) && Math.abs(value) <= MAX_DATE_MS
+            ? value
+            : null
     }
     if (typeof value === 'string') {
         const trimmed = value.trim()
         if (trimmed.length === 0) return null
         const ms = Date.parse(trimmed)
-        return Number.isFinite(ms) ? ms : null
+        return Number.isFinite(ms) && Math.abs(ms) <= MAX_DATE_MS ? ms : null
     }
     return null
 }
@@ -77,16 +81,29 @@ const bound = (text: string, max: number): string => {
     return `${normalized.slice(0, max - 1)}…`
 }
 
-const peerIdsOf = (ids: readonly string[]): string[] =>
-    [
-        ...new Set(ids.map((id) => id.trim()).filter((id) => id.length > 0)),
-    ].sort()
+/** Normalize a roster/reachability list; corrupt/non-array input becomes empty. */
+export function peerIdsOf(ids: unknown): string[] {
+    if (!Array.isArray(ids)) return []
+    const unique = new Set<string>()
+    for (const entry of ids) {
+        if (typeof entry !== 'string') continue
+        const trimmed = entry.trim()
+        if (trimmed.length > 0) unique.add(trimmed)
+    }
+    return [...unique].sort()
+}
 
-function resolveQuorum(
+export function resolveQuorum(
     rosterCount: number,
-    quorumRequired: number | null | undefined
+    quorumRequired: unknown
 ): number {
-    if (rosterCount === 0) return 0
+    if (
+        typeof rosterCount !== 'number' ||
+        !Number.isInteger(rosterCount) ||
+        rosterCount <= 0
+    ) {
+        return 0
+    }
     if (
         typeof quorumRequired === 'number' &&
         Number.isInteger(quorumRequired) &&
@@ -95,6 +112,24 @@ function resolveQuorum(
         return quorumRequired
     }
     return Math.floor(rosterCount / 2) + 1
+}
+
+function lastSeenOf(peerLastSeen: unknown, peer: string): number | null {
+    if (
+        peerLastSeen === null ||
+        typeof peerLastSeen !== 'object' ||
+        Array.isArray(peerLastSeen)
+    ) {
+        return null
+    }
+    try {
+        if (!Object.prototype.hasOwnProperty.call(peerLastSeen, peer)) {
+            return null
+        }
+        return toEpochMs((peerLastSeen as Record<string, unknown>)[peer])
+    } catch {
+        return null
+    }
 }
 
 /**
@@ -148,11 +183,11 @@ export function detectIslandState(
         input.staleAfterMs > 0
             ? input.staleAfterMs
             : DEFAULT_ISLAND_STALE_AFTER_MS
-    const peerLastSeen = input.peerLastSeen ?? {}
+    const peerLastSeen = input.peerLastSeen
     const stalePeers: string[] = []
     let reachableCount = 0
     for (const peer of roster) {
-        const seenMs = toEpochMs(peerLastSeen[peer])
+        const seenMs = lastSeenOf(peerLastSeen, peer)
         const fresh =
             seenMs !== null && seenMs <= nowMs && nowMs - seenMs <= staleAfterMs
         if (!fresh) {
