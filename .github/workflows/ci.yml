@@ -22,7 +22,7 @@ jobs:
   # Shared verification slices. The org wrapper tries Blacksmith first and
   # falls back to GitHub-hosted Ubuntu only when no Blacksmith step starts.
   checks:
-    uses: n0safe-labs/.github/.github/workflows/bun-ci-failover.yml@9fd5b24a85fd4f63a7275005bb96e00797dfaa3d
+    uses: n0safe-labs/.github/.github/workflows/bun-ci-failover.yml@8e08ecdbf1c9d8cf7abf52cb3968e97a0c925f88
     with:
       scripts: |
         check:self-contained
@@ -59,7 +59,7 @@ jobs:
   build:
     name: build
     needs: checks
-    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@9fd5b24a85fd4f63a7275005bb96e00797dfaa3d
+    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@8e08ecdbf1c9d8cf7abf52cb3968e97a0c925f88
     with:
       timeout-minutes: 45
       node-version: '24'
@@ -88,7 +88,7 @@ jobs:
       PACKAGES_TOKEN: \${{ secrets.PACKAGES_TOKEN }}
 
   tests:
-    uses: n0safe-labs/.github/.github/workflows/bun-ci-failover.yml@9fd5b24a85fd4f63a7275005bb96e00797dfaa3d
+    uses: n0safe-labs/.github/.github/workflows/bun-ci-failover.yml@8e08ecdbf1c9d8cf7abf52cb3968e97a0c925f88
     needs: checks
     with:
       scripts: |
@@ -101,7 +101,7 @@ jobs:
       TURBO_TEAM: \${{ secrets.TURBO_TEAM }}
 
   architecture:
-    uses: n0safe-labs/.github/.github/workflows/bun-ci-failover.yml@9fd5b24a85fd4f63a7275005bb96e00797dfaa3d
+    uses: n0safe-labs/.github/.github/workflows/bun-ci-failover.yml@8e08ecdbf1c9d8cf7abf52cb3968e97a0c925f88
     needs: checks
     with:
       scripts: |
@@ -159,7 +159,7 @@ jobs:
 
   infra:
     name: infra
-    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@9fd5b24a85fd4f63a7275005bb96e00797dfaa3d
+    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@8e08ecdbf1c9d8cf7abf52cb3968e97a0c925f88
     with:
       timeout-minutes: 15
       command: |
@@ -190,7 +190,7 @@ jobs:
   hosted-setup-e2e:
     name: hosted-setup-e2e
     needs: build
-    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@9fd5b24a85fd4f63a7275005bb96e00797dfaa3d
+    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@8e08ecdbf1c9d8cf7abf52cb3968e97a0c925f88
     with:
       timeout-minutes: 15
       bun-version: '1.5.0'
@@ -207,7 +207,7 @@ jobs:
   dashboard-e2e:
     name: dashboard-e2e
     if: github.event_name == 'workflow_dispatch' && vars.DEPLOYER_E2E_DASHBOARD == 'true'
-    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@9fd5b24a85fd4f63a7275005bb96e00797dfaa3d
+    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@8e08ecdbf1c9d8cf7abf52cb3968e97a0c925f88
     with:
       timeout-minutes: 45
       bun-version: '1.5.0'
@@ -231,7 +231,7 @@ jobs:
   nat-e2e:
     name: nat-e2e
     if: github.event_name != 'pull_request'
-    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@9fd5b24a85fd4f63a7275005bb96e00797dfaa3d
+    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@8e08ecdbf1c9d8cf7abf52cb3968e97a0c925f88
     with:
       timeout-minutes: 15
       bun-version: '1.5.0'
@@ -247,7 +247,7 @@ jobs:
   split-e2e:
     name: split-e2e
     if: github.event_name != 'pull_request'
-    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@9fd5b24a85fd4f63a7275005bb96e00797dfaa3d
+    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@8e08ecdbf1c9d8cf7abf52cb3968e97a0c925f88
     with:
       timeout-minutes: 35
       bun-version: '1.5.0'
@@ -276,7 +276,7 @@ jobs:
   e2e-prod:
     name: e2e-prod
     if: github.event_name == 'workflow_dispatch' && vars.DEPLOYER_E2E_PROD == 'true'
-    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@9fd5b24a85fd4f63a7275005bb96e00797dfaa3d
+    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@8e08ecdbf1c9d8cf7abf52cb3968e97a0c925f88
     with:
       timeout-minutes: 60
       command: scripts/e2e/prod-handover.sh --require --build
@@ -286,7 +286,7 @@ jobs:
   # Advisory only until the dependency backlog is cleared.
   audit:
     name: audit
-    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@9fd5b24a85fd4f63a7275005bb96e00797dfaa3d
+    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@8e08ecdbf1c9d8cf7abf52cb3968e97a0c925f88
     with:
       timeout-minutes: 10
       bun-version: '1.5.0'
