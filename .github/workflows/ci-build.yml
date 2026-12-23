@@ -1,5 +1,4 @@
 name: ci-build
-
 on:
   workflow_call:
     secrets:
@@ -9,41 +8,87 @@ on:
         required: false
       TURBO_TEAM:
         required: false
-
 permissions:
   contents: read
   packages: read
-
 jobs:
   build:
     name: Applications and documentation
-    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@4cdecfd959c25ff18e1c1bcf4143275d3037d8b2
-    with:
-      timeout-minutes: 45
-      command-title: Build packages, runtime checks and documentation
-      node-version: '24'
-      bun-version: 'canary'
-      bun-install: true
-      extra-env: |
-        NEXT_TELEMETRY_DISABLED=1
-        GITHUB_BASE_SHA=${{ github.event.pull_request.base.sha || github.event.before || 'origin/rewrite-v3' }}
-        GITHUB_BASE_REF=${{ github.base_ref }}
-      command: |
-        ci_group "Build / Workspace packages" bun run test:build
-        ci_group "Verification / Runtime protocol" bash -euo pipefail -c '
-          bun run check:protocol-drift
-          bun run test:runtime-protocol
-          bun run test:runtime-conformance
-          bun run check:runtime-raw-protocol
-          bun run docs:api:check:runtime
-        '
-        ci_group "Verification / Database migration contract" bun run check:migrations-expand-contract -- --base origin/rewrite-v3
-        ci_group "Verification / Documentation same-change guard" bun run check:docs-same-change -- --base "$GITHUB_BASE_SHA"
-        ci_group "Build / Documentation site" bash -euo pipefail -c '
-          cd apps/doc
-          DOC_WEBPACK=1 NODE_ENV=production node node_modules/next/dist/bin/next build --webpack
-        '
-    secrets:
-      PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
-      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
-      TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
+    runs-on: blacksmith-2vcpu-ubuntu-2604
+    timeout-minutes: 45
+    continue-on-error: true
+    outputs:
+      execution_started: ${{ steps.started.outputs.value || 'false' }}
+      execution_result: ${{ steps.task.outputs.result || 'unknown' }}
+    steps:
+      - name: Runner / Mark started
+        id: started
+        run: echo "value=true" >> "$GITHUB_OUTPUT"
+      - name: CI / Execute task
+        id: task
+        uses: n0safe-labs/.github/actions/run-ci-command@c11276721bf2240002d846e81c7d04cd77c55493
+        with:
+          runner-kind: blacksmith
+          command: |
+            ci_group "Build / Workspace packages" bun run test:build
+            ci_group "Verification / Runtime protocol" bash -euo pipefail -c "bun run check:protocol-drift && bun run test:runtime-protocol && bun run test:runtime-conformance && bun run check:runtime-raw-protocol && bun run docs:api:check:runtime"
+            ci_group "Verification / Database migration contract" bun run check:migrations-expand-contract -- --base origin/rewrite-v3
+            ci_group "Verification / Documentation same-change guard" bun run check:docs-same-change -- --base "$GITHUB_BASE_SHA"
+            ci_group "Build / Documentation site" bash -euo pipefail -c "cd apps/doc && DOC_WEBPACK=1 NODE_ENV=production node node_modules/next/dist/bin/next build --webpack"
+          working-directory: .
+          fetch-depth: 1
+          node-version: '24'
+          bun-version: 'canary'
+          bun-install: true
+          extra-env: |
+            NEXT_TELEMETRY_DISABLED=1
+            GITHUB_BASE_SHA=${{ github.event.pull_request.base.sha || github.event.before || 'origin/rewrite-v3' }}
+            GITHUB_BASE_REF=${{ github.base_ref }}
+          packages-token: ${{ secrets.PACKAGES_TOKEN || github.token }}
+          turbo-token: ${{ secrets.TURBO_TOKEN }}
+          turbo-team: ${{ secrets.TURBO_TEAM }}
+        continue-on-error: true
+
+  runner_finalize:
+    name: Runner / Startup fallback and final status
+    needs: [build]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Fallback / Applications and documentation on GitHub-hosted
+        id: fallback_build
+        if: ${{ needs.build.outputs.execution_started != 'true' }}
+        uses: n0safe-labs/.github/actions/run-ci-command@c11276721bf2240002d846e81c7d04cd77c55493
+        with:
+          runner-kind: github
+          command: |
+            ci_group "Build / Workspace packages" bun run test:build
+            ci_group "Verification / Runtime protocol" bash -euo pipefail -c "bun run check:protocol-drift && bun run test:runtime-protocol && bun run test:runtime-conformance && bun run check:runtime-raw-protocol && bun run docs:api:check:runtime"
+            ci_group "Verification / Database migration contract" bun run check:migrations-expand-contract -- --base origin/rewrite-v3
+            ci_group "Verification / Documentation same-change guard" bun run check:docs-same-change -- --base "$GITHUB_BASE_SHA"
+            ci_group "Build / Documentation site" bash -euo pipefail -c "cd apps/doc && DOC_WEBPACK=1 NODE_ENV=production node node_modules/next/dist/bin/next build --webpack"
+          working-directory: .
+          fetch-depth: 1
+          node-version: '24'
+          bun-version: 'canary'
+          bun-install: true
+          extra-env: |
+            NEXT_TELEMETRY_DISABLED=1
+            GITHUB_BASE_SHA=${{ github.event.pull_request.base.sha || github.event.before || 'origin/rewrite-v3' }}
+            GITHUB_BASE_REF=${{ github.base_ref }}
+          packages-token: ${{ secrets.PACKAGES_TOKEN || github.token }}
+          turbo-token: ${{ secrets.TURBO_TOKEN }}
+          turbo-team: ${{ secrets.TURBO_TEAM }}
+        continue-on-error: true
+      - name: Result / Validate Build
+        env:
+          BUILD_STARTED: ${{ needs.build.outputs.execution_started || 'false' }}
+          BUILD_RESULT: ${{ needs.build.outputs.execution_result || 'unknown' }}
+          BUILD_FALLBACK: ${{ steps.fallback_build.outputs.result || 'not-run' }}
+        run: |
+          set -euo pipefail
+          if [ "$BUILD_STARTED" = "true" ] && [ "$BUILD_RESULT" = "success" ]; then exit 0; fi
+          if [ "$BUILD_STARTED" != "true" ] && [ "$BUILD_FALLBACK" = "success" ]; then exit 0; fi
+          echo "::error::Build / Applications and documentation did not complete successfully"
+          exit 1
