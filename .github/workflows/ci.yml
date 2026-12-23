@@ -56,7 +56,6 @@ jobs:
 
   e2e:
     name: E2E
-    needs: build
     uses: ./.github/workflows/ci-e2e.yml
     secrets:
       PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
