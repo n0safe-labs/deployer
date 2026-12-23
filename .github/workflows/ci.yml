@@ -23,7 +23,7 @@ jobs:
   # falls back to GitHub-hosted Ubuntu only when no Blacksmith step starts.
   checks:
     name: Verification / Static checks
-    uses: n0safe-labs/.github/.github/workflows/bun-ci-failover.yml@cceb647779a21647ad37874ccee3c19f3610e0db
+    uses: n0safe-labs/.github/.github/workflows/bun-ci-failover.yml@e0c79d4d75a014664c431675f9b381ab348614ef
     with:
       scripts: |
         check:self-contained
@@ -61,7 +61,7 @@ jobs:
   build:
     name: Build / Applications and documentation
     needs: checks
-    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@cceb647779a21647ad37874ccee3c19f3610e0db
+    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@e0c79d4d75a014664c431675f9b381ab348614ef
     with:
       timeout-minutes: 45
       command-title: Build packages, runtime checks and documentation
@@ -94,7 +94,7 @@ jobs:
 
   tests:
     name: Verification / Tests and formatting
-    uses: n0safe-labs/.github/.github/workflows/bun-ci-failover.yml@cceb647779a21647ad37874ccee3c19f3610e0db
+    uses: n0safe-labs/.github/.github/workflows/bun-ci-failover.yml@e0c79d4d75a014664c431675f9b381ab348614ef
     needs: checks
     with:
       scripts: |
@@ -108,7 +108,7 @@ jobs:
 
   architecture:
     name: Verification / Architecture boundaries
-    uses: n0safe-labs/.github/.github/workflows/bun-ci-failover.yml@cceb647779a21647ad37874ccee3c19f3610e0db
+    uses: n0safe-labs/.github/.github/workflows/bun-ci-failover.yml@e0c79d4d75a014664c431675f9b381ab348614ef
     needs: checks
     with:
       scripts: |
@@ -138,7 +138,7 @@ jobs:
 
   infra:
     name: Infrastructure / Compose and scripts
-    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@cceb647779a21647ad37874ccee3c19f3610e0db
+    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@e0c79d4d75a014664c431675f9b381ab348614ef
     with:
       timeout-minutes: 15
       command-title: Validate Compose, shell scripts and GitHub workflows
@@ -161,7 +161,7 @@ jobs:
   hosted-setup-e2e:
     name: E2E / Hosted setup
     needs: build
-    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@cceb647779a21647ad37874ccee3c19f3610e0db
+    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@e0c79d4d75a014664c431675f9b381ab348614ef
     with:
       timeout-minutes: 15
       command-title: Hosted setup browser test
@@ -178,7 +178,7 @@ jobs:
   dashboard-e2e:
     name: E2E / Dashboard
     if: github.event_name == 'workflow_dispatch' && vars.DEPLOYER_E2E_DASHBOARD == 'true'
-    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@cceb647779a21647ad37874ccee3c19f3610e0db
+    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@e0c79d4d75a014664c431675f9b381ab348614ef
     with:
       timeout-minutes: 45
       command-title: Dashboard build, browser tests and performance budgets
@@ -201,7 +201,7 @@ jobs:
   nat-e2e:
     name: E2E / NAT traversal
     if: github.event_name != 'pull_request'
-    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@cceb647779a21647ad37874ccee3c19f3610e0db
+    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@e0c79d4d75a014664c431675f9b381ab348614ef
     with:
       timeout-minutes: 15
       command-title: NAT traversal profiles
@@ -232,7 +232,7 @@ jobs:
   e2e-prod:
     name: E2E / Production handover
     if: github.event_name == 'workflow_dispatch' && vars.DEPLOYER_E2E_PROD == 'true'
-    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@cceb647779a21647ad37874ccee3c19f3610e0db
+    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@e0c79d4d75a014664c431675f9b381ab348614ef
     with:
       timeout-minutes: 60
       command-title: Production handover E2E
@@ -243,7 +243,7 @@ jobs:
   # Advisory only until the dependency backlog is cleared.
   audit:
     name: Security / Dependency audit
-    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@cceb647779a21647ad37874ccee3c19f3610e0db
+    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@e0c79d4d75a014664c431675f9b381ab348614ef
     with:
       timeout-minutes: 10
       command-title: Dependency vulnerability audit
