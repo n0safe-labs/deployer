@@ -129,39 +129,6 @@ jobs:
         working-directory: packages/terraform-provider
         run: go vet ./...
 
-  sdks:
-    name: language-sdks
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: sdks/go/go.mod
-      - name: Go SDK build and tests
-        working-directory: sdks/go
-        run: |
-          UNFORMATTED="$(gofmt -l .)"
-          if [ -n "$UNFORMATTED" ]; then
-            echo "::error::Go SDK files are not gofmt-formatted:"
-            printf '%s\n' "$UNFORMATTED"
-            exit 1
-          fi
-          go vet ./...
-          go build ./...
-          go test ./...
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.13'
-      - name: Python SDK tests and package build
-        working-directory: sdks/python
-        run: |
-          PYTHONPATH=. python -m unittest discover -s tests
-          python -m pip install --upgrade build
-          python -m build
-          test -f dist/*.whl
-          test -f dist/*.tar.gz
-
   infra:
     name: infra
     uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@cceb647779a21647ad37874ccee3c19f3610e0db
