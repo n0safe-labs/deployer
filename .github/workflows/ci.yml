@@ -15,14 +15,14 @@ permissions:
   packages: read
 
 concurrency:
-  group: ci-\${{ github.ref }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   # Shared verification slices. The org wrapper tries Blacksmith first and
   # falls back to GitHub-hosted Ubuntu only when no Blacksmith step starts.
   checks:
-    uses: n0safe-labs/.github/.github/workflows/bun-ci-failover.yml@5a6cd7c3abace093d07b298da49a555857712e43
+    uses: n0safe-labs/.github/.github/workflows/bun-ci-failover.yml@cceb647779a21647ad37874ccee3c19f3610e0db
     with:
       scripts: |
         check:self-contained
@@ -52,14 +52,14 @@ jobs:
         test:bun-1-5
       timeout-minutes: 30
     secrets:
-      PACKAGES_TOKEN: \${{ secrets.PACKAGES_TOKEN }}
-      TURBO_TOKEN: \${{ secrets.TURBO_TOKEN }}
-      TURBO_TEAM: \${{ secrets.TURBO_TEAM }}
+      PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+      TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
 
   build:
     name: build
     needs: checks
-    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@5a6cd7c3abace093d07b298da49a555857712e43
+    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@cceb647779a21647ad37874ccee3c19f3610e0db
     with:
       timeout-minutes: 45
       node-version: '24'
@@ -67,8 +67,8 @@ jobs:
       bun-install: true
       extra-env: |
         NEXT_TELEMETRY_DISABLED=1
-        GITHUB_BASE_SHA=\${{ github.event.pull_request.base.sha || github.event.before || 'origin/rewrite-v3' }}
-        GITHUB_BASE_REF=\${{ github.base_ref }}
+        GITHUB_BASE_SHA=${{ github.event.pull_request.base.sha || github.event.before || 'origin/rewrite-v3' }}
+        GITHUB_BASE_REF=${{ github.base_ref }}
       command: |
         set -euo pipefail
         bun run test:build
@@ -82,12 +82,12 @@ jobs:
         cd apps/doc
         DOC_WEBPACK=1 NODE_ENV=production node node_modules/next/dist/bin/next build --webpack
     secrets:
-      PACKAGES_TOKEN: \${{ secrets.PACKAGES_TOKEN }}
-      TURBO_TOKEN: \${{ secrets.TURBO_TOKEN }}
-      TURBO_TEAM: \${{ secrets.TURBO_TEAM }}
+      PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+      TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
 
   tests:
-    uses: n0safe-labs/.github/.github/workflows/bun-ci-failover.yml@5a6cd7c3abace093d07b298da49a555857712e43
+    uses: n0safe-labs/.github/.github/workflows/bun-ci-failover.yml@cceb647779a21647ad37874ccee3c19f3610e0db
     needs: checks
     with:
       scripts: |
@@ -95,21 +95,21 @@ jobs:
         check:test-ratchet
       timeout-minutes: 45
     secrets:
-      PACKAGES_TOKEN: \${{ secrets.PACKAGES_TOKEN }}
-      TURBO_TOKEN: \${{ secrets.TURBO_TOKEN }}
-      TURBO_TEAM: \${{ secrets.TURBO_TEAM }}
+      PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+      TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
 
   architecture:
-    uses: n0safe-labs/.github/.github/workflows/bun-ci-failover.yml@5a6cd7c3abace093d07b298da49a555857712e43
+    uses: n0safe-labs/.github/.github/workflows/bun-ci-failover.yml@cceb647779a21647ad37874ccee3c19f3610e0db
     needs: checks
     with:
       scripts: |
         lint:architecture
       timeout-minutes: 30
     secrets:
-      PACKAGES_TOKEN: \${{ secrets.PACKAGES_TOKEN }}
-      TURBO_TOKEN: \${{ secrets.TURBO_TOKEN }}
-      TURBO_TEAM: \${{ secrets.TURBO_TEAM }}
+      PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+      TURBO_TEAM: ${{ secrets.TURBO_TEAM }}
 
   terraform:
     name: terraform-provider
@@ -140,7 +140,12 @@ jobs:
       - name: Go SDK build and tests
         working-directory: sdks/go
         run: |
-          test -z "$(gofmt -l .)"
+          UNFORMATTED="$(gofmt -l .)"
+          if [ -n "$UNFORMATTED" ]; then
+            echo "::error::Go SDK files are not gofmt-formatted:"
+            printf '%s\n' "$UNFORMATTED"
+            exit 1
+          fi
           go vet ./...
           go build ./...
           go test ./...
@@ -158,7 +163,7 @@ jobs:
 
   infra:
     name: infra
-    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@5a6cd7c3abace093d07b298da49a555857712e43
+    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@cceb647779a21647ad37874ccee3c19f3610e0db
     with:
       timeout-minutes: 15
       command: |
@@ -166,12 +171,12 @@ jobs:
         for file in \
           infra/docker/compose/docker-compose.prod.yml \
           infra/docker/compose/docker-compose.services.dev.yml; do
-          echo "::group::docker compose config -q \${file}"
-          docker compose -f "\${file}" --profile all config -q
+          echo "::group::docker compose config -q ${file}"
+          docker compose -f "${file}" --profile all config -q
           echo "::endgroup::"
         done
 
-        docker run --rm -v "\${PWD}:/repo" -w /repo koalaman/shellcheck:stable \
+        docker run --rm -v "${PWD}:/repo" -w /repo koalaman/shellcheck:stable \
           -x scripts/install.sh scripts/bootstrap.sh scripts/backup.sh \
           scripts/backup-schedule.sh scripts/restore.sh scripts/upgrade.sh \
           scripts/pin-postgres-placement.sh scripts/e2e/prod-handover.sh \
@@ -181,15 +186,15 @@ jobs:
         bash scripts/__tests__/phase1-scripts.test.sh
         bash scripts/__tests__/compose-start-order.test.sh
 
-        docker run --rm -v "\${PWD}:/repo" -w /repo rhysd/actionlint:1.7.7 \
+        docker run --rm -v "${PWD}:/repo" -w /repo rhysd/actionlint:1.7.7 \
           -color .github/workflows/ci.yml .github/workflows-disabled/deploy.yml.disabled
     secrets:
-      PACKAGES_TOKEN: \${{ secrets.PACKAGES_TOKEN }}
+      PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
 
   hosted-setup-e2e:
     name: hosted-setup-e2e
     needs: build
-    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@5a6cd7c3abace093d07b298da49a555857712e43
+    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@cceb647779a21647ad37874ccee3c19f3610e0db
     with:
       timeout-minutes: 15
       bun-version: '1.5.0'
@@ -199,13 +204,13 @@ jobs:
         bunx playwright install --with-deps chromium
         bun --cwd packages/e2e-hosted run test
     secrets:
-      PACKAGES_TOKEN: \${{ secrets.PACKAGES_TOKEN }}
+      PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
 
   # Opt-in dashboard browser suite and performance budgets.
   dashboard-e2e:
     name: dashboard-e2e
     if: github.event_name == 'workflow_dispatch' && vars.DEPLOYER_E2E_DASHBOARD == 'true'
-    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@5a6cd7c3abace093d07b298da49a555857712e43
+    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@cceb647779a21647ad37874ccee3c19f3610e0db
     with:
       timeout-minutes: 45
       bun-version: '1.5.0'
@@ -222,29 +227,29 @@ jobs:
           bun --cwd packages/e2e-dashboard run test:e2e
         bun apps/dashboard/perf/check-web-vitals.ts
     secrets:
-      PACKAGES_TOKEN: \${{ secrets.PACKAGES_TOKEN }}
+      PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
 
   # NET-099: privileged NAT traversal is not part of every PR.
   nat-e2e:
     name: nat-e2e
     if: github.event_name != 'pull_request'
-    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@5a6cd7c3abace093d07b298da49a555857712e43
+    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@cceb647779a21647ad37874ccee3c19f3610e0db
     with:
       timeout-minutes: 15
       bun-version: '1.5.0'
       bun-install: false
       command: |
-        sudo env "PATH=\${PATH}" "HOME=\${HOME}" "BUN=$(command -v bun)" \
+        sudo env "PATH=${PATH}" "HOME=${HOME}" "BUN=$(command -v bun)" \
           NAT_E2E_REQUIRE_ROOT=1 NAT_PROFILE=all \
           bash apps/api/tier/node-agent/scripts/nat-e2e.sh
     secrets:
-      PACKAGES_TOKEN: \${{ secrets.PACKAGES_TOKEN }}
+      PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
 
   # Fresh split-stack integration runs on main pushes/manual dispatch, not every PR.
   split-e2e:
     name: split-e2e
     if: github.event_name != 'pull_request'
-    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@5a6cd7c3abace093d07b298da49a555857712e43
+    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@cceb647779a21647ad37874ccee3c19f3610e0db
     with:
       timeout-minutes: 35
       bun-version: '1.5.0'
@@ -252,7 +257,7 @@ jobs:
       extra-env: |
       command: bash scripts/e2e/split-stack-e2e.sh
     secrets:
-      PACKAGES_TOKEN: \${{ secrets.PACKAGES_TOKEN }}
+      PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
 
   secrets:
     name: secrets
@@ -262,7 +267,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: gitleaks
         run: |
-          docker run --rm -v "\${PWD}:/repo" \
+          docker run --rm -v "${PWD}:/repo" \
             ghcr.io/gitleaks/gitleaks:v8.28.0 \
             detect --source=/repo --no-git --redact -v \
             --max-target-megabytes 2 \
@@ -272,17 +277,17 @@ jobs:
   e2e-prod:
     name: e2e-prod
     if: github.event_name == 'workflow_dispatch' && vars.DEPLOYER_E2E_PROD == 'true'
-    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@5a6cd7c3abace093d07b298da49a555857712e43
+    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@cceb647779a21647ad37874ccee3c19f3610e0db
     with:
       timeout-minutes: 60
       command: scripts/e2e/prod-handover.sh --require --build
     secrets:
-      PACKAGES_TOKEN: \${{ secrets.PACKAGES_TOKEN }}
+      PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
 
   # Advisory only until the dependency backlog is cleared.
   audit:
     name: audit
-    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@5a6cd7c3abace093d07b298da49a555857712e43
+    uses: n0safe-labs/.github/.github/workflows/ci-command-failover.yml@cceb647779a21647ad37874ccee3c19f3610e0db
     with:
       timeout-minutes: 10
       bun-version: '1.5.0'
@@ -290,4 +295,4 @@ jobs:
       report-only: true
       command: bun audit --audit-level=high
     secrets:
-      PACKAGES_TOKEN: \${{ secrets.PACKAGES_TOKEN }}
+      PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
