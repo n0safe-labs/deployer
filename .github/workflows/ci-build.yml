@@ -32,11 +32,11 @@ jobs:
           command: |
             ci_group "Build / Workspace packages" bun run test:build
             ci_group "Verification / Runtime protocol" bash -euo pipefail -c "bun run check:protocol-drift && bun run test:runtime-protocol && bun run test:runtime-conformance && bun run check:runtime-raw-protocol && bun run docs:api:check:runtime"
-            ci_group "Verification / Database migration contract" bun run check:migrations-expand-contract -- --base origin/rewrite-v3
+            ci_group "Verification / Database migration contract" bun --bun scripts/check-migrations-expand-contract.ts --base origin/rewrite-v3
             ci_group "Verification / Documentation same-change guard" bun run check:docs-same-change -- --base "$GITHUB_BASE_SHA"
             ci_group "Build / Documentation site" bash -euo pipefail -c "cd apps/doc && DOC_WEBPACK=1 NODE_ENV=production node node_modules/next/dist/bin/next build --webpack"
           working-directory: .
-          fetch-depth: 1
+          fetch-depth: 0
           node-version: '24'
           bun-version: 'canary'
           bun-install: true
@@ -65,11 +65,11 @@ jobs:
           command: |
             ci_group "Build / Workspace packages" bun run test:build
             ci_group "Verification / Runtime protocol" bash -euo pipefail -c "bun run check:protocol-drift && bun run test:runtime-protocol && bun run test:runtime-conformance && bun run check:runtime-raw-protocol && bun run docs:api:check:runtime"
-            ci_group "Verification / Database migration contract" bun run check:migrations-expand-contract -- --base origin/rewrite-v3
+            ci_group "Verification / Database migration contract" bun --bun scripts/check-migrations-expand-contract.ts --base origin/rewrite-v3
             ci_group "Verification / Documentation same-change guard" bun run check:docs-same-change -- --base "$GITHUB_BASE_SHA"
             ci_group "Build / Documentation site" bash -euo pipefail -c "cd apps/doc && DOC_WEBPACK=1 NODE_ENV=production node node_modules/next/dist/bin/next build --webpack"
           working-directory: .
-          fetch-depth: 1
+          fetch-depth: 0
           node-version: '24'
           bun-version: 'canary'
           bun-install: true
