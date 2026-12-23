@@ -130,6 +130,13 @@ Source: [docs/feature-wave/I00-roadmap.md](<feature-wave/I00-roadmap.md>)
 | `I09` | Multi-region failover execution + game-day drills UI; ACME HTTP-01 order management UI; cross-service log explorer live tail; offline action outbox / in-flight mutation ledger; scale/perf pass: server-paged lists + table virtualization | 0408–0412 | [docs/feature-wave/I09-integration.md](<feature-wave/I09-integration.md>) | [docs/feature-wave/I00-roadmap.md:70](<feature-wave/I00-roadmap.md#L70>) |
 | `I10` | Command palette actions (permission-checked, confirm/parameter prompts, recent commands); docs portal truth refresh + in-console contextual help; accessibility automation (axe-core Playwright checks, fix autofocus backlog, promote rules); docs governance (generated source-linked catalogue + docs-same-change CI gate + archive superseded docs); mount remaining operator panels (runtime-log retention + node telemetry snapshot + compact on-call route) | 0413–0417 | [docs/feature-wave/I10-integration.md](<feature-wave/I10-integration.md>) | [docs/feature-wave/I00-roadmap.md:71](<feature-wave/I00-roadmap.md#L71>) |
 
+### J-wave — 100 next big features, hardening and enhancements toward the finished product
+
+Source: [docs/feature-wave/J00-roadmap.md](<feature-wave/J00-roadmap.md>)
+
+| Bundle | Features | Slots | Integration record | Source |
+| --- | --- | --- | --- | --- |
+
 ## Integration records
 
 | Bundle | Record | Source |
