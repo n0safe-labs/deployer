@@ -258,11 +258,11 @@ function resolveImportFile(root: string, record: ClassRecord, spec: string): str
     const ownRoot = /^(apps\/api\/(?:shared|tier\/[^/]+)\/src)\//.exec(rel)?.[1]
     if (spec.startsWith('@/') && ownRoot) {
         const base = resolve(root, ownRoot, spec.slice(2))
-        for (const suffix of ['', '.ts', '.tsx', '.mts', '.cts', '/index.ts']) if (existsSync(base + suffix)) return resolve(base + suffix)
+        for (const suffix of ['', '.ts', '.tsx', '.mts', '.cts', '/index.ts']) if (existsSync(`${base}${suffix}`)) return resolve(`${base}${suffix}`)
     }
     if (spec.startsWith('@deployer/shared/')) {
         const base = resolve(root, 'apps/api/shared/src', spec.slice('@deployer/shared/'.length))
-        for (const suffix of ['', '.ts', '.tsx', '.mts', '.cts', '/index.ts']) if (existsSync(base + suffix)) return resolve(base + suffix)
+        for (const suffix of ['', '.ts', '.tsx', '.mts', '.cts', '/index.ts']) if (existsSync(`${base}${suffix}`)) return resolve(`${base}${suffix}`)
     }
     const options: ts.CompilerOptions = {
         moduleResolution: ts.ModuleResolutionKind.Bundler,
@@ -276,7 +276,7 @@ function resolveImportFile(root: string, record: ClassRecord, spec: string): str
     if (result && existsSync(result)) return resolve(result)
     if (spec.startsWith('.')) {
         const base = resolve(dirname(record.file), spec)
-        for (const suffix of ['', '.ts', '.tsx', '.mts', '.cts', '/index.ts']) if (existsSync(base + suffix)) return resolve(base + suffix)
+        for (const suffix of ['', '.ts', '.tsx', '.mts', '.cts', '/index.ts']) if (existsSync(`${base}${suffix}`)) return resolve(`${base}${suffix}`)
     }
     return undefined
 }
@@ -446,7 +446,7 @@ function controllerRouteRecords(record: ClassRecord): ControllerRoute[] {
             if (!verb) continue
             const arg = decoratorCall(decorator)?.arguments[0]
             const tail = arg && (ts.isStringLiteral(arg) || ts.isNoSubstitutionTemplateLiteral(arg)) ? arg.text : ''
-            const path = '/' + [base, tail].filter(Boolean).map(part => part.split('/').filter(Boolean).join('/')).filter(Boolean).join('/')
+            const path = `/${[base, tail].filter(Boolean).map(part => part.split('/').filter(Boolean).join('/')).filter(Boolean).join('/')}`
             routes.push({ controller: record.name, method, verb, path: path === '/' ? '/' : path, file: record.file, line: lineOf(member) })
         }
     }
@@ -508,7 +508,7 @@ function rootsFrom(files: string[], root: string): Array<{ module: string; file:
         }
         visit(source)
     }
-    return [...new Map(result.map(x => [x.module + '|' + x.file, x])).values()]
+    return [...new Map(result.map(x => [`${x.module}|${x.file}`, x])).values()]
 }
 function populateDependencyEdges(root: string, modules: ModuleRecord[], all: ClassRecord[], tokenTypes: Set<string>): void {
     for (const mod of modules) {
@@ -522,7 +522,7 @@ function populateDependencyEdges(root: string, modules: ModuleRecord[], all: Cla
         }
         for (const provider of mod.providers) {
             if (provider.effectLayer) for (let index = 0; index < provider.effectRequires.length; index += 1) add(provider.implementation ?? 'EffectLayer', provider.effectRequires[index] ?? '', 'effect-layer', mod.classRecord.file, provider.line, index)
-            if (provider.dependencies.length) for (let index = 0; index < provider.dependencies.length; index += 1) add('factory:' + provider.tokens.join(','), provider.dependencies[index] ?? '', 'factory', mod.classRecord.file, provider.line, index)
+            if (provider.dependencies.length) for (let index = 0; index < provider.dependencies.length; index += 1) add(`factory:${provider.tokens.join(',')}`, provider.dependencies[index] ?? '', 'factory', mod.classRecord.file, provider.line, index)
             if (!provider.implementation) continue
             const implementation = resolveImplementation(root, mod.classRecord, provider.implementation, all)
             if (!implementation) continue
@@ -583,7 +583,7 @@ function depFindings(root: string, modules: ModuleRecord[], all: ClassRecord[], 
         }
         for (const provider of mod.providers) {
             if (provider.dependencies.length > 0) consumers.push({
-                name: 'factory provider in ' + mod.name,
+                name: `factory provider in ${mod.name}`,
                 file: mod.file,
                 deps: provider.dependencies.map((token, index) => ({ token, index, optional: false, explicit: true, typeOnly: false, erased: false, line: provider.line })),
             })
@@ -592,11 +592,11 @@ function depFindings(root: string, modules: ModuleRecord[], all: ClassRecord[], 
                     if (!visible.has(token)) findings.push({
                         id: 'NDE-001', rule: 'effect-layer-requirement', severity: owners.has(token) ? 'error' : 'warning',
                         title: 'Effect layer requirement is not visible',
-                        message: provider.implementation + ' requires ' + token + ' to build, but ' + mod.name + ' cannot see that token.',
+                        message: `${provider.implementation ?? 'Effect Layer'} requires ${token} to build, but ${mod.name} cannot see that token.`,
                         file: mod.file, line: provider.line, project: mod.project,
                         confidence: owners.has(token) ? 'high' : 'unverified',
-                        evidence: ['Effect Layer requires: ' + token, 'Module: ' + mod.name],
-                        suggestions: ['Import the module that exports ' + token + '.', 'Ensure the provider is exported by its owning module.', 'Verify the layer is included in this module’s providers.'],
+                        evidence: [`Effect Layer requires: ${token}`, `Module: ${mod.name}`],
+                        suggestions: [`Import the module that exports ${token}.`, 'Ensure the provider is exported by its owning module.', 'Verify the layer is included in this module’s providers.'],
                     })
                 }
             }
@@ -617,10 +617,10 @@ function depFindings(root: string, modules: ModuleRecord[], all: ClassRecord[], 
                 findings.push({
                     id: 'NDI-002', rule: 'erased-injection-token', severity: 'error',
                     title: 'Constructor type does not provide a runtime injection token',
-                    message: consumer.name + ' injects ' + dep.token + ' by its TypeScript type, but that type is erased at runtime' + (dep.typeOnly ? ' because it is imported with import type' : '.'),
+                    message: `${consumer.name} injects ${dep.token} by its TypeScript type, but that type is erased at runtime${dep.typeOnly ? ' because it is imported with import type' : '.'}`,
                     file: norm(relative(root, consumer.file)), line: dep.line, project: mod.project,
                     confidence: 'high',
-                    evidence: ['Consumer: ' + consumer.name, `Parameter index: ${dep.index}`, 'Type: ' + dep.token],
+                    evidence: [`Consumer: ${consumer.name}`, `Parameter index: ${dep.index}`, `Type: ${dep.token}`],
                     suggestions: ['Use a runtime class token, or add @Inject(TOKEN) for an interface, type alias, or symbol token.', 'Do not use import type for a class Nest must inject.'],
                 })
                 continue
@@ -635,10 +635,10 @@ function depFindings(root: string, modules: ModuleRecord[], all: ClassRecord[], 
                 findings.push({
                     id: 'NDI-003', rule: 'unverified-injection-token', severity: 'warning',
                     title: 'Injection token could not be statically verified',
-                    message: consumer.name + ' requires ' + dep.token + ', but the doctor could not find a static provider declaration. Dynamic modules or external packages may provide it.',
+                    message: `${consumer.name} requires ${dep.token}, but the doctor could not find a static provider declaration. Dynamic modules or external packages may provide it.`,
                     file: norm(relative(root, consumer.file)), line: dep.line, project: mod.project,
                     confidence: 'unverified',
-                    evidence: ['Consumer: ' + consumer.name, 'Token: ' + dep.token],
+                    evidence: [`Consumer: ${consumer.name}`, `Token: ${dep.token}`],
                     suggestions: ['Verify the token is registered in this module or exported by an imported module.', 'Add runtime graph capture when dynamic registration is involved.'],
                 })
                 continue
@@ -646,30 +646,30 @@ function depFindings(root: string, modules: ModuleRecord[], all: ClassRecord[], 
             const importedOwner = foundOwners.find(owner => mod.importRecords.includes(owner))
             const notExported = importedOwner && !importedOwner.exports.includes(dep.token)
             const reason = notExported
-                ? dep.token + ' is provided by ' + importedOwner.name + ' but is not exported.'
+                ? `${dep.token} is provided by ${importedOwner.name} but is not exported.`
                 : foundOwners.length
-                    ? dep.token + ' is registered in ' + foundOwners.map(x => x.name).join(', ') + ' but none of those modules is visible to ' + mod.name + '.'
-                    : dep.token + ' is declared as a class/service but is not registered by a visible module.'
+                    ? `${dep.token} is registered in ${foundOwners.map(x => x.name).join(', ')} but none of those modules is visible to ${mod.name}.`
+                    : `${dep.token} is declared as a class/service but is not registered by a visible module.`
             findings.push({
                 id: notExported ? 'NDI-005' : 'NDI-001',
                 rule: notExported ? 'provider-not-exported' : 'missing-provider',
                 severity: 'error',
                 title: notExported ? 'Provider is not exported by its module' : 'Dependency is not visible in this module',
-                message: consumer.name + ' requires ' + dep.token + '. ' + reason,
+                message: `${consumer.name} requires ${dep.token}. ${reason}`,
                 file: norm(relative(root, consumer.file)), line: dep.line, project: mod.project,
                 confidence: 'high',
                 evidence: [
-                    'Consumer: ' + consumer.name,
-                    'Consumer module: ' + mod.name,
+                    `Consumer: ${consumer.name}`,
+                    `Consumer module: ${mod.name}`,
                     `Parameter index: ${dep.index}`,
-                    'Token: ' + dep.token,
+                    `Token: ${dep.token}`,
                     ...foundOwners.map(x => `Provider owner: ${x.name} (${x.file})`),
                 ],
                 suggestions: notExported
-                    ? ['Add ' + dep.token + ' to the exports of ' + importedOwner?.name + '.', 'Or register the provider in ' + mod.name + ' if it is intentionally local.']
+                    ? [`Add ${dep.token} to the exports of ${importedOwner?.name ?? 'the owning module'}.`, `Or register the provider in ${mod.name} if it is intentionally local.`]
                     : foundOwners.length
-                        ? ['Import the module that owns ' + dep.token + ' into ' + mod.name + '.', 'If the provider belongs to another feature, expose it through that feature module’s public exports.']
-                        : ['Register ' + dep.token + ' in the providers array of ' + mod.name + '.', 'If it is provided by an Effect Layer, ensure that Layer is registered in this module or an imported module.'],
+                        ? [`Import the module that owns ${dep.token} into ${mod.name}.`, 'If the provider belongs to another feature, expose it through that feature module’s public exports.']
+                        : [`Register ${dep.token} in the providers array of ${mod.name}.`, 'If it is provided by an Effect Layer, ensure that Layer is registered in this module or an imported module.'],
             })
         }
     }
@@ -679,23 +679,23 @@ function folderFindings(root: string, classes: ClassRecord[], modules: ModuleRec
     const findings: Finding[] = []
     const registeredControllers = new Set(modules.flatMap(m => m.controllers.map(name => {
         const cls = resolveClass(root, m.classRecord, name, classes)
-        return cls ? cls.file + ':' + cls.name : name
+        return cls ? `${cls.file}:${cls.name}` : name
     })))
     for (const record of classes.filter(c => c.kind === 'controller' && norm(relative(root, c.file)).startsWith('apps/api/'))) {
-        const key = record.file + ':' + record.name
+        const key = `${record.file}:${record.name}`
         if (!registeredControllers.has(key)) findings.push({
             id: 'NAR-001', rule: 'controller-not-registered', severity: 'warning',
             title: 'Controller is not registered in a Nest module',
-            message: record.name + ' has @Controller() but was not found in any scanned module controllers array.',
+            message: `${record.name} has @Controller() but was not found in any scanned module controllers array.`,
             file: norm(relative(root, record.file)), line: lineOf(record.node), project: projectOf(root, record.file),
             confidence: 'high',
-            suggestions: ['Add ' + record.name + ' to the controllers array of its owning module.', 'If the controller is conditionally registered, document the dynamic registration or exclude it in nest-doctor.config.'],
+            suggestions: [`Add ${record.name} to the controllers array of its owning module.`, 'If the controller is conditionally registered, document the dynamic registration or exclude it in nest-doctor.config.'],
         })
         const rel = norm(relative(root, record.file))
         if (rel.includes('/modules/') && !rel.includes('/controllers/')) findings.push({
             id: 'NAR-002', rule: 'controller-folder-placement', severity: 'warning',
             title: 'Controller is outside the controllers folder',
-            message: record.name + ' is located under a module but not in its controllers/ scope.',
+            message: `${record.name} is located under a module but not in its controllers/ scope.`,
             file: rel, line: lineOf(record.node), project: projectOf(root, record.file),
             confidence: 'inferred',
             suggestions: ['Move the controller into the module’s controllers/ folder, keeping its spec beside it.', 'Configure an exception if this placement is intentional.'],
@@ -719,7 +719,7 @@ function sourceImportTarget(root: string, file: string, spec: string): string | 
         if (resolved) return resolve(resolved)
     }
     if (!base) return undefined
-    for (const candidate of [base, base + '.ts', base + '.tsx', base + '.mts', resolve(base, 'index.ts')]) {
+    for (const candidate of [base, `${base}.ts`, `${base}.tsx`, `${base}.mts`, resolve(base, 'index.ts')]) {
         if (existsSync(candidate)) return resolve(candidate)
     }
     return undefined
@@ -746,12 +746,12 @@ function architectureFindings(root: string, files: string[], modules: ModuleReco
                                 rule: 'cross-service-source-import',
                                 severity: 'error',
                                 title: 'Import crosses an API service boundary',
-                                message: rel + ' imports ' + targetRel + '. Shared is the API base; peer services must communicate through contracts and ServiceClients.',
+                                message: `${rel} imports ${targetRel}. Shared is the API base; peer services must communicate through contracts and ServiceClients.`,
                                 file: rel,
                                 line: lineOf(node),
                                 project: projectOf(root, file),
                                 confidence: 'high',
-                                evidence: ['Source root: ' + sourceRoot, 'Target root: ' + targetRoot, 'Specifier: ' + node.moduleSpecifier.text],
+                                evidence: [`Source root: ${sourceRoot}`, `Target root: ${targetRoot}`, `Specifier: ${node.moduleSpecifier.text}`],
                                 suggestions: fromShared
                                     ? ['Move the shared concept into apps/api/shared/src/core or a shared package.', 'Do not make shared depend on an application or service.']
                                     : ['Replace the peer implementation import with its public contract and ServiceClients.', 'Move truly shared code into apps/api/shared/src.'],
@@ -772,12 +772,12 @@ function architectureFindings(root: string, files: string[], modules: ModuleReco
                 rule: 'duplicate-provider-token',
                 severity: 'warning',
                 title: 'Provider token is registered more than once',
-                message: token + ' appears multiple times in the providers list of ' + mod.name + '.',
+                message: `${token} appears multiple times in the providers list of ${mod.name}.`,
                 file: mod.file,
                 line: provider.line,
                 project: mod.project,
                 confidence: 'high',
-                evidence: ['Module: ' + mod.name, 'Token: ' + token],
+                evidence: [`Module: ${mod.name}`, `Token: ${token}`],
                 suggestions: ['Keep one registration for the token, or use useExisting when the second token should alias an existing provider.'],
             })
             seen.add(token)
@@ -792,7 +792,7 @@ function architectureFindings(root: string, files: string[], modules: ModuleReco
                 rule: 'repeated-module-folder',
                 severity: 'warning',
                 title: 'Module folder repeats its parent scope',
-                message: rel + ' contains modules/' + tail[0] + '/' + tail[1] + '/. The repeated folder has no independent ownership.',
+                message: `${rel} contains modules/${tail[0] ?? ''}/${tail[1] ?? ''}/. The repeated folder has no independent ownership.`,
                 file: rel,
                 line: mod.line,
                 project: mod.project,
@@ -823,7 +823,7 @@ function circularFindings(root: string, modules: ModuleRecord[]): Finding[] {
                         message: cycle.map(x => x.name).join(' -> '),
                         file: node.file, line: node.line, project: node.project,
                         confidence: 'high',
-                        evidence: cycle.map(x => x.name + ': ' + x.file),
+                        evidence: cycle.map(x => `${x.name}: ${x.file}`),
                         suggestions: ['Remove the cycle by extracting the shared provider into a third module.', 'If this is intentional, use forwardRef() on both sides and document why the cycle is necessary.'],
                     })
                 }
@@ -882,7 +882,7 @@ export function analyzeRepository(rootInput: string, projectFilter?: string): An
             if (segment) aliases.set(segment, project)
             if (project.startsWith('apps/api/tier/')) {
                 const service = project.split('/')[3]
-                if (service) aliases.set('svc-' + service, project)
+                if (service) aliases.set(`svc-${service}`, project)
             }
             const manifest = resolve(root, project, 'package.json')
             if (existsSync(manifest)) {
@@ -976,7 +976,7 @@ export function parseNestRuntimeLog(input: string): RuntimeLogFinding[] {
         if (resolving) {
             currentProvider = resolving[2] ?? ''
             const token = (resolving[1] ?? '').trim()
-            const key = currentProvider + '|' + token
+            const key = `${currentProvider}|${token}`
             lookups.set(key, { provider: currentProvider, token, lookedIn: [], foundIn: [], exception: '' })
             continue
         }
@@ -984,7 +984,7 @@ export function parseNestRuntimeLog(input: string): RuntimeLogFinding[] {
         if (looking && currentProvider) {
             const token = (looking[1] ?? '').trim()
             const module = (looking[2] ?? '').trim()
-            const key = currentProvider + '|' + token
+            const key = `${currentProvider}|${token}`
             const item = lookups.get(key)
             if (item && !item.lookedIn.includes(module)) item.lookedIn.push(module)
             continue
@@ -1024,9 +1024,9 @@ export function runtimeFindings(parsed: RuntimeLogFinding[]): Finding[] {
         project: undefined,
         confidence: 'confirmed',
         evidence: [
-            item.module ? 'Nest module: ' + item.module : '',
-            ...item.lookedIn.map(x => 'Searched: ' + x),
-            ...item.foundIn.map(x => 'Found: ' + x),
+            item.module ? `Nest module: ${item.module}` : '',
+            ...item.lookedIn.map(x => `Searched: ${x}`),
+            ...item.foundIn.map(x => `Found: ${x}`),
             item.exception,
         ].filter(Boolean),
         suggestions: [
@@ -1049,7 +1049,7 @@ export function toSarif(findings: Finding[]): object {
             results: findings.map(f => ({
                 ruleId: f.rule,
                 level: f.severity === 'error' ? 'error' : f.severity === 'warning' ? 'warning' : 'note',
-                message: { text: f.message + (f.suggestions.length ? '\nSuggested fixes:\n- ' + f.suggestions.join('\n- ') : '') },
+                message: { text: `${f.message}${f.suggestions.length > 0 ? `\nSuggested fixes:\n- ${f.suggestions.join('\n- ')}` : ''}` },
                 locations: f.file ? [{
                     physicalLocation: {
                         artifactLocation: { uri: f.file },
@@ -1072,21 +1072,21 @@ export function toMermaid(modules: ModuleNode[]): string {
         mod.providers.forEach((provider, j) => {
             const providerId = `P${i}_${j}`
             const label = provider.tokens.join(', ').replace(/"/g, "'")
-            providerIds.set(mod.file + '|' + provider.tokens.join(','), providerId)
-            if (provider.implementation) providerIds.set(mod.file + '|' + provider.implementation, providerId)
-            if (provider.effectLayer || provider.dependencies.length) providerIds.set(mod.file + '|factory:' + provider.tokens.join(','), providerId)
-            for (const token of provider.tokens) if (!providerIds.has('token|' + token)) providerIds.set('token|' + token, providerId)
+            providerIds.set(`${mod.file}|${provider.tokens.join(',')}`, providerId)
+            if (provider.implementation) providerIds.set(`${mod.file}|${provider.implementation}`, providerId)
+            if (provider.effectLayer || provider.dependencies.length) providerIds.set(`${mod.file}|factory:${provider.tokens.join(',')}`, providerId)
+            for (const token of provider.tokens) if (!providerIds.has(`token|${token}`)) providerIds.set(`token|${token}`, providerId)
             lines.push(`  ${providerId}["Provider: ${label}"]`)
             lines.push(`  ${moduleId} --> ${providerId}`)
         })
         mod.controllers.forEach((controller, j) => {
             const controllerId = `C${i}_${j}`
-            controllerIds.set(mod.file + '|' + controller, controllerId)
+            controllerIds.set(`${mod.file}|${controller}`, controllerId)
             lines.push(`  ${controllerId}["Controller: ${controller.replace(/"/g, "'")}"]`)
             lines.push(`  ${moduleId} --> ${controllerId}`)
         })
         mod.routes.forEach((route, j) => {
-            const controllerId = controllerIds.get(mod.file + '|' + route.controller)
+            const controllerId = controllerIds.get(`${mod.file}|${route.controller}`)
             const routeId = `R${i}_${j}`
             lines.push(`  ${routeId}["${route.verb} ${route.path.replace(/"/g, "'")}"]`)
             if (controllerId !== undefined) lines.push(`  ${controllerId} --> ${routeId}`)
@@ -1100,12 +1100,12 @@ export function toMermaid(modules: ModuleNode[]): string {
         })
         for (const edge of mod.dependencyEdges) {
             const from = edge.kind === 'controller'
-                ? controllerIds.get(mod.file + '|' + edge.consumer)
+                ? controllerIds.get(`${mod.file}|${edge.consumer}`)
                 : edge.kind === 'factory' || edge.kind === 'effect-layer'
-                    ? providerIds.get(mod.file + '|factory:' + mod.providers.find(p => p.dependencies.includes(edge.token) || p.effectRequires.includes(edge.token))?.tokens.join(','))
-                    : providerIds.get(mod.file + '|' + edge.consumer) ?? providerIds.get('token|' + edge.consumer)
-            const to = providerIds.get('token|' + edge.token) ?? `T${i}_${Math.abs(edge.token.split('').reduce((n, c) => n * 31 + c.charCodeAt(0), 0))}`
-            if (!providerIds.has('token|' + edge.token)) lines.push(`  ${to}["Token: ${edge.token.replace(/"/g, "'")}"]`)
+                    ? providerIds.get(`${mod.file}|factory:${mod.providers.find(p => p.dependencies.includes(edge.token) || p.effectRequires.includes(edge.token))?.tokens.join(',') ?? ''}`)
+                    : providerIds.get(`${mod.file}|${edge.consumer}`) ?? providerIds.get(`token|${edge.consumer}`)
+            const to = providerIds.get(`token|${edge.token}`) ?? `T${i}_${Math.abs(edge.token.split('').reduce((n, c) => n * 31 + c.charCodeAt(0), 0))}`
+            if (!providerIds.has(`token|${edge.token}`)) lines.push(`  ${to}["Token: ${edge.token.replace(/"/g, "'")}"]`)
             if (from !== undefined) lines.push(`  ${from} -.-> ${to}`)
         }
     })
@@ -1121,12 +1121,12 @@ export function renderTerminal(result: AnalysisResult): string {
     ]
     for (const f of result.findings) {
         out.push('')
-        out.push('[' + f.severity.toUpperCase() + '] ' + f.id + ' ' + f.title)
+        out.push(`[${f.severity.toUpperCase()}] ${f.id} ${f.title}`)
         if (f.file) out.push(`  at ${f.file}${f.line ? `:${f.line}` : ''}`)
-        out.push('  ' + f.message)
-        for (const item of f.evidence ?? []) out.push('  evidence: ' + item)
-        for (const suggestion of f.suggestions) out.push('  fix: ' + suggestion)
-        out.push('  confidence: ' + f.confidence)
+        out.push(`  ${f.message}`)
+        for (const item of f.evidence ?? []) out.push(`  evidence: ${item}`)
+        for (const suggestion of f.suggestions) out.push(`  fix: ${suggestion}`)
+        out.push(`  confidence: ${f.confidence}`)
     }
     if (result.findings.length === 0) out.push('', 'No statically detectable dependency or structure issues found.')
     out.push('', 'Note: static analysis cannot prove dynamic-module or runtime factory behavior. Use the runtime log parser or runtime graph capture for those cases.')
