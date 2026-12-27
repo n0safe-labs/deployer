@@ -373,7 +373,7 @@
         "check:guards:test": "bun --bun vitest run --config scripts/vitest.config.mts",
         "doctor:tests": "turbo run build --filter=@deployer/nest-effect && bun --bun tooling/doctor/src/main.ts tests",
         "doctor:architecture": "turbo run build --filter=@deployer/nest-effect && bun --bun tooling/doctor/src/main.ts architecture check",
-        "doctor:integration": "turbo run build --filter=@deployer/nest-effect && bun --bun tooling/doctor/src/main.ts integration check"
+        "doctor:integration": "turbo run build --filter=@deployer/nest-effect && bun --bun tooling/doctor/src/main.ts integration check --base \"${DOCTOR_BASE_SHA:-origin/rewrite-v3}\""
     },
     "devDependencies": {
         "@deployer/env": "*",

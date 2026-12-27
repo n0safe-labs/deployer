@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 import { Injectable } from '@nestjs/common'
-
 import { Effect } from 'effect'
 
 import {
@@ -11,6 +10,7 @@ import {
     parseConcurrency,
     runCheckGroup,
     runCheckTasks,
+    integrationTasks,
     type CheckGroup,
     type CheckTask,
 } from '../checks/checks'
@@ -573,16 +573,11 @@ export class IntegrationCheckCommand extends EffectCommandRunner {
             const root = repositoryRoot(
                 typeof options.root === 'string' ? options.root : undefined
             )
-            const base =
+            const docsBase =
                 typeof options.base === 'string'
                     ? options.base
-                    : process.env.DOCTOR_BASE_SHA ?? 'origin/rewrite-v3'
-            const tasks: CheckTask[] = CHECK_GROUPS.integration.map((task) =>
-                task.script === 'check:migrations-expand-contract' ||
-                task.script === 'check:docs-same-change'
-                    ? { ...task, args: ['--', '--base', base] }
-                    : task
-            )
+                    : 'origin/rewrite-v3'
+            const tasks = integrationTasks(docsBase)
             const results = await runCheckTasks(root, tasks, 1, undefined, true)
             return results.some((result) => result.exitCode !== 0) ? 1 : 0
         })
@@ -593,7 +588,7 @@ export class IntegrationCheckCommand extends EffectCommandRunner {
         return rootOption(value)
     }
 
-    @Option({ flags: '--base <ref>', description: 'Git ref/SHA for migration and docs change-set checks' })
+    @Option({ flags: '--base <ref>', description: 'Git ref/SHA for the docs same-change check; migration retains origin/rewrite-v3' })
     parseBase(value: string): string {
         return value
     }

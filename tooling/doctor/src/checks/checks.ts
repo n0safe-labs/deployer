@@ -78,6 +78,20 @@ export const CI_CHECKS: readonly CheckTask[] = [
     ...CHECK_GROUPS.infra,
 ]
 
+
+/** Preserve the distinct comparison bases used by the original integration gates. */
+export function integrationTasks(docsBase: string): CheckTask[] {
+    return CHECK_GROUPS.integration.map((task) => {
+        if (task.script === 'check:migrations-expand-contract') {
+            return { ...task, args: ['--', '--base', 'origin/rewrite-v3'] }
+        }
+        if (task.script === 'check:docs-same-change') {
+            return { ...task, args: ['--', '--base', docsBase] }
+        }
+        return task
+    })
+}
+
 export const DEFAULT_CHECK_CONCURRENCY = 2
 
 export function parseConcurrency(value: string | undefined): number {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { runCheckTasks, type CheckTask } from './checks'
+import { integrationTasks, runCheckTasks, type CheckTask } from './checks'
 
 describe('doctor check scheduler', () => {
     it('runs tasks with bounded concurrency and keeps result order stable', async () => {
@@ -40,6 +40,30 @@ describe('doctor check scheduler', () => {
         ])
     })
 
+
+    it('keeps the integration gates on their original distinct base refs', () => {
+        const tasks = integrationTasks('pull-request-base-sha')
+        expect(tasks.map((task) => task.script)).toEqual([
+            'check:protocol-drift',
+            'test:runtime-protocol',
+            'test:runtime-conformance',
+            'check:runtime-raw-protocol',
+            'docs:api:check:runtime',
+            'check:migrations-expand-contract',
+            'check:docs-same-change',
+        ])
+        expect(tasks[5]?.args).toEqual([
+            '--',
+            '--base',
+            'origin/rewrite-v3',
+        ])
+        expect(tasks[6]?.args).toEqual([
+            '--',
+            '--base',
+            'pull-request-base-sha',
+        ])
+    })
+
     it('stops after the first failure when fail-fast mode is enabled', async () => {
         const tasks: CheckTask[] = [
             { group: 'integration', script: 'first' },
@@ -52,14 +76,14 @@ describe('doctor check scheduler', () => {
             '/repo',
             tasks,
             1,
-            async (_root, task) => {
+            (_root, task) => {
                 executed.push(task.script)
-                return {
+                return Promise.resolve({
                     task,
                     exitCode: task.script === 'broken' ? 1 : 0,
                     stdout: '',
                     stderr: '',
-                }
+                })
             },
             true
         )
