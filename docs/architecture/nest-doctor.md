@@ -39,7 +39,7 @@ The scanner returns a report by default. To use it as an exit-code gate locally,
 
 ### Static source analysis
 
-The analyzer parses TypeScript syntax (it does not execute application code) and discovers:
+The analyzer parses TypeScript syntax (it does not execute application code) and discovers. Its parser imports the classic compiler API through the `typescript-api` workspace alias (TypeScript 6.0.3); the repository's normal `typescript` dependency remains on TypeScript 7 for its native compiler. TypeScript 7.0 does not expose the classic in-process Compiler API, so this compatibility dependency is intentionally isolated to the Nest/Effect tooling workspace. <https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/>
 
 - Nest @Module declarations and the repository's createModuleContext / createGlobalModule composition helpers.
 - Module imports, providers, controllers, exports, global modules and module-import cycles.
