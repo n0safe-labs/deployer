@@ -19,7 +19,6 @@
         "format:check": "bun fmt --check ."
     },
     "dependencies": {
-        "@deployer/nest-effect": "*",
         "@nestjs/common": "catalog:api:nest",
         "@nestjs/core": "catalog:api:nest",
         "effect": "catalog:effect",

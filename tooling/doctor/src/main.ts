@@ -1,14 +1,12 @@
 #!/usr/bin/env bun
 import 'reflect-metadata'
 
-import {
-    assertRequirementsMet,
-    configureBoundary,
-    createModuleContext,
-    EffectHostModule,
-    EffectRuntimeModule,
-} from '@deployer/nest-effect'
-import { CommandFactory } from 'nest-commander'
+import { configureBoundary } from '../../../packages/nest/effect/src/boundary/boundary'
+import { createModuleContext } from '../../../packages/nest/effect/src/create-module-context/create-module-context'
+import { EffectHostModule } from '../../../packages/nest/effect/src/effect-host.module'
+import { EffectRuntimeModule } from '../../../packages/nest/effect/src/effect-runtime.module'
+import { assertRequirementsMet } from '../../../packages/nest/effect/src/requirements'
+import { CommandFactory } from './runtime/effect-command'
 
 import {
     CiDoctorCommand,

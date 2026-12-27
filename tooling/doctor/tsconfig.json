@@ -3,10 +3,20 @@
     "compilerOptions": {
         "emitDecoratorMetadata": true,
         "experimentalDecorators": true,
-        "rootDir": ".",
+        "rootDir": "../..",
         "outDir": "./dist",
-        "types": ["node", "bun", "vitest/globals"]
+        "types": [
+            "node",
+            "bun",
+            "vitest/globals"
+        ]
     },
-    "include": ["src/**/*.ts", "vitest.config.mts"],
-    "exclude": ["node_modules", "dist"]
+    "include": [
+        "src/**/*.ts",
+        "vitest.config.mts"
+    ],
+    "exclude": [
+        "node_modules",
+        "dist"
+    ]
 }

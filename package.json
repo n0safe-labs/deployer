@@ -371,7 +371,9 @@
         "doctor": "bun --bun tooling/doctor/src/main.ts",
         "doctor:ci": "bun --bun tooling/doctor/src/main.ts ci",
         "check:doctor:test": "bun --bun vitest run --config tooling/doctor/vitest.config.mts",
-        "check:guards:test": "bun --bun vitest run --config scripts/vitest.config.mts"
+        "check:guards:test": "bun --bun vitest run --config scripts/vitest.config.mts",
+        "check:doctor:type-check": "bun --cwd tooling/doctor run type-check",
+        "check:doctor:lint": "bun --cwd tooling/doctor run lint"
     },
     "devDependencies": {
         "@deployer/env": "*",

@@ -28,6 +28,8 @@ export const CHECK_GROUPS: Readonly<Record<CheckGroup, readonly CheckTask[]>> = 
         { group: 'nest', script: 'check:global-modules' },
         { group: 'nest', script: 'check:module-claims' },
         { group: 'nest', script: 'check:effect-runtime' },
+        { group: 'nest', script: 'check:doctor:type-check' },
+        { group: 'nest', script: 'check:doctor:lint' },
         { group: 'nest', script: 'check:doctor:test' },
     ],
     contracts: [
