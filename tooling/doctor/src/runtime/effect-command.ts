@@ -7,11 +7,11 @@ import {
 import { Effect } from 'effect'
 import { CommandRunner } from 'nest-commander'
 
+import { createModuleContext } from '../../../../packages/nest/effect/src/create-module-context/create-module-context'
 import {
-    createModuleContext,
     EffectHost,
     type EffectHostShape,
-} from '@deployer/nest-effect'
+} from '../../../../packages/nest/effect/src/effect-host/effect-host'
 
 type CommanderLikeError = {
     readonly code?: string
