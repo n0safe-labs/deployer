@@ -214,12 +214,7 @@ import {
     ServiceDraftsPublishCommand,
     ServiceDraftsDiscardCommand,
 } from './service-drafts/service-drafts.command'
-import {
-    ServicesCommand,
-    ServicesCreateCommand,
-    ServicesListCommand,
-    ServicesRedeployCommand,
-} from './services/services.command'
+import { ServicesCommands } from './services/services.command'
 import {
     StacksCommand,
     StacksListCommand,
@@ -253,10 +248,10 @@ export class ClientCommandsModule extends createModuleContext({
         ProjectsLogsCommand,
         DeployConfigPlanCommand,
         DeployConfigApplyCommand,
-        ServicesCommand,
-        ServicesListCommand,
-        ServicesCreateCommand,
-        ServicesRedeployCommand,
+        {
+            provide: ServicesCommands,
+            useClass: ServicesCommands.live,
+        },
         DeploymentsCommand,
         DeploymentsListCommand,
         DeploymentsLogsCommand,

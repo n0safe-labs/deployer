@@ -13,9 +13,9 @@ import {
 import { CLI_VERSION } from './runtime/version'
 
 /**
- * The mode is initialised from env/profile here. `--env` and
- * `--image-source` are parsed later by the global `@Option` methods and
- * applied by `EffectCommandRunner` before `execute()` runs.
+ * Mode defaults come from env/profile. The typed command adapter decodes
+ * global flags with Effect Schema and applies them before running a handler;
+ * the legacy adapter retains its existing global option parsers.
  */
 async function bootstrap(): Promise<void> {
     try {
