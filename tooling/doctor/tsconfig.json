@@ -1,0 +1,12 @@
+{
+    "extends": "./node_modules/@n0safe-labs/config-typescript/config/nestjs.json",
+    "compilerOptions": {
+        "emitDecoratorMetadata": true,
+        "experimentalDecorators": true,
+        "rootDir": ".",
+        "outDir": "./dist",
+        "types": ["node", "bun", "vitest/globals"]
+    },
+    "include": ["src/**/*.ts", "vitest.config.mts"],
+    "exclude": ["node_modules", "dist"]
+}

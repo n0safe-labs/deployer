@@ -271,7 +271,7 @@
         "test:watch": "turbo test:watch",
         "test:ui": "bun --bun vitest --ui",
         "test:coverage": "bun --bun vitest run --coverage",
-        "coverage:report": "mkdir -p coverage && nyc report --temp-dir coverage --report-dir coverage/report --reporter=html --reporter=text --reporter=lcov && echo \"\\n\ud83d\udcca Merged coverage report generated at: coverage/report/index.html\"",
+        "coverage:report": "mkdir -p coverage && nyc report --temp-dir coverage --report-dir coverage/report --reporter=html --reporter=text --reporter=lcov && echo \"\\n📊 Merged coverage report generated at: coverage/report/index.html\"",
         "type-check": "turbo type-check",
         "lint": "turbo lint",
         "lint:fix": "turbo lint:fix",
@@ -330,8 +330,8 @@
         "check:module-claims": "bun --bun scripts/check-module-claims.ts",
         "check:di-graph": "bun --bun scripts/check-di-graph.ts",
         "check:di-imports": "bun --bun scripts/check-di-imports.ts",
-        "nest-doctor": "bun --bun packages/nest/effect/scripts/nest-doctor/cli.ts",
-        "check:nest-doctor:test": "bun --bun vitest run --config scripts/vitest.config.mts packages/nest/effect/scripts/nest-doctor/doctor.spec.ts",
+        "nest-doctor": "bun --bun tooling/doctor/src/main.ts nest",
+        "check:nest-doctor:test": "bun run check:doctor:test",
         "check:effect-runtime": "bun --bun scripts/check-effect-runtime.ts",
         "check:abort-signal": "bun --bun scripts/check-abort-signal.ts",
         "check:dashboard-polling": "bun --bun scripts/check-dashboard-polling.ts",
@@ -367,7 +367,11 @@
         "check:runtime-raw-protocol": "bun --bun examples/runtime-raw-protocol/raw-protocol.check.ts",
         "conformance:runtime": "bun --bun packages/contracts/runtime-protocol/scripts/conformance.ts",
         "docs:api:check:runtime": "bun run --cwd packages/runtime-sdk docs:api:check",
-        "sdk:check": "bun --bun packages/sdk/scripts/generate-sdk.ts --allow-refusals --check"
+        "sdk:check": "bun --bun packages/sdk/scripts/generate-sdk.ts --allow-refusals --check",
+        "doctor": "bun --bun tooling/doctor/src/main.ts",
+        "doctor:ci": "bun --bun tooling/doctor/src/main.ts ci",
+        "check:doctor:test": "bun --bun vitest run --config tooling/doctor/vitest.config.mts",
+        "check:guards:test": "bun --bun vitest run --config scripts/vitest.config.mts"
     },
     "devDependencies": {
         "@deployer/env": "*",

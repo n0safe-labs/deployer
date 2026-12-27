@@ -1,6 +1,6 @@
 # Nest Doctor
 
-> **Status:** developer tooling, opt-in. The scanner is deliberately not a CI gate until its static-analysis coverage has been calibrated against every dynamic Nest module in the repository.
+> **Status:** developer tooling. CI prints the static scan as an informational report; it is deliberately not a blocking gate until coverage has been calibrated against every dynamic Nest module in the repository.
 
 Nest Doctor gives the API monorepo one diagnostic surface for Nest dependency injection, module visibility, controllers, routes, Effect Layer requirements and service boundaries. It complements the existing narrow gates (check:di-graph, check:di-imports, check:global-modules, check:module-claims and check:effect-runtime); it does not replace them.
 
@@ -10,27 +10,27 @@ Run from the repository root:
 
 ~~~bash
 # Scan all Nest source under apps/ and packages/
-bun run nest-doctor scan
+bun run doctor nest scan
 
 # Limit analysis to one API service; shared API modules and packages remain in scope
-bun run nest-doctor scan --project svc-orchestrator
+bun run doctor nest scan --project svc-orchestrator
 
 # Print the Nest module graph as Mermaid
-bun run nest-doctor graph
+bun run doctor nest graph
 
 # Emit a machine-readable analysis or GitHub Code Scanning SARIF
-bun run nest-doctor scan --format json
-bun run nest-doctor scan --format sarif
+bun run doctor nest scan --format json
+bun run doctor nest scan --format sarif
 
 # Find providers and diagnostics involving a token
-bun run nest-doctor references ServiceClients
+bun run doctor nest references ServiceClients
 
 # Explain a rule or finding ID in the current scan
-bun run nest-doctor explain NDI-001
+bun run doctor nest explain NDI-001
 
 # Parse a saved NEST_DEBUG=1 log; use --file - to read stdin
-bun run nest-doctor logs --file /tmp/nest.log
-docker compose logs svc-orchestrator | bun run nest-doctor logs --file -
+bun run doctor nest logs --file /tmp/nest.log
+docker compose logs svc-orchestrator | bun run doctor nest logs --file -
 ~~~
 
 The scanner returns a report by default. To use it as an exit-code gate locally, pass --fail-on error or --fail-on warning. Do not add that mode to CI without reviewing its findings: dynamic module registrations and external providers are intentionally reported as unverified rather than guessed.
@@ -39,7 +39,7 @@ The scanner returns a report by default. To use it as an exit-code gate locally,
 
 ### Static source analysis
 
-The analyzer parses TypeScript syntax (it does not execute application code) and discovers. Its parser imports the classic compiler API through the `typescript-api` workspace alias (TypeScript 6.0.3); the repository's normal `typescript` dependency remains on TypeScript 7 for its native compiler. TypeScript 7.0 does not expose the classic in-process Compiler API, so this compatibility dependency is intentionally isolated to the Nest/Effect tooling workspace. <https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/>
+The analyzer parses TypeScript syntax; it does not execute application code. It imports the classic compiler API through the `typescript-api` alias (TypeScript 6.0.3) inside the `tooling/doctor` workspace, while the repository's normal `typescript` dependency remains on TypeScript 7. TypeScript 7.0 does not expose the classic in-process Compiler API, so the compatibility dependency belongs to this CLI rather than the `@deployer/nest-effect` runtime package. <https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/>
 
 - Nest @Module declarations and the repository's createModuleContext / createGlobalModule composition helpers.
 - Module imports, providers, controllers, exports, global modules and module-import cycles.
@@ -119,4 +119,26 @@ A successful static scan is not proof that the application boots. For difficult 
 
 ## Relationship to existing checks
 
-Keep the existing deterministic CI gates. Nest Doctor is the broad operator-facing explanation layer; the focused checks remain authoritative for their specific invariants. Once its dynamic-module coverage is verified against the deployed services, selected rules can be promoted into CI individually.
+Keep the existing deterministic CI gates. Nest Doctor lives in the `tooling/doctor` workspace and is the broad operator-facing explanation layer; the focused checks remain authoritative for their specific invariants. Once its dynamic-module coverage is verified against the deployed services, selected rules can be promoted into CI individually.
+
+
+## Shared doctor CLI and CI
+
+The diagnostics are exposed through the shared NestJS + Effect + nest-commander CLI in `tooling/doctor`. The top-level groups keep unrelated invariants discoverable without mixing their implementations:
+
+~~~bash
+bun run doctor nest check
+bun run doctor web check
+bun run doctor docs check
+bun run doctor contracts check
+bun run doctor quality check
+bun run doctor infra check
+bun run doctor tests
+bun run doctor ci
+~~~
+
+The repository CI workflow now calls one `doctor:ci` script after the separate self-contained-product check. That dispatcher runs the existing read-only guards with a bounded concurrency of two and keeps complete logs grouped per check. It replaces a long sequential list in the workflow, not the underlying specialist checks. Their standalone package scripts remain usable locally.
+
+The root guard test config is run once as `check:guards:test`; the previous CI list invoked that same Vitest config repeatedly through dashboard, design-token, accessibility, docs-catalogue, docs-same-change and migration test aliases. Those duplicate invocations are consolidated, not removed: all specs remain in `scripts/vitest.config.mts`. Nest Doctor's own tests use its separate tooling workspace config.
+
+The focused Nest gates remain separate because they enforce distinct boundaries: the DI graph checks service-level architecture, the global-module and module-claim checks protect the type-level module contract, and the Effect runtime check prevents app services from bypassing the host. The narrower type-only-import check also stays until the AST analyzer demonstrates equivalent coverage for every decorated injectable class. The broad static Nest scan is printed as an informational report by CI and does not fail the job by default.
