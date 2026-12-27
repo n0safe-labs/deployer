@@ -1,13 +1,14 @@
 #!/usr/bin/env bun
 import 'reflect-metadata'
 
-import { configureBoundary } from '../../../packages/nest/effect/src/boundary/boundary'
-import { createModuleContext } from '../../../packages/nest/effect/src/create-module-context/create-module-context'
-import { EffectHostModule } from '../../../packages/nest/effect/src/effect-host.module'
-import { EffectRuntimeModule } from '../../../packages/nest/effect/src/effect-runtime.module'
-import { assertRequirementsMet } from '../../../packages/nest/effect/src/requirements'
+import {
+    assertRequirementsMet,
+    configureBoundary,
+    createModuleContext,
+    EffectHostModule,
+    EffectRuntimeModule,
+} from './runtime/nest-effect.mjs'
 import { CommandFactory } from './runtime/effect-command'
-
 import {
     CiDoctorCommand,
     ContractsCheckCommand,
@@ -73,8 +74,9 @@ async function bootstrap(): Promise<void> {
                 const code =
                     typeof error === 'object' &&
                     error !== null &&
-                    'code' in error
-                        ? (error as CommanderLikeError).code
+                    'code' in error &&
+                    typeof error.code === 'string'
+                        ? error.code
                         : undefined
                 if (code === 'commander.helpDisplayed') {
                     process.exitCode = 0
@@ -95,7 +97,5 @@ async function bootstrap(): Promise<void> {
 
     process.exit(process.exitCode ?? 0)
 }
-
-type CommanderLikeError = { readonly code?: string }
 
 void bootstrap()

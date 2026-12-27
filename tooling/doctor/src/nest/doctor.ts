@@ -1,9 +1,10 @@
 import * as ts from 'typescript-api'
+
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { dirname, relative, resolve } from 'node:path'
 
 export type Severity = 'error' | 'warning' | 'info'
-export type Finding = {
+export interface Finding {
     id: string
     rule: string
     severity: Severity
@@ -16,7 +17,7 @@ export type Finding = {
     evidence?: string[]
     suggestions: string[]
 }
-export type Dependency = {
+export interface Dependency {
     token: string
     index: number
     optional: boolean
@@ -25,7 +26,7 @@ export type Dependency = {
     erased: boolean
     line: number
 }
-export type Provider = {
+export interface Provider {
     tokens: string[]
     implementation?: string
     dependencies: string[]
@@ -33,7 +34,7 @@ export type Provider = {
     effectRequires: string[]
     effectLayer: boolean
 }
-export type ControllerRoute = {
+export interface ControllerRoute {
     controller: string
     method: string
     verb: string
@@ -41,7 +42,7 @@ export type ControllerRoute = {
     file: string
     line: number
 }
-export type DependencyEdge = {
+export interface DependencyEdge {
     consumer: string
     token: string
     kind: 'provider' | 'controller' | 'factory' | 'effect-layer'
@@ -49,7 +50,7 @@ export type DependencyEdge = {
     line: number
     index: number
 }
-export type ModuleNode = {
+export interface ModuleNode {
     name: string
     file: string
     project: string
@@ -64,14 +65,14 @@ export type ModuleNode = {
     exports: string[]
     opaque: string[]
 }
-export type AnalysisResult = {
+export interface AnalysisResult {
     root: string
     scannedFiles: number
     modules: ModuleNode[]
     findings: Finding[]
     roots: Array<{ module: string; file: string }>
 }
-type ClassRecord = {
+interface ClassRecord {
     name: string
     file: string
     source: ts.SourceFile
@@ -80,7 +81,10 @@ type ClassRecord = {
     moduleMeta?: ts.ObjectLiteralExpression
     global: boolean
 }
-type ModuleRecord = ModuleNode & { classRecord: ClassRecord; importRecords: ModuleRecord[] }
+interface ModuleRecord extends ModuleNode {
+    classRecord: ClassRecord
+    importRecords: ModuleRecord[]
+}
 const SKIP = new Set(['node_modules', 'dist', '.turbo', '.next', 'coverage', 'vendor', 'generated', '__generated__'])
 const BUILT_INS = new Set(['String', 'Number', 'Boolean', 'Object', 'Function', 'Array', 'Promise', 'Date', 'Symbol', 'BigInt'])
 const norm = (p: string): string => p.replace(/\\/g, '/')
@@ -251,7 +255,7 @@ function findImport(record: ClassRecord, local: string): { spec: string; importe
 }
 function resolveImportFile(root: string, record: ClassRecord, spec: string): string | undefined {
     const rel = norm(relative(root, record.file))
-    const ownRoot = rel.match(/^(apps\/api\/(?:shared|tier\/[^/]+)\/src)\//)?.[1]
+    const ownRoot = /^(apps\/api\/(?:shared|tier\/[^/]+)\/src)\//.exec(rel)?.[1]
     if (spec.startsWith('@/') && ownRoot) {
         const base = resolve(root, ownRoot, spec.slice(2))
         for (const suffix of ['', '.ts', '.tsx', '.mts', '.cts', '/index.ts']) if (existsSync(base + suffix)) return resolve(base + suffix)
@@ -606,7 +610,7 @@ function depFindings(root: string, modules: ModuleRecord[], all: ClassRecord[], 
         }
         const seen = new Set<string>()
         for (const consumer of consumers) for (const dep of consumer.deps) {
-            const key = consumer.name + ':' + dep.index + ':' + dep.token
+            const key = `${consumer.name}:${dep.index}:${dep.token}`
             if (seen.has(key) || dep.optional) continue
             seen.add(key)
             if (dep.erased) {
@@ -616,7 +620,7 @@ function depFindings(root: string, modules: ModuleRecord[], all: ClassRecord[], 
                     message: consumer.name + ' injects ' + dep.token + ' by its TypeScript type, but that type is erased at runtime' + (dep.typeOnly ? ' because it is imported with import type' : '.'),
                     file: norm(relative(root, consumer.file)), line: dep.line, project: mod.project,
                     confidence: 'high',
-                    evidence: ['Consumer: ' + consumer.name, 'Parameter index: ' + dep.index, 'Type: ' + dep.token],
+                    evidence: ['Consumer: ' + consumer.name, `Parameter index: ${dep.index}`, 'Type: ' + dep.token],
                     suggestions: ['Use a runtime class token, or add @Inject(TOKEN) for an interface, type alias, or symbol token.', 'Do not use import type for a class Nest must inject.'],
                 })
                 continue
@@ -657,9 +661,9 @@ function depFindings(root: string, modules: ModuleRecord[], all: ClassRecord[], 
                 evidence: [
                     'Consumer: ' + consumer.name,
                     'Consumer module: ' + mod.name,
-                    'Parameter index: ' + dep.index,
+                    `Parameter index: ${dep.index}`,
                     'Token: ' + dep.token,
-                    ...foundOwners.map(x => 'Provider owner: ' + x.name + ' (' + x.file + ')'),
+                    ...foundOwners.map(x => `Provider owner: ${x.name} (${x.file})`),
                 ],
                 suggestions: notExported
                     ? ['Add ' + dep.token + ' to the exports of ' + importedOwner?.name + '.', 'Or register the provider in ' + mod.name + ' if it is intentionally local.']
@@ -701,7 +705,7 @@ function folderFindings(root: string, classes: ClassRecord[], modules: ModuleRec
 }
 function sourceImportTarget(root: string, file: string, spec: string): string | undefined {
     const rel = norm(relative(root, file))
-    const sourceRoot = rel.match(/^(apps\/api\/(?:shared|tier\/[^/]+)\/src)\//)?.[1]
+    const sourceRoot = /^(apps\/api\/(?:shared|tier\/[^/]+)\/src)\//.exec(rel)?.[1]
     let base: string | undefined
     if (spec.startsWith('@/') && sourceRoot) base = resolve(root, sourceRoot, spec.slice(2))
     else if (spec.startsWith('@deployer/shared/')) base = resolve(root, 'apps/api/shared/src', spec.slice('@deployer/shared/'.length))
@@ -724,7 +728,7 @@ function architectureFindings(root: string, files: string[], modules: ModuleReco
     const findings: Finding[] = []
     for (const file of files) {
         const rel = norm(relative(root, file))
-        const sourceRoot = rel.match(/^(apps\/api\/(?:shared|tier\/[^/]+)\/src)\//)?.[1]
+        const sourceRoot = /^(apps\/api\/(?:shared|tier\/[^/]+)\/src)\//.exec(rel)?.[1]
         if (!sourceRoot) continue
         const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true)
         const visit = (node: ts.Node): void => {
@@ -732,7 +736,7 @@ function architectureFindings(root: string, files: string[], modules: ModuleReco
                 const target = sourceImportTarget(root, file, node.moduleSpecifier.text)
                 if (target) {
                     const targetRel = norm(relative(root, target))
-                    const targetRoot = targetRel.match(/^(apps\/api\/(?:shared|tier\/[^/]+)\/src)\//)?.[1]
+                    const targetRoot = /^(apps\/api\/(?:shared|tier\/[^/]+)\/src)\//.exec(targetRel)?.[1]
                     if (targetRoot && targetRoot !== sourceRoot) {
                         const fromShared = sourceRoot === 'apps/api/shared/src'
                         const toShared = targetRoot === 'apps/api/shared/src'
@@ -832,7 +836,7 @@ function circularFindings(root: string, modules: ModuleRecord[]): Finding[] {
     return findings
 }
 
-export type DoctorConfig = {
+export interface DoctorConfig {
     exclude?: string[]
     ignore?: string[]
     rules?: Record<string, Severity | 'off'>
@@ -862,7 +866,7 @@ export function analyzeRepository(rootInput: string, projectFilter?: string): An
     let config: DoctorConfig = {}
     if (existsSync(configPath)) {
         try { config = JSON.parse(readFileSync(configPath, 'utf8')) as DoctorConfig }
-        catch (error) { throw new Error('Invalid nest-doctor.config.json: ' + String(error)) }
+        catch (error) { throw new Error(`Invalid nest-doctor.config.json: ${String(error)}`, { cause: error }) }
     }
     const scanDirs = ['apps', 'packages'].map(p => resolve(root, p)).filter(existsSync)
     const files = scanDirs.flatMap(dir => walk(dir)).filter(file => {
@@ -936,7 +940,10 @@ export function analyzeRepository(rootInput: string, projectFilter?: string): An
     const sorted = findings
         .filter(f => !(config.ignore ?? []).some(pattern => globMatch(f.file ?? '', pattern)))
         .filter(f => config.rules?.[f.rule] !== 'off')
-        .map(f => ({ ...f, severity: config.rules?.[f.rule] && config.rules[f.rule] !== 'off' ? config.rules[f.rule] as Severity : f.severity }))
+        .map(f => {
+            const override = config.rules?.[f.rule]
+            return { ...f, severity: override !== undefined && override !== 'off' ? override : f.severity }
+        })
         .sort((a, b) =>
             (a.file ?? '').localeCompare(b.file ?? '') ||
             (a.line ?? 0) - (b.line ?? 0) ||
@@ -951,7 +958,7 @@ export function analyzeRepository(rootInput: string, projectFilter?: string): An
     }
 }
 
-export type RuntimeLogFinding = {
+export interface RuntimeLogFinding {
     provider?: string
     token?: string
     index?: number
@@ -965,7 +972,7 @@ export function parseNestRuntimeLog(input: string): RuntimeLogFinding[] {
     const lookups = new Map<string, RuntimeLogFinding>()
     let currentProvider = ''
     for (const line of lines) {
-        const resolving = line.match(/Resolving dependency (.+?) in the (.+?) provider/)
+        const resolving = /Resolving dependency (.+?) in the (.+?) provider/.exec(line)
         if (resolving) {
             currentProvider = resolving[2] ?? ''
             const token = (resolving[1] ?? '').trim()
@@ -973,7 +980,7 @@ export function parseNestRuntimeLog(input: string): RuntimeLogFinding[] {
             lookups.set(key, { provider: currentProvider, token, lookedIn: [], foundIn: [], exception: '' })
             continue
         }
-        const looking = line.match(/Looking for (.+?) in (.+?)(?:\s*$)/)
+        const looking = /Looking for (.+?) in (.+?)(?:\s*$)/.exec(line)
         if (looking && currentProvider) {
             const token = (looking[1] ?? '').trim()
             const module = (looking[2] ?? '').trim()
@@ -982,7 +989,7 @@ export function parseNestRuntimeLog(input: string): RuntimeLogFinding[] {
             if (item && !item.lookedIn.includes(module)) item.lookedIn.push(module)
             continue
         }
-        const found = line.match(/Found (.+?) in (.+?)(?:\s*$)/)
+        const found = /Found (.+?) in (.+?)(?:\s*$)/.exec(line)
         if (found) {
             const token = (found[1] ?? '').trim()
             const module = (found[2] ?? '').trim()
@@ -990,17 +997,17 @@ export function parseNestRuntimeLog(input: string): RuntimeLogFinding[] {
             continue
         }
         if (line.includes('UnknownDependenciesException') || line.includes("Nest can't resolve dependencies")) {
-            const provider = line.match(/dependencies of the ([^( ]+)/)?.[1]
-            const token = line.match(/argument (.+?) at index \[(\d+)\]/)
+            const provider = /dependencies of the ([^( ]+)/.exec(line)?.[1]
+            const token = /argument (.+?) at index \[(\d+)\]/.exec(line)
             const entry = [...lookups.values()].reverse().find(x => (!provider || x.provider === provider) && (!token || x.token === token[1])) 
                 ?? { provider, token: token?.[1], lookedIn: [], foundIn: [], exception: '' }
             entry.provider = provider ?? entry.provider
             entry.token = token?.[1] ?? entry.token
             entry.index = token ? Number(token[2]) : undefined
             entry.exception = line.trim()
-            const module = line.match(/available in the (.+?) module/)?.[1]
+            const module = /available in the (.+?) module/.exec(line)?.[1]
             entry.module = module
-            const key = (entry.provider ?? '') + '|' + (entry.token ?? '')
+            const key = `${entry.provider ?? ''}|${entry.token ?? ''}`
             lookups.set(key, entry)
         }
     }
@@ -1012,7 +1019,7 @@ export function runtimeFindings(parsed: RuntimeLogFinding[]): Finding[] {
         rule: 'runtime-unresolved-dependency',
         severity: 'error',
         title: 'Nest could not resolve a dependency',
-        message: (item.provider ?? 'Unknown provider') + ' requires ' + (item.token ?? 'an unknown token') + (item.index === undefined ? '' : ' at constructor parameter ' + item.index) + '.',
+        message: `${item.provider ?? 'Unknown provider'} requires ${item.token ?? 'an unknown token'}${item.index === undefined ? '' : ` at constructor parameter ${item.index}`}.`,
         file: undefined,
         project: undefined,
         confidence: 'confirmed',
@@ -1056,40 +1063,40 @@ export function toSarif(findings: Finding[]): object {
 }
 export function toMermaid(modules: ModuleNode[]): string {
     const lines = ['flowchart TD']
-    const ids = new Map(modules.map((m, i) => [m.file, 'M' + i]))
+    const ids = new Map(modules.map((m, i) => [m.file, `M${i}`]))
     const providerIds = new Map<string, string>()
     const controllerIds = new Map<string, string>()
     modules.forEach((mod, i) => {
-        const moduleId = ids.get(mod.file) ?? 'M' + i
-        lines.push('  ' + moduleId + '["' + mod.name.replace(/"/g, "'") + '"]')
+        const moduleId = ids.get(mod.file) ?? `M${i}`
+        lines.push(`  ${moduleId}["${mod.name.replace(/"/g, "'")}"]`)
         mod.providers.forEach((provider, j) => {
-            const providerId = 'P' + i + '_' + j
+            const providerId = `P${i}_${j}`
             const label = provider.tokens.join(', ').replace(/"/g, "'")
             providerIds.set(mod.file + '|' + provider.tokens.join(','), providerId)
             if (provider.implementation) providerIds.set(mod.file + '|' + provider.implementation, providerId)
             if (provider.effectLayer || provider.dependencies.length) providerIds.set(mod.file + '|factory:' + provider.tokens.join(','), providerId)
             for (const token of provider.tokens) if (!providerIds.has('token|' + token)) providerIds.set('token|' + token, providerId)
-            lines.push('  ' + providerId + '["Provider: ' + label + '"]')
-            lines.push('  ' + moduleId + ' --> ' + providerId)
+            lines.push(`  ${providerId}["Provider: ${label}"]`)
+            lines.push(`  ${moduleId} --> ${providerId}`)
         })
         mod.controllers.forEach((controller, j) => {
-            const controllerId = 'C' + i + '_' + j
+            const controllerId = `C${i}_${j}`
             controllerIds.set(mod.file + '|' + controller, controllerId)
-            lines.push('  ' + controllerId + '["Controller: ' + controller.replace(/"/g, "'") + '"]')
-            lines.push('  ' + moduleId + ' --> ' + controllerId)
+            lines.push(`  ${controllerId}["Controller: ${controller.replace(/"/g, "'")}"]`)
+            lines.push(`  ${moduleId} --> ${controllerId}`)
         })
         mod.routes.forEach((route, j) => {
             const controllerId = controllerIds.get(mod.file + '|' + route.controller)
-            const routeId = 'R' + i + '_' + j
-            lines.push('  ' + routeId + '["' + route.verb + ' ' + route.path.replace(/"/g, "'") + '"]')
-            if (controllerId) lines.push('  ' + controllerId + ' --> ' + routeId)
+            const routeId = `R${i}_${j}`
+            lines.push(`  ${routeId}["${route.verb} ${route.path.replace(/"/g, "'")}"]`)
+            if (controllerId !== undefined) lines.push(`  ${controllerId} --> ${routeId}`)
         })
     })
     modules.forEach((mod, i) => {
-        const moduleId = ids.get(mod.file) ?? 'M' + i
+        const moduleId = ids.get(mod.file) ?? `M${i}`
         mod.importFiles.forEach(targetFile => {
-            const target = targetFile ? ids.get(targetFile) : undefined
-            if (target) lines.push('  ' + moduleId + ' --> ' + target)
+            const target = ids.get(targetFile)
+            if (target !== undefined) lines.push(`  ${moduleId} --> ${target}`)
         })
         for (const edge of mod.dependencyEdges) {
             const from = edge.kind === 'controller'
@@ -1097,9 +1104,9 @@ export function toMermaid(modules: ModuleNode[]): string {
                 : edge.kind === 'factory' || edge.kind === 'effect-layer'
                     ? providerIds.get(mod.file + '|factory:' + mod.providers.find(p => p.dependencies.includes(edge.token) || p.effectRequires.includes(edge.token))?.tokens.join(','))
                     : providerIds.get(mod.file + '|' + edge.consumer) ?? providerIds.get('token|' + edge.consumer)
-            const to = providerIds.get('token|' + edge.token) ?? ('T' + i + '_' + Math.abs(edge.token.split('').reduce((n, c) => n * 31 + c.charCodeAt(0), 0)))
-            if (!providerIds.has('token|' + edge.token)) lines.push('  ' + to + '["Token: ' + edge.token.replace(/"/g, "'") + '"]')
-            if (from) lines.push('  ' + from + ' -.-> ' + to)
+            const to = providerIds.get('token|' + edge.token) ?? `T${i}_${Math.abs(edge.token.split('').reduce((n, c) => n * 31 + c.charCodeAt(0), 0))}`
+            if (!providerIds.has('token|' + edge.token)) lines.push(`  ${to}["Token: ${edge.token.replace(/"/g, "'")}"]`)
+            if (from !== undefined) lines.push(`  ${from} -.-> ${to}`)
         }
     })
     return lines.join('\n')
@@ -1109,13 +1116,13 @@ export function renderTerminal(result: AnalysisResult): string {
     const warnings = result.findings.filter(f => f.severity === 'warning').length
     const out = [
         'Nest Doctor',
-        'Scanned ' + result.scannedFiles + ' source files; discovered ' + result.modules.length + ' Nest modules and ' + result.roots.length + ' bootstrap roots.',
-        'Findings: ' + errors + ' error(s), ' + warnings + ' warning(s), ' + (result.findings.length - errors - warnings) + ' info.',
+        `Scanned ${result.scannedFiles} source files; discovered ${result.modules.length} Nest modules and ${result.roots.length} bootstrap roots.`,
+        `Findings: ${errors} error(s), ${warnings} warning(s), ${result.findings.length - errors - warnings} info.`,
     ]
     for (const f of result.findings) {
         out.push('')
         out.push('[' + f.severity.toUpperCase() + '] ' + f.id + ' ' + f.title)
-        if (f.file) out.push('  at ' + f.file + (f.line ? ':' + f.line : ''))
+        if (f.file) out.push(`  at ${f.file}${f.line ? `:${f.line}` : ''}`)
         out.push('  ' + f.message)
         for (const item of f.evidence ?? []) out.push('  evidence: ' + item)
         for (const suggestion of f.suggestions) out.push('  fix: ' + suggestion)

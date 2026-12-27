@@ -371,9 +371,7 @@
         "doctor": "turbo run build --filter=@deployer/nest-effect && bun --bun tooling/doctor/src/main.ts",
         "doctor:ci": "turbo run build --filter=@deployer/nest-effect && bun --bun tooling/doctor/src/main.ts ci",
         "check:doctor:test": "bun --bun vitest run --config tooling/doctor/vitest.config.mts",
-        "check:guards:test": "bun --bun vitest run --config scripts/vitest.config.mts",
-        "check:doctor:type-check": "turbo run type-check --filter=@deployer/doctor",
-        "check:doctor:lint": "turbo run lint --filter=@deployer/doctor"
+        "check:guards:test": "bun --bun vitest run --config scripts/vitest.config.mts"
     },
     "devDependencies": {
         "@deployer/env": "*",
