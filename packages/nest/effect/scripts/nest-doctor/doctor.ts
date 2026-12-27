@@ -1,4 +1,4 @@
-import * as ts from 'typescript'
+import ts from 'typescript'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { dirname, relative, resolve } from 'node:path'
 
@@ -441,7 +441,7 @@ function controllerRouteRecords(record: ClassRecord): ControllerRoute[] {
             if (!verb) continue
             const arg = decoratorCall(decorator)?.arguments[0]
             const tail = arg && (ts.isStringLiteral(arg) || ts.isNoSubstitutionTemplateLiteral(arg)) ? arg.text : ''
-            const path = '/' + [base, tail].filter(Boolean).map(part => part.split('/').filter(Boolean).join('')).filter(Boolean).join('/')
+            const path = '/' + [base, tail].filter(Boolean).map(part => part.split('/').filter(Boolean).join('/')).filter(Boolean).join('/')
             routes.push({ controller: record.name, method, verb, path: path === '/' ? '/' : path, file: record.file, line: lineOf(member) })
         }
     }
