@@ -368,12 +368,12 @@
         "conformance:runtime": "bun --bun packages/contracts/runtime-protocol/scripts/conformance.ts",
         "docs:api:check:runtime": "bun run --cwd packages/runtime-sdk docs:api:check",
         "sdk:check": "bun --bun packages/sdk/scripts/generate-sdk.ts --allow-refusals --check",
-        "doctor": "bun --bun tooling/doctor/src/main.ts",
-        "doctor:ci": "bun --bun tooling/doctor/src/main.ts ci",
+        "doctor": "turbo run build --filter=@deployer/nest-effect && bun --bun tooling/doctor/src/main.ts",
+        "doctor:ci": "turbo run build --filter=@deployer/nest-effect && bun --bun tooling/doctor/src/main.ts ci",
         "check:doctor:test": "bun --bun vitest run --config tooling/doctor/vitest.config.mts",
         "check:guards:test": "bun --bun vitest run --config scripts/vitest.config.mts",
-        "check:doctor:type-check": "bun --cwd tooling/doctor run type-check",
-        "check:doctor:lint": "bun --cwd tooling/doctor run lint"
+        "check:doctor:type-check": "turbo run type-check --filter=@deployer/doctor",
+        "check:doctor:lint": "turbo run lint --filter=@deployer/doctor"
     },
     "devDependencies": {
         "@deployer/env": "*",

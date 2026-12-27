@@ -12,6 +12,7 @@
         ]
     },
     "include": [
+        "pkg-build.config.ts",
         "src/**/*.ts",
         "vitest.config.mts"
     ],
