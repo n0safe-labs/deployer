@@ -73,6 +73,20 @@ export class BarModule {}
         expect(result.findings.filter(f => f.rule === 'provider-not-exported' || f.rule === 'missing-provider')).toEqual([])
     })
 
+    it('resolves svc-prefixed application aliases with shared and package context', () => {
+        const root = fixture()
+        write(root, 'apps/api/tier/orchestrator/src/app.module.ts', `
+import { Module } from '@nestjs/common'
+@Module({})
+export class OrchestratorModule {}
+`)
+        write(root, 'apps/api/shared/src/core/shared.ts', 'export const sharedValue = true\n')
+        write(root, 'packages/example/src/index.ts', 'export const packageValue = true\n')
+
+        const result = analyzeRepository(root, 'svc-orchestrator')
+        expect(result.scannedFiles).toBe(3)
+    })
+
     it('checks Effect Layer requires against the module visible-token set', () => {
         const root = fixture()
         write(root, 'apps/api/tier/demo/src/app.module.ts', `
