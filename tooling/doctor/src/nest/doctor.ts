@@ -1,7 +1,7 @@
-import * as ts from 'typescript-api'
-
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { dirname, relative, resolve } from 'node:path'
+
+import * as ts from 'typescript-api'
 
 export type Severity = 'error' | 'warning' | 'info'
 export interface Finding {
@@ -70,7 +70,7 @@ export interface AnalysisResult {
     scannedFiles: number
     modules: ModuleNode[]
     findings: Finding[]
-    roots: Array<{ module: string; file: string }>
+    roots: { module: string; file: string }[]
 }
 interface ClassRecord {
     name: string
@@ -150,12 +150,12 @@ function tokenName(node: ts.Expression | undefined, source: ts.SourceFile): stri
         const exp = node.expression
         if (ts.isIdentifier(exp) && exp.text === 'forwardRef') {
             const arg = node.arguments[0]
-            if (arg && ts.isArrowFunction(arg)) return tokenName(arg.body as ts.Expression, source)
+            if (ts.isArrowFunction(arg)) return tokenName(arg.body, source)
         }
         if (ts.isPropertyAccessExpression(exp)) return tokenName(exp.expression, source)
-        return tokenName(exp as ts.Expression, source)
+        return tokenName(exp, source)
     }
-    if (ts.isArrowFunction(node)) return tokenName(node.body as ts.Expression, source)
+    if (ts.isArrowFunction(node)) return tokenName(node.body, source)
     return node.getText(source).replace(/\s+/g, '')
 }
 function arrayItems(expr: ts.Expression | undefined, source: ts.SourceFile, variables: Map<string, ts.Expression>, seen = new Set<string>()): ts.Expression[] {
@@ -306,7 +306,7 @@ function resolveImplementation(root: string, from: ClassRecord, name: string, al
     }
     return resolveClass(root, from, name.slice(0, -5), all)
 }
-function lineTokens(expr: ts.Expression | undefined, record: ClassRecord, vars: Map<string, ts.Expression>): Array<{ name: string; line: number }> {
+function lineTokens(expr: ts.Expression | undefined, record: ClassRecord, vars: Map<string, ts.Expression>): { name: string; line: number }[] {
     return arrayItems(expr, record.source, vars).map(x => ({
         name: tokenName(x, record.source) ?? '',
         line: lineOf(x),
@@ -412,7 +412,7 @@ function dependencyList(record: ClassRecord, typeNames: Set<string>): Dependency
             const statement = record.source.statements.find(s => ts.isImportDeclaration(s) && ts.isStringLiteral(s.moduleSpecifier) && s.moduleSpecifier.text === imported.spec)
             if (!statement || !ts.isImportDeclaration(statement) || !statement.importClause) return false
             const clause = statement.importClause
-            if (clause.isTypeOnly) return true
+            if (clause.phaseModifier === ts.SyntaxKind.TypeKeyword) return true
             return !!clause.namedBindings && ts.isNamedImports(clause.namedBindings) &&
                 clause.namedBindings.elements.some(e => e.name.text === typeName && e.isTypeOnly)
         })()
@@ -486,8 +486,8 @@ function metadataFor(record: ClassRecord, root: string, all: ClassRecord[]): Mod
         importRecords: [],
     }
 }
-function rootsFrom(files: string[], root: string): Array<{ module: string; file: string }> {
-    const result: Array<{ module: string; file: string }> = []
+function rootsFrom(files: string[], root: string): { module: string; file: string }[] {
+    const result: { module: string; file: string }[] = []
     for (const file of files) {
         const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true)
         const hasBootstrapApi = /bootstrapApiServer\s*\(/.test(source.text)
@@ -530,7 +530,7 @@ function populateDependencyEdges(root: string, modules: ModuleRecord[], all: Cla
         }
     }
 }
-function depFindings(root: string, modules: ModuleRecord[], all: ClassRecord[], tokenTypes: Set<string>, roots: Array<{ module: string; file: string }>): Finding[] {
+function depFindings(root: string, modules: ModuleRecord[], all: ClassRecord[], tokenTypes: Set<string>, roots: { module: string; file: string }[]): Finding[] {
     const findings: Finding[] = []
     const moduleByName = new Map(modules.map(m => [m.name, m]))
     const owners = new Map<string, ModuleRecord[]>()
@@ -576,7 +576,7 @@ function depFindings(root: string, modules: ModuleRecord[], all: ClassRecord[], 
             ...directImports.flatMap(m => [...exportedTokens(m)]),
             ...globalTokens,
         ])
-        const consumers: Array<{ name: string; file: string; deps: Dependency[] }> = []
+        const consumers: { name: string; file: string; deps: Dependency[] }[] = []
         for (const ctrl of mod.controllers) {
             const item = resolveClass(root, mod.classRecord, ctrl, all)
             if (item) consumers.push({ name: ctrl, file: item.file, deps: dependencyList(item, tokenTypes) })
@@ -610,7 +610,7 @@ function depFindings(root: string, modules: ModuleRecord[], all: ClassRecord[], 
         }
         const seen = new Set<string>()
         for (const consumer of consumers) for (const dep of consumer.deps) {
-            const key = `${consumer.name}:${dep.index}:${dep.token}`
+            const key = `${consumer.name}:${String(dep.index)}:${dep.token}`
             if (seen.has(key) || dep.optional) continue
             seen.add(key)
             if (dep.erased) {
@@ -620,7 +620,7 @@ function depFindings(root: string, modules: ModuleRecord[], all: ClassRecord[], 
                     message: `${consumer.name} injects ${dep.token} by its TypeScript type, but that type is erased at runtime${dep.typeOnly ? ' because it is imported with import type' : '.'}`,
                     file: norm(relative(root, consumer.file)), line: dep.line, project: mod.project,
                     confidence: 'high',
-                    evidence: [`Consumer: ${consumer.name}`, `Parameter index: ${dep.index}`, `Type: ${dep.token}`],
+                    evidence: [`Consumer: ${consumer.name}`, `Parameter index: ${String(dep.index)}`, `Type: ${dep.token}`],
                     suggestions: ['Use a runtime class token, or add @Inject(TOKEN) for an interface, type alias, or symbol token.', 'Do not use import type for a class Nest must inject.'],
                 })
                 continue
@@ -661,7 +661,7 @@ function depFindings(root: string, modules: ModuleRecord[], all: ClassRecord[], 
                 evidence: [
                     `Consumer: ${consumer.name}`,
                     `Consumer module: ${mod.name}`,
-                    `Parameter index: ${dep.index}`,
+                    `Parameter index: ${String(dep.index)}`,
                     `Token: ${dep.token}`,
                     ...foundOwners.map(x => `Provider owner: ${x.name} (${x.file})`),
                 ],
@@ -1063,14 +1063,14 @@ export function toSarif(findings: Finding[]): object {
 }
 export function toMermaid(modules: ModuleNode[]): string {
     const lines = ['flowchart TD']
-    const ids = new Map(modules.map((m, i) => [m.file, `M${i}`]))
+    const ids = new Map(modules.map((m, i) => [m.file, `M${String(i)}`]))
     const providerIds = new Map<string, string>()
     const controllerIds = new Map<string, string>()
     modules.forEach((mod, i) => {
-        const moduleId = ids.get(mod.file) ?? `M${i}`
+        const moduleId = ids.get(mod.file) ?? `M${String(i)}`
         lines.push(`  ${moduleId}["${mod.name.replace(/"/g, "'")}"]`)
         mod.providers.forEach((provider, j) => {
-            const providerId = `P${i}_${j}`
+            const providerId = `P${String(i)}_${String(j)}`
             const label = provider.tokens.join(', ').replace(/"/g, "'")
             providerIds.set(`${mod.file}|${provider.tokens.join(',')}`, providerId)
             if (provider.implementation) providerIds.set(`${mod.file}|${provider.implementation}`, providerId)
@@ -1080,20 +1080,20 @@ export function toMermaid(modules: ModuleNode[]): string {
             lines.push(`  ${moduleId} --> ${providerId}`)
         })
         mod.controllers.forEach((controller, j) => {
-            const controllerId = `C${i}_${j}`
+            const controllerId = `C${String(i)}_${String(j)}`
             controllerIds.set(`${mod.file}|${controller}`, controllerId)
             lines.push(`  ${controllerId}["Controller: ${controller.replace(/"/g, "'")}"]`)
             lines.push(`  ${moduleId} --> ${controllerId}`)
         })
         mod.routes.forEach((route, j) => {
             const controllerId = controllerIds.get(`${mod.file}|${route.controller}`)
-            const routeId = `R${i}_${j}`
+            const routeId = `R${String(i)}_${String(j)}`
             lines.push(`  ${routeId}["${route.verb} ${route.path.replace(/"/g, "'")}"]`)
             if (controllerId !== undefined) lines.push(`  ${controllerId} --> ${routeId}`)
         })
     })
     modules.forEach((mod, i) => {
-        const moduleId = ids.get(mod.file) ?? `M${i}`
+        const moduleId = ids.get(mod.file) ?? `M${String(i)}`
         mod.importFiles.forEach(targetFile => {
             const target = ids.get(targetFile)
             if (target !== undefined) lines.push(`  ${moduleId} --> ${target}`)
@@ -1102,9 +1102,17 @@ export function toMermaid(modules: ModuleNode[]): string {
             const from = edge.kind === 'controller'
                 ? controllerIds.get(`${mod.file}|${edge.consumer}`)
                 : edge.kind === 'factory' || edge.kind === 'effect-layer'
-                    ? providerIds.get(`${mod.file}|factory:${mod.providers.find(p => p.dependencies.includes(edge.token) || p.effectRequires.includes(edge.token))?.tokens.join(',') ?? ''}`)
+                    ? (() => {
+                          const factoryProvider = mod.providers.find(
+                              p => p.dependencies.includes(edge.token) || p.effectRequires.includes(edge.token)
+                          )
+                          const factoryTokens = factoryProvider === undefined
+                              ? ''
+                              : factoryProvider.tokens.join(',')
+                          return providerIds.get(`${mod.file}|factory:${factoryTokens}`)
+                      })()
                     : providerIds.get(`${mod.file}|${edge.consumer}`) ?? providerIds.get(`token|${edge.consumer}`)
-            const to = providerIds.get(`token|${edge.token}`) ?? `T${i}_${Math.abs(edge.token.split('').reduce((n, c) => n * 31 + c.charCodeAt(0), 0))}`
+            const to = providerIds.get(`token|${edge.token}`) ?? `T${String(i)}_${String(Math.abs(edge.token.split('').reduce((n, c) => n * 31 + c.charCodeAt(0), 0)))}`
             if (!providerIds.has(`token|${edge.token}`)) lines.push(`  ${to}["Token: ${edge.token.replace(/"/g, "'")}"]`)
             if (from !== undefined) lines.push(`  ${from} -.-> ${to}`)
         }
@@ -1116,13 +1124,13 @@ export function renderTerminal(result: AnalysisResult): string {
     const warnings = result.findings.filter(f => f.severity === 'warning').length
     const out = [
         'Nest Doctor',
-        `Scanned ${result.scannedFiles} source files; discovered ${result.modules.length} Nest modules and ${result.roots.length} bootstrap roots.`,
-        `Findings: ${errors} error(s), ${warnings} warning(s), ${result.findings.length - errors - warnings} info.`,
+        `Scanned ${String(result.scannedFiles)} source files; discovered ${String(result.modules.length)} Nest modules and ${String(result.roots.length)} bootstrap roots.`,
+        `Findings: ${String(errors)} error(s), ${String(warnings)} warning(s), ${String(result.findings.length - errors - warnings)} info.`,
     ]
     for (const f of result.findings) {
         out.push('')
         out.push(`[${f.severity.toUpperCase()}] ${f.id} ${f.title}`)
-        if (f.file) out.push(`  at ${f.file}${f.line ? `:${f.line}` : ''}`)
+        if (f.file) out.push(`  at ${f.file}${f.line ? `:${String(f.line)}` : ''}`)
         out.push(`  ${f.message}`)
         for (const item of f.evidence ?? []) out.push(`  evidence: ${item}`)
         for (const suggestion of f.suggestions) out.push(`  fix: ${suggestion}`)

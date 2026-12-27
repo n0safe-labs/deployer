@@ -8,7 +8,6 @@ import {
     EffectHostModule,
     EffectRuntimeModule,
 } from './runtime/nest-effect.mjs'
-import { CommandFactory } from './runtime/effect-command'
 import {
     CiDoctorCommand,
     ContractsCheckCommand,
@@ -30,7 +29,7 @@ import {
     WebCheckCommand,
     WebDoctorCommand,
 } from './modules/doctor.commands'
-import { EffectCommandModule } from './runtime/effect-command'
+import { CommandFactory, EffectCommandModule } from './runtime/effect-command'
 
 async function bootstrap(): Promise<void> {
     try {

@@ -122,7 +122,7 @@ export async function runCheckTasks(
         throw new Error('Check concurrency must be between 1 and 4')
     }
 
-    const results = new Array<CheckResult>(tasks.length)
+    const results: (CheckResult | undefined)[] = Array.from({ length: tasks.length }, () => undefined)
     let next = 0
 
     const worker = async (): Promise<void> => {

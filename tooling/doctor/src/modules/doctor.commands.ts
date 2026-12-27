@@ -4,21 +4,6 @@ import { resolve } from 'node:path'
 import { Injectable } from '@nestjs/common'
 import { Effect } from 'effect'
 import {
-    Command,
-    EffectCommandRunner,
-    Option,
-    SubCommand,
-} from '../runtime/effect-command'
-
-import {
-    analyzeRepository,
-    parseNestRuntimeLog,
-    renderTerminal,
-    runtimeFindings,
-    toMermaid,
-    toSarif,
-} from '../nest/doctor'
-import {
     CHECK_GROUPS,
     CI_CHECKS,
     parseConcurrency,
@@ -26,9 +11,22 @@ import {
     runCheckTasks,
     type CheckGroup,
 } from '../checks/checks'
+import {
+    analyzeRepository,
+    parseNestRuntimeLog,
+    renderTerminal,
+    runtimeFindings,
+    toMermaid,
+    toSarif,
+    type Finding,
+} from '../nest/doctor'
+import {
+    Command,
+    EffectCommandRunner,
+    Option,
+    SubCommand,
+} from '../runtime/effect-command'
 import { repositoryRoot } from '../runtime/repository-root'
-
-import type { Finding } from '../nest/doctor'
 
 type OutputFormat = 'terminal' | 'json' | 'sarif' | 'mermaid'
 type FailOn = 'never' | 'error' | 'warning'
