@@ -370,7 +370,10 @@
         "doctor": "turbo run build --filter=@deployer/nest-effect && bun --bun tooling/doctor/src/main.ts",
         "doctor:ci": "turbo run build --filter=@deployer/nest-effect && bun --bun tooling/doctor/src/main.ts ci",
         "check:doctor:test": "bun --bun vitest run --config tooling/doctor/vitest.config.mts",
-        "check:guards:test": "bun --bun vitest run --config scripts/vitest.config.mts"
+        "check:guards:test": "bun --bun vitest run --config scripts/vitest.config.mts",
+        "doctor:tests": "turbo run build --filter=@deployer/nest-effect && bun --bun tooling/doctor/src/main.ts tests",
+        "doctor:architecture": "turbo run build --filter=@deployer/nest-effect && bun --bun tooling/doctor/src/main.ts architecture check",
+        "doctor:integration": "turbo run build --filter=@deployer/nest-effect && bun --bun tooling/doctor/src/main.ts integration check"
     },
     "devDependencies": {
         "@deployer/env": "*",

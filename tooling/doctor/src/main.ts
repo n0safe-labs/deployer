@@ -2,13 +2,8 @@
 import 'reflect-metadata'
 
 import {
-    assertRequirementsMet,
-    configureBoundary,
-    createModuleContext,
-    EffectHostModule,
-    EffectRuntimeModule,
-} from './runtime/nest-effect.mjs'
-import {
+    ArchitectureCheckCommand,
+    ArchitectureDoctorCommand,
     CiDoctorCommand,
     ContractsCheckCommand,
     ContractsDoctorCommand,
@@ -16,6 +11,8 @@ import {
     DocsDoctorCommand,
     InfraCheckCommand,
     InfraDoctorCommand,
+    IntegrationCheckCommand,
+    IntegrationDoctorCommand,
     NestCheckCommand,
     NestDoctorCommand,
     NestExplainCommand,
@@ -30,6 +27,13 @@ import {
     WebDoctorCommand,
 } from './modules/doctor.commands'
 import { CommandFactory, EffectCommandModule } from './runtime/effect-command'
+import {
+    assertRequirementsMet,
+    configureBoundary,
+    createModuleContext,
+    EffectHostModule,
+    EffectRuntimeModule,
+} from './runtime/nest-effect.mjs'
 
 async function bootstrap(): Promise<void> {
     try {
@@ -43,6 +47,8 @@ async function bootstrap(): Promise<void> {
                 ],
                 providers: [
                     NestDoctorCommand,
+                    ArchitectureDoctorCommand,
+                    ArchitectureCheckCommand,
                     NestScanCommand,
                     NestGraphCommand,
                     NestReferencesCommand,
@@ -60,6 +66,8 @@ async function bootstrap(): Promise<void> {
                     InfraDoctorCommand,
                     InfraCheckCommand,
                     TestsDoctorCommand,
+                    IntegrationDoctorCommand,
+                    IntegrationCheckCommand,
                     CiDoctorCommand,
                 ],
             }) {}

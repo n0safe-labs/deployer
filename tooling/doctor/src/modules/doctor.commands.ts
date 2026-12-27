@@ -2,7 +2,9 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 import { Injectable } from '@nestjs/common'
+
 import { Effect } from 'effect'
+
 import {
     CHECK_GROUPS,
     CI_CHECKS,
@@ -10,6 +12,7 @@ import {
     runCheckGroup,
     runCheckTasks,
     type CheckGroup,
+    type CheckTask,
 } from '../checks/checks'
 import {
     analyzeRepository,
@@ -506,7 +509,28 @@ export class InfraDoctorCommand extends EffectCommandRunner {
     }
 }
 
-@Command({ name: 'tests', description: 'Run the consolidated guard and doctor test suites' })
+
+@SubCommand({ name: 'check', description: 'Run the type-aware repository architecture lint' })
+@Injectable()
+export class ArchitectureCheckCommand extends GroupCommand {
+    constructor() {
+        super('architecture')
+    }
+}
+
+@Command({
+    name: 'architecture',
+    description: 'Repository-wide architecture lint and module boundary checks',
+    subCommands: [ArchitectureCheckCommand],
+})
+@Injectable()
+export class ArchitectureDoctorCommand extends EffectCommandRunner {
+    execute(): Effect.Effect<number> {
+        return parentCommand('Choose: check')
+    }
+}
+
+@Command({ name: 'tests', description: 'Run formatting, test ratchet and focused guard suites' })
 @Injectable()
 export class TestsDoctorCommand extends EffectCommandRunner {
     execute(
@@ -516,15 +540,10 @@ export class TestsDoctorCommand extends EffectCommandRunner {
         return Effect.promise(() =>
             runCheckTasks(
                 repositoryRoot(typeof options.root === 'string' ? options.root : undefined),
-                [
-                    ...CHECK_GROUPS.tests,
-                    { group: 'nest', script: 'check:doctor:test' },
-                ],
-                parseConcurrency(
-                    typeof options.concurrency === 'string'
-                        ? options.concurrency
-                        : undefined
-                )
+                CHECK_GROUPS.tests,
+                typeof options.concurrency === 'string'
+                    ? parseConcurrency(options.concurrency)
+                    : 1
             ).then((results) =>
                 results.some((result) => result.exitCode !== 0) ? 1 : 0
             )
@@ -536,13 +555,63 @@ export class TestsDoctorCommand extends EffectCommandRunner {
         return rootOption(value)
     }
 
-    @Option({ flags: '--concurrency <count>', description: 'Parallel checks (1-4, default 2)' })
+    @Option({ flags: '--concurrency <count>', description: 'Parallel checks (1-4, default 1 for tests)' })
     parseConcurrency(value: string): string {
         return concurrencyOption(value)
     }
 }
 
-@Command({ name: 'ci', description: 'Run the complete repository CI guard suite' })
+
+@SubCommand({ name: 'check', description: 'Run post-build protocol, migration and documentation gates in order' })
+@Injectable()
+export class IntegrationCheckCommand extends EffectCommandRunner {
+    execute(
+        _args: string[],
+        options: Record<string, unknown>
+    ): Effect.Effect<number> {
+        return Effect.promise(async () => {
+            const root = repositoryRoot(
+                typeof options.root === 'string' ? options.root : undefined
+            )
+            const base =
+                typeof options.base === 'string'
+                    ? options.base
+                    : process.env.DOCTOR_BASE_SHA ?? 'origin/rewrite-v3'
+            const tasks: CheckTask[] = CHECK_GROUPS.integration.map((task) =>
+                task.script === 'check:migrations-expand-contract' ||
+                task.script === 'check:docs-same-change'
+                    ? { ...task, args: ['--', '--base', base] }
+                    : task
+            )
+            const results = await runCheckTasks(root, tasks, 1, undefined, true)
+            return results.some((result) => result.exitCode !== 0) ? 1 : 0
+        })
+    }
+
+    @Option({ flags: '--root <path>', description: 'Repository root' })
+    parseRoot(value: string): string {
+        return rootOption(value)
+    }
+
+    @Option({ flags: '--base <ref>', description: 'Git ref/SHA for migration and docs change-set checks' })
+    parseBase(value: string): string {
+        return value
+    }
+}
+
+@Command({
+    name: 'integration',
+    description: 'Post-build runtime protocol, migration and docs integration gates',
+    subCommands: [IntegrationCheckCommand],
+})
+@Injectable()
+export class IntegrationDoctorCommand extends EffectCommandRunner {
+    execute(): Effect.Effect<number> {
+        return parentCommand('Choose: check')
+    }
+}
+
+@Command({ name: 'ci', description: 'Run the repository CI guard suite (tests and integration gates have dedicated jobs)' })
 @Injectable()
 export class CiDoctorCommand extends EffectCommandRunner {
     execute(

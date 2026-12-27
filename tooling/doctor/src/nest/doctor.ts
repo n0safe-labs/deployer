@@ -150,12 +150,12 @@ function tokenName(node: ts.Expression | undefined, source: ts.SourceFile): stri
         const exp = node.expression
         if (ts.isIdentifier(exp) && exp.text === 'forwardRef') {
             const arg = node.arguments[0]
-            if (ts.isArrowFunction(arg)) return tokenName(arg.body, source)
+            if (arg !== undefined && ts.isArrowFunction(arg) && !ts.isBlock(arg.body)) return tokenName(arg.body, source)
         }
         if (ts.isPropertyAccessExpression(exp)) return tokenName(exp.expression, source)
         return tokenName(exp, source)
     }
-    if (ts.isArrowFunction(node)) return tokenName(node.body, source)
+    if (ts.isArrowFunction(node) && !ts.isBlock(node.body)) return tokenName(node.body, source)
     return node.getText(source).replace(/\s+/g, '')
 }
 function arrayItems(expr: ts.Expression | undefined, source: ts.SourceFile, variables: Map<string, ts.Expression>, seen = new Set<string>()): ts.Expression[] {
@@ -440,7 +440,7 @@ function controllerRouteRecords(record: ClassRecord): ControllerRoute[] {
     const routes: ControllerRoute[] = []
     for (const member of record.node.members) {
         if (!ts.isMethodDeclaration(member)) continue
-        const method = member.name ? member.name.getText(record.source) : '<anonymous>'
+        const method = member.name.getText(record.source)
         for (const decorator of decoratorsOf(member)) {
             const verb = verbs[decoratorName(decorator)]
             if (!verb) continue
@@ -666,7 +666,7 @@ function depFindings(root: string, modules: ModuleRecord[], all: ClassRecord[], 
                     ...foundOwners.map(x => `Provider owner: ${x.name} (${x.file})`),
                 ],
                 suggestions: notExported
-                    ? [`Add ${dep.token} to the exports of ${importedOwner?.name ?? 'the owning module'}.`, `Or register the provider in ${mod.name} if it is intentionally local.`]
+                    ? [`Add ${dep.token} to the exports of ${importedOwner.name}.`, `Or register the provider in ${mod.name} if it is intentionally local.`]
                     : foundOwners.length
                         ? [`Import the module that owns ${dep.token} into ${mod.name}.`, 'If the provider belongs to another feature, expose it through that feature module’s public exports.']
                         : [`Register ${dep.token} in the providers array of ${mod.name}.`, 'If it is provided by an Effect Layer, ensure that Layer is registered in this module or an imported module.'],
@@ -912,7 +912,7 @@ export function analyzeRepository(rootInput: string, projectFilter?: string): An
         const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true)
         const visit = (node: ts.Node): void => {
             if (ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node)) {
-                if (node.name) typeNames.add(node.name.text)
+                typeNames.add(node.name.text)
             }
             ts.forEachChild(node, visit)
         }
@@ -1019,7 +1019,7 @@ export function runtimeFindings(parsed: RuntimeLogFinding[]): Finding[] {
         rule: 'runtime-unresolved-dependency',
         severity: 'error',
         title: 'Nest could not resolve a dependency',
-        message: `${item.provider ?? 'Unknown provider'} requires ${item.token ?? 'an unknown token'}${item.index === undefined ? '' : ` at constructor parameter ${item.index}`}.`,
+        message: `${item.provider ?? 'Unknown provider'} requires ${item.token ?? 'an unknown token'}${item.index === undefined ? '' : ` at constructor parameter ${String(item.index)}`}.`,
         file: undefined,
         project: undefined,
         confidence: 'confirmed',

@@ -8,10 +8,13 @@ export type CheckGroup =
     | 'quality'
     | 'infra'
     | 'tests'
+    | 'architecture'
+    | 'integration'
 
 export interface CheckTask {
     readonly group: CheckGroup
     readonly script: string
+    readonly args?: readonly string[]
 }
 
 export interface CheckResult {
@@ -28,7 +31,6 @@ export const CHECK_GROUPS: Readonly<Record<CheckGroup, readonly CheckTask[]>> = 
         { group: 'nest', script: 'check:global-modules' },
         { group: 'nest', script: 'check:module-claims' },
         { group: 'nest', script: 'check:effect-runtime' },
-        { group: 'nest', script: 'check:doctor:test' },
     ],
     contracts: [
         { group: 'contracts', script: 'check:package-subpath-imports' },
@@ -50,7 +52,21 @@ export const CHECK_GROUPS: Readonly<Record<CheckGroup, readonly CheckTask[]>> = 
         { group: 'quality', script: 'check:abort-signal' },
     ],
     infra: [{ group: 'infra', script: 'check:swarm:cli-lock' }],
-    tests: [{ group: 'tests', script: 'check:guards:test' }],
+    tests: [
+        { group: 'tests', script: 'format:check' },
+        { group: 'tests', script: 'check:test-ratchet' },
+        { group: 'tests', script: 'check:guards:test' },
+    ],
+    architecture: [{ group: 'architecture', script: 'lint:architecture' }],
+    integration: [
+        { group: 'integration', script: 'check:protocol-drift' },
+        { group: 'integration', script: 'test:runtime-protocol' },
+        { group: 'integration', script: 'test:runtime-conformance' },
+        { group: 'integration', script: 'check:runtime-raw-protocol' },
+        { group: 'integration', script: 'docs:api:check:runtime' },
+        { group: 'integration', script: 'check:migrations-expand-contract' },
+        { group: 'integration', script: 'check:docs-same-change' },
+    ],
 }
 
 export const CI_CHECKS: readonly CheckTask[] = [
@@ -60,7 +76,6 @@ export const CI_CHECKS: readonly CheckTask[] = [
     ...CHECK_GROUPS.docs,
     ...CHECK_GROUPS.quality,
     ...CHECK_GROUPS.infra,
-    ...CHECK_GROUPS.tests,
 ]
 
 export const DEFAULT_CHECK_CONCURRENCY = 2
@@ -76,7 +91,7 @@ export function parseConcurrency(value: string | undefined): number {
 
 function runScript(root: string, task: CheckTask): Promise<CheckResult> {
     return new Promise((resolve) => {
-        const child = spawn(process.execPath, ['run', task.script], {
+        const child = spawn(process.execPath, ['run', task.script, ...(task.args ?? [])], {
             cwd: root,
             env: process.env,
             stdio: ['ignore', 'pipe', 'pipe'],
@@ -85,8 +100,8 @@ function runScript(root: string, task: CheckTask): Promise<CheckResult> {
         const stderr: string[] = []
         let settled = false
 
-        child.stdout?.on('data', (chunk: Buffer) => stdout.push(chunk.toString()))
-        child.stderr?.on('data', (chunk: Buffer) => stderr.push(chunk.toString()))
+        child.stdout.on('data', (chunk: Buffer) => stdout.push(chunk.toString()))
+        child.stderr.on('data', (chunk: Buffer) => stderr.push(chunk.toString()))
 
         child.on('error', (error: Error) => {
             if (settled) return
@@ -124,15 +139,19 @@ export async function runCheckTasks(
 
     const results: (CheckResult | undefined)[] = Array.from({ length: tasks.length }, () => undefined)
     let next = 0
+    let stopped = false
 
     const worker = async (): Promise<void> => {
         for (;;) {
+            if (failFast && stopped) return
             const index = next
             next += 1
             if (index >= tasks.length) return
             const task = tasks[index]
             if (task === undefined) return
-            results[index] = await execute(root, task)
+            const result = await execute(root, task)
+            results[index] = result
+            if (failFast && result.exitCode !== 0) stopped = true
         }
     }
 
@@ -143,28 +162,34 @@ export async function runCheckTasks(
         )
     )
 
-    for (const result of results) {
-        if (result === undefined) continue
-        process.stdout.write(
-            `::group::${result.task.group} / ${result.task.script}\n`
-        )
-        if (result.stdout.length > 0) process.stdout.write(result.stdout)
-        if (result.stderr.length > 0) process.stderr.write(result.stderr)
-        if (result.exitCode === 0) {
-            process.stdout.write(`PASS: ${result.task.script}\n`)
+    for (let index = 0; index < tasks.length; index += 1) {
+        const task = tasks[index]
+        const result = results[index]
+        if (task === undefined) continue
+        process.stdout.write(`::group::${task.group} / ${task.script}\n`)
+        if (result === undefined) {
+            process.stdout.write('SKIP: an earlier check failed\n')
         } else {
-            process.stdout.write(
-                `FAIL: ${result.task.script} (exit ${String(result.exitCode)})\n`
-            )
+            if (result.stdout.length > 0) process.stdout.write(result.stdout)
+            if (result.stderr.length > 0) process.stderr.write(result.stderr)
+            if (result.exitCode === 0) {
+                process.stdout.write(`PASS: ${task.script}\n`)
+            } else {
+                process.stdout.write(
+                    `FAIL: ${task.script} (exit ${String(result.exitCode)})\n`
+                )
+            }
         }
         process.stdout.write('::endgroup::\n')
     }
 
-    const failed = results.filter(
-        (result) => result !== undefined && result.exitCode !== 0
+    const completed = results.filter(
+        (result): result is CheckResult => result !== undefined
     )
+    const failed = completed.filter((result) => result.exitCode !== 0)
+    const skipped = tasks.length - completed.length
     process.stdout.write(
-        `\nDoctor checks: ${String(results.length - failed.length)} passed, ${String(failed.length)} failed.\n`
+        `\nDoctor checks: ${String(completed.length - failed.length)} passed, ${String(failed.length)} failed, ${String(skipped)} skipped.\n`
     )
     if (failed.length > 0) {
         process.stderr.write(
@@ -174,7 +199,7 @@ export async function runCheckTasks(
         )
     }
 
-    return results
+    return completed
 }
 
 export async function runCheckGroup(

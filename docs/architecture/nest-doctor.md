@@ -134,12 +134,21 @@ bun run doctor contracts check
 bun run doctor quality check
 bun run doctor infra check
 bun run doctor tests
+bun run doctor architecture check
+bun run doctor integration check
 bun run doctor ci
 ~~~
 
-The repository CI workflow now calls one `doctor:ci` script after the separate self-contained-product check. That dispatcher runs the existing read-only guards with a bounded concurrency of two and keeps complete logs grouped per check. It replaces a long sequential list in the workflow, not the underlying specialist checks. Their standalone package scripts remain usable locally.
+The repository CI workflow uses four Doctor entry points across its existing job boundaries:
 
-The root guard test config is run once as `check:guards:test`; the previous CI list invoked that same Vitest config repeatedly through dashboard, design-token, accessibility, docs-catalogue, docs-same-change and migration test aliases. Those duplicate invocations are consolidated, not removed: all specs remain in `scripts/vitest.config.mts`. Nest Doctor's own tests use its separate tooling workspace config.
+- `doctor:ci` runs the main repository guards after the separate self-contained-product check. Independent checks run with bounded concurrency (default two) and grouped, non-interleaved logs.
+- `doctor:tests` runs formatting, the product test ratchet, root guard tests and Doctor's own tests in the test job.
+- `doctor:architecture` runs the type-aware architecture lint in its dedicated job.
+- `doctor:integration` runs post-build protocol drift, runtime protocol tests/conformance, raw-protocol checks, SDK API docs, migration expand/contract and docs same-change checks in their original order. It receives the base SHA through `DOCTOR_BASE_SHA` and runs sequentially so the gates see the same build and change set.
+
+The workflow still keeps the product application build, documentation app build and native Go/Terraform/infra jobs as separate jobs or steps. Doctor dispatches existing specialist scripts; it does not replace their domain logic. Their standalone package scripts remain usable locally.
+
+The root guard test config is run once as `check:guards:test`; the previous CI list invoked that same Vitest config repeatedly through dashboard, design-token, accessibility and docs-catalogue aliases. Those duplicate invocations are consolidated, not removed: all specs remain in `scripts/vitest.config.mts`. The product test ratchet also runs the Doctor workspace's `test` script, so Doctor unit tests are not launched again by `doctor:tests`.
 
 CI also type-checks and lints the `tooling/doctor` workspace itself; these are separate from the application architecture lint gate. The CLI composition and host lifecycle reuse the actual Nest Effect runtime through a small runtime bridge to its built ESM entrypoint. A matching declaration bridge points TypeScript at the package declarations, keeping the Doctor type-check and lint project scoped to `tooling/doctor`. The root `doctor` and `doctor:ci` commands build `@deployer/nest-effect` and its workspace dependencies before starting the CLI. The TypeScript 6 compiler API alias remains isolated to the Doctor analyzer workspace.
 
