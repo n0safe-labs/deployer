@@ -131,7 +131,8 @@ export async function runCheckTasks(
     root: string,
     tasks: readonly CheckTask[],
     concurrency = DEFAULT_CHECK_CONCURRENCY,
-    execute: (root: string, task: CheckTask) => Promise<CheckResult> = runScript
+    execute: (root: string, task: CheckTask) => Promise<CheckResult> = runScript,
+    failFast = false
 ): Promise<CheckResult[]> {
     if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 4) {
         throw new Error('Check concurrency must be between 1 and 4')
