@@ -14,7 +14,7 @@ export default defineConfig(
             globals: false,
             include: [
                 'scripts/check-dashboard-polling.spec.ts',
-                'scripts/nest-doctor/doctor.spec.ts',
+                'packages/nest/effect/scripts/nest-doctor/doctor.spec.ts',
                 'scripts/__tests__/check-design-tokens.spec.ts',
                 'scripts/__tests__/check-a11y-audit.spec.ts',
                 'scripts/__tests__/gen-docs-catalogue.spec.ts',
