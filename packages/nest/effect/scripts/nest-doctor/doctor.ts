@@ -104,6 +104,7 @@ function walk(dir: string, out: string[] = []): string[] {
 function projectOf(root: string, file: string): string {
     const rel = norm(relative(root, file))
     const parts = rel.split('/')
+    if (parts[0] === 'apps' && parts[1] === 'api' && parts[2] === 'shared') return 'apps/api/shared'
     if (parts[0] === 'apps' && parts[1] === 'api' && parts[2] === 'tier' && parts[3]) return parts.slice(0, 4).join('/')
     if (parts[0] === 'apps' && parts[1]) return parts.slice(0, 2).join('/')
     if (parts[0] === 'packages' && parts[1]) {
@@ -870,10 +871,35 @@ export function analyzeRepository(rootInput: string, projectFilter?: string): An
     })
     let selected = files
     if (projectFilter) {
-        const match = files.filter(f => projectOf(root, f).includes(projectFilter))
-        const isApiTier = projectFilter.includes('apps/api/tier/') || files.some(f => projectOf(root, f).endsWith('/' + projectFilter))
+        const aliases = new Map<string, string>()
+        for (const project of new Set(files.map(file => projectOf(root, file)))) {
+            aliases.set(project, project)
+            const segment = project.split('/').at(-1)
+            if (segment) aliases.set(segment, project)
+            if (project.startsWith('apps/api/tier/')) {
+                const service = project.split('/')[3]
+                if (service) aliases.set('svc-' + service, project)
+            }
+            const manifest = resolve(root, project, 'package.json')
+            if (existsSync(manifest)) {
+                try {
+                    const name = (JSON.parse(readFileSync(manifest, 'utf8')) as { name?: string }).name
+                    if (name) aliases.set(name, project)
+                } catch {
+                    // A malformed or non-JSON package manifest must not break source discovery.
+                }
+            }
+        }
+        const target = aliases.get(projectFilter)
+        const match = target
+            ? files.filter(file => projectOf(root, file) === target)
+            : files.filter(file => projectOf(root, file).includes(projectFilter))
+        const isApiTier = target?.startsWith('apps/api/tier/') ?? false
         selected = isApiTier
-            ? files.filter(f => projectOf(root, f).includes(projectFilter) || projectOf(root, f) === 'apps/api/shared' || projectOf(root, f).startsWith('packages/'))
+            ? files.filter(file => {
+                  const project = projectOf(root, file)
+                  return project === target || project === 'apps/api/shared' || project.startsWith('packages/')
+              })
             : match
     }
     const classes = classRecords(selected)
