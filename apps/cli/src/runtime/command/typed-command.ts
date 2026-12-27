@@ -161,6 +161,7 @@ export type CliCommandGroup = CliCommandNode & {
 export function defineCommand<
     const Arguments extends readonly AnyArgument[],
     const Options extends Record<string, AnyOption>,
+    Error,
     Requirements,
 >(definition: {
     readonly name: string
@@ -170,7 +171,7 @@ export function defineCommand<
     readonly execute: (input: {
         readonly args: ArgumentsOf<Arguments>
         readonly options: OptionsOf<Options>
-    }) => Effect.Effect<CommandResult<unknown>, unknown, Requirements>
+    }) => Effect.Effect<CommandResult<unknown>, Error, Requirements>
 }): CliCommandNode {
     return {
         name: definition.name,
