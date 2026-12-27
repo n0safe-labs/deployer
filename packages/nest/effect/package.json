@@ -31,7 +31,8 @@
         "eslint": "catalog:linting",
         "reflect-metadata": "catalog:api:nest",
         "rimraf": "catalog:build",
-        "typescript": "npm:typescript@6.0.3",
+        "typescript": "catalog:build",
+        "typescript-api": "npm:typescript@6.0.3",
         "vitest": "catalog:testing"
     },
     "exports": {
