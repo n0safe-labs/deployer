@@ -12,7 +12,6 @@ import {
     runCheckTasks,
     integrationTasks,
     type CheckGroup,
-    type CheckTask,
 } from '../checks/checks'
 import {
     analyzeRepository,
