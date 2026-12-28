@@ -29,7 +29,7 @@ jobs:
           fetch-depth: 1
           bun-version: 'canary'
           bun-install: true
-          packages-token: ${{ secrets.PACKAGES_TOKEN || github.token }}
+          packages-token: ${{ secrets.PACKAGES_TOKEN }}
           turbo-token: ${{ secrets.TURBO_TOKEN }}
           turbo-team: ${{ secrets.TURBO_TEAM }}
         continue-on-error: true
@@ -70,7 +70,7 @@ jobs:
             NEXT_TELEMETRY_DISABLED=1
             API_URL=http://127.0.0.1:43107
             NEXT_PUBLIC_API_URL=http://127.0.0.1:43107
-          packages-token: ${{ secrets.PACKAGES_TOKEN || github.token }}
+          packages-token: ${{ secrets.PACKAGES_TOKEN }}
           turbo-token: ${{ secrets.TURBO_TOKEN }}
           turbo-team: ${{ secrets.TURBO_TEAM }}
         continue-on-error: true
@@ -105,7 +105,7 @@ jobs:
           fetch-depth: 1
           bun-version: '1.4.4'
           bun-install: false
-          packages-token: ${{ secrets.PACKAGES_TOKEN || github.token }}
+          packages-token: ${{ secrets.PACKAGES_TOKEN }}
           turbo-token: ${{ secrets.TURBO_TOKEN }}
           turbo-team: ${{ secrets.TURBO_TEAM }}
         continue-on-error: true
@@ -136,7 +136,7 @@ jobs:
             ci_group "E2E / Production handover" bash scripts/e2e/prod-handover.sh --require --build
           working-directory: .
           fetch-depth: 1
-          packages-token: ${{ secrets.PACKAGES_TOKEN || github.token }}
+          packages-token: ${{ secrets.PACKAGES_TOKEN }}
           turbo-token: ${{ secrets.TURBO_TOKEN }}
           turbo-team: ${{ secrets.TURBO_TEAM }}
         continue-on-error: true

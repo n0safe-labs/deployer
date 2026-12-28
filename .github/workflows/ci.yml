@@ -1,6 +1,13 @@
 # Deployer CI: domain-level reusable workflow blocks.
 # Each block keeps its real CI jobs visible in the Actions graph. Blacksmith
-# startup/fallback/result mechanics are nested inside each runner-backed job.
+# startup/fallback/result mechanics are nested inside each runner-backed job:
+# a job that never reached a runner (Blacksmith paused, spend limit, capacity)
+# leaves `execution_started` empty, and that domain's finalize job re-runs the
+# same commands on GitHub-hosted in the same commit.
+#
+# Boundary: a job that is provisioned but never picks up work stays queued, and
+# no workflow can time out a queue it is not running in. Blacksmith's spend-limit
+# block fails the job at setup, which is the case covered here.
 name: ci
 
 on:
@@ -21,6 +28,33 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The only job that can name a private-package auth problem in 5 seconds
+  # instead of 60, once per runner. Nothing is downloaded: one metadata request.
+  registry:
+    name: Registry auth
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Registry / Verify PACKAGES_TOKEN can read a private package
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${NODE_AUTH_TOKEN}" ]; then
+            echo "::error::PACKAGES_TOKEN is empty. Add a classic PAT with read:packages as a repository or organization secret; fine-grained PATs do not authenticate to npm.pkg.github.com."
+            exit 1
+          fi
+          status=$(curl -sS -o /dev/null -w '%{http_code}' \
+            -H "Authorization: Bearer ${NODE_AUTH_TOKEN}" \
+            "https://npm.pkg.github.com/@n0safe-labs/pkg-build")
+          case "$status" in
+            200) echo "ok: private package metadata readable" ;;
+            401) echo "::error::PACKAGES_TOKEN was rejected (401): expired, revoked, or a fine-grained token. Use a classic PAT with read:packages." ;;
+            403) echo "::error::PACKAGES_TOKEN authenticated but has no access to @n0safe-labs packages (403). Its owner needs read access to n0safe-labs/pkg-build (inherited access)." ;;
+            *) echo "::error::unexpected status ${status} from npm.pkg.github.com" ;;
+          esac
+          [ "$status" = "200" ]
+
   verification:
     name: Verification
     uses: ./.github/workflows/ci-verification.yml

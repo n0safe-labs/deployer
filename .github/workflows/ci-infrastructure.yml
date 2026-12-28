@@ -33,7 +33,6 @@ jobs:
     name: Compose and scripts
     runs-on: blacksmith-2vcpu-ubuntu-2604
     timeout-minutes: 15
-    continue-on-error: true
     outputs:
       execution_started: ${{ steps.task.outputs.execution_started || 'false' }}
       execution_result: ${{ steps.task.outputs.result || 'unknown' }}
@@ -61,7 +60,7 @@ jobs:
               .github/workflows-disabled/deploy.yml.disabled
           working-directory: .
           fetch-depth: 1
-          packages-token: ${{ secrets.PACKAGES_TOKEN || github.token }}
+          packages-token: ${{ secrets.PACKAGES_TOKEN }}
           turbo-token: ${{ secrets.TURBO_TOKEN }}
           turbo-team: ${{ secrets.TURBO_TEAM }}
         continue-on-error: true
@@ -97,7 +96,7 @@ jobs:
               .github/workflows-disabled/deploy.yml.disabled
           working-directory: .
           fetch-depth: 1
-          packages-token: ${{ secrets.PACKAGES_TOKEN || github.token }}
+          packages-token: ${{ secrets.PACKAGES_TOKEN }}
           turbo-token: ${{ secrets.TURBO_TOKEN }}
           turbo-team: ${{ secrets.TURBO_TEAM }}
         continue-on-error: true

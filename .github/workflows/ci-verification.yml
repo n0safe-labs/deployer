@@ -16,7 +16,6 @@ jobs:
     name: Static checks
     runs-on: blacksmith-2vcpu-ubuntu-2604
     timeout-minutes: 30
-    continue-on-error: true
     outputs:
       execution_started: ${{ steps.task.outputs.execution_started || 'false' }}
       execution_result: ${{ steps.task.outputs.result || 'unknown' }}
@@ -59,7 +58,7 @@ jobs:
           if-present: false
           turbo-cache: true
           base-ref: main
-          packages-token: ${{ secrets.PACKAGES_TOKEN || github.token }}
+          packages-token: ${{ secrets.PACKAGES_TOKEN }}
           turbo-token: ${{ secrets.TURBO_TOKEN }}
           turbo-team: ${{ secrets.TURBO_TEAM }}
         continue-on-error: true
@@ -70,7 +69,6 @@ jobs:
     if: ${{ !cancelled() }}
     runs-on: blacksmith-2vcpu-ubuntu-2604
     timeout-minutes: 45
-    continue-on-error: true
     outputs:
       execution_started: ${{ steps.task.outputs.execution_started || 'false' }}
       execution_result: ${{ steps.task.outputs.result || 'unknown' }}
@@ -89,7 +87,7 @@ jobs:
           if-present: false
           turbo-cache: true
           base-ref: main
-          packages-token: ${{ secrets.PACKAGES_TOKEN || github.token }}
+          packages-token: ${{ secrets.PACKAGES_TOKEN }}
           turbo-token: ${{ secrets.TURBO_TOKEN }}
           turbo-team: ${{ secrets.TURBO_TEAM }}
         continue-on-error: true
@@ -100,7 +98,6 @@ jobs:
     if: ${{ !cancelled() }}
     runs-on: blacksmith-2vcpu-ubuntu-2604
     timeout-minutes: 30
-    continue-on-error: true
     outputs:
       execution_started: ${{ steps.task.outputs.execution_started || 'false' }}
       execution_result: ${{ steps.task.outputs.result || 'unknown' }}
@@ -118,7 +115,7 @@ jobs:
           if-present: false
           turbo-cache: true
           base-ref: main
-          packages-token: ${{ secrets.PACKAGES_TOKEN || github.token }}
+          packages-token: ${{ secrets.PACKAGES_TOKEN }}
           turbo-token: ${{ secrets.TURBO_TOKEN }}
           turbo-team: ${{ secrets.TURBO_TEAM }}
         continue-on-error: true
@@ -169,7 +166,7 @@ jobs:
           if-present: false
           turbo-cache: false
           base-ref: main
-          packages-token: ${{ secrets.PACKAGES_TOKEN || github.token }}
+          packages-token: ${{ secrets.PACKAGES_TOKEN }}
           turbo-token: ${{ secrets.TURBO_TOKEN }}
           turbo-team: ${{ secrets.TURBO_TEAM }}
         continue-on-error: true
@@ -189,7 +186,7 @@ jobs:
           if-present: false
           turbo-cache: false
           base-ref: main
-          packages-token: ${{ secrets.PACKAGES_TOKEN || github.token }}
+          packages-token: ${{ secrets.PACKAGES_TOKEN }}
           turbo-token: ${{ secrets.TURBO_TOKEN }}
           turbo-team: ${{ secrets.TURBO_TEAM }}
         continue-on-error: true
@@ -208,7 +205,7 @@ jobs:
           if-present: false
           turbo-cache: false
           base-ref: main
-          packages-token: ${{ secrets.PACKAGES_TOKEN || github.token }}
+          packages-token: ${{ secrets.PACKAGES_TOKEN }}
           turbo-token: ${{ secrets.TURBO_TOKEN }}
           turbo-team: ${{ secrets.TURBO_TEAM }}
         continue-on-error: true
