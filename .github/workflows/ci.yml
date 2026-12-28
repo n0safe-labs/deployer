@@ -51,14 +51,17 @@ jobs:
           count=0
           for url in $urls; do
             count=$((count + 1))
-            package=${url#*/download/}
-            package=${package%/*}
+            # https://npm.pkg.github.com/download/@n0safe-labs/<name>/<version>/<sha>
+            rest=${url#*/download/}
+            scope=${rest%%/*}
+            rest=${rest#*/}
+            name=${rest%%/*}
+            package="$scope/$name"
             status=$(curl -sS -o /dev/null -w '%{http_code}' "$url" || true)
             if [ "$status" = "200" ]; then
               continue
             fi
             failed=$((failed + 1))
-            name=${package#@n0safe-labs/}
             echo "::error::${package} is not anonymously readable (HTTP ${status}). Open https://github.com/orgs/n0safe-labs/packages/npm/${name}/settings and set Change package visibility -> Public."
           done
           if [ "$failed" -ne 0 ]; then
