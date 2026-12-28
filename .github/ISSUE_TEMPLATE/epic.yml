@@ -1,0 +1,83 @@
+name: Epic
+description: A bundle of tickets shipped behind one RFD.
+title: "[Epic] "
+labels:
+    - epic
+body:
+    - type: markdown
+      attributes:
+          value: |
+              An epic is dispatchable only when its RFD exists and every ticket line names an outcome and a surface.
+              Read `docs/delivery/WORKFLOW.md` and copy `docs/architecture-design/RFD-TEMPLATE.md` before filing.
+    - type: textarea
+      id: goal
+      attributes:
+          label: Goal
+          description: One sentence with an observable outcome. Name who benefits and what changes. "Improve X" is not a goal and will be closed.
+          placeholder: "A failed deploy shows the failing step and the exact retry command in the dashboard."
+      validations:
+          required: true
+    - type: textarea
+      id: who_hurts
+      attributes:
+          label: Who hurts today
+          description: Name the person and the moment. "Users" is not an answer; "an operator debugging a failed deploy at 2am" is.
+          placeholder: "An operator whose deploy failed at the build step: they read the API logs to guess which command to rerun."
+      validations:
+          required: true
+    - type: textarea
+      id: in_scope
+      attributes:
+          label: In scope
+          description: The surfaces this epic changes, one per line, with the workspace path. Anything not listed is out of scope by default.
+          placeholder: |
+              apps/dashboard deploy detail page
+              packages/ui status panel primitive
+      validations:
+          required: true
+    - type: textarea
+      id: out_of_scope
+      attributes:
+          label: Explicitly out of scope
+          description: Each line is a boundary a reviewer can hold you to. "Not rewriting the deploy engine" is a boundary; "no scope creep" is not.
+          placeholder: |
+              Retry scheduling and backoff
+              Deploy engine behaviour
+      validations:
+          required: true
+    - type: textarea
+      id: epic_acceptance
+      attributes:
+          label: Epic-level acceptance criteria
+          description: Numbered. Each line is checkable after every ticket merges, with a command or file:line. The verifier answers these lines.
+          placeholder: |
+              1. A failed deploy renders the failing step name in apps/dashboard/src/app/dashboard/deploys/[id]/page.tsx.
+              2. The rendered retry command reproduces the failing step in a clean worktree.
+      validations:
+          required: true
+    - type: input
+      id: rfd_path
+      attributes:
+          label: RFD path
+          description: Path to the merged RFD. No path, no epic; the automation checks the file exists on the base branch.
+          placeholder: "docs/architecture-design/RFD-deploy-failure-detail.md"
+      validations:
+          required: true
+    - type: textarea
+      id: ticket_plan
+      attributes:
+          label: Ticket plan
+          description: One line per ticket, in merge order. Each line becomes a sub-issue. "Misc cleanup" is not a ticket.
+          placeholder: |
+              - Render failing step + retry command on deploy detail — [ux] — verify: bun --cwd apps/dashboard run test deploy-detail
+              - Add `deployer deploys explain <id>` — [dx] — verify: bun --cwd apps/cli run test explain
+      validations:
+          required: true
+    - type: input
+      id: owner
+      attributes:
+          label: Owner
+          description: GitHub handle accountable for the epic. The bot pings the owner when the epic reaches needs-you.
+          placeholder: "@handle"
+      validations:
+          required: true
