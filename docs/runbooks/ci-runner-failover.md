@@ -26,6 +26,25 @@ A job that is provisioned but never picks up work stays queued; no workflow can 
 Blacksmith's spend-limit block fails the job at setup, which is the case covered here. A queued job shows up as a stuck
 run, not as a failed one — treat a run with no progress for 15 minutes as this case.
 
+## Drill
+
+Prove the fallback still works without waiting for an outage. On a throwaway branch, skip one primary job:
+
+    # ci-verification.yml, job `checks`
+    if: false
+
+A skipped primary produces empty `execution_started`, which is the same signal a refused job produces. Expected:
+
+- `Verification / Static checks` shows as skipped;
+- `Verification / Runner / Startup fallback and final status` runs `Fallback / …` and passes;
+- the run is green.
+
+This drills the fallback path (checkout, packages, commands) but not GitHub's allocation failure itself. The real
+trigger is Blacksmith refusing at setup, which the spend-limit pause produces.
+
+Do not drill with an unknown runner label: a label nobody serves leaves the job queued, and a queued job never triggers
+the fallback (see the boundary above). Revert the probe afterwards; never merge it.
+
 ## Private packages
 
 Every job installs `@n0safe-labs/*` from GitHub Packages. `.npmrc` requires `NODE_AUTH_TOKEN`, which is the
