@@ -40,3 +40,6 @@
 - name: no-ci
   color: 6A737D
   description: Skip CI for this issue or PR. Docs-only or deliberate.
+- name: auto-merge
+  color: 0E8A16
+  description: Owner consent for the merge gate to squash-merge this PR once every check passes.

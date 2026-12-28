@@ -262,6 +262,7 @@
         "release:resolve": "bun --bun scripts/resolve-release.ts",
         "release:publish": "bun --bun scripts/publish-release.ts",
         "check:swarm:cli-lock": "bash scripts/check-swarm-cli-lock.sh",
+        "check:delivery": "sh scripts/delivery/self-check.sh",
         "check:quality-ratchet": "bun --bun scripts/check-quality-ratchet.ts",
         "check:quality-ratchet:write": "bun --bun scripts/check-quality-ratchet.ts --write",
         "start": "dotenv -e .env -e .env.local -- compose-run --file docker-compose.prod.yml down && dotenv -e .env -e .env.local -- compose-run --file docker-compose.prod.yml up --build",

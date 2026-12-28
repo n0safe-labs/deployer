@@ -22,6 +22,7 @@ Start with `candidate-systems.md` (the five options), then `decision-matrix.md` 
 
 | Doc | Contents | Covers | Priority |
 |---|---|---|---|
+| `RFD-TEMPLATE.md` | The design gate every RFD must follow: problem, flow, states, copy, a11y, DX, reorg, tickets, verification | any new feature or reorg | Read before writing an RFD |
 | `candidate-systems.md` | 5 systems A–E, each with env hierarchy, service deps, pinning, preview, drift, pros/cons, v3 fit, truth-direction + comparison table + service-dep DAG | SC1, SC4 | Read first |
 | `decision-matrix.md` | Env-hierarchy patterns, 12-criterion decision matrix, HARD gate, sensitivity, recommendation | SC3, SC6 | Read after candidates |
 | `repo-config-system.md` | Current reference: `deployer/v1` manifest, repo layout, inheritance, plan/apply/drift/rollback, revisions, UI lock; plus the original design's open items | SC2 | Read with the code |
@@ -29,3 +30,9 @@ Start with `candidate-systems.md` (the five options), then `decision-matrix.md` 
 | [`../mesh/preview-lifecycle.md`](../mesh/preview-lifecycle.md) | 16-step current trace, 12-step target, sequence + state diagrams, edge cases | SC8 | Trace |
 | [`../feature-status/deployment-architecture-features.md`](../feature-status/deployment-architecture-features.md) | Feature index + roadmap (W1/W2/W3) + 6 full feature specs | SC7 | Build order |
 | `gaps-and-open-questions.md` | Truth-direction, UI mutation channel, digest write-back, next step | SC9 | Before deciding |
+
+## Delivery
+
+The agent delivery loop lives in [`../delivery/WORKFLOW.md`](../delivery/WORKFLOW.md) (state machine), [`../delivery/BOT.md`](../delivery/BOT.md)
+(what the owner says to the bot), [`../delivery/KNOWLEDGE.md`](../delivery/KNOWLEDGE.md) (who writes which fact here), and
+[`../delivery/automations/`](../delivery/automations/) (the six Orca automations, wired from the repo).

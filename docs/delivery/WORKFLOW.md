@@ -11,7 +11,7 @@ tracker.
 
 ## 1. Labels
 
-The label table is the single taxonomy: `14` labels, no aliases, no free-form state labels. `scripts/delivery/sync-labels.sh`
+The label table is the single taxonomy: `15` labels, no aliases, no free-form state labels. `scripts/delivery/sync-labels.sh`
 creates or updates them from `.github/labels.yml`.
 
 | Label | Color | Meaning |
@@ -21,19 +21,23 @@ creates or updates them from `.github/labels.yml`.
 | `rfd` | `#7C3AED` | Request for discussion. The RFD owns the design; humans apply this label. |
 | `spec-ready` | `#1A7F37` | Human-approved spec. The bot may dispatch a worker. |
 | `in-progress` | `#FBCA04` | A worker owns this ticket in its own worktree. |
-| `needs-review` | `#1D76DB` | A PR is open and the bot is reviewing it. |
+| `needs-review` | `#1D76DB` | Round verdict is clean; the PR waits on the owner. |
 | `needs-work` | `#D93F0B` | Review found gaps. Fix round, maximum two. |
 | `verified` | `#0E8A16` | Verifier re-ran the commands and every acceptance line has evidence. |
 | `blocked` | `#000000` | Cannot proceed. The comment names the blocker and what clears it. |
 | `needs-you` | `#B60205` | A human decision is required. Automation stops here. |
 | `ux` | `#D876E3` | Touches `apps/dashboard` or `packages/ui`. |
-| `dx` | `#00B8D9` | Touches `apps/cli`, `packages/cli`, `packages/setup`, `packages/deployer-config` or `packages/configurator-protocol`. |
+| `dx` | `#00B8D9` | Touches `apps/cli`, `packages/cli`, `packages/setup`, `packages/deployer-config`, `packages/configurator-protocol`. |
 | `reorg` | `#FB8500` | Moves modules or seams. No behaviour change. |
 | `no-ci` | `#6A737D` | Skip CI for this issue or PR. Docs-only or deliberate. |
+| `auto-merge` | `#0E8A16` | Owner consent for the merge gate to squash-merge this PR once every check passes. |
 
-`epic` and `ticket` are issue kinds. `rfd`, `ux`, `dx`, `reorg` and `no-ci` are descriptors. The six state labels are
-`spec-ready`, `in-progress`, `needs-review`, `needs-work`, `verified`, plus the two overlays `blocked` and `needs-you`.
-Exactly one state label is present on a ticket; overlays sit on top without replacing it.
+`epic` and `ticket` are issue kinds. `rfd`, `ux`, `dx`, `reorg`, `no-ci` and `auto-merge` are descriptors. The six state
+labels are `spec-ready`, `in-progress`, `needs-review`, `needs-work`, `verified`, plus the two overlays `blocked` and
+`needs-you`. Exactly one state label is present on a ticket; overlays sit on top without replacing it.
+
+`auto-merge` is the one descriptor with teeth: it is the only way a PR is merged without the owner pressing merge, it is
+applied by a human only, and the merge gate re-checks every condition itself rather than trusting the label (WORKFLOW §4).
 
 ## 2. Transitions
 
@@ -61,9 +65,9 @@ These are the only edges. Anything else is drift — the daily audit names it, n
 
 | Actor | May | May not |
 | --- | --- | --- |
-| **Human** | write RFDs and ADRs; apply `rfd` and `spec-ready`; clear `blocked` and `needs-you`; edit scope when the decision changes it; review PRs; merge as the watcher | move tickets through the bot's edges by hand; hand-edit epic progress |
-| **Bot** (Orca automations) | apply every label except `rfd` and `spec-ready`; create worktrees and branches; dispatch workers; post review comments; merge green PRs; write the epic progress line | apply `rfd` or `spec-ready`; invent scope; edit an RFD |
-| **Worker** (one ticket) | read its ticket and RFD; write only inside its own worktree; run commands; commit and push its own branch; open one PR | apply or remove labels; edit issues; close or reopen; approve; merge; change PR state after opening it; write outside its worktree; push to a base branch |
+| **Human** | write RFDs and ADRs; apply `rfd`, `spec-ready` and `auto-merge`; clear `blocked` and `needs-you`; edit scope when the decision changes it; review PRs; merge | move tickets through the bot's edges by hand; hand-edit epic progress |
+| **Bot** (Orca automations) | apply every label except `rfd`, `spec-ready` and `auto-merge`; create worktrees and branches; dispatch workers; post review comments; merge only when `auto-merge` is present and the merge gate's seven conditions hold; write the epic progress line | apply `rfd`, `spec-ready` or `auto-merge`; invent scope; edit an RFD; merge outside the gate |
+| **Worker** (one ticket) | read its ticket and RFD; write only inside its own worktree; run commands; commit and push its own branch; open one PR | apply or remove labels; edit issues; close or reopen; approve; merge; change PR state after opening it; write outside its worktree; push to a base branch; force-push without `--force-with-lease` |
 
 A worker that cannot finish inside its ticket stops and reports. It does not widen scope, touch the main checkout, or
 fix another worktree.
@@ -76,17 +80,29 @@ updates them by name, so the prompt text lives in this repo and never only in Or
 | GitHub event | Automation | Effect |
 | --- | --- | --- |
 | issue opened | `deployer: issue triage` | intake gate: form complete and the RFD exists on `rewrite-v3`; missing fields → one comment + `needs-you`. A bug report without a reproduction gets the four questions. No label changes beyond `ticket` on an obvious ticket. |
-| `spec-ready` applied | `deployer: spec dispatch` | epic → one sub-issue per ticket-plan line, each `ticket`, never `spec-ready`. Ticket → capacity check (3 active per epic), one worker in a new top-level worktree on `ticket/<n>-<slug>`, `in-progress`, receipt comment. Then the run **waits for the worker and reviews the PR itself** (see §9). |
+| `spec-ready` applied | `deployer: spec dispatch` | epic → one sub-issue per ticket-plan line, each `ticket`, never `spec-ready`. Ticket → capacity check (3 active per epic), one worker in a new top-level worktree on `ticket/<n>-<slug>`, `in-progress`, receipt comment. Then the run **waits for the worker, reviews the PR itself and arms the per-PR watch** (§9). |
 | `pr_ready`, `review_requested` | `deployer: PR review` | round counting against `Round N of 2`; findings → `needs-work`, clean → `needs-review`, round 3 → `needs-you`; `ux` / `dx` / `reorg` gate checklists are blocking. |
 | `ci_failed` | `deployer: CI babysit` | one fix attempt per commit on the PR's own branch; infrastructure or foreign-branch failures are reported, never patched. |
-| `pr_merged` | `deployer: ticket verify` | verifier on the **merged commit**: every acceptance line needs evidence, gates re-checked, `verified` or `needs-you`, epic `Progress:` recomputed. |
-| daily 09:15 | `deployer: label drift audit` | reports label sets that are not a legal edge of §2, plus `in-progress` stalls over 24h and an epic above 3 workers. Never repairs, never labels. |
+| `pr_merged` | `deployer: ticket verify` | verifier on the **merged commit**: every acceptance line needs evidence, gates re-checked, `RFD version` still matching, `verified` or `needs-you`, epic `Progress:` recomputed. |
+| daily 09:15 | `deployer: label drift audit` | reports label sets that are not a legal edge of §2, `in-progress` stalls over 24h, an epic above 3 workers, a stale `RFD version`, an open PR with no `Closes #<n>`, and an open PR with no armed watch. Never repairs, never labels. |
+
+Two things are procedures rather than automations, because Orca refuses to watch them repo-wide:
+
+- **`docs/delivery/procedures/pr-watch.md`** — armed per pull request by `spec dispatch` and re-armed by every babysitter run.
+  `pr_conflicted`, `pr_closed`, `review`, `review_comment` and `comment` can only be watched with `subject=<owner/repo#n>`,
+  so a repository-wide rule is impossible. The watch is the only actor that sees a conflict or a review comment on a
+  worker's PR.
+- **`docs/delivery/procedures/merge-gate.md`** — the seven conditions, run by that watch when `auto-merge` is present, or by the bot when
+  the owner says "merge #n". `ci_passed` is also per-PR only, which is why the merge decision rides on the watch instead of
+  an event.
+
+A PR with no armed watch is drift: conflicts, red CI and review comments on it reach nobody. The audit reports it.
 
 `needs-you` is not an automation. Nothing consumes it, nothing dispatches around it, and only a human clears it.
 
 ## 5. Capacity
 
-- **2–3 workers per epic**, never more. `dispatch-ticket` checks the count and waits at the cap.
+- **2–3 workers per epic**, never more. `spec dispatch` checks the count and waits at the cap.
 - **One worktree per ticket**, one branch per worktree, one ticket per worker. No shared checkouts.
 - **Max 2 review→fix rounds.** Round 3 becomes `needs-you` with the findings attached.
 
@@ -139,12 +155,30 @@ Orca automations **do not fire on the bot's own GitHub actions**. A label the bo
 opens produces no event the automations can consume. So a human applies `spec-ready` (and `rfd` when discussion is
 wanted), and the bot does everything after that. Do not design a step that depends on the bot re-triggering itself.
 
-The one place this bites is the worker's PR: the worker pushes and opens it with the owner's credentials, so `pr_opened`,
-`pr_ready` and `ci_passed` stay silent. `deployer: spec dispatch` closes the gap by waiting for its worker and reviewing
-the PR in the same run. Every later push, review comment or CI failure is again a bot action unless a human made it — that
-is why `deployer: PR review` is keyed on `review_requested` and `pr_ready` (human gestures) and not on `pr_pushed`.
+Events that still fire for bot-authored work: anything produced by a third party. GitHub Actions runs checks on the
+worker's push, so `ci_failed`, `ci_passed` and `workflow_finished` arrive normally — that is why CI babysit and the merge
+gate are reliable. A merge performed through the API does emit `pr_merged` (it is a GitHub state change, not a push), so
+the verifier fires after the merge gate.
+
+The one place the boundary bites is the worker's PR itself: pushed with the owner's credentials, its `pr_opened`, `pr_ready`
+stay silent. `deployer: spec dispatch` closes that gap by waiting for its worker and reviewing the PR in the same run. That
+is also why `deployer: PR review` is keyed on `review_requested` and `pr_ready` (human gestures) and not on `pr_pushed`.
 
 ## 10. Knowledge base
 
 Decisions land in `docs/architecture-design/` as an RFD (or ADR) merged by PR. No parallel wiki, no vector store, no
-Notion page. If a decision is not in that folder, it does not exist for the next agent.
+Notion page. If a decision is not in that folder, it does not exist for the next agent. The rules for who writes what, and
+what a worker may read, are in [`KNOWLEDGE.md`](KNOWLEDGE.md).
+
+## 11. Pilot
+
+Everything the owner says to the bot — "design X", "split it", "rebase #52", "status", "verify #52" — maps to a fixed
+procedure in [`BOT.md`](BOT.md). The bot never invents a workflow at runtime: an unmapped request is a question, and a
+feature becomes work only through an RFD.
+
+## 12. Consistency check
+
+`bun run check:delivery` (CI) asserts that the taxonomy in `.github/labels.yml`, the headings in `.github/ISSUE_TEMPLATE/`,
+the CLI bodies in `docs/delivery/templates/`, and the automations named in `docs/delivery/automations/` still agree.
+`scripts/delivery/self-check.sh --live` additionally compares them against the real GitHub labels and the wired Orca
+automations. Drift in the definition of the system is a failing check, not a matter of memory.
