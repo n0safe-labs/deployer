@@ -45,22 +45,21 @@ trigger is Blacksmith refusing at setup, which the spend-limit pause produces.
 Do not drill with an unknown runner label: a label nobody serves leaves the job queued, and a queued job never triggers
 the fallback (see the boundary above). Revert the probe afterwards; never merge it.
 
-## Private packages
+## Org packages
 
-Every job installs `@n0safe-labs/*` from GitHub Packages. `.npmrc` requires `NODE_AUTH_TOKEN`, which is the
-`PACKAGES_TOKEN` secret; there is no silent `github.token` fallback, because a fallback token that cannot read the
-packages produces the same 403 as a broken secret and hides which one it is.
+Every job installs `@n0safe-labs/*` from GitHub Packages. They are **public packages**, so reads are anonymous:
+`.npmrc` carries the scope registry and no `_authToken`, and no `PACKAGES_TOKEN` is needed to install.
 
-The `Registry auth` job downloads one real tarball before anything else. Its failure messages separate:
+Why public: GitHub Free includes only 500 MB storage and **1 GB/month transfer** for private packages. Private packages
+therefore bill, and a `$0` spending limit turns the overage into a hard `403 billing limit` on `/download/` — while
+metadata reads still answer `200`, which makes it look like a token problem. Public packages are free and unlimited. The
+one-way door is deliberate: public → private is impossible, so treat a new package's visibility as a design decision.
 
-- **401** — token rejected: expired, revoked, or a fine-grained PAT (they do not authenticate to the npm registry).
-- **403 with a `billing limit` message** — the organization's GitHub Packages allowance is exhausted. No token or
-  workflow change fixes this; an org admin must raise or clear the limit in Billing, then re-run.
-- **403 without it** — the token is valid but its owner lacks read access to the package (inherited from the source
-  repository).
+The `Public packages` job downloads every `@n0safe-labs` tarball named in `bun.lock` **anonymously** before anything else
+and names each package that is still private with its settings link. That is the checklist; there is nothing to guess.
 
-A cold Blacksmith cache hides all three: installs resolve from cache and never touch the registry. That is why the same
-commit can pass on Blacksmith and fail on GitHub-hosted.
+If one package must stay private, add a classic PAT with `read:packages` as `PACKAGES_TOKEN`, re-add
+`//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}` to `.npmrc`, and accept that its downloads bill again.
 
 Both runner families restore `~/.bun/install/cache` through `actions/cache@v4` with a lockfile-derived key, so one
 successful install anywhere populates the cache the other family reads. A cold cache is therefore a first-install

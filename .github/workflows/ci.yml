@@ -28,45 +28,44 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The only job that can name a private-package problem in 5 seconds instead of
-  # 60, once per runner. It downloads nothing but one tarball to prove the whole
-  # chain: token -> package access -> billing.
+  # Every @n0safe-labs dependency must be a *public* GitHub package: public
+  # packages are free to download, private ones consume the org's 1 GB/month
+  # transfer allowance and bill once it is gone. This job is also the checklist:
+  # it names each package that is still private and links its settings page.
   registry:
-    name: Registry auth
+    name: Public packages
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Registry / Verify a private package can be downloaded
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
+      - name: Source / Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Registry / Verify every org package downloads anonymously
         run: |
           set -euo pipefail
-          if [ -z "${NODE_AUTH_TOKEN}" ]; then
-            echo "::error::PACKAGES_TOKEN is empty. Add a classic PAT with read:packages as a repository or organization secret; fine-grained PATs do not authenticate to npm.pkg.github.com."
+          urls=$(grep -oE 'https://npm\.pkg\.github\.com/download/@n0safe-labs/[a-zA-Z0-9._-]+/[^"]+' bun.lock | sort -u)
+          [ -n "$urls" ] || { echo "::error::no @n0safe-labs tarball URLs found in bun.lock"; exit 1; }
+          failed=0
+          count=0
+          for url in $urls; do
+            count=$((count + 1))
+            package=${url#*/download/}
+            package=${package%/*}
+            status=$(curl -sS -o /dev/null -w '%{http_code}' "$url" || true)
+            if [ "$status" = "200" ]; then
+              continue
+            fi
+            failed=$((failed + 1))
+            name=${package#@n0safe-labs/}
+            echo "::error::${package} is not anonymously readable (HTTP ${status}). Open https://github.com/orgs/n0safe-labs/packages/npm/${name}/settings and set Change package visibility -> Public."
+          done
+          if [ "$failed" -ne 0 ]; then
+            echo "::error::${failed} of ${count} org packages are still private; private packages bill per GB of transfer and private package access is per repository."
             exit 1
           fi
-          auth="Authorization: Bearer ${NODE_AUTH_TOKEN}"
-          meta=$(curl -sS -H "$auth" "https://npm.pkg.github.com/@n0safe-labs/pkg-build" || true)
-          tarball=$(printf '%s' "$meta" | grep -o '"tarball":"[^"]*"' | head -1 | cut -d'"' -f4)
-          if [ -z "$tarball" ]; then
-            echo "::error::cannot read @n0safe-labs/pkg-build metadata with PACKAGES_TOKEN: ${meta:0:300}"
-            exit 1
-          fi
-          body=$(mktemp)
-          status=$(curl -sS -o "$body" -w '%{http_code}' -H "$auth" "$tarball" || true)
-          if [ "$status" = "200" ]; then
-            echo "ok: private package download works"
-            exit 0
-          fi
-          message=$(head -c 400 "$body" | tr -d '\n')
-          echo "::error::private package download failed (HTTP ${status}): ${message}"
-          case "$message" in
-            *billing*)
-              echo "::error::GitHub Packages hit the organization billing limit. Not a token problem: an org admin must raise or clear the GitHub Packages allowance under Billing, then re-run. No workflow change fixes this." ;;
-            *)
-              echo "::error::PACKAGES_TOKEN authenticated but cannot download. A 403 without a billing message usually means the token owner lacks read access to the package." ;;
-          esac
-          exit 1
+          echo "ok: ${count} org packages download anonymously"
 
   verification:
     name: Verification
