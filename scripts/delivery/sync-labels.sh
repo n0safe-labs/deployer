@@ -73,6 +73,11 @@ while IFS=$tab read -r name color description; do
             exit 1
             ;;
     esac
+    # GitHub rejects a longer description with HTTP 422 and the whole sync dies.
+    [ ${#description} -le 100 ] || {
+        echo "description too long for '$name' (${#description} > 100): $description" >&2
+        exit 1
+    }
     gh label create "$name" --color "$color" --description "$description" -R "$repo" --force
     count=$((count + 1))
 done <<EOF

@@ -33,7 +33,7 @@
   description: Touches apps/dashboard or packages/ui.
 - name: dx
   color: 00B8D9
-  description: Touches apps/cli, packages/cli, packages/setup, packages/deployer-config or packages/configurator-protocol.
+  description: Touches apps/cli, packages/cli, packages/setup, packages/deployer-config, configurator-protocol.
 - name: reorg
   color: FB8500
   description: Moves modules or seams. No behaviour change.
